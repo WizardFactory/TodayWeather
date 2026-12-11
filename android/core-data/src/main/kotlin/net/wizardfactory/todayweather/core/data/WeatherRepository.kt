@@ -26,6 +26,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
@@ -51,15 +52,18 @@ data class CoordinateAirForecast(
     val rows: JsonArray,
 )
 
-/** Google day rows keep the reported UTC dates for the viewed coordinate. */
+/** Daily pollen forecast rows (`google` UTC dates or `cams_europe` local civil dates). */
 data class CoordinatePollenForecast(
     val attribution: String,
     val region: String,
     val days: JsonArray,
     val validUntilMillis: Long,
-) {
-    val source: String get() = "google"
-}
+    val source: String = "google",
+    val timeZone: String? = null,
+    val unit: String? = null,
+    val aggregation: String? = null,
+    val referenceTime: String? = null,
+)
 
 sealed interface LoadResult {
     /** The response applied to the place that requested it; [place] carries what the response changed in it. */
@@ -95,6 +99,8 @@ class WeatherRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Where the file cache is read and written. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Where JSON responses are parsed and converted. */
+    private val compute: CoroutineDispatcher = Dispatchers.Default,
     /** `weather_fetch`, as `getWeatherByGeoInfo` reports each request. */
     private val telemetry: Telemetry = Telemetry.NONE,
 ) {
@@ -102,6 +108,7 @@ class WeatherRepository(
     private val running = MutableStateFlow<Set<String>>(emptySet())
     private val loadTimes = HashMap<String, Long>()
     private val latestRequest = HashMap<String, Long>()
+    private val locationStartGeneration = HashMap<String, Long>()
     private val inFlightLocations = HashMap<String, String>()
     private var requests = 0L
     private val commits = Mutex()
@@ -175,12 +182,31 @@ class WeatherRepository(
         }
         val key = key(place)
         val location = locationKey(place)
+        val generationBefore = if (reserveWidgetAttempt != null) {
+            val snapshot = synchronized(this) {
+                if (key in inFlightLocations || location in inFlightLocations.values) return LoadResult.Skipped
+                latestRequest[key] to locationStartGeneration[location]
+            }
+            if (!reserveWidgetAttempt()) return LoadResult.Skipped
+            snapshot
+        } else {
+            null
+        }
         val request = synchronized(this) {
-            if (reserveWidgetAttempt != null &&
-                (key in inFlightLocations || location in inFlightLocations.values || !reserveWidgetAttempt())) return LoadResult.Skipped
+            if (reserveWidgetAttempt != null) {
+                val (keyGenBefore, locGenBefore) = generationBefore!!
+                if (key in inFlightLocations || location in inFlightLocations.values ||
+                    latestRequest[key] != keyGenBefore || locationStartGeneration[location] != locGenBefore
+                ) {
+                    return LoadResult.Skipped
+                }
+            }
             inFlightLocations[key] = location
             running.update { it + key }
-            (++requests).also { latestRequest[key] = it }
+            (++requests).also {
+                latestRequest[key] = it
+                locationStartGeneration[location] = it
+            }
         }
         val headers = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages))
         val body = try {
@@ -199,11 +225,14 @@ class WeatherRepository(
         }
         // `$http` parses the body as `JSON.parse` does (the server answers with a JSON content type) and rejects it when it
         // cannot.
-        val parsed = body.mapCatching { NationSource.strictJson(it) }
+        val parsed = body.mapCatching { withContext(compute) { NationSource.strictJson(it) } }
+            .onFailure { if (it is CancellationException) throw it }
         fetched(if (parsed.isFailure) "network_error" else "success", started)
         // An answer to a request a later one replaced counts for nothing, a failure included.
         if (!latest(key, request)) return LoadResult.Superseded
-        val converted = parsed.mapCatching { WeatherConverter.convert(it) }
+        val converted = parsed.mapCatching { withContext(compute) { WeatherConverter.convert(it) } }
+            .onFailure { if (it is CancellationException) throw it }
+        if (!latest(key, request)) return LoadResult.Superseded
         val city = converted.getOrNull() ?: return LoadResult.Failed(converted.exceptionOrNull() ?: body.exceptionOrNull(), network = body.isFailure,
             unconvertible = parsed.isSuccess)
         // One answer at a time is stored, and only while it is the latest of its place, so a slower write of an
@@ -242,7 +271,7 @@ class WeatherRepository(
     /** Load at the same coordinates as the displayed live weather, with one bounded request. */
     suspend fun coordinateAirForecast(loaded: LoadResult.Loaded, languages: List<String>): CoordinateAirForecast? {
         if (!loaded.entry.coordinateAirForecastAvailable) return null
-        val json = readCoordinateForecast(loaded, "air-forecast", languages) ?: return null
+        val json = readCoordinateForecast(loaded.place, "air-forecast", languages) ?: return null
         val source = json.text("source")?.takeIf { it == "google" || it == "openweather" } ?: return null
         val attribution = json.text("attribution")?.takeIf(String::isNotBlank) ?: return null
         val parser = forecastTimeParser()
@@ -260,21 +289,66 @@ class WeatherRepository(
 
     suspend fun coordinatePollenForecast(loaded: LoadResult.Loaded, languages: List<String>): CoordinatePollenForecast? {
         if (!loaded.entry.coordinatePollenForecastAvailable) return null
-        val json = readCoordinateForecast(loaded, "pollen-forecast", languages) ?: return null
-        if (json.text("source") != "google") return null
+        val json = readCoordinateForecast(loaded.place, "pollen-forecast", languages) ?: return null
+        val source = json.text("source") ?: return null
         val attribution = json.text("attribution")?.takeIf(String::isNotBlank) ?: return null
         val region = json.text("region")?.takeIf { it.matches(Regex("[A-Z]{2}")) } ?: return null
         val days = (json["days"] as? JsonArray)?.takeIf { it.isNotEmpty() } ?: return null
-        val retrievedAt = forecastTimeParser().forecastTime(json.text("retrievedAt")) ?: return null
+        val parser = forecastTimeParser()
+        val retrievedAt = parser.forecastTime(json.text("retrievedAt")) ?: return null
         if (clock() - retrievedAt !in -60_000L until 86_400_000L) return null
-        return CoordinatePollenForecast(attribution, region, days, retrievedAt + 86_400_000L)
+        val isoDate = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        return when (source) {
+            "google" -> {
+                val ok = days.all { elem ->
+                    (elem as? JsonObject)?.text("dateUtc")?.matches(isoDate) == true
+                }
+                if (!ok) return null
+                CoordinatePollenForecast(attribution, region, days, retrievedAt + 86_400_000L, source = source)
+            }
+            "cams_europe" -> {
+                val responseTimeZone = json.text("timeZone")?.takeIf(String::isNotBlank) ?: return null
+                val unit = json.text("unit")?.takeIf { it == "grains/m3" } ?: return null
+                val aggregation = json.text("aggregation")?.takeIf { it == "daily-max" } ?: return null
+                val referenceTime = json.text("referenceTime") ?: return null
+                val basicParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply {
+                    this.timeZone = TimeZone.getTimeZone("UTC")
+                    isLenient = false
+                }
+                if ((parser.forecastTime(referenceTime) ?: basicParser.forecastTime(referenceTime)) == null) return null
+                val ok = days.all { elem ->
+                    val obj = elem as? JsonObject ?: return@all false
+                    val dateOk = obj.text("dateLocal")?.matches(isoDate) == true
+                    val hoursPrim = obj["hours"] as? JsonPrimitive
+                    val hours = hoursPrim?.takeIf { !it.isString }?.intOrNull
+                    val hoursOk = hours != null && hours in 23..25 && hoursPrim.doubleOrNull == hours.toDouble()
+                    dateOk && hoursOk
+                }
+                if (!ok) return null
+                CoordinatePollenForecast(
+                    attribution, region, days, retrievedAt + 86_400_000L,
+                    source = source, timeZone = responseTimeZone, unit = unit, aggregation = aggregation, referenceTime = referenceTime,
+                )
+            }
+            else -> null
+        }
     }
 
-    private suspend fun readCoordinateForecast(loaded: LoadResult.Loaded, product: String, languages: List<String>): JsonObject? {
-        val url = WeatherRequests.coordinateForecastUrl(baseUrl, loaded.place, product) ?: return null
+    /** Official warning status belongs to the viewed location and is never stored in the weather cache. */
+    suspend fun coordinateWarnings(place: Place, languages: List<String>): CoordinateWarnings? {
+        val point = place.location ?: return null
+        val json = readCoordinateForecast(place, "warnings", languages, timeoutMillis = 8000) ?: return null
+        val parser = forecastTimeParser()
+        return CoordinateWarnings.decode(json, point.lat, point.long) { parser.forecastTime(it) }?.current(clock())
+    }
+
+    private suspend fun readCoordinateForecast(
+        place: Place, product: String, languages: List<String>, timeoutMillis: Long = 2500,
+    ): JsonObject? {
+        val url = WeatherRequests.coordinateForecastUrl(baseUrl, place, product) ?: return null
         val headers = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages), "Cache-Control" to "no-store")
         return try {
-            withTimeoutOrNull(2500) { NationSource.strictJson(http.getOnce(url, headers)) } as? JsonObject
+            withTimeoutOrNull(timeoutMillis) { NationSource.strictJson(http.getOnce(url, headers)) } as? JsonObject
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -347,10 +421,15 @@ class WeatherRepository(
         fun summaryRequest(place: Place, units: UnitSettings, languages: List<String>): String? =
             WeatherRequests.url("", place, units)?.let { it + "\n" + WeatherRequests.acceptLanguage(languages) }
 
+        /**
+         * The coordinates when the request uses them ([WeatherRequests.url]: not at latitude 0 with an address), else
+         * the address, so places with different requests never share a key (CODEX-3164-11).
+         */
         fun locationKey(place: Place): String {
             val location = place.location
             return when {
-                location != null && location.lat != 0.0 -> "coord:${WeatherRequests.jsNumber(location.lat)},${WeatherRequests.jsNumber(location.long)}"
+                location != null && WeatherRequests.usesCoordinates(place) ->
+                    "coord:${WeatherRequests.jsNumber(location.lat)},${WeatherRequests.jsNumber(location.long)}"
                 else -> "addr:${place.address.orEmpty()}"
             }
         }
@@ -377,9 +456,7 @@ class WeatherRepository(
                     location = location ?: place.location,
                 )
             }
-            val own = place.location
-            val hasLocation = own != null && own.lat != 0.0
-            return if (!hasLocation && location != null && location.lat != 0.0) place.copy(location = location) else place
+            return if (!WeatherRequests.usesCoordinates(place) && location != null && location.lat != 0.0) place.copy(location = location) else place
         }
 
         private val zoneIds by lazy { java.util.TimeZone.getAvailableIDs().toHashSet() }

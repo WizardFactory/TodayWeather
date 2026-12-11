@@ -4,7 +4,7 @@ const CACHE = "tw-shell-" + VERSION;
 const ASSETS = /*__PRECACHE__*/ [
   "/",
   "/index.html",
-  "/icon.svg",
+  "/icons/favicon.png",
   "/manifest.webmanifest",
   "/theme.js",
 ];
@@ -63,6 +63,8 @@ self.addEventListener("activate", (event) => {
 });
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
+  // This worker's shell resolves s_<key> addresses (#3277); a worker without this line never answers.
+  if (event.data?.type === "PLACE_KEYS") event.ports[0]?.postMessage(true);
 });
 self.addEventListener("fetch", (event) => {
   const request = event.request,

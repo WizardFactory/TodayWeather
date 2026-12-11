@@ -46,6 +46,35 @@ public enum AppLanguage {
         return "KR"
     }
 
+    /// Device region from the first matching raw language tag with an ASCII region subtag.
+    public static func detectRegion(_ tags: [String]) -> String? {
+        func parts(_ tag: String) -> [Substring] {
+            tag.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "-" || $0 == "_" })
+        }
+        func letters(_ part: Substring, count: ClosedRange<Int>) -> Bool {
+            count.contains(part.utf8.count) &&
+                part.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) }
+        }
+        guard let primary = tags.first.flatMap({ parts($0).first }), letters(primary, count: 2...8) else { return nil }
+        let language = primary.lowercased()
+        for tag in tags {
+            let subtags = parts(tag)
+            guard let rawLanguage = subtags.first, letters(rawLanguage, count: 2...8),
+                  rawLanguage.lowercased() == language else { continue }
+            // After any extlangs and script, the next subtag is the only possible region.
+            var index = 1
+            while primary.utf8.count <= 3, index <= 3, index < subtags.count, letters(subtags[index], count: 3...3) {
+                index += 1
+            }
+            if index < subtags.count, letters(subtags[index], count: 4...4) { index += 1 }
+            if index < subtags.count, letters(subtags[index], count: 2...2) {
+                let region = subtags[index].uppercased()
+                return RegionalPolicy.managedRegions.contains(region) ? region : nil
+            }
+        }
+        return nil
+    }
+
     /// `navigator.language` of the WKWebView for the system's preferred languages (`Locale.preferredLanguages`).
     ///
     /// WebKit on iOS reports only the first language, minimized: the region is dropped and the language takes the

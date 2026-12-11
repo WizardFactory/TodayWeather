@@ -1,10 +1,16 @@
 # TodayWeather measurement contract v1
 
 Only the allowlist in `service.monetization.js` is emitted. Custom events carry
-`measurement_version=1` and `traffic_type=development|production`. Development
+`measurement_version=1` and `traffic_type=development|production|internal`. Development
 means debug mode or Google test-ad-unit configuration. Firebase native automatic
 events do not carry these custom fields; exclude developer installations/builds
-in downstream queries, not just individual custom events.
+in downstream queries, not just individual custom events. The native 2.x apps
+also send `internal` (#3228): a Release build installed by the team's sideload
+paths (Android: no installer, the shell or a package installer; other stores and
+device transfer stay `production`), or carrying a provisioning profile or
+TestFlight's receipt (iOS). The Cordova builds send `development` or `production` only. The
+queries also exclude installations that ran a version before its release
+([team installations](../../docs/operations/monetization.md#team-installations-3228)).
 
 | Event | Producer | Parameters | Meaning |
 | --- | --- | --- | --- |
@@ -13,15 +19,15 @@ in downstream queries, not just individual custom events.
 | `weather_load` | Tab `updateWeatherData` | `outcome=success|network_error|invalid_response`, `duration_ms` | Tab parse/application result; local input errors are invalid_response, HTTP rejections are network_error. Not a second request counter. |
 | `favorite_change` | `WeatherInfo.addCity/removeCity` after persistence invocation | `action=add|remove` | New saved city or removal. Current-position initialization is excluded. Does not certify async persistence completion. |
 | `location_permission` | Existing diagnostic authorization check | `outcome=granted|denied|unknown` | Authorization observation, not a count of permission dialogs. No provider/location payload. |
-| `ad_lifecycle` | AdMob emi adapter | `action=request|loaded|failed|impression|show|hide|consent_failed`, `ad_format=banner` | Diagnostic lifecycle, never revenue. SDK refresh may create more loaded/impression events than app load requests. |
-| `ad_load_error` | AdMob emi adapter, native banner load failure | `ad_format=banner`, `error_code` integer 0..999 | The Google Mobile Ads error code only (for example no fill or network). Native messages, response IDs and ad unit IDs are dropped. Failures without a numeric code still count as `ad_lifecycle action=failed`. Every failure also writes a structured console line with the code, independent of Analytics consent. |
+| `ad_lifecycle` | AdMob emi adapter; the native 2.x apps' ad code | `action=request|loaded|failed|impression|show|hide|consent_failed`, `ad_format=banner`. Native apps also: `native` and `interstitial` from Android 2.0.0 to before #3262 and from iOS #3059 to before #3263 (iOS 2.1.0 and earlier); Android builds with #3262 and iOS builds with #3263 (2.2.0 on both) no longer send them and their schemas drop them. `app_open`, with `action=show_failed`, from Android #3258 and iOS #3260 (no iOS release before 2.2.0 carries it). `consent_failed` carries `ad_format=banner` on Android and `ad_format=consent` (allowed with `consent_failed` only) on iOS. Queries keep every value: older builds still send theirs | Diagnostic lifecycle, never revenue. `impression` is logged from the SDK impression callback and is the impression count in the BigQuery queries; their rates divide by reporting installations: active installations (`is_active_user`) that sent at least one event carrying `measurement_version` that day. Installations with automatic events only, such as Cordova builds before 1.1, are active but can never report `ad_lifecycle`, so counting them would understate impressions per installation. SDK refresh may create more loaded/impression events than app load requests. |
+| `ad_load_error` | AdMob emi adapter; the native 2.x apps' load failures | `ad_format=banner` (Cordova). Android 2.0.0 to before #3258 and iOS before #3260: `banner`, `native`, `interstitial`; Android from #3258 to before #3262 and iOS from #3260 to before #3263: also `app_open`; Android from #3262 and iOS from #3263 (2.2.0): `banner`, `app_open`. `error_code` integer 0..999 | The Google Mobile Ads error code only (for example no fill or network). Native messages, response IDs and ad unit IDs are dropped. Failures without a numeric code still count as `ad_lifecycle action=failed`. Every failure also writes a structured console line with the code, independent of Analytics consent. |
 | `ad_policy_exposure` | TwAds first eligible display opportunity | `delay_seconds` integer 0..120 | Once per WebView lifetime after bounded config completion; before the delay expires if eligible. Describes retained/fetched local policy. Native Firebase A/B membership is authoritative. |
-| `ad_impression` | Firebase/AdMob SDK automatic integration | Native ad platform/source/unit, currency/value where provided | App JS must not manually log this event. Confirm account linkage and value coverage on devices/export. |
+| `ad_impression` | Firebase/AdMob SDK automatic integration | Ad platform/source/unit; no value or currency with the default integration | App code must not log this event. GA4 does not export it to BigQuery; use it in DebugView to confirm AdMob linkage only. Revenue and eCPM come from the AdMob report by platform and ad format ([measurement sources](../../docs/operations/monetization.md#measurement-sources)). |
 
 User property `att_status` (iOS, #2945): `authorized|denied|restricted|not_determined|unavailable`, the App Tracking
 Transparency status read after the consent flow. It is set through `Monetization.setAdTrackingStatus` only while
-Analytics collection is enabled, and again after a later opt-in. It carries no identifier. Automatic `ad_impression`
-rows inherit it, so [ios-att-monetization.sql](ios-att-monetization.sql) can split impressions and revenue by status.
+Analytics collection is enabled, and again after a later opt-in. It carries no identifier. Exported events, including
+`ad_lifecycle`, carry it, so [ios-att-monetization.sql](ios-att-monetization.sql) can split impressions by status.
 
 Durations are integer milliseconds in 0..600000. Unknown parameters, event names,
 enum values and invalid durations are rejected/dropped. No precise coordinates,

@@ -46,7 +46,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The native shell against the Cordova shell (#2886 AC2): tab bar, header bar and side menu in each theme on the
+ * The native shell against the Cordova shell (#2886 AC2): header bar and side menu in each theme on the
  * Hourly tab of a saved place, rendered at density 2 and compared with the screen captures in
  * shell-reference/<lang> (tools/shell-reference/capture.sh) within the tolerance recorded for each comparison in
  * shell-reference/tolerances.json. Renders and overlays go to build/shell-compare/.
@@ -186,12 +186,12 @@ abstract class ShellScreenshotTest(private val lang: String, private val region:
     private fun compare(theme: Theme) {
         val record = Json.parseToJsonElement(File(references, "$lang/${theme.key}.json").readText()).jsonObject
         val colors = ShellColors.of(theme, Tab.HOURLY)
-        val parts = listOf("tabs", "header", "menu")
+        // The Cordova tab bar is no longer compared: the native tab bar replaced it by design (#3259, #3392; BottomAreaTest).
+        val parts = listOf("header", "menu")
         var part by mutableStateOf(parts.first())
         rule.setContent {
             Box(Modifier.testTag("part")) {
                 when (part) {
-                    "tabs" -> Box(Modifier.width(width)) { TabBar(Tab.HOURLY, colors) {} }
                     // The photo theme's clear header over the page's white header block (no photo offline).
                     "header" -> Box(Modifier.width(width).background(Color.White)) {
                         HeaderBar(colors, "회현동", onMenu = {}) {
@@ -211,13 +211,10 @@ abstract class ShellScreenshotTest(private val lang: String, private val region:
             rule.runOnIdle { part = p }
             rule.waitForIdle()
             val native = rule.onNodeWithTag("part").captureToImage().asAndroidBitmap().toPixels()
-            val captured = record[if (p == "tabs") "tabs" else p]!!.jsonObject["clip"]!!.jsonObject
+            val captured = record[p]!!.jsonObject["clip"]!!.jsonObject
             val cordova = ImageIO.read(File(references, "$lang/${theme.key}-$p.png")).toPixels()
                 .crop(captured.int("offset", "x"), captured.int("offset", "y"), captured.int("size", "width"), captured.int("size", "height"))
-            // Cordova shows a reload glyph for Hourly and the old calendar for Daily.
-            // ShellTest checks both icon states. Keep comparing the labels, layout and remaining icons.
-            val reference = if (p == "tabs") cordova.withTabAccent(Tab.HOURLY, colors)
-                .withCurrentTabIconsFrom(native, Tab.HOURLY, Tab.DAILY) else cordova
+            val reference = cordova
             val diff = ImageDiff.of(native, reference)
             val name = "$lang-${theme.key}-$p"
             val outputName = (matrixSize?.let { "$it-" } ?: "") + name
@@ -249,7 +246,7 @@ abstract class ShellScreenshotTest(private val lang: String, private val region:
             Theme.PHOTO -> R.string.LOC_WEATHER_PHOTO_THEME
             Theme.OLD -> R.string.LOC_OLD_THEME
         }),
-        MenuRow.ANALYTICS to stringResource(R.string.LOC_ANALYTICS_DISABLED),
+        MenuRow.ANALYTICS to stringResource(R.string.analytics_off),
     ))
 
     private fun JsonObject.int(a: String, b: String) = this[a]!!.jsonObject[b]!!.jsonPrimitive.content.toInt()

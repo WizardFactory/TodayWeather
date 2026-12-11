@@ -1,0 +1,290 @@
+name: iOS release verification
+run-name: iOS release verification ${{ inputs.ref || github.sha }}
+# Release CI of the native iOS app (docs/development/ci-tiers.md): the PR checks on the named commit, then every
+# app-hosted suite on the simulator, the screenshot comparisons and the IN-18 size and language matrix included, and
+# the Apple Watch package tests (TWWatchTests) on a watchOS simulator (#3340), in a checkout without client/, android/
+# and the legacy iOS directories. It may take long and is not a pull-request
+# check. It signs nothing, holds no secret and publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Full 40-character SHA of the commit to verify"
+        required: true
+        type: string
+  schedule:
+    # 03:00 Asia/Seoul; skipped unless an input of the iOS PR workflow or this workflow changed since the last
+    # passed nightly run.
+    - cron: "0 18 * * *"
+  # Test changes to full verification and pair runs when the pilot harness changes.
+  pull_request:
+    paths:
+      - ".github/workflows/ios-release.yml"
+      - ".github/workflows/ios-forecast-header-pilot.yml"
+      - "ios/tools/forecast-header-pilot/**"
+      - "ios/TodayWeatherTests/WeatherScreenshotTests.swift"
+      - "ios/TodayWeatherTests/WeatherTabTests.swift"
+      - "ios/TodayWeatherTests/MatrixScreenshotTests.swift"
+      - "ios/TodayWeatherTests/RankedForecastReference/ranked-summary-*.png"
+      - "ios/Core/Tests/TWDomainTests/ForecastScopeTests.swift"
+      - "ios/Core/Tests/TWDataTests/WeatherRequestTests.swift"
+      - "ios/TodayWeather.xcodeproj/xcshareddata/xcschemes/TodayWeather.xcscheme"
+      # The Apple Watch app, its complications, their package code and tests run on a watchOS simulator here (#3340).
+      - "ios/Core/Sources/TWWatch/**"
+      - "ios/Core/Tests/TWWatchTests/**"
+      - "ios/TodayWeatherWatch/**"
+      - "ios/TodayWeatherWatchWidget/**"
+      - "ios/TodayWeather.xcodeproj/xcshareddata/xcschemes/TodayWeatherWatch.xcscheme"
+      - "ios/tools/watch-simulator.py"
+      - "ios/tools/watch_test_summary.py"
+permissions:
+  contents: read
+concurrency:
+  # As in the PR workflows (#3139). The prefix is not github.workflow: ios.yml, called below, takes github.workflow
+  # from this caller, and the same group for caller and callee would block or cancel the caller.
+  group: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('ios-release-pr-{0}', github.event.pull_request.number) || format('ios-release-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
+# Xcode 26.6 is the default of the macos-26 image; the iOS 26.5 simulator ships with it (ios.yml).
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
+jobs:
+  scope:
+    name: Commit to verify
+    if: github.event_name != 'schedule' || github.repository == 'WizardFactory/TodayWeather'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.decide.outputs.sha }}
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # A pull request run (a change of this workflow) checks the merge commit its definitions come from; the
+          # head of a pull request is verified by a dispatch from its branch (docs/development/ci-tiers.md).
+          ref: ${{ inputs.ref || github.sha }}
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REQUESTED: ${{ inputs.ref }}
+          RUN_COMMIT: ${{ github.sha }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # A dispatch names its commit: a branch, a tag or a short SHA would not say which commit was verified.
+            if ! printf '%s' "$REQUESTED" | grep -Eq '^[0-9a-f]{40}$' || [ "$REQUESTED" != "$sha" ]; then
+              echo "ref must be the full 40-character SHA of the commit to verify; got '$REQUESTED', checked out $sha" >&2
+              exit 1
+            fi
+            # The jobs below, the called PR workflow included, are defined by the commit the run was started from
+            # (--ref). Only when that is the verified commit do its own checks run on it.
+            if [ "$RUN_COMMIT" != "$sha" ]; then
+              echo "start the run from a branch or tag at $sha (gh workflow run ... --ref <branch or tag>); it was started from $RUN_COMMIT" >&2
+              exit 1
+            fi
+          fi
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ios-release.yml --event schedule \
+              --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+            # The paths that start the iOS PR workflow are the inputs of its checks (ios/, the client and Android
+            # sources it imports, the server routes it reads); git reads them as glob pathspecs.
+            ruby -ryaml -e 'w = YAML.load_file(".github/workflows/ios.yml"); paths = (w["on"] || w[true])["pull_request"]["paths"]; abort "no paths" if paths.nil? || paths.empty?; puts paths.map { |p| ":(glob)#{p}" }' > "$RUNNER_TEMP/ios-paths"
+            echo ":(glob).github/workflows/ios-release.yml" >> "$RUNNER_TEMP/ios-paths"
+            set --
+            while IFS= read -r spec; do set -- "$@" "$spec"; done < "$RUNNER_TEMP/ios-paths"
+            # Skip only on a clean comparison: an unknown commit or a git error runs the verification.
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null \
+              && git diff --quiet "$last" "$sha" -- "$@"; then
+              run=false
+              echo "No change of the iOS inputs since the last passed nightly run ($last)." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  pr-checks:
+    name: PR checks on the commit
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      ref: ${{ needs.scope.outputs.sha }}
+
+  simulator:
+    name: App-hosted suites on the simulator (without client/, android/ and the legacy iOS directories)
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: macos-26
+    # Every app-hosted suite, the IN-18 size and language matrix included; about an hour on the runner.
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+      - name: Remove the directories the iOS build must not read
+        run: |
+          rm -rf client android tw.ios ta.ios applewatch
+          for d in client android tw.ios ta.ios applewatch; do test ! -e "$d"; done
+      - name: Record simulator toolchain
+        run: |
+          xcodebuild -version >> "$GITHUB_STEP_SUMMARY"
+          echo "$SIMULATOR" >> "$GITHUB_STEP_SUMMARY"
+      - name: App build and tests (iOS Simulator)
+        id: test
+        working-directory: ios
+        run: >
+          xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR"
+          -derivedDataPath build/DerivedData -resultBundlePath "$RUNNER_TEMP/ios-full.xcresult"
+          CODE_SIGNING_ALLOWED=NO test
+      - name: Record executed simulator tests
+        if: always()
+        env:
+          SIMULATOR_RESULT: ${{ steps.test.outcome }}
+        run: |
+          bundle="$RUNNER_TEMP/ios-full.xcresult"
+          if [ -d "$bundle" ] || [ "$SIMULATOR_RESULT" = success ]; then
+            xcrun xcresulttool get test-results tests --path "$bundle" > "$RUNNER_TEMP/ios-full-tests.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-full-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-full-tests.json
+          if-no-files-found: ignore
+          retention-days: 14
+      # #3261 BA-12 with a real touch: Saved Places' last row lies above the rounded menu and a coordinate tap on it opens
+      # its place (PlacesUITests, `bottom` mode of run-places-ui.sh). Local fixture server, ad hoc signing, no secret; the
+      # script refuses simulators not named tw*, so it gets its own one of the job's device and OS.
+      - name: Saved Places tap above the menu (UI test, local fixture server)
+        id: places-ui
+        working-directory: ios
+        run: |
+          os=$(printf '%s' "$SIMULATOR" | sed -n 's/.*OS=\([0-9.]*\).*/\1/p')
+          device=$(printf '%s' "$SIMULATOR" | sed -n 's/.*name=\([^,]*\).*/\1/p' | tr ' ' '-')
+          udid=$(xcrun simctl create tw_ci_places "com.apple.CoreSimulator.SimDeviceType.$device" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-$(printf '%s' "$os" | tr . -)")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          sh tools/places-ui/run-places-ui.sh bottom "$RUNNER_TEMP/places-ui-bottom" "$udid"
+      - name: Remove the UI test's simulator
+        if: always() && steps.places-ui.outputs.udid != ''
+        env:
+          UDID: ${{ steps.places-ui.outputs.udid }}
+        run: |
+          xcrun simctl shutdown "$UDID" 2>/dev/null || true
+          xcrun simctl delete "$UDID"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.places-ui.outcome != 'skipped'
+        with:
+          name: places-ui-bottom-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/places-ui-bottom
+          if-no-files-found: ignore
+          retention-days: 14
+      # The screenshot tests write their renders and difference images to the test host's tmp/chart-compare; keep
+      # them when a comparison fails, so a difference of the CI toolchain can be looked at.
+      - name: Collect the screenshot comparisons
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshot-compare"
+          find "$HOME/Library/Developer/CoreSimulator/Devices" -path '*/tmp/chart-compare/*' -name '*.png' \
+            -exec cp {} "$RUNNER_TEMP/screenshot-compare/" \; || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screenshot-compare-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/screenshot-compare
+          if-no-files-found: ignore
+          retention-days: 14
+
+  watch-simulator:
+    name: Watch tests on a watchOS simulator (without client/, android/ and the legacy iOS directories)
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+      - name: Remove the directories the iOS build must not read
+        run: |
+          rm -rf client android tw.ios ta.ios applewatch
+          for d in client android tw.ios ta.ios applewatch; do test ! -e "$d"; done
+      # No model or watchOS version is fixed: the newest available watchOS runtime and its smallest Watch, or a
+      # tw_ci_watch simulator created from it. Without any watchOS runtime the job fails with a message.
+      - name: Choose a watchOS simulator
+        id: watch
+        run: |
+          python3 ios/tools/watch-simulator.py >> "$GITHUB_OUTPUT"
+          xcodebuild -version >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^(name|os|created)=' "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+      # The TodayWeatherWatch scheme's test action is the TWWatchTests package suite. The app and the complication
+      # extension build with it; no signing and no secret. The tests read bundled offline fixtures and make no
+      # weather request; Xcode may still fetch Swift packages when it resolves the project.
+      - name: Watch tests (watchOS Simulator)
+        id: test
+        working-directory: ios
+        env:
+          UDID: ${{ steps.watch.outputs.udid }}
+        run: >
+          xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeatherWatch
+          -destination "platform=watchOS Simulator,id=$UDID"
+          -derivedDataPath build/DerivedData -resultBundlePath "$RUNNER_TEMP/watch.xcresult"
+          CODE_SIGNING_ALLOWED=NO test
+      - name: Record executed Watch tests
+        if: always() && steps.watch.outcome == 'success'
+        env:
+          WATCH_RESULT: ${{ steps.test.outcome }}
+        run: |
+          bundle="$RUNNER_TEMP/watch.xcresult"
+          if [ -d "$bundle" ] || [ "$WATCH_RESULT" = success ]; then
+            xcrun xcresulttool get test-results tests --path "$bundle" > "$RUNNER_TEMP/watch-tests.json"
+            xcrun xcresulttool get test-results summary --path "$bundle" > "$RUNNER_TEMP/watch-summary.json"
+            # Passes only with at least one passed test and none failed or skipped (an empty or all-skipped
+            # test action would otherwise pass).
+            python3 ios/tools/watch_test_summary.py "$RUNNER_TEMP/watch-summary.json" \
+              > "$RUNNER_TEMP/watch-count.txt" || status=$?
+            cat "$RUNNER_TEMP/watch-count.txt" >> "$GITHUB_STEP_SUMMARY"
+            exit "${status:-0}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/watch-tests.json
+            ${{ runner.temp }}/watch-summary.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove the created simulator
+        if: always() && steps.watch.outputs.created == 'true'
+        env:
+          UDID: ${{ steps.watch.outputs.udid }}
+        run: |
+          xcrun simctl shutdown "$UDID" 2>/dev/null || true
+          xcrun simctl delete "$UDID"
+
+  verified:
+    name: Verified commit
+    needs: [scope, pr-checks, simulator, watch-simulator]
+    if: always() && needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every verification job to pass
+        env:
+          RESULTS: ${{ needs.pr-checks.result }} ${{ needs.simulator.result }} ${{ needs.watch-simulator.result }}
+          SHA: ${{ needs.scope.outputs.sha }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "iOS release verification FAILED for $SHA ($RESULTS)" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done
+          echo "iOS release verification passed for $SHA" | tee -a "$GITHUB_STEP_SUMMARY"

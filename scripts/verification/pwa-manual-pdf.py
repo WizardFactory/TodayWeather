@@ -39,7 +39,7 @@ for number, page in enumerate(manual["pages"], 1):
     _, h = p.wrap(519, 90); p.drawOn(c, 38, y-h)
     if y-h < 64: raise ValueError(f"Page {number} content exceeds safe margin")
     c.setFont("Helvetica", 8); c.setFillColor(HexColor("#5d6c82"))
-    c.drawString(38, 38, f"{page['scenario']} / Synthetic fixture screenshots / {manual['date']}")
+    c.drawString(38, 38, f"{page['scenario']} / Synthetic fixture screenshots / {page.get('date', manual['date'])}")
     c.drawRightString(557, 38, f"{number} / {len(manual['pages'])}")
     c.showPage()
 c.save()

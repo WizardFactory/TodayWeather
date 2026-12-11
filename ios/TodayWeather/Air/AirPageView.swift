@@ -23,11 +23,6 @@ struct AirPageContent {
         scrolls = scope.scrolls
     }
 
-    var nativeAnchor: AirBlock? {
-        if page.chartTitle != nil { return .chart }
-        return page.main == nil && page.detail == nil && page.daily == nil ? nil : .gauge
-    }
-
     /// The blocks as the references number them: 0 the header block, 1 the gauge, then each card.
     var blocks: [AirBlock] {
         var list: [AirBlock] = [.header, .gauge]
@@ -66,6 +61,7 @@ struct AirPageView: View {
     var actions = AirPageActions()
     /// False: the blocks at the top without a scroll view (the screenshot tests render it).
     var scrolls = true
+    var trackingNotice: TrackingNotice?
     @Environment(\.shellInsets) private var shellInsets
 
     var body: some View {
@@ -82,12 +78,11 @@ struct AirPageView: View {
             .background(colors.page.card.color)
             .cardShadow()
             Spacer().frame(height: WeatherMetrics.gap)
-            if content.nativeAnchor == .gauge { ForecastNativeSlot(tab: .air, theme: theme) }
             ForEach(content.blocks.dropFirst(2), id: \.self) { block in
                 AirBlockView(block: block, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
-                if block == content.nativeAnchor { ForecastNativeSlot(tab: .air, theme: theme) }
             }
+            trackingNotice
         }
         Group {
             if scrolls {
@@ -119,7 +114,10 @@ struct AirBlockView: View {
     var actions = AirPageActions()
     /// The cards' sideways scroll views; false renders them at their start without a scroll view.
     var scrolls = true
+    @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
+
+    @Environment(\.shellDivision) private var division
 
     var body: some View {
         let colors = AirColors.of(theme)
@@ -132,7 +130,10 @@ struct AirBlockView: View {
         case .gauge:
             AirGaugeView(gauge: page.gauge, colors: colors, s: s)
                 .padding(.horizontal, 4)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("air-gauge")
+                .padding(.leading, insets.leading)
+                .padding(.trailing, division.map { $0.size.width - $0.x.firstPane.upperBound } ?? insets.trailing)
         case .chart:
             Card(title: page.chartTitle, colors: colors.page, s: s) {
                 if let series = content.series {
@@ -151,6 +152,7 @@ struct AirBlockView: View {
                     if let code = page.detail?[i].code { actions.code(code) }
                 }
             }
+            .padding(.trailing, division.map { $0.isBook ? $0.size.width - $0.x.firstPane.upperBound : 0 } ?? 0)
         case .info:
             Card(title: nil, colors: colors.page, s: s) {
                 AirRows(rows: page.info ?? [], colors: colors.page, s: s, width: content.metrics.bodyWidth, perform: actions.perform)
@@ -175,6 +177,7 @@ private struct AirHeader: View {
     let metrics: ChartMetrics
     let theme: Theme
     let colors: AirColors
+    @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var category
     private var s: TextScale { TextScale(category) }
@@ -182,7 +185,8 @@ private struct AirHeader: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = g.size.width
+            let trailing = division.map { g.size.width - $0.x.firstPane.upperBound } ?? insets.trailing
+            let width = max(0, g.size.width - insets.leading - trailing)
             HStack(spacing: 0) {
                 if let main = page.main {
                     if page.arrows { arrow(Glyphs.chevronLeft, width: width, label: "previous", action: actions.previous) }
@@ -203,23 +207,20 @@ private struct AirHeader: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, WeatherMetrics.headerPadding(insets: insets))
             .padding(.bottom, 5)
+            .headerSwipe(width: width, previous: actions.previous, next: actions.next)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("air-header")
+            .padding(.leading, insets.leading)
+            .padding(.trailing, trailing)
         }
         .frame(height: height)
         .background(colors.page.header.color)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-            // Ionic's swipe: a horizontal fling; left shows the next place.
-            let dx = value.predictedEndTranslation.width
-            guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            if dx < -60 { actions.next() } else if dx > 60 { actions.previous() }
-        })
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("air-header")
     }
 
     /// `min-height: headerHeight`, or the content with its padding when taller (larger text).
     var height: CGFloat {
-        let content = page.main.map { AirMainBox.height(main: $0, metrics: metrics, s: s, width: metrics.bodyWidth * 0.8) } ?? 0
+        let width = division.flatMap { $0.isBook ? $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound : nil } ?? metrics.bodyWidth
+        let content = page.main.map { AirMainBox.height(main: $0, metrics: metrics, s: s, width: width * 0.8) } ?? 0
         return WeatherMetrics.visibleHeaderHeight(metrics.headerHeight, content: content, bottom: 5, insets: insets)
     }
 
@@ -632,7 +633,7 @@ struct AirCellRow: View {
             }
             .padding(.horizontal, 10)
             if scrolls {
-                ScrollView(.horizontal, showsIndicators: false) { row }
+                ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
             } else {
                 row
             }

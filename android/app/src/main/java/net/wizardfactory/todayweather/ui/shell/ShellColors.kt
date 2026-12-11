@@ -16,9 +16,19 @@ data class ShellColors(
     /** The photo theme's outline around the header's title and buttons, over the photo (`text-shadow`). */
     val headerOutline: Color? = null,
 ) {
+    /**
+     * The tab bar's surface (#3270, #3392), opaque (design E, AK 2026-12-02): dark where the bar's text ([tabText]) is
+     * white (the dark theme, the old theme's colored weather tabs), white otherwise, so the text keeps at least 4.5:1 on
+     * it whatever the theme's tab-bar color.
+     */
+    val menuSurface: Color get() = if (tabText == Color.White) DARK_SURFACE else Color.White
+
     companion object {
         /** Status bar color of the Cordova build (config.xml). */
         val statusBar = Color(0xFF111111)
+
+        /** The dark menu surface: the dark theme's tab bar. */
+        private val DARK_SURFACE = Color(0xFF1B1B1B)
 
         fun of(theme: Theme, tab: Tab): ShellColors {
             val light = ShellColors(

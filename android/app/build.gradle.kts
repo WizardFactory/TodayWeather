@@ -1,8 +1,12 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // The Firebase configuration is a private input (README.md). Without it the app builds and runs
@@ -22,11 +26,18 @@ val serverUrl: String = System.getenv("TW_SERVER_URL") ?: privateProps.getProper
 val weatherPhotosUrl: String = System.getenv("TW_WEATHER_PHOTOS_URL") ?: privateProps.getProperty("TW_WEATHER_PHOTOS_URL", "")
 val mailTo: String = System.getenv("TW_MAIL_TO") ?: privateProps.getProperty("TW_MAIL_TO", "")
 
-// Debug uses the SDK's test creatives. Release builds require units of the matching formats.
+// Debug uses the SDK's test creatives. Release builds require the app ID and the units of the formats the build shows:
+// the anchored banner and App Open (#3262 retired the native card and the interstitial; their units are not read).
 fun adSetting(name: String): String = System.getenv(name) ?: privateProps.getProperty(name, "")
-val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID")
-val admobNative = adSetting("TW_ADMOB_NATIVE_ANDROID")
-val admobInterstitial = adSetting("TW_ADMOB_INTERSTITIAL_ANDROID")
+// A value that is not an AdMob unit ID becomes empty before it reaches BuildConfig, so no input can break the generated
+// Java (CODEX-3265-4), and release packaging refuses it as missing. At runtime an absent or malformed App Open unit
+// turns only App Open off (AppOpenPolicy.unitUsable).
+fun adUnit(name: String): String = adSetting(name).takeIf { Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(it) } ?: ""
+// The app ID goes into the manifest (com.google.android.gms.ads.APPLICATION_ID): a value that is not an AdMob app ID
+// becomes empty the same way, so the manifest gets Google's sample app ID and release packaging refuses it (CODEX-3268-1).
+val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID").takeIf { Regex("ca-app-pub-[0-9]{16}~[0-9]{10}").matches(it) } ?: ""
+val admobBanner = adUnit("TW_ADMOB_BANNER_ANDROID")
+val admobAppOpen = adUnit("TW_ADMOB_APP_OPEN_ANDROID")
 val sampleAppId = "ca-app-pub-3940256099942544~3347511713"
 
 // Place search (AN-10): the Android-restricted key of Places API (New), TW_PLACES_API_KEY_ANDROID (private input, as
@@ -44,8 +55,8 @@ android {
         targetSdk = 36
         // Above the Cordova 1.1.1 build (100091) so the native build installs as an update.
         // AN-19 sets the release value above every active Play track.
-        versionCode = 200000
-        versionName = "2.0.0"
+        versionCode = 202010
+        versionName = "2.2.1"
         testInstrumentationRunner = "net.wizardfactory.todayweather.TestRunner"
         buildConfigField("String", "SERVER_URL", "\"" + serverUrl.trimEnd('/') + "\"")
         buildConfigField("String", "WEATHER_PHOTOS_URL", "\"" + weatherPhotosUrl + "\"")
@@ -62,14 +73,23 @@ android {
     buildTypes {
         debug {
             manifestPlaceholders["admobAppId"] = sampleAppId
-            buildConfigField("String", "NATIVE_AD_UNIT", "\"ca-app-pub-3940256099942544/2247696110\"")
-            buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"ca-app-pub-3940256099942544/1033173712\"")
+            // Google's adaptive banner test unit (#3211).
+            buildConfigField("String", "BANNER_AD_UNIT", "\"ca-app-pub-3940256099942544/9214589741\"")
+            // Google's App Open test unit (developers.google.com/admob/android/test-ads, #3258).
+            buildConfigField("String", "APP_OPEN_AD_UNIT", "\"ca-app-pub-3940256099942544/9257395921\"")
             buildConfigField("boolean", "RELEASE_ADS", "false")
         }
         release {
+            // R8 shrinks, optimizes and obfuscates the release (Play's DEX optimization check) and removes unused
+            // resources. It writes build/outputs/mapping/release/mapping.txt, which the release keeps and uploads to
+            // Play (docs/operations/android-release.md, step 4). The libraries bring their own rules;
+            // proguard-rules.pro holds only what this app's code needs.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             manifestPlaceholders["admobAppId"] = admobAppId.ifBlank { sampleAppId }
-            buildConfigField("String", "NATIVE_AD_UNIT", "\"$admobNative\"")
-            buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$admobInterstitial\"")
+            buildConfigField("String", "BANNER_AD_UNIT", "\"$admobBanner\"")
+            buildConfigField("String", "APP_OPEN_AD_UNIT", "\"$admobAppOpen\"")
             buildConfigField("boolean", "RELEASE_ADS", "true")
         }
     }
@@ -92,15 +112,94 @@ android {
     }
 }
 
-// A release package refuses Google's sample IDs, as client/scripts/build-release.mjs does.
-val releaseAdsMissing = listOf("TW_ADMOB_APP_ID_ANDROID" to admobAppId, "TW_ADMOB_NATIVE_ANDROID" to admobNative,
-    "TW_ADMOB_INTERSTITIAL_ANDROID" to admobInterstitial)
-    .filter { (_, value) -> value.isBlank() || "3940256099942544" in value }.map { it.first }
-tasks.matching { it.name == "packageRelease" || it.name == "bundleRelease" }.configureEach {
-    doFirst {
-        if (releaseAdsMissing.isNotEmpty()) throw GradleException("a release build needs ${releaseAdsMissing.joinToString(" and ")} (README, Private inputs)")
+// The app's baseline profile (#3224): :baselineprofile generates it on a connected device by hand
+// (`./gradlew :app:generateBaselineProfile`, android/README.md) and the rules are kept in src/main/generated/baselineProfiles,
+// which every build merges with the libraries' profiles. Building never runs the generator.
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
+}
+
+// Robolectric's Android runtimes (one per SDK level the tests name in @Config) are fetched by Gradle, kept in
+// android/.gradle/robolectric-runtimes, and read by the tests offline. Left to itself Robolectric downloads them
+// from Maven Central while the tests run, and a refused download fails every Robolectric class (IOException in
+// MavenArtifactFetcher). Maven Central refuses these large jars to CI runners often enough (429) that CI keeps the
+// directory in its cache, keyed by robolectric-runtimes.txt. That file lists each version with the SHA-256 of its
+// jar: a jar that is there with that hash is used as it is, and any other is fetched again and must match. Without a
+// listed version the tests of its SDK level fail naming the jar.
+data class RobolectricRuntime(val version: String, val sha256: String)
+val robolectricRuntimes = file("robolectric-runtimes.txt").readLines().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }
+    .map { line -> line.split(Regex("\\s+")).let { RobolectricRuntime(it[0], it[1].lowercase()) } }
+val robolectricRuntimeDir = rootProject.layout.projectDirectory.dir(".gradle/robolectric-runtimes").asFile
+// Resolution stays lazy: a FileCollection is resolved only when the task reads it for a jar that is missing.
+val robolectricDownloads = robolectricRuntimes.associate { runtime ->
+    // Each version resolves on its own: together Gradle would keep only the newest.
+    runtime.version to configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:${runtime.version}"))
+        .apply { isTransitive = false }.incoming.files
+}
+val copyRobolectricRuntimes = tasks.register("copyRobolectricRuntimes") {
+    description = "Puts the listed Robolectric runtimes, with their recorded hashes, in android/.gradle/robolectric-runtimes"
+    val runtimes = robolectricRuntimes
+    val directory = robolectricRuntimeDir
+    val downloads = robolectricDownloads
+    inputs.property("runtimes", runtimes.map { "${it.version} ${it.sha256}" })
+    outputs.dir(directory)
+    // Always checks the hashes (about a second): a jar changed on disk must not pass because Gradle took the task as
+    // up to date.
+    outputs.upToDateWhen { false }
+    doLast {
+        // Local to the action, so the action captures no build script object.
+        fun sha256(file: File): String = MessageDigest.getInstance("SHA-256").let { digest ->
+            file.inputStream().use { input ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        directory.mkdirs()
+        for (runtime in runtimes) {
+            val name = "android-all-instrumented-${runtime.version}.jar"
+            val target = File(directory, name)
+            if (target.isFile && sha256(target) == runtime.sha256) continue
+            val fetched = downloads.getValue(runtime.version).singleFile
+            val hash = sha256(fetched)
+            if (hash != runtime.sha256) {
+                throw GradleException("android-all-instrumented ${runtime.version}: fetched SHA-256 $hash, robolectric-runtimes.txt records ${runtime.sha256}")
+            }
+            // A file of this run's own, moved over the target in one step: no partial or shared temporary file.
+            val part = File.createTempFile("$name.", ".part", directory)
+            try {
+                fetched.copyTo(part, overwrite = true)
+                Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                part.delete()
+            }
+        }
     }
 }
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricRuntimes)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.absolutePath)
+}
+
+// A release package needs the app ID, the banner unit and the App Open unit (#3262; plan D4 of #3246), and refuses
+// absent or malformed values (each checked for its AdMob format above) and Google's sample IDs, as client/scripts/build-release.mjs does. `checkReleaseAds` runs
+// before packaging; tools/release/test-release-ads.sh checks it.
+val releaseAdsMissing = listOf("TW_ADMOB_APP_ID_ANDROID" to admobAppId, "TW_ADMOB_BANNER_ANDROID" to admobBanner,
+    "TW_ADMOB_APP_OPEN_ANDROID" to admobAppOpen)
+    .filter { (_, value) -> value.isBlank() || "3940256099942544" in value }.map { it.first }
+val checkReleaseAds = tasks.register("checkReleaseAds") {
+    description = "Fails unless the release ad inputs (app ID, banner and App Open units) are set (README, Private inputs)."
+    val missing = releaseAdsMissing
+    doLast {
+        if (missing.isNotEmpty()) throw GradleException("a release build needs ${missing.joinToString(" and ")} (README, Private inputs)")
+        logger.lifecycle("release ad inputs: app ID, banner and App Open units set")
+    }
+}
+tasks.matching { it.name == "packageRelease" || it.name == "bundleRelease" }.configureEach { dependsOn(checkReleaseAds) }
 
 dependencies {
     implementation(project(":core-model"))
@@ -114,6 +213,8 @@ dependencies {
     implementation(libs.firebase.config)
     implementation(libs.firebase.crashlytics)
     implementation(libs.play.services.ads)
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
     implementation(libs.user.messaging.platform)
     implementation(libs.play.services.location)
     implementation(libs.places)

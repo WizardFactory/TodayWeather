@@ -12,25 +12,26 @@ import UIKit
 extension HostedShellTests {
 @MainActor
 struct ShellTests {
-    @Test func onlyAcceptedTabBarTapsCanOfferAForecastTransition() {
+    /// #3263: a tab-bar tap goes to its tab directly (no forecast interstitial offers a transition); the start choice's
+    /// handler (`onTabTap`) still has first refusal. Each selection starts a new page visit.
+    @Test func tabBarTapsNavigateDirectly() {
         let shell = ShellFixture.shell()
         shell.select(.forecast)
-        var attempts: [ShellTab] = []
-        shell.onForecastTap = { attempts.append($0); return true }
         shell.onTabTap = { _ in true }
         shell.tapTab(.dailyforecast)
-        #expect(attempts.isEmpty && shell.selected == .forecast)
+        #expect(shell.selected == .forecast, "the start choice took the tap")
 
         shell.onTabTap = { _ in false }
-        shell.tapTab(.dailyforecast)
-        #expect(attempts == [.dailyforecast] && shell.selected == .forecast)
-        let previousVisit = shell.adVisit
-        shell.select(.dailyforecast)
-        #expect(attempts == [.dailyforecast] && shell.selected == .dailyforecast)
-        #expect(shell.adVisit != previousVisit)
-        shell.onForecastTap = { _ in false }
+        let previousVisit = shell.pageVisit
+        for (n, tab) in [ShellTab.dailyforecast, .forecast, .dailyforecast, .forecast].enumerated() {
+            let revision = shell.selectionRevision
+            shell.tapTab(tab)
+            #expect(shell.selected == tab && shell.selectionRevision == revision + 1, "switch \(n)")
+        }
+        #expect(shell.pageVisit != previousVisit)
+        let revision = shell.selectionRevision
         shell.tapTab(.forecast)
-        #expect(shell.selected == .forecast)
+        #expect(shell.selectionRevision == revision, "the selected tab's own tap changes nothing")
     }
 
     @Test func tabsNavigateAndPullRefreshesOnlyWeatherPages() async throws {

@@ -175,8 +175,17 @@ function createGatewayRouter(deps) {
     var loopback = deps.loopback || null;
     var airForecast = deps.airForecast || (airConfig.coordinateForecastEnabled ?
         require('../lib/air/coordinateForecast').defaultService() : undefined);
-    var pollenForecast = deps.pollenForecast || (airConfig.pollenMonthlyRequestCap ?
-        require('../lib/pollen/coordinateForecast').defaultService(airConfig.pollenMonthlyRequestCap) : undefined);
+    var pollenForecast = deps.pollenForecast || ((airConfig.pollenMonthlyRequestCap || airConfig.camsEuropePollenEnabled) ?
+        require('../lib/pollen/coordinateForecast').defaultService({
+            googleMonthlyCap: airConfig.pollenMonthlyRequestCap,
+            camsEuropeEnabled: airConfig.camsEuropePollenEnabled
+        }) : undefined);
+    var vigilance = deps.vigilance || (process.env.METEOFRANCE_VIGILANCE_ENABLED === 'true' ?
+        require('../lib/warnings/franceVigilance').createVigilanceService({
+            apiKey: process.env.METEOFRANCE_VIGILANCE_API_KEY
+        }) : undefined);
+    var aemet = deps.aemet || (process.env.AEMET_WARNINGS_ENABLED === 'true' ?
+        require('../lib/warnings/aemetCap').createAemetService() : undefined);
     var maxInflight = deps.maxInflight || positiveInt(process.env.GATEWAY_MAX_INFLIGHT, 40);
     var deadlineMs = deps.deadlineMs || 9000;
     var attemptMs = deps.attemptMs || 3000;
@@ -337,7 +346,8 @@ function createGatewayRouter(deps) {
                     if (airForecast && version === 'v000903' && geo.country !== 'KR') {
                         merged.airForecastAvailable = true;
                     }
-                    if (pollenForecast && version === 'v000903' && pollenForecast.supports(geo.country)) {
+                    if (pollenForecast && version === 'v000903' &&
+                        pollenForecast.supports(geo.country, {lat: loc[0], lon: loc[1]})) {
                         merged.pollenForecastAvailable = true;
                     }
                     return {body: merged, maxAge: WEATHER_MAX_AGE};
@@ -353,7 +363,7 @@ function createGatewayRouter(deps) {
             var lang = format.languageFromHeader(req.headers['accept-language']);
             return getGeocoder().coord(loc, lang, {signal: ctx.signal}).then(function (geo) {
                 noteGeo(ctx, geo);
-                if (ctx.expired || !supports(geo.country)) {
+                if (ctx.expired || !supports(geo.country, {lat: loc[0], lon: loc[1]})) {
                     return {body: {available: false}};
                 }
                 return new Promise(function (resolve) {
@@ -398,6 +408,25 @@ function createGatewayRouter(deps) {
     if (pollenForecast) {
         router.get('/weather/:version(v000903)/coord/:loc/pollen-forecast', guarded('weather-pollen-forecast',
             coordinateForecast(pollenForecast.supports, pollenForecast.fetch)));
+    }
+    if (vigilance || aemet) {
+        router.get('/weather/:version(v000903)/coord/:loc/warnings', guarded('weather-warnings', async function (req, ctx) {
+            var parts = req.params.loc.split(',');
+            if (parts.length !== 2 || parts.some(function (part) { return !part.trim(); })) {
+                throw inputError('invalid location');
+            }
+            var loc = parts.map(Number);
+            if (!loc.every(Number.isFinite) || Math.abs(loc[0]) > 90 || Math.abs(loc[1]) > 180) {
+                throw inputError('invalid location');
+            }
+            var point = {lat: loc[0], lon: loc[1]};
+            var zone = aemet ? aemet.locate(point) : null;
+            if (zone || !vigilance) {
+                var locale = String(req.get('Accept-Language') || '').split(',')[0].split(';')[0].trim();
+                return {body: await aemet.evaluate(point, zone, locale)};
+            }
+            return {body: await vigilance(point, ctx.signal)};
+        }));
     }
     router.get('/geocode/:version(v000903)/coord/:loc', guarded('geocode-coord', geocodeCoord));
     router.get('/geocode/:version(v000901|v000903)/addr/*', guarded('geocode-addr', geocodeAddr));

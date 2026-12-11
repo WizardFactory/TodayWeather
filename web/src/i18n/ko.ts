@@ -150,6 +150,21 @@ const ko = {
   "common.retry": "다시 시도",
   "common.viewWeather": "날씨 보기",
   "country.KR": "대한민국",
+  "ads.label": "광고",
+  // #3277 CP-3, CP-4: the Settings row and the privacy text of Help and Settings.
+  "ads.privacy.choices": "광고 개인정보 선택",
+  "ads.privacy.loading": "Google의 광고 개인정보 선택을 불러오는 중입니다…",
+  "ads.privacy.opened": "Google의 광고 개인정보 메시지를 열었습니다.",
+  "ads.privacy.none":
+    "이 지역에는 다시 열 수 있는 유럽 광고 동의 선택이 없습니다. 이 화면에 Google의 미국 주별 거부 링크가 보이면 그 링크를 이용하세요.",
+  "ads.privacy.failed":
+    "광고 개인정보 선택을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.",
+  "privacy.ads.body":
+    "광고를 표시할 수 있는 화면은 광고가 나타나지 않을 때에도 Google의 광고 스크립트를 불러옵니다. Google과 그 파트너는 광고를 표시하고 측정하기 위해 쿠키와 유사한 기술을 사용합니다. 맞춤 광고는 Google 광고 설정에서 끌 수 있습니다.",
+  "privacy.ads.row":
+    "설정에서 ‘광고 개인정보 선택’을 누르면 Google의 광고 스크립트를 불러옵니다. 해당 지역에서는 유럽 동의 메시지를 다시 열 수 있습니다.",
+  "privacy.ads.settings": "Google 광고 설정",
+  "privacy.policy": "개인정보처리방침",
   "shell.skipToContent": "본문으로 건너뛰기",
   "shell.mainMenu": "주 메뉴",
   "shell.openMenu": "메뉴 열기",
@@ -193,8 +208,11 @@ const ko = {
   "public.title": "{name}의 날씨",
   "public.body": "관심지역으로 저장하고 시간별 날씨와 미세먼지를 확인하세요.",
   "public.open": "이 지역 날씨 보기",
-  "link.appOption": "앱에서 열기 또는 설치",
+  "link.appOption": "앱에서 보기",
   "link.dismiss": "닫기",
+  "link.qrTitle": "모바일 앱",
+  "link.qrBody": "카메라로 스캔해 앱을 열거나 스토어로 이동하세요.",
+  "link.qrAlt": "오늘날씨 모바일 앱 열기 및 스토어 이동 QR 코드",
   "link.addFavorite": "즐겨찾기 추가",
   "link.invalidLocation": "공유된 위치를 확인할 수 없습니다.",
   "public.notFound": "공유한 지역을 찾을 수 없습니다",
@@ -315,6 +333,8 @@ const ko = {
   "settings.data.clear": "이 브라우저의 오늘날씨 데이터 삭제",
   "settings.data.confirm":
     "이 브라우저에 저장된 관심지역, 설정, 저장된 날씨 자료를 모두 삭제합니다. 계속할까요?",
+  "settings.data.clearFailed":
+    "이 브라우저의 오늘날씨 데이터를 모두 삭제하지 못했습니다. 다른 오늘날씨 탭을 닫고 다시 시도해 주세요.",
   "settings.data.cleared": "이 브라우저의 오늘날씨 데이터를 삭제했습니다.",
   "settings.service.title": "서비스 안내",
   "settings.service.privacy": "개인정보·데이터 안내",
@@ -424,7 +444,7 @@ const ko = {
   "pollen.veryHigh": "매우 높음",
   "detail.discomfort": "불쾌지수",
   "detail.foodPoisoning": "식중독",
-  "weather.hourly.title": "시간별 예보",
+  "weather.hourly.title": "시간별 날씨",
   "weather.legend.forecast": "예보",
   "weather.legend.yesterday": "어제",
   "weather.forecastPublished": "예보 발표",
@@ -442,7 +462,7 @@ const ko = {
   "rain.suffix.observed": "관측 누적",
   "rain.suffix.observedHours": "{hours}시간 관측",
   "rain.suffix.hours": "{hours}시간",
-  "daily.title": "일별 예보",
+  "daily.title": "일별 날씨",
   "daily.legend": "최저 / 최고 기온",
   "daily.empty": "일별 예보가 없습니다",
   // Air quality details.
@@ -485,6 +505,7 @@ const ko = {
     "관측 시각이 오래된 자료입니다. 외출 전 최신 기상 정보를 확인해 주세요.",
   "chart.label": "시간별 기온 변화, 아래 표에서 수치 확인 가능",
   "chart.empty": "시간별 예보가 없습니다",
+  "chart.hour": "{hour}시",
   "chart.table": "시간별 상세 수치 보기",
   "chart.col.time": "시각",
   "chart.col.temperature": "기온 (°{unit})",

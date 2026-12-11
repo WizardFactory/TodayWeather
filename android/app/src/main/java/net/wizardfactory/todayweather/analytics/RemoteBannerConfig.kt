@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
 import net.wizardfactory.todayweather.core.domain.ads.BannerPolicy
 import net.wizardfactory.todayweather.core.domain.ads.RemoteBannerPolicy
 
@@ -51,10 +52,17 @@ class FirebaseRemoteConfigSource(private val config: FirebaseRemoteConfig) : Rem
 /**
  * The banner policy of an app open (`Monetization.loadConfig`): the defaults, then the activated values, then a fetch;
  * each valid pair applies. It is ready ([State.ready]) when the fetch has applied or failed, or after 12 s; answers
- * after that are ignored. Without Firebase ([source] null) the defaults apply at once.
+ * after that are ignored. Without Firebase ([source] null) the defaults apply at once. Every activation it sees also
+ * goes to [onActivated], App Open's process-level reader (`AppOpenRemoteConfig`, #3258), which has no deadline.
+ * Since #3262 this build has no native card or interstitial and reads neither `tw_native_enabled`,
+ * `tw_interstitial_enabled` nor `tw_interstitial_chance`; older builds still do (docs/operations/monetization.md).
  */
-class RemoteBannerConfig(private val source: RemoteConfigSource?, private val scope: CoroutineScope) {
-    data class State(val policy: BannerPolicy, val ready: Boolean, val nativeEnabled: Boolean = true, val interstitialEnabled: Boolean = true)
+class RemoteBannerConfig(
+    private val source: RemoteConfigSource?,
+    private val scope: CoroutineScope,
+    private val onActivated: (Map<String, String>) -> Unit = {},
+) {
+    data class State(val policy: BannerPolicy, val ready: Boolean, val appBannerEnabled: Boolean = false)
 
     private val state = MutableStateFlow(State(BannerPolicy.DEFAULT, ready = false))
     private var started = false
@@ -75,7 +83,7 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
             finish("timeout")
         }
         try {
-            source.setDefaults(RemoteBannerPolicy.DEFAULTS + mapOf(NATIVE_ENABLED to true, INTERSTITIAL_ENABLED to true)) { ok ->
+            source.setDefaults(RemoteBannerPolicy.DEFAULTS + mapOf(APP_BANNER_ENABLED to false) + AppOpenPolicy.DEFAULTS) { ok ->
                 if (closed) return@setDefaults
                 if (!ok) return@setDefaults fail()
                 source.setSettings(FETCH_TIMEOUT_S, MINIMUM_INTERVAL_S) { set ->
@@ -85,11 +93,15 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
                     source.loadActivated { loaded ->
                         if (closed) return@loadActivated
                         if (!loaded) return@loadActivated fail()
-                        apply(source.values())
+                        apply(source.values().also(onActivated))
                         source.fetchAndActivate { fetched ->
-                            if (closed) return@fetchAndActivate
+                            if (closed) {
+                                // The finished policy and switches stay; only App Open's reader takes the late activation.
+                                if (fetched) onActivated(source.values())
+                                return@fetchAndActivate
+                            }
                             if (!fetched) return@fetchAndActivate fail()
-                            apply(source.values())
+                            apply(source.values().also(onActivated))
                             finish("applied")
                         }
                     }
@@ -102,11 +114,9 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
 
     /** A valid pair applies whole; an invalid one is ignored (`invalid_values`). */
     private fun apply(values: Map<String, String>) {
-        // Apply format controls independently, including when an unrelated legacy parameter is malformed.
-        state.value = state.value.copy(
-            nativeEnabled = values.getOrDefault(NATIVE_ENABLED, "true") == "true",
-            interstitialEnabled = values.getOrDefault(INTERSTITIAL_ENABLED, "true") == "true",
-        )
+        // The banner's switch applies on its own, also when the all-ads pair is malformed. The anchored banner (#3211):
+        // only "true" turns it on, so an absent or invalid value keeps the default off.
+        state.value = state.value.copy(appBannerEnabled = values[APP_BANNER_ENABLED] == "true")
         val policy = RemoteBannerPolicy.parse(values)
         if (policy == null) {
             Log.i(TAG, "remote_config invalid_values")
@@ -126,8 +136,7 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
     }
 
     companion object {
-        const val NATIVE_ENABLED = "tw_native_enabled"
-        const val INTERSTITIAL_ENABLED = "tw_interstitial_enabled"
+        const val APP_BANNER_ENABLED = "tw_app_banner_enabled"
         const val TIMEOUT_MS = 12_000L
         const val FETCH_TIMEOUT_S = 10L
         const val MINIMUM_INTERVAL_S = 3600L

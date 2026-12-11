@@ -1,7 +1,10 @@
 #!/bin/sh
 # The simulator check of IN-15 (#2964 AC2 and the consent order of AC3): a debug build waits for UMP's IDFA explainer,
-# then requests a Google native test ad on Saved Places; no analytics event is logged before an opt-in, and screen_view after it, so the
-# first check cannot pass vacuously.
+# then starts the Ads SDK with the live request policy; no analytics event is logged before an opt-in, and screen_view
+# after it, so the first check cannot pass vacuously. Since #3263 (2.2.0) no native or interstitial ad exists: no launch
+# may request one, and without Remote Config (dummy Firebase) the banner (tw_app_banner_enabled) and App Open
+# (tw_app_open_enabled) keep their in-app default off, so no launch requests an ad at all. The banner's requests and
+# Hourly <-> Daily switches are checked with Google's demo banner by run-tab-switch-check.sh.
 #   run-ads-check.sh <tw* simulator udid> <Debug-iphonesimulator TodayWeather.app> <out-dir>
 #
 # - Refuses simulators not named tw*; uninstalls and installs the app there and shuts the simulator down between
@@ -12,9 +15,9 @@
 #   no TodayWeather server is configured.
 # - Unsigned builds have no App Group container, so the migrated state is injected (state.json: the place 회현동,
 #   S01 closed); the shell opens on Saved Places and the ads start.
-# - Launch 1: ATT not determined. UMP's explainer stays open (nobody answers it), so neither ad format may be requested.
+# - Launch 1: ATT not determined. UMP's explainer stays open (nobody answers it), so no ad may be requested.
 # - Launch 2: the ATT answer "Ask App Not to Track" is written to the simulator's TCC database (simctl has no tracking
-#   service), as after the user's answer; no explainer, ads ready, a non-personalized request and an SDK outcome.
+#   service), as after the user's answer; no explainer, the SDK starts with a non-personalized request policy.
 # - Launch 3: ATT allowed and a stored analytics grant (both consent files, as the app writes them on 동의).
 # - Every launch passes -FIRAnalyticsDebugEnabled and has the SDK's persisted debug mode on. The SDK writes its debug log
 #   to the unified log, which each launch streams (<name>.oslog) beside the console (<name>.log); check_ads.py reads
@@ -34,11 +37,15 @@ with open(sys.argv[1], "rb") as source:
 expected = {
     "CFBundleIdentifier": "net.wizardfactory.todayweather",
     "GADApplicationIdentifier": "ca-app-pub-3940256099942544~1458002511",
-    "TWAdMobNativeUnit": "ca-app-pub-3940256099942544/3986624511",
-    "TWAdMobInterstitialUnit": "ca-app-pub-3940256099942544/4411468910",
+    "TWAdMobBannerUnit": "ca-app-pub-3940256099942544/2435281174",
+    # #3260: Google's App Open demo unit; without Remote Config (dummy Firebase) App Open stays off and requests nothing.
+    "TWAdMobAppOpenUnit": "ca-app-pub-3940256099942544/5575463023",
 }
 if any(info.get(key) != value for key, value in expected.items()) or info.get("TWServerURL"):
     sys.exit("Expected a TodayWeather simulator build with iOS demo units and no TodayWeather server URL")
+# #3263: the retired formats' units are not in the build.
+if "TWAdMobNativeUnit" in info or "TWAdMobInterstitialUnit" in info:
+    sys.exit("Expected a build without the retired native and interstitial units (#3263)")
 PY
 BUNDLE=net.wizardfactory.todayweather
 NAME=$(xcrun simctl list devices | sed -n "s/^ *\(.*\) ($UDID) .*/\1/p")
@@ -99,8 +106,10 @@ launch() {
   # Launch only once the stream is attached (it prints its header first), so the SDK's first lines are in it.
   for _ in $(seq 1 120); do grep -Eq "^(Timestamp|Filtering the log data)" "$OUT/$1.oslog" 2>/dev/null && break; sleep 0.5; done
   sleep 3
+  # An opt-in region (the United Kingdom): without a stored choice usage analytics is on by default elsewhere
+  # (2026-11-24), and launches 1 and 2 must run without collection.
   SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=YES xcrun simctl launch --console-pty --terminate-running-process "$UDID" $BUNDLE \
-    -FIRAnalyticsDebugEnabled -FIRAnalyticsVerboseLoggingEnabled > "$OUT/$1.log" 2>&1 &
+    -AppleLocale en_GB -FIRAnalyticsDebugEnabled -FIRAnalyticsVerboseLoggingEnabled > "$OUT/$1.log" 2>&1 &
   CONSOLE=$!
   sleep "$2"
   if grep -q "Simulator device failed to launch" "$OUT/$1.log"; then
@@ -135,17 +144,8 @@ STATE="$DATA/Library/Application Support/TodayWeather"
 mkdir -p "$STATE"
 SESSION=$(uuidgen)
 printf '%s' "$SESSION" > "$STATE/.ads-smoke-session"
-# Keep the ad anchor below the fold during consent. These synthetic saved places need no weather requests.
-python3 - "$HERE/state.json" "$STATE/app_state.json" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-state = json.loads(Path(sys.argv[1]).read_text())
-place = state["places"][-1]
-state["places"].extend(dict(place, name=f"Test Place {n}") for n in range(2, 17))
-Path(sys.argv[2]).write_text(json.dumps(state))
-PY
+# The saved place needs no weather request (no TodayWeather server is configured).
+cp "$HERE/state.json" "$STATE/app_state.json"
 shutdown
 debugmode
 # Repeating the smoke starts with this app's ATT state undetermined on the dedicated simulator.

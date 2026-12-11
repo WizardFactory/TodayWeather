@@ -153,6 +153,20 @@ const pt: Catalog = {
   "common.retry": "Tentar novamente",
   "common.viewWeather": "Ver o tempo",
   "country.KR": "Coreia do Sul",
+  "ads.label": "Publicidade",
+  "ads.privacy.choices": "Opções de privacidade de anúncios",
+  "ads.privacy.loading": "Carregando as opções de privacidade de anúncios do Google…",
+  "ads.privacy.opened": "A mensagem de privacidade de anúncios do Google está aberta.",
+  "ads.privacy.none":
+    "Nenhuma opção europeia de consentimento para anúncios se aplica à sua região. Se o Google mostrar nesta página um link de recusa para um estado dos EUA, você pode usá-lo.",
+  "ads.privacy.failed":
+    "Não foi possível carregar as opções de privacidade de anúncios. Verifique a conexão e tente novamente.",
+  "privacy.ads.body":
+    "As páginas que podem mostrar anúncios carregam o script de anúncios do Google, mesmo quando nenhum anúncio aparece. O Google e os seus parceiros usam cookies e tecnologias semelhantes para mostrar e medir anúncios. Você pode desativar os anúncios personalizados nas Configurações de anúncios do Google.",
+  "privacy.ads.row":
+    "Ao selecionar “Opções de privacidade de anúncios” nas Configurações, o script de anúncios do Google é carregado e reabre a mensagem de consentimento europeu onde ela se aplica.",
+  "privacy.ads.settings": "Configurações de anúncios do Google",
+  "privacy.policy": "Política de privacidade",
   "shell.skipToContent": "Pular para o conteúdo",
   "shell.mainMenu": "Menu principal",
   "shell.openMenu": "Abrir menu",
@@ -198,8 +212,11 @@ const pt: Catalog = {
   "public.body":
     "Salve nos seus locais para ver o tempo por hora e a qualidade do ar.",
   "public.open": "Ver o tempo neste local",
-  "link.appOption": "Abrir ou instalar o app",
+  "link.appOption": "Abrir no app",
   "link.dismiss": "Fechar",
+  "link.qrTitle": "App móvel",
+  "link.qrBody": "Escaneie com a câmera para abrir o app ou a loja.",
+  "link.qrAlt": "Código QR para abrir o app TodayWeather ou visitar a loja",
   "link.addFavorite": "Adicionar aos favoritos",
   "link.invalidLocation": "Este local compartilhado é inválido.",
   "public.notFound": "Local compartilhado não encontrado",
@@ -329,6 +346,8 @@ const pt: Catalog = {
   "settings.data.clear": "Excluir os dados do TodayWeather deste navegador",
   "settings.data.confirm":
     "Todos os locais, configurações e dados do tempo salvos neste navegador serão excluídos. Deseja continuar?",
+  "settings.data.clearFailed":
+    "Não foi possível excluir todos os dados do TodayWeather neste navegador. Feche as outras abas do TodayWeather e tente novamente.",
   "settings.data.cleared":
     "Os dados do TodayWeather deste navegador foram excluídos.",
   "settings.service.title": "Sobre o serviço",
@@ -506,6 +525,7 @@ const pt: Catalog = {
   "chart.label":
     "Variação da temperatura por hora; os valores estão na tabela abaixo",
   "chart.empty": "Sem previsão por hora",
+  "chart.hour": "{hour}h",
   "chart.table": "Ver detalhes por hora",
   "chart.col.time": "Hora",
   "chart.col.temperature": "Temperatura (°{unit})",

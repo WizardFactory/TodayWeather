@@ -71,23 +71,24 @@ class ShellTest {
             Tab.DAILY to Glyphs.CALENDAR_OUTLINE,
             Tab.AIR to Glyphs.CLOUD_OUTLINE,
         )
+        // #3392: the selected tab shows the filled form of its glyph.
+        val filled = mapOf(Tab.LOCATIONS to Glyphs.STAR, Tab.HOURLY to Glyphs.CLOCK, Tab.DAILY to Glyphs.IOS_CALENDAR, Tab.AIR to Glyphs.CLOUD)
         for (tab in Tab.entries) {
             rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
-            for ((item, glyph) in icons) {
+            for ((item, outlined) in icons) {
+                val glyph = if (item == tab) filled.getValue(item) else outlined
                 val button = rule.onNodeWithTag(ShellTags.tab(item))
                 if (item == tab) button.assertIsSelected() else button.assertIsNotSelected()
                 val pixels = button.captureToImage().asAndroidBitmap()
-                // At xhdpi the 24 dp line spans 48 px, centered above the glyph.
-                val center = pixels.width / 2
-                val accent = Color.rgb(17, 109, 155)
-                assertEquals("line at top of $item when $tab is selected", item == tab, pixels.getPixel(center, 1) == accent)
-                assertNotEquals(accent, pixels.getPixel(center - 26, 1))
-                assertNotEquals(accent, pixels.getPixel(center + 26, 1))
-                fun containsAccent(rows: IntRange) = rows.any { y ->
-                    (0 until pixels.width).any { x -> pixels.getPixel(x, y) == accent }
-                }
-                assertEquals("icon tint on $item", item == tab, containsAccent(5 until 64))
-                assertEquals("label tint on $item", item == tab, containsAccent(64 until pixels.height))
+                // #3392: no pill under any tab (the bar's white surface at the tab's left edge, at mid-height, clear of
+                // the glyph); every tab's icon and label keep the tab text color.
+                val edge = pixels.getPixel(4, pixels.height / 2)
+                assertEquals("no pill under $item when $tab is selected", Integer.toHexString(Color.WHITE), Integer.toHexString(edge))
+                assertTrue("at least 48 × 48 dp", pixels.width >= 96 && pixels.height >= 96)
+                fun rowsWithDarkInk(rows: IntRange) = rows.any { y -> (8 until pixels.width - 8).any { x -> Color.red(pixels.getPixel(x, y)) < 0x40 } }
+                // At xhdpi the 24 dp glyph line spans rows 12–60 under the 6 dp padding, the label the rows below.
+                assertTrue("icon in the text color", rowsWithDarkInk(12 until 60))
+                assertTrue("label in the text color", rowsWithDarkInk(60 until pixels.height - 8))
                 rule.onNode(hasText(glyph) and hasAnyAncestor(hasTestTag(ShellTags.tab(item))), useUnmergedTree = true).assertExists()
             }
             // The previous tab handler read wall time and ignored repeats within 700 ms.
@@ -106,6 +107,10 @@ class ShellTest {
                 val colors = ShellColors.of(theme, tab)
                 assertTrue("$theme $tab label contrast", ColorUtils.calculateContrast(
                     colors.tabSelected.toArgb(), colors.tabBar.toArgb()) >= 4.5)
+                // BA-8 (#3392): every label is text on the bar's surface, at least 4.5:1; with high-contrast text the
+                // selected tab's line, in the same color, is a non-text indicator, so at least 3:1 too (WCAG 1.4.11).
+                val surface = colors.menuSurface.toArgb()
+                assertTrue("$theme $tab label and line contrast on the surface", ColorUtils.calculateContrast(colors.tabText.toArgb(), surface) >= 4.5)
             }
         }
     }
@@ -155,7 +160,7 @@ class ShellTest {
             rule.onNode(hasText(Glyphs.CHEVRON_RIGHT) and hasAnyAncestor(hasTestTag(ShellTags.row(row))), useUnmergedTree = true).assertExists()
         }
         rule.onNode(hasText("밝은 테마") and hasAnyAncestor(hasTestTag(ShellTags.row(MenuRow.THEME))), useUnmergedTree = true).assertExists()
-        rule.onNode(hasText("선택적 이용 통계 · 꺼짐") and hasAnyAncestor(hasTestTag(ShellTags.row(MenuRow.ANALYTICS))), useUnmergedTree = true).assertExists()
+        rule.onNode(hasText("이용 통계 · 꺼짐") and hasAnyAncestor(hasTestTag(ShellTags.row(MenuRow.ANALYTICS))), useUnmergedTree = true).assertExists()
         rule.onNode(hasText("2.0.0") and hasAnyAncestor(hasTestTag(ShellTags.row(MenuRow.VERSION))), useUnmergedTree = true).assertExists()
     }
 
@@ -179,6 +184,40 @@ class ShellTest {
         assertTrue(refreshed.isEmpty())
     }
 
+    /** #3270: the page runs under the navigation bar; in the dark theme its buttons are light (a dark scrim with three buttons). */
+    @Test
+    fun theNavigationBarFollowsTheDarkTheme() {
+        val window = rule.activity.window
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        rule.runOnUiThread { rule.activity.enableShellSystemBars { true } }
+        assertFalse("light buttons over the dark page", controller.isAppearanceLightNavigationBars)
+        rule.runOnUiThread { rule.activity.enableShellSystemBars { false } }
+        assertTrue("the light system appearance again", controller.isAppearanceLightNavigationBars)
+    }
+
+    /**
+     * CODEX-3271-6: the activity starts with the system's style (onCreate) and the dark theme switches to the dark one; a
+     * configuration change that does not recreate the activity (a window resize) keeps the dark style. AndroidX applies the
+     * first call's styles again on every configuration change.
+     */
+    @Test
+    fun theDarkNavigationStyleSurvivesAConfigurationChange() {
+        var dark = false
+        val window = rule.activity.window
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        rule.runOnUiThread {
+            // As MainActivity: the style reads the theme; onCreate applies it before the theme is known, the theme applies it again.
+            rule.activity.enableShellSystemBars { dark }
+            dark = true
+            rule.activity.enableShellSystemBars { dark }
+        }
+        assertFalse(controller.isAppearanceLightNavigationBars)
+        rule.runOnUiThread {
+            window.decorView.dispatchConfigurationChanged(android.content.res.Configuration(rule.activity.resources.configuration))
+        }
+        assertFalse("still the dark style after the configuration change", controller.isAppearanceLightNavigationBars)
+    }
+
     /** The Cordova status bar (config.xml `StatusBarBackgroundColor` #111111): drawn edge to edge, light icons, the shell's #111111 behind them. */
     @Test
     fun theStatusBarIsDarkWithLightIcons() {
@@ -189,7 +228,7 @@ class ShellTest {
         assertFalse("light icons", WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars)
         rule.runOnUiThread {
             ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0),
-                WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0)).build())
+                WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0)).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0)).build())
         }
         rule.waitForIdle()
         val image = rule.onRoot().captureToImage().asAndroidBitmap()

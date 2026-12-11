@@ -129,22 +129,12 @@ struct AdsGoldenTests {
     @Test func eventSchemaMatchesMonetization() throws {
         for c in try Self.golden().track {
             let sdk = FakeAnalyticsSdk()
-            let analytics = UsageAnalytics(sdk: sdk, records: MemoryRecords(), trafficType: c.release ? "production" : "development")
+            let analytics = UsageAnalytics(sdk: sdk, records: MemoryRecords(), trafficType: c.release ? "production" : "development", region: "DE")
             analytics.start()
             #expect(analytics.setCollectionEnabled(true))
             let result = analytics.track(c.name, c.params.mapValues(\.analytics))
-            // #3059 adds interstitials to the iOS allowlist. The historical Cordova fixture rejected this show.
-            if c.name == "ad_lifecycle", c.params == ["ad_format": .text("interstitial"), "action": .text("show")] {
-                #expect(!c.result && c.sent == nil)
-                #expect(result)
-                let event = try #require(sdk.events.last)
-                #expect(event.name == c.name)
-                #expect(Dictionary(uniqueKeysWithValues: event.params) == [
-                    "ad_format": .text("interstitial"), "action": .text("show"),
-                    "measurement_version": .integer(1), "traffic_type": .text("production"),
-                ])
-                continue
-            }
+            // #3059 added interstitials to the iOS allowlist, an exception to this Cordova case; #3263 retired the format,
+            // so the interstitial's show is rejected again, as the Cordova fixture rejects it.
             #expect(result == c.result, "\(c.name) \(c.params)")
             if let sent = c.sent {
                 let event = try #require(sdk.events.last)
@@ -162,7 +152,7 @@ struct AdsGoldenTests {
     @Test func screenViewsMatchMonetization() throws {
         for c in try Self.golden().screens {
             let sdk = FakeAnalyticsSdk()
-            let analytics = UsageAnalytics(sdk: sdk, records: MemoryRecords(), trafficType: "production")
+            let analytics = UsageAnalytics(sdk: sdk, records: MemoryRecords(), trafficType: "production", region: "DE")
             analytics.start()
             analytics.setCollectionEnabled(true)
             c.calls.forEach(analytics.screen)
@@ -177,7 +167,7 @@ struct AdsGoldenTests {
     @Test func trackingStatusPropertyMatchesMonetization() throws {
         for c in try Self.golden().trackingStatus {
             let sdk = FakeAnalyticsSdk()
-            let analytics = UsageAnalytics(sdk: sdk, records: MemoryRecords(), trafficType: "production")
+            let analytics = UsageAnalytics(sdk: sdk, records: MemoryRecords(), trafficType: "production", region: "DE")
             analytics.start()
             c.before.forEach(analytics.setAdTrackingStatus)
             analytics.setCollectionEnabled(true)

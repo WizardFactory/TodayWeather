@@ -159,7 +159,7 @@ class AlarmsScreenTest {
                      restoration: StateRestorationTester? = null) {
         memory = Memory(AppState(places = places, placeIndex = index, units = UnitSettings.defaults("KR"), push = push).closeStart().copy(placeIndex = index))
         val http = HttpGet { _, _ -> File(inputs, "kma-seoul.json").readText() }
-        val repository = WeatherRepository("https://server.test.invalid", null, http, io = Dispatchers.Unconfined)
+        val repository = WeatherRepository("https://server.test.invalid", null, http, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
         val alarms = AlarmsHost { s, openSettings ->
             // The page changed the state; the post would send the place's list as stored.
@@ -181,7 +181,7 @@ class AlarmsScreenTest {
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
             val placesHost = PlacesHost(null, { TownSearch(BundledTowns.load(context)) }) { s ->
                 PlacesPage(memory, repository, session, StartFlow(memory, repository, GeocodeClient("https://server.test.invalid", http), Device,
-                    { listOf("ko-KR") }), Device, s, removeAlarms = {})
+                    { listOf("ko-KR") }), Device, s, removeAlarms = {}, openPlace = {})
             }
             AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, startTab = tab, places = placesHost, alarms = alarms,
                 messages = messages, alertIntro = alertIntro, openAppSettings = { settingsOpened += "app" })
@@ -268,7 +268,7 @@ class AlarmsScreenTest {
             runBlocking { withTimeout(5_000) { transport.firstArrived.await() } }
 
             val http = HttpGet { _, _ -> File(inputs, "kma-seoul.json").readText() }
-            val repository = WeatherRepository("https://server.test.invalid", null, http, io = Dispatchers.Unconfined)
+            val repository = WeatherRepository("https://server.test.invalid", null, http, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
             val session = WeatherSession(repository, scope, holder, { listOf("ko-KR") }, { null })
             val alarms = AlarmsHost { s, openSettings ->
                 AlarmPage(holder, access, post = { i -> io.launch { sync.postPlace(i) } }, openSettings = openSettings, scope = s)
@@ -282,7 +282,7 @@ class AlarmsScreenTest {
                 val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
                 val placesHost = PlacesHost(null, { TownSearch(BundledTowns.load(context)) }) { s ->
                     PlacesPage(holder, repository, session, StartFlow(holder, repository, GeocodeClient("https://server.test.invalid", http), Device,
-                        { listOf("ko-KR") }), Device, s, removeAlarms = { i -> io.launch { sync.removeCity(i) } })
+                        { listOf("ko-KR") }), Device, s, removeAlarms = { i -> io.launch { sync.removeCity(i) } }, openPlace = {})
                 }
                 state?.let {
                     AppContent(it, entries, loading, retry, session, host, "test", onExit = {}, startTab = Tab.LOCATIONS, places = placesHost,
@@ -412,7 +412,7 @@ class AlarmsScreenTest {
     fun thePopupsCoverThePageUnderTheStatusBar() {
         show()
         rule.runOnUiThread {
-            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 60, 0, 0)).build()
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 60, 0, 0)).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 60, 0, 0)).build()
             ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), insets)
         }
         rule.waitForIdle()

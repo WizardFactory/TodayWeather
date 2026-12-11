@@ -77,12 +77,13 @@ final class FirebaseBannerConfigSource: BannerConfigSource {
         }
     }
 
-    func observeFormatUpdates(_ notify: @escaping @MainActor () -> Void) {
+    func observeFormatUpdates(_ notify: @escaping @MainActor (Set<String>) -> Void) {
         guard registration == nil else { return }
-        let formatKeys: Set<String> = [RemoteBannerConfig.nativeEnabledKey, RemoteBannerConfig.interstitialEnabledKey]
+        // The format switches, the all-ads pair and App Open's keys (`RemoteBannerConfig.realtimeKeys`, #3260).
         registration = config.addOnConfigUpdateListener { update, error in
-            guard error == nil, let update, !formatKeys.isDisjoint(with: update.updatedKeys) else { return }
-            Task { @MainActor in notify() }
+            guard error == nil, let update, RemoteBannerConfig.activatesUpdate(update.updatedKeys) else { return }
+            let keys = update.updatedKeys
+            Task { @MainActor in notify(keys) }
         }
     }
 
@@ -95,8 +96,9 @@ final class FirebaseBannerConfigSource: BannerConfigSource {
 
     func values() -> [String: String] {
         var values: [String: String] = [:]
-        for key in [RemoteBannerPolicy.enabledKey, RemoteBannerPolicy.delayKey,
-                    RemoteBannerConfig.nativeEnabledKey, RemoteBannerConfig.interstitialEnabledKey] {
+        // #3263 (iOS 2.2.0): the retired tw_native_enabled, tw_interstitial_enabled and tw_interstitial_chance are not read.
+        for key in [RemoteBannerPolicy.enabledKey, RemoteBannerPolicy.delayKey, RemoteBannerConfig.appBannerEnabledKey,
+                    AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey] {
             values[key] = config.configValue(forKey: key).stringValue
         }
         return values

@@ -170,9 +170,12 @@ final class FakeBanner: BannerAdapter {
     private(set) var pending: [(loaded: @MainActor () -> Void, failed: @MainActor () -> Void)] = []
     var creates = 0
     var destroys = 0
+    /// The widths of the requests, in order.
+    var widths: [Int] = []
 
-    func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+    func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
         creates += 1
+        widths.append(width)
         events.append("create")
         pending.append((onLoaded, onFailed))
     }
@@ -185,6 +188,8 @@ final class FakeBanner: BannerAdapter {
     /// The oldest waiting load answers; nothing happens when none waits (the tests' counts show that).
     func load() { if !pending.isEmpty { pending.removeFirst().loaded() } }
     func fail() { if !pending.isEmpty { pending.removeFirst().failed() } }
+    /// The oldest waiting load never answers, as the SDK drops a destroyed banner's callbacks.
+    func drop() { if !pending.isEmpty { pending.removeFirst() } }
 }
 
 @MainActor
@@ -229,17 +234,20 @@ final class FakeRemoteConfig: BannerConfigSource {
     }
 
     private(set) var formatListeners = 0
-    private var formatUpdate: (@MainActor () -> Void)?
+    private var formatUpdate: (@MainActor (Set<String>) -> Void)?
 
-    func observeFormatUpdates(_ notify: @escaping @MainActor () -> Void) {
+    func observeFormatUpdates(_ notify: @escaping @MainActor (Set<String>) -> Void) {
         formatListeners += 1
         formatUpdate = notify
     }
 
+    /// A published template: Firebase fetches it and reports the keys whose values differ from the active ones; the
+    /// app's listener activates it only when `RemoteBannerConfig.activatesUpdate` says so, as the Firebase source does.
     func publish(_ values: [String: String], activationSucceeds: Bool = true) {
         fetched = values
         if activationSucceeds { failing.remove("activate") } else { failing.insert("activate") }
-        formatUpdate?()
+        let updatedKeys = Set(values.filter { current[$0.key] != $0.value }.keys)
+        if RemoteBannerConfig.activatesUpdate(updatedKeys) { formatUpdate?(updatedKeys) }
     }
 
     func activateUpdate(done: @escaping @MainActor (Bool) -> Void) {
@@ -282,12 +290,15 @@ final class MemoryRecords: AnalyticsConsentRecords {
     var failChoiceWrites = false
     var failChoiceRemoval = false
     var failCollectionWrites = false
+    /// Each write that succeeded, as "write choice true" or "write collection false" (to check the order against SDK calls).
+    var journal: (String) -> Void = { _ in }
 
     func readChoice() -> String? { choice }
 
     func writeChoice(_ value: Bool) -> Bool {
         guard !failChoiceWrites else { return false }
         choice = value ? "true" : "false"
+        journal("write choice \(value)")
         return true
     }
 
@@ -302,6 +313,7 @@ final class MemoryRecords: AnalyticsConsentRecords {
     func writeCollection(_ enabled: Bool) -> Bool {
         guard !failCollectionWrites else { return false }
         collection = enabled
+        journal("write collection \(enabled)")
         return true
     }
 }

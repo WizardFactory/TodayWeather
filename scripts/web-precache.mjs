@@ -1,14 +1,28 @@
 import { readFile, writeFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-const root = new URL("../web/dist/", import.meta.url);
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+/**
+ * Writes the service worker of a built artifact with its version and
+ * precache list:
+ *
+ *   node scripts/web-precache.mjs [<artifact directory>]
+ *
+ * The directory defaults to web/dist; a relative one is resolved from the
+ * working directory (the test builds of #3277 use web/dist-ads-fixture and
+ * web/dist-adfree).
+ */
+const root = process.argv[2]
+  ? pathToFileURL(resolve(process.argv[2]) + "/")
+  : new URL("../web/dist/", import.meta.url);
 const assets = (await readdir(new URL("assets/", root)))
   .sort()
   .map((file) => "/assets/" + file);
 const shell = [
   "/",
   "/index.html",
-  "/icon.svg",
+  "/icons/favicon.png",
   "/manifest.webmanifest",
   // Early theme script; optional so older or minimal artifacts still build.
   ...(existsSync(new URL("theme.js", root)) ? ["/theme.js"] : []),

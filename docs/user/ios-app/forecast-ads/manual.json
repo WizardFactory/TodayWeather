@@ -1,34 +1,34 @@
 {
-  "title": "TodayWeather for iOS · Forecast ads",
-  "scenario": "On iPhone, open TodayWeather with saved places. These simulator captures use a local sample creative in the app’s native ad view. Actual ad artwork, text, and the AdChoices control come from the ad service.",
+  "title": "TodayWeather for iOS: advertising",
+  "scenario": "iPhone build after #3261, #3263 and #3372 (iOS 2.2.0, the redesign of #3246), with Korean controls and a test fixture's Seoul forecast (the place is named 서울 in steps 1 and 2 and 회현동 in steps 3 and 4). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between 시간별날씨 and 일별날씨 are retired. One adaptive banner floats directly above the translucent rounded tab menu, separated by a small gap; the page scrolls under both. An App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry. Earlier iOS builds (2.1.0 and before) still show the native cards and the full-screen ad.",
   "steps": [
     {
-      "title": "Hourly forecast",
-      "instruction": "Tap 시간별날씨. Scroll past the hourly forecast chart and the hourly air outlook when it is available.",
-      "screenshot": "forecast.png",
-      "caption": "A compact ad card separates the hourly forecast from the detail cards.",
-      "expected": "The forecast remains readable and the tab bar stays within reach."
+      "title": "Hourly forecast with the banner",
+      "instruction": "Open 시간별날씨 and read the chart. The banner sits directly above the tab menu, separated by a small gap that does not react to taps.",
+      "screenshot": "screenshots/hourly-banner.png",
+      "caption": "Google's test banner above the rounded menu, at the menu's width; the page continues under both.",
+      "expected": "Scrolled to the end, the last row of the forecast stops above the banner. Without a banner (switched off, not filled or too little room), the page stops above the menu and no empty strip remains."
     },
     {
-      "title": "Daily forecast",
-      "instruction": "Tap 일별날씨. Read the multi-day chart, air outlook and daily detail row, then scroll toward the weather data source.",
-      "screenshot": "dailyforecast.png",
-      "caption": "The compact card sits below daily weather details.",
-      "expected": "Swipe the daily detail row horizontally without opening an ad."
+      "title": "Switch to Daily",
+      "instruction": "Tap 일별날씨, then 시간별날씨 again, as often as you like, also after scrolling past the chart.",
+      "screenshot": "screenshots/daily-direct.png",
+      "caption": "일별날씨 opened at once from 시간별날씨; the banner stays above the menu.",
+      "expected": "Each tap opens its tab directly. No full-screen ad appears between tabs and no ad card is added to the pages, 즐겨찾기 and 대기정보 included."
     },
     {
-      "title": "Air quality",
-      "instruction": "Tap 대기정보 and scroll below the current air conditions and hourly air-quality graph.",
-      "screenshot": "air.png",
-      "caption": "The compact card appears between the air overview and the remaining data.",
-      "expected": "The grade, guidance and hourly AQI remain together above the card."
+      "title": "Return to the app",
+      "instruction": "Leave the app with the Home gesture and open it again. When the operator has App Open on, an App Open ad may cover the app before you continue.",
+      "screenshot": "screenshots/app-open-shown.png",
+      "caption": "Google's App Open test ad over the app, marked 광고.",
+      "expected": "At most a set number of App Open ads per day. None appears when you come back from a widget, a notification, a link, a permission or settings screen, or the app's first setup."
     },
     {
-      "title": "Saved places",
-      "instruction": "Tap 즐겨찾기 and scroll to the end of the saved locations. Enter edit or search mode to manage your places.",
-      "screenshot": "search.png",
-      "caption": "A stacked ad card appears after the final visible saved place.",
-      "expected": "Search, results and editing show only place controls and content."
+      "title": "Close the App Open ad",
+      "instruction": "Close the ad with its own control.",
+      "screenshot": "screenshots/app-open-closed.png",
+      "caption": "Back on 시간별날씨 at the same reading position; the test banner is back above the menu.",
+      "expected": "The app shows the same tab, place and reading position as before, without loading twice. The banner is hidden only while the App Open ad covers the app: it returns as soon as the ad has closed, without a tap, scroll or tab change."
     }
   ]
 }

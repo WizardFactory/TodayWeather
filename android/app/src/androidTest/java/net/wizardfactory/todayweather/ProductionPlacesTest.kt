@@ -20,6 +20,7 @@ import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.ui.forecast.ForecastTags
+import net.wizardfactory.todayweather.ui.forecast.WeatherTabTags
 import net.wizardfactory.todayweather.ui.places.PlacesTags
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import org.junit.Assert.assertEquals
@@ -31,10 +32,11 @@ import org.junit.runner.RunWith
 
 /**
  * S02 against the production server (#2890 AC2), run by tools/emulator/run-production-places.sh on an emulator: with
- * 서울 saved, 부산 is searched and its town added, London is searched and its Places prediction added (a bundled town
- * without the build's key: 런던 is none, so the key is required), the header is swiped back to 부산광역시, and London is
- * deleted in edit mode. Weather and geocode requests are read-only GETs; push requests are recorded by the test app. The
- * screens are captured to the app's files (places/).
+ * 서울 saved, 부산 is searched and its town chosen, London is searched and its Places prediction chosen (a bundled town
+ * without the build's key: 런던 is none, so the key is required). Each chosen result opens unsaved, with the star in the
+ * bell's position, and the star saves it (#3180). The header is swiped back to 부산광역시, and London is deleted in edit
+ * mode. Weather and geocode requests are read-only GETs; push requests are recorded by the test app. The screens are
+ * captured to the app's files (places/).
  */
 @RunWith(AndroidJUnit4::class)
 class ProductionPlacesTest {
@@ -53,12 +55,12 @@ class ProductionPlacesTest {
         assumeTrue("needs -e weather production", TestRunner.args.getString("weather") == "production")
         assumeTrue("needs the build's Places key", BuildConfig.PLACES_API_KEY.isNotBlank())
         rule.waitUntil(30_000) { app.appState.current() != null }
-        add("부산", PlacesTags.town(0))
+        add("부산", PlacesTags.town(0), "busan-unsaved")
         val busan = app.appState.current()!!.places.last()
         assertEquals("부산광역시", busan.name)
         shows(busan)
         capture("busan")
-        add("London", PlacesTags.prediction(0))
+        add("London", PlacesTags.prediction(0), "london-unsaved")
         val london = app.appState.current()!!.places.last()
         assertEquals("London", london.name)
         shows(london)
@@ -80,8 +82,11 @@ class ProductionPlacesTest {
         capture("deleted")
     }
 
-    /** Types [word] into S02's search and chooses the result [tag]; a first tap with the keyboard up only closes it. */
-    private fun add(word: String, tag: String) {
+    /**
+     * Types [word] into S02's search and chooses the result [tag]; a first tap with the keyboard up only closes it. The
+     * result opens unsaved on Hourly with the star (#3180), captured as [unsavedCapture]; the star then saves it.
+     */
+    private fun add(word: String, tag: String, unsavedCapture: String) {
         rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
         rule.waitForIdle()
         val count = app.appState.current()!!.places.size
@@ -91,7 +96,16 @@ class ProductionPlacesTest {
         rule.waitForIdle()
         Thread.sleep(500)
         rule.onNodeWithTag(tag).performClick()
-        rule.waitUntil(60_000) { app.appState.current()!!.places.size == count + 1 }
+        rule.waitUntil(60_000) { rule.onAllNodes(hasTestTag(WeatherTabTags.STAR)).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithTag(WeatherTabTags.BELL).assertDoesNotExist()
+        assertEquals("a chosen result is not saved before the star", count, app.appState.current()!!.places.size)
+        capture(unsavedCapture)
+        rule.onNodeWithTag(WeatherTabTags.STAR).performClick()
+        rule.waitUntil(10_000) { app.appState.current()!!.places.size == count + 1 }
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(WeatherTabTags.BELL)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(WeatherTabTags.STAR).assertDoesNotExist()
         rule.waitForIdle()
     }
 

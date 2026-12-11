@@ -52,10 +52,38 @@ class WeatherSessionTest {
         val state = Memory(AppState(places = listOf(current, london), placeIndex = index, units = UnitSettings.defaults("KR"),
             settings = Settings(refreshInterval = interval)))
         val get = http ?: HttpGet { url, _ -> if ("51.51" in url) londonBody else seoulBody }
+        val dispatcher = StandardTestDispatcher(testScheduler)
         val repository = WeatherRepository("https://server.test.invalid", null, { url, h -> requests += url; get.get(url, h) },
-            { testScheduler.currentTime }, StandardTestDispatcher(testScheduler))
+            { testScheduler.currentTime }, dispatcher, dispatcher)
         val session = WeatherSession(repository, backgroundScope, state, { listOf("ko-KR") }, { photos }) { 0.5 }
         return Setup(state, session, requests)
+    }
+
+    /**
+     * CODEX-3164-11: places at latitude 0 without an address are told apart by their coordinates, as their requests
+     * are, so a response for one never changes the other.
+     */
+    @Test
+    fun equatorPlacesWithoutAnAddressKeepTheirOwnWeatherAndLocation() = runTest {
+        val east30 = Place(currentPosition = false, disable = false, name = "A", location = Location(0.0, 30.0))
+        val east60 = Place(currentPosition = false, disable = false, name = "B", location = Location(0.0, 60.0))
+        assertTrue(WeatherRepository.key(east30) != WeatherRepository.key(east60), "one key per place")
+        // With an address, latitude 0 keeps the address key, as its request keeps the address (Cordova).
+        assertEquals("addr:대한민국 서울특별시", WeatherRepository.key(east30.copy(address = "대한민국 서울특별시")))
+        val t = setup()
+        t.state.value = t.state.value.copy(places = listOf(east30, east60), placeIndex = 1)
+        t.session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertTrue("/coord/0,60" in t.requests.last(), t.requests.last())
+        assertEquals(Location(0.0, 30.0), t.state.value.places[0].location, "the other place keeps its longitude")
+        // CODEX-3164-13: the place that asked keeps its own coordinates too, though the fixture answers with Seoul's.
+        assertEquals(Location(0.0, 60.0), t.state.value.places[1].location)
+        // A legacy place with an address and latitude 0 still takes the response's location (#1971).
+        val legacy = Place(currentPosition = false, disable = false, name = "C", address = "대한민국 서울특별시", location = Location(0.0, 0.0))
+        t.state.value = t.state.value.copy(places = listOf(legacy), placeIndex = 0)
+        t.session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertTrue(t.state.value.places[0].location!!.lat != 0.0, "the address place got the response's location")
     }
 
     /** `branchInit` (A20): `setCityIndex` within the list, then `reloadEvent 'deeplink'`, which loads at once. */
@@ -263,8 +291,9 @@ class WeatherSessionTest {
         var photos: WeatherPhotos? = null
         val requests = mutableListOf<String>()
         val state = Memory(AppState(places = listOf(current, london), placeIndex = 0, units = UnitSettings.defaults("KR")))
+        val dispatcher = StandardTestDispatcher(testScheduler)
         val repository = WeatherRepository("https://server.test.invalid", null, { url, _ -> requests += url; seoulBody },
-            { testScheduler.currentTime }, StandardTestDispatcher(testScheduler))
+            { testScheduler.currentTime }, dispatcher, dispatcher)
         var feedLoads = 0
         val session = WeatherSession(repository, backgroundScope, state, { listOf("ko") }, { photos }, { feedLoads++ }) { 0.5 }
         session.reload(WeatherSession.Sender.INIT)
@@ -275,5 +304,43 @@ class WeatherSessionTest {
         session.photosLoaded()
         assertEquals("https://photos.test.invalid/moon-1.jpg", state.value.places[0].photo)
         assertEquals(null, state.value.places[1].photo, "London has no weather yet")
+    }
+
+    /**
+     * The repository's loading ends with the HTTP answer; parsing and conversion run after it, and the session applies
+     * the response (its second `applyEvent`) last. A check that waits only for the loading to end can count that late
+     * apply with its next step (PullRefreshDeviceTest, #3258 round 7): it must wait for [WeatherSession.applies].
+     */
+    @Test
+    fun aResponseAppliesAfterTheLoadingEnds() = runTest {
+        val seoul = current.copy(currentPosition = false)
+        val state = Memory(AppState(places = listOf(seoul), placeIndex = 0, units = UnitSettings.defaults("KR")))
+        // The repository's parsing and conversion run here, held until the test runs them.
+        val conversion = object : kotlinx.coroutines.CoroutineDispatcher() {
+            val queue = ArrayDeque<Runnable>()
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                queue += block
+            }
+            fun runAll() {
+                while (queue.isNotEmpty()) queue.removeFirst().run()
+            }
+        }
+        val asked = mutableListOf<String>()
+        val repository = WeatherRepository("https://server.test.invalid", null, { url, _ -> asked += url; seoulBody }, { testScheduler.currentTime },
+            StandardTestDispatcher(testScheduler), conversion)
+        val session = WeatherSession(repository, backgroundScope, state, { listOf("ko-KR") }, { null }) { 0.5 }
+        session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertEquals(1, asked.size, "the request was answered")
+        assertTrue(repository.loading.value.isEmpty(), "the loading has ended with the answer")
+        assertEquals(1, session.applies.value, "only loadWeatherData's event: the response is not applied yet")
+        // The conversion runs; the response then applies.
+        repeat(10) {
+            conversion.runAll()
+            runCurrent()
+        }
+        assertFalse(session.retry.value, "the response was not refused")
+        assertTrue(repository.weather.value.isNotEmpty())
+        assertEquals(2, session.applies.value, "the applied response")
     }
 }

@@ -5195,7 +5195,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <div class="pulse-dot"></div>
         <h1>TodayWeather iOS ad delivery</h1>
       </div>
-      <p class="subtitle">SwiftUI navigation, iOS privacy and the device-local day</p>
+      <p class="subtitle">Issues #3211, #3260, #3261 and #3263 (2.2.0) · iOS privacy and the device-local day</p>
     </div>
 
 
@@ -5203,9 +5203,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
-      <svg viewBox="0 0 1014 528" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="signal-flow" data-quality-profile="showcase" data-node-ui="">
+      <svg viewBox="0 0 1174 528" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="signal-flow" data-quality-profile="showcase" data-node-ui="">
         <title id="archify-diagram-title">TodayWeather iOS ad delivery</title>
-        <desc id="archify-diagram-description">SwiftUI navigation, iOS privacy and the device-local day</desc>
+        <desc id="archify-diagram-description">Issues #3211, #3260, #3261 and #3263 (2.2.0) · iOS privacy and the device-local day</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -5250,14 +5250,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Swimlanes -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="958" height="104" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / SwiftUI tab bar</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="1118" height="104" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / App Open entry (#3260)</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="176" width="958" height="104" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="198" class="t-muted" font-size="10" font-weight="600">02 / Forecast presenter</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="176" width="1118" height="104" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="54" y="198" class="t-muted" font-size="10" font-weight="600">02 / Anchored banner (#3211, #3261)</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="300" width="958" height="104" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="322" class="t-muted" font-size="10" font-weight="600">03 / In-scroll native card</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="300" width="1118" height="104" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="54" y="322" class="t-muted" font-size="10" font-weight="600">03 / SwiftUI tab menu (#3263)</text>
 
         <!-- Phase headers -->
 
@@ -5266,17 +5266,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
         <!-- Edge paths -->
-        <path data-edge-from="eligibility" data-edge-to="open" data-edge-label="Pass through" data-edge-key="0" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="392,119;554,119" d="M 392 119 L 554 119" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="eligibility" data-edge-to="reserve" data-edge-label="Eligible, draw &lt; 10%" data-edge-key="1" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="314,145;314,217" d="M 314 145 L 314 217" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="open" data-edge-to="slot" data-edge-key="2" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="632,145;632,341" d="M 632 145 L 632 341" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="reserve" data-edge-to="show" data-edge-label="Saved" data-edge-key="3" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="392,243;434,243" d="M 392 243 L 434 243" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="show" data-edge-to="open" data-edge-label="Dismissed or failed" data-edge-key="4" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="512,217;512,166;608,166;608,145" d="M 512 217 L 512 174 Q 512 166 520 166 L 600 166 Q 608 166 608 158 L 608 145" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="slot" data-edge-to="creative" data-edge-key="5" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="710,367;742,367" d="M 710 367 L 742 367" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="tap" data-edge-to="eligibility" data-edge-key="6" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="204,119;236,119" d="M 204 119 L 236 119" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="appopenshow" data-edge-to="resume" data-edge-label="Closed, or failed and refunded" data-edge-key="0" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="792,93;792,77;980,77;980,93" d="M 792 93 L 792 85 Q 792 77 800 77 L 972 77 Q 980 77 980 85 L 980 93" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="bannergate" data-edge-to="strip" data-edge-label="Eligible and wanted" data-edge-key="1" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="204,243;313.2,243" d="M 204 243 L 313.2 243" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="charge" data-edge-to="appopenshow" data-edge-label="Saved" data-edge-key="2" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="672,119;714,119" d="M 672 119 L 714 119" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="entry" data-edge-to="opportunity" data-edge-label="Not widget, link, notification, hand-off or setup" data-edge-key="3" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="126,145;126,172;391.2,172;391.2,145" d="M 126 145 L 126 164 Q 126 172 134 172 L 383.2 172 Q 391.2 172 391.2 164 L 391.2 145" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="opportunity" data-edge-to="charge" data-edge-label="draw &lt; tw_app_open_chance (30%)" data-edge-key="4" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="391.2,93;391.2,77;594,77;594,93" d="M 391.2 93 L 391.2 85 Q 391.2 77 399.2 77 L 586 77 Q 594 77 594 85 L 594 93" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="strip" data-edge-to="bannershow" data-edge-label="Loaded" data-edge-key="5" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="469.2,243;516,243" d="M 469.2 243 L 516 243" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="tap" data-edge-to="open" data-edge-key="6" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="204,367;313.2,367" d="M 204 367 L 313.2 367" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead)"/>
 
         <!-- Nodes -->
-        <g id="node-tap" data-node-id="tap" data-node-label="Tap forecast tab" tabindex="0" role="button" aria-label="Focus Tap forecast tab, Hourly or Daily, SwiftUI tab bar" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Hourly or Daily" data-node-context="SwiftUI tab bar">
-          <title>Tap forecast tab · Hourly or Daily · SwiftUI tab bar</title>
+        <g id="node-entry" data-node-id="entry" data-node-label="Enter the app" tabindex="0" role="button" aria-label="Focus Enter the app, Launch or scene after background, App Open entry (#3260)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Launch or scene after background" data-node-context="App Open entry (#3260)">
+          <title>Enter the app · Launch or scene after background · App Open entry (#3260)</title>
           <rect x="48" y="93" width="156" height="52" rx="8" class="c-mask"/>
           <rect x="48" y="93" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(54 99) scale(0.6875)">
@@ -5285,105 +5285,151 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="126" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Tap forecast tab</text>
-          <text data-detail="context" x="126" y="131" class="t-muted" font-size="8" text-anchor="middle">Hourly or Daily</text>
+          <text data-node-label="" data-detail-anchor="" x="126" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Enter the app</text>
+          <text data-detail="context" x="126" y="131" class="t-muted" font-size="7.7" text-anchor="middle">Launch or scene after background</text>
         </g>
 
-        <g id="node-eligibility" data-node-id="eligibility" data-node-label="Check repeat visit" tabindex="0" role="button" aria-label="Focus Check repeat visit, Read past source chart, SwiftUI tab bar" aria-pressed="false" data-node-kind="security" data-node-sublabel="Read past source chart" data-node-context="SwiftUI tab bar">
-          <title>Check repeat visit · Read past source chart · SwiftUI tab bar</title>
-          <rect x="236" y="93" width="156" height="52" rx="8" class="c-mask"/>
-          <rect x="236" y="93" width="156" height="52" rx="8" class="c-security" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(242 99) scale(0.6875)">
+        <g id="node-opportunity" data-node-id="opportunity" data-node-label="Evaluate opportunity" tabindex="0" role="button" aria-label="Focus Evaluate opportunity, Gates, ad &lt; 4 h, allowance, App Open entry (#3260)" aria-pressed="false" data-node-kind="security" data-node-sublabel="Gates, ad &lt; 4 h, allowance" data-node-context="App Open entry (#3260)">
+          <title>Evaluate opportunity · Gates, ad &lt; 4 h, allowance · App Open entry (#3260)</title>
+          <rect x="313.2" y="93" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="313.2" y="93" width="156" height="52" rx="8" class="c-security" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(319.2 99) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="314.4" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Check repeat visit</text>
-          <text data-detail="context" x="314" y="131" class="t-muted" font-size="8" text-anchor="middle">Read past source chart</text>
+          <text data-node-label="" data-detail-anchor="" x="398.2" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Evaluate opportunity</text>
+          <text data-detail="context" x="391.2" y="131" class="t-muted" font-size="8" text-anchor="middle">Gates, ad &lt; 4 h, allowance</text>
         </g>
 
-        <g id="node-open" data-node-id="open" data-node-label="Select destination" tabindex="0" role="button" aria-label="Focus Select destination, Record visible forecast, SwiftUI tab bar" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Record visible forecast" data-node-context="SwiftUI tab bar">
-          <title>Select destination · Record visible forecast · SwiftUI tab bar</title>
-          <rect x="554" y="93" width="156" height="52" rx="8" class="c-mask"/>
-          <rect x="554" y="93" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(560 99) scale(0.6875)">
-            <rect x="2" y="3" width="12" height="10" rx="2"/>
-            <path d="M2 6.5h12"/>
-            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
-            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="632.4" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Select destination</text>
-          <text data-detail="context" x="632" y="131" class="t-muted" font-size="8" text-anchor="middle">Record visible forecast</text>
-        </g>
-
-        <g id="node-reserve" data-node-id="reserve" data-node-label="Reserve local day" tabindex="0" role="button" aria-label="Focus Reserve local day, Persist shared allowance, Forecast presenter" aria-pressed="false" data-node-kind="database" data-node-sublabel="Persist shared allowance" data-node-context="Forecast presenter">
-          <title>Reserve local day · Persist shared allowance · Forecast presenter</title>
-          <rect x="236" y="217" width="156" height="52" rx="8" class="c-mask"/>
-          <rect x="236" y="217" width="156" height="52" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(242 223) scale(0.6875)">
+        <g id="node-charge" data-node-id="charge" data-node-label="Charge App Open day" tabindex="0" role="button" aria-label="Focus Charge App Open day, app-open-day.json, before show, App Open entry (#3260)" aria-pressed="false" data-node-kind="database" data-node-sublabel="app-open-day.json, before show" data-node-context="App Open entry (#3260)">
+          <title>Charge App Open day · app-open-day.json, before show · App Open entry (#3260)</title>
+          <rect x="516" y="93" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="516" y="93" width="156" height="52" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(522 99) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="314" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Reserve local day</text>
-          <text data-detail="context" x="314" y="255" class="t-muted" font-size="8" text-anchor="middle">Persist shared allowance</text>
+          <text data-node-label="" data-detail-anchor="" x="597.7" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Charge App Open day</text>
+          <text data-detail="context" x="594" y="131" class="t-muted" font-size="8" text-anchor="middle">app-open-day.json, before show</text>
         </g>
 
-        <g id="node-show" data-node-id="show" data-node-label="Present ready ad" tabindex="0" role="button" aria-label="Focus Present ready ad, At most once per day, Forecast presenter" aria-pressed="false" data-node-kind="external" data-node-sublabel="At most once per day" data-node-context="Forecast presenter">
-          <title>Present ready ad · At most once per day · Forecast presenter</title>
-          <rect x="434" y="217" width="156" height="52" rx="8" class="c-mask"/>
-          <rect x="434" y="217" width="156" height="52" rx="8" class="c-external" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(440 223) scale(0.6875)">
+        <g id="node-appopenshow" data-node-id="appopenshow" data-node-label="Show App Open ad" tabindex="0" role="button" aria-label="Focus Show App Open ad, Entering scene; banner held, App Open entry (#3260)" aria-pressed="false" data-node-kind="external" data-node-sublabel="Entering scene; banner held" data-node-context="App Open entry (#3260)">
+          <title>Show App Open ad · Entering scene; banner held · App Open entry (#3260)</title>
+          <rect x="714" y="93" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="714" y="93" width="156" height="52" rx="8" class="c-external" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(720 99) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="512" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Present ready ad</text>
-          <text data-detail="context" x="512" y="255" class="t-muted" font-size="8" text-anchor="middle">At most once per day</text>
+          <text data-node-label="" data-detail-anchor="" x="792" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Show App Open ad</text>
+          <text data-detail="context" x="792" y="131" class="t-muted" font-size="8" text-anchor="middle">Entering scene; banner held</text>
         </g>
 
-        <g id="node-slot" data-node-id="slot" data-node-label="Reach card slot" tabindex="0" role="button" aria-label="Focus Reach card slot, Scroll past core content, In-scroll native card" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Scroll past core content" data-node-context="In-scroll native card">
-          <title>Reach card slot · Scroll past core content · In-scroll native card</title>
-          <rect x="554" y="341" width="156" height="52" rx="8" class="c-mask"/>
-          <rect x="554" y="341" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(560 347) scale(0.6875)">
+        <g id="node-resume" data-node-id="resume" data-node-label="Resume same tab" tabindex="0" role="button" aria-label="Focus Resume same tab, Once; preload next ad, App Open entry (#3260)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Once; preload next ad" data-node-context="App Open entry (#3260)">
+          <title>Resume same tab · Once; preload next ad · App Open entry (#3260)</title>
+          <rect x="902" y="93" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="902" y="93" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(908 99) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="632" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Reach card slot</text>
-          <text data-detail="context" x="632" y="379" class="t-muted" font-size="8" text-anchor="middle">Scroll past core content</text>
+          <text data-node-label="" data-detail-anchor="" x="980" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Resume same tab</text>
+          <text data-detail="context" x="980" y="131" class="t-muted" font-size="8" text-anchor="middle">Once; preload next ad</text>
         </g>
 
-        <g id="node-creative" data-node-id="creative" data-node-label="Display native ad" tabindex="0" role="button" aria-label="Focus Display native ad, Ready at insertion point, In-scroll native card" aria-pressed="false" data-node-kind="external" data-node-sublabel="Ready at insertion point" data-node-context="In-scroll native card">
-          <title>Display native ad · Ready at insertion point · In-scroll native card</title>
-          <rect x="742" y="341" width="156" height="52" rx="8" class="c-mask"/>
-          <rect x="742" y="341" width="156" height="52" rx="8" class="c-external" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(748 347) scale(0.6875)">
+        <g id="node-bannergate" data-node-id="bannergate" data-node-label="Check banner switches" tabindex="0" role="button" aria-label="Focus Check banner switches, UMP ready, flags, final policy, Anchored banner (#3211, #3261)" aria-pressed="false" data-node-kind="security" data-node-sublabel="UMP ready, flags, final policy" data-node-context="Anchored banner (#3211, #3261)">
+          <title>Check banner switches · UMP ready, flags, final policy · Anchored banner (#3211, #3261)</title>
+          <rect x="48" y="217" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="48" y="217" width="156" height="52" rx="8" class="c-security" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(54 223) scale(0.6875)">
+            <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
+            <path d="m5.8 8 1.5 1.5 3-3"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="126" y="249.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Check banner switches</text>
+          <text data-detail="context" x="126" y="264.1" class="t-muted" font-size="8" text-anchor="middle">UMP ready, flags, final policy</text>
+        </g>
+
+        <g id="node-strip" data-node-id="strip" data-node-label="Reserve strip" tabindex="0" role="button" aria-label="Focus Reserve strip, Above the floating menu, Anchored banner (#3211, #3261)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Above the floating menu" data-node-context="Anchored banner (#3211, #3261)">
+          <title>Reserve strip · Above the floating menu · Anchored banner (#3211, #3261)</title>
+          <rect x="313.2" y="217" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="313.2" y="217" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:11" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(319.2 223) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="391.2" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Reserve strip</text>
+          <text data-detail="context" x="391.2" y="255" class="t-muted" font-size="8" text-anchor="middle">Above the floating menu</text>
+        </g>
+
+        <g id="node-bannershow" data-node-id="bannershow" data-node-label="Show adaptive banner" tabindex="0" role="button" aria-label="Focus Show adaptive banner, At the menu&#39;s width, after delay, Anchored banner (#3211, #3261)" aria-pressed="false" data-node-kind="external" data-node-sublabel="At the menu&#39;s width, after delay" data-node-context="Anchored banner (#3211, #3261)">
+          <title>Show adaptive banner · At the menu&#39;s width, after delay · Anchored banner (#3211, #3261)</title>
+          <rect x="516" y="217" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="516" y="217" width="156" height="52" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(522 223) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="820" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Display native ad</text>
-          <text data-detail="context" x="820" y="379" class="t-muted" font-size="8" text-anchor="middle">Ready at insertion point</text>
+          <text data-node-label="" data-detail-anchor="" x="601" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Show adaptive banner</text>
+          <text data-detail="context" x="594" y="255" class="t-muted" font-size="7.7" text-anchor="middle">At the menu&#39;s width, after delay</text>
+        </g>
+
+        <g id="node-tap" data-node-id="tap" data-node-label="Tap a tab" tabindex="0" role="button" aria-label="Focus Tap a tab, Any of the four, SwiftUI tab menu (#3263)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Any of the four" data-node-context="SwiftUI tab menu (#3263)">
+          <title>Tap a tab · Any of the four · SwiftUI tab menu (#3263)</title>
+          <rect x="48" y="341" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="48" y="341" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(54 347) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="126" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Tap a tab</text>
+          <text data-detail="context" x="126" y="379" class="t-muted" font-size="8" text-anchor="middle">Any of the four</text>
+        </g>
+
+        <g id="node-open" data-node-id="open" data-node-label="Open destination" tabindex="0" role="button" aria-label="Focus Open destination, Directly, no ad between, SwiftUI tab menu (#3263)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Directly, no ad between" data-node-context="SwiftUI tab menu (#3263)">
+          <title>Open destination · Directly, no ad between · SwiftUI tab menu (#3263)</title>
+          <rect x="313.2" y="341" width="156" height="52" rx="8" class="c-mask"/>
+          <rect x="313.2" y="341" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(319.2 347) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="391.2" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Open destination</text>
+          <text data-detail="context" x="391.2" y="379" class="t-muted" font-size="8" text-anchor="middle">Directly, no ad between</text>
         </g>
 
         <!-- Edge labels -->
-        <g data-detail="context" data-edge-from="eligibility" data-edge-to="open" data-edge-label="Pass through" data-edge-key="0">
-          <rect x="439.2" y="99" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="473" y="109" class="t-muted" font-size="8" text-anchor="middle">Pass through</text>
+        <g data-detail="context" data-edge-from="appopenshow" data-edge-to="resume" data-edge-label="Closed, or failed and refunded" data-edge-key="0">
+          <rect x="809" y="57" width="154" height="14" rx="3" class="c-mask"/>
+          <text x="886" y="67" class="t-muted" font-size="8" text-anchor="middle">Closed, or failed and refunded</text>
         </g>
-        <g data-detail="context" data-edge-from="eligibility" data-edge-to="reserve" data-edge-label="Eligible, draw &lt; 10%" data-edge-key="1">
-          <rect x="261" y="171" width="106" height="14" rx="3" class="c-mask"/>
-          <text x="314" y="181" class="t-muted" font-size="8" text-anchor="middle">Eligible, draw &lt; 10%</text>
+        <g data-detail="context" data-edge-from="bannergate" data-edge-to="strip" data-edge-label="Eligible and wanted" data-edge-key="1">
+          <rect x="208.00000000000003" y="223" width="101.2" height="14" rx="3" class="c-mask"/>
+          <text x="258.6" y="233" class="t-muted" font-size="8" text-anchor="middle">Eligible and wanted</text>
         </g>
-
-        <g data-detail="context" data-edge-from="reserve" data-edge-to="show" data-edge-label="Saved" data-edge-key="3">
-          <rect x="396" y="223" width="34" height="14" rx="3" class="c-mask"/>
-          <text x="413" y="233" class="t-muted" font-size="8" text-anchor="middle">Saved</text>
+        <g data-detail="context" data-edge-from="charge" data-edge-to="appopenshow" data-edge-label="Saved" data-edge-key="2">
+          <rect x="676" y="99" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="693" y="109" class="t-muted" font-size="8" text-anchor="middle">Saved</text>
         </g>
-        <g data-detail="context" data-edge-from="show" data-edge-to="open" data-edge-label="Dismissed or failed" data-edge-key="4">
-          <rect x="509.4" y="146" width="101.2" height="14" rx="3" class="c-mask"/>
-          <text x="560" y="156" class="t-muted" font-size="8" text-anchor="middle">Dismissed or failed</text>
+        <g data-detail="context" data-edge-from="entry" data-edge-to="opportunity" data-edge-label="Not widget, link, notification, hand-off or setup" data-edge-key="3">
+          <rect x="136.00000000000003" y="152" width="245.2" height="14" rx="3" class="c-mask"/>
+          <text x="258.6" y="162" class="t-muted" font-size="8" text-anchor="middle">Not widget, link, notification, hand-off or setup</text>
         </g>
-
+        <g data-detail="context" data-edge-from="opportunity" data-edge-to="charge" data-edge-label="draw &lt; tw_app_open_chance (30%)" data-edge-key="4">
+          <rect x="413.20000000000005" y="57" width="158.79999999999998" height="14" rx="3" class="c-mask"/>
+          <text x="492.6" y="67" class="t-muted" font-size="8" text-anchor="middle">draw &lt; tw_app_open_chance (30%)</text>
+        </g>
+        <g data-detail="context" data-edge-from="strip" data-edge-to="bannershow" data-edge-label="Loaded" data-edge-key="5">
+          <rect x="473.20000000000005" y="223" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="492.6" y="233" class="t-muted" font-size="8" text-anchor="middle">Loaded</text>
+        </g>
 
 
         <!-- Legend -->
@@ -5585,25 +5631,37 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="cards">
       <div class="card">
         <div class="card-header">
-          <div class="card-dot rose"></div>
-          <h3>Two protected first visits</h3>
+          <div class="card-dot violet"></div>
+          <h3>App Open (#3260)</h3>
         </div>
         <ul>
-          <li>The first visible Hourly and Daily visits are recorded independently across cities.</li>
-          <li>Only a deliberate repeat switch past the source chart gets a 10% draw.</li>
-          <li>A saved reservation survives relaunch. Confirmed failure before display releases it.</li>
+          <li>tw_app_open_enabled (default off) under the latest valid tw_banner_enabled; chance 30 and daily cap 1 come from every activation, also after the 12-second deadline, read at each decision.</li>
+          <li>One owner in the app (Monetization) holds the ad, its own allowance, entries and the cold window; scenes only present while active. Inactive cycles, other scenes, ad returns, hand-offs, widgets, notifications, links and setup draw nothing.</li>
+          <li>A missed evaluation opens weather directly: no ad, an expired ad, no allowance or a failed draw. The cold launch ends when the first weather load settles, ready or failed; the banner returns at the next touch, scroll or tab change.</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <div class="card-dot cyan"></div>
-          <h3>Privacy and inventory</h3>
+          <div class="card-dot amber"></div>
+          <h3>Anchored banner (#3211, #3261)</h3>
         </div>
         <ul>
-          <li>UMP and SDK readiness precede requests. ATT and TCF determine personalization.</li>
-          <li>Independent native and interstitial switches govern loaded and pending inventory.</li>
-          <li>Hourly, Daily and Air use compact cards. Saved places uses a stacked card after the last visible row.</li>
+          <li>tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) switches the banner; a published change applies in an open app. UMP and SDK readiness precede requests; ATT and TCF decide personalization.</li>
+          <li>The strip floats directly above the translucent rounded menu with an 8 pt non-interactive gap, the page scrolling under both (AK, 2026-12-01), and is reserved or released only at a stable transition.</li>
+          <li>Keyboard, menus, popups, the share sheet, the privacy form and App Open hide it. Off, omitted (short window) or unfilled, no strip is reserved.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot rose"></div>
+          <h3>Retired formats (#3263, 2.2.0)</h3>
+        </div>
+        <ul>
+          <li>No in-content native card and no interstitial on Hourly/Daily switches: a tab-bar tap opens its tab directly.</li>
+          <li>This build neither registers nor reads tw_native_enabled, tw_interstitial_enabled or tw_interstitial_chance; release archives need the app ID, banner and App Open units only.</li>
+          <li>Installed iOS builds up to 2.1.0 keep both formats under those keys (docs/operations/monetization.md).</li>
         </ul>
       </div>
     </div>

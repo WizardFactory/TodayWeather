@@ -154,6 +154,20 @@ const fr: Catalog = {
   "common.retry": "Réessayer",
   "common.viewWeather": "Voir la météo",
   "country.KR": "Corée du Sud",
+  "ads.label": "Publicité",
+  "ads.privacy.choices": "Choix de confidentialité publicitaire",
+  "ads.privacy.loading": "Chargement des choix de confidentialité publicitaire de Google…",
+  "ads.privacy.opened": "Le message de confidentialité publicitaire de Google est ouvert.",
+  "ads.privacy.none":
+    "Aucun choix européen de consentement publicitaire à rouvrir ne s’applique dans votre région. Si Google affiche ici un lien de refus pour un État américain, vous pouvez l’utiliser.",
+  "ads.privacy.failed":
+    "Les choix de confidentialité publicitaire n'ont pas pu être chargés. Vérifiez votre connexion et réessayez.",
+  "privacy.ads.body":
+    "Les pages pouvant afficher des annonces chargent le script publicitaire de Google, même lorsqu'aucune annonce n'apparaît. Google et ses partenaires utilisent des cookies et des technologies similaires pour afficher et mesurer les annonces. Vous pouvez désactiver les annonces personnalisées dans les paramètres des annonces Google.",
+  "privacy.ads.row":
+    "Lorsque vous sélectionnez « Choix de confidentialité publicitaire » dans les réglages, le script publicitaire de Google se charge et rouvre le message de consentement européen là où il s’applique.",
+  "privacy.ads.settings": "Paramètres des annonces Google",
+  "privacy.policy": "Politique de confidentialité",
   "shell.skipToContent": "Aller au contenu",
   "shell.mainMenu": "Menu principal",
   "shell.openMenu": "Ouvrir le menu",
@@ -199,8 +213,11 @@ const fr: Catalog = {
   "public.body":
     "Enregistrez ce lieu et consultez la météo heure par heure et la qualité de l'air.",
   "public.open": "Voir la météo de ce lieu",
-  "link.appOption": "Ouvrir ou installer l’application",
+  "link.appOption": "Ouvrir dans l’app",
   "link.dismiss": "Fermer",
+  "link.qrTitle": "Application mobile",
+  "link.qrBody": "Scannez avec la caméra pour ouvrir l’app ou le store.",
+  "link.qrAlt": "Code QR pour ouvrir l’application TodayWeather ou le store",
   "link.addFavorite": "Ajouter aux favoris",
   "link.invalidLocation": "Ce lieu partagé est invalide.",
   "public.notFound": "Lieu partagé introuvable",
@@ -335,6 +352,8 @@ const fr: Catalog = {
   "settings.data.clear": "Supprimer les données TodayWeather de ce navigateur",
   "settings.data.confirm":
     "Tous les lieux, réglages et données météo enregistrés dans ce navigateur seront supprimés. Continuer ?",
+  "settings.data.clearFailed":
+    "Toutes les données TodayWeather de ce navigateur n’ont pas pu être supprimées. Fermez les autres onglets TodayWeather et réessayez.",
   "settings.data.cleared":
     "Les données TodayWeather de ce navigateur ont été supprimées.",
   "settings.service.title": "À propos du service",
@@ -514,6 +533,7 @@ const fr: Catalog = {
   "chart.label":
     "Évolution horaire de la température ; valeurs dans le tableau ci-dessous",
   "chart.empty": "Aucune prévision par heure",
+  "chart.hour": "{hour}h",
   "chart.table": "Voir les valeurs heure par heure",
   "chart.col.time": "Heure",
   "chart.col.temperature": "Température (°{unit})",

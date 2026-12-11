@@ -151,6 +151,20 @@ const en: Catalog = {
   "common.retry": "Retry",
   "common.viewWeather": "View weather",
   "country.KR": "South Korea",
+  "ads.label": "Advertisement",
+  "ads.privacy.choices": "Ad privacy choices",
+  "ads.privacy.loading": "Loading Google's ad privacy choices…",
+  "ads.privacy.opened": "Google's ad privacy message is open.",
+  "ads.privacy.none":
+    "No European ad consent choice to reopen applies in your region. If Google shows its own US state opt-out link on this page, you can use it.",
+  "ads.privacy.failed":
+    "The ad privacy choices could not be loaded. Check your connection and try again.",
+  "privacy.ads.body":
+    "Pages that can show ads load Google's ad script, even when no ad appears. Google and its partners use cookies and similar technologies to show and measure ads. You can turn off personalized ads in Google Ads Settings.",
+  "privacy.ads.row":
+    "Pressing ‘Ad privacy choices’ in Settings also loads Google’s ad script to reopen the European consent message where it applies.",
+  "privacy.ads.settings": "Google Ads Settings",
+  "privacy.policy": "Privacy policy",
   "shell.skipToContent": "Skip to content",
   "shell.mainMenu": "Main menu",
   "shell.openMenu": "Open menu",
@@ -195,8 +209,11 @@ const en: Catalog = {
   "public.body":
     "Save it to your locations to check hourly weather and air quality.",
   "public.open": "View weather here",
-  "link.appOption": "Open or install the app",
+  "link.appOption": "Open in app",
   "link.dismiss": "Dismiss",
+  "link.qrTitle": "Mobile app",
+  "link.qrBody": "Scan with your phone camera to open the app or store.",
+  "link.qrAlt": "QR code to open the TodayWeather app or visit the app store",
   "link.addFavorite": "Add to favorites",
   "link.invalidLocation": "This shared location is invalid.",
   "public.notFound": "Shared location not found",
@@ -322,6 +339,8 @@ const en: Catalog = {
   "settings.data.clear": "Delete TodayWeather data in this browser",
   "settings.data.confirm":
     "This deletes all saved locations, settings and saved weather data in this browser. Continue?",
+  "settings.data.clearFailed":
+    "Not all TodayWeather data in this browser could be deleted. Close other TodayWeather tabs and try again.",
   "settings.data.cleared": "TodayWeather data in this browser was deleted.",
   "settings.service.title": "About the service",
   "settings.service.privacy": "Privacy and data",
@@ -496,6 +515,7 @@ const en: Catalog = {
     "These observations are old. Check the latest weather before going out.",
   "chart.label": "Hourly temperature trend; values are in the table below",
   "chart.empty": "No hourly forecast",
+  "chart.hour": "{hour}h",
   "chart.table": "Show hourly details",
   "chart.col.time": "Time",
   "chart.col.temperature": "Temperature (°{unit})",

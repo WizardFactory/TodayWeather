@@ -1,34 +1,69 @@
 {
   "title": "TodayWeather for iOS · Main tabs",
-  "scenario": "On the iPhone 16 simulator (iOS 26.5), open each tab with Seoul saved, Korean controls and default text size. The selected icon and label use the theme accent. A short line above them marks the current page.",
+  "scenario": "On the iPhone 16 simulator (iOS 26.5; the keyboard step on an iPhone SE simulator), with Seoul, Busan and London saved, Korean controls and default text size. The four tabs sit in a translucent rounded menu that floats at the bottom of the screen; the page scrolls under it and shows through it. The selected tab has a soft filled pill and a bold label. When the operator turns the banner on, a test advertisement floats directly above the menu, at the menu's width and separated from it by a small gap. Captures are whole-screen simulator screenshots with Google's test banner and offline weather fixtures.",
   "steps": [
     {
       "title": "Saved Places",
       "instruction": "Tap 즐겨찾기 to see your saved locations.",
       "screenshot": "search.png",
-      "caption": "Saved Places for the saved Seoul location.",
-      "expected": "The first saved place appears below the search bar."
+      "caption": "Saved Places with Seoul, Busan and London; the test banner above the menu.",
+      "expected": "The places list ends above the banner and the menu; the selected 즐겨찾기 tab is filled."
     },
     {
       "title": "Hourly weather",
       "instruction": "Tap 시간별날씨 to see the current temperature and read the hourly forecast below it.",
       "screenshot": "forecast.png",
-      "caption": "Hourly weather for the saved Seoul location.",
-      "expected": "The summary leads into the three-hour forecast chart."
+      "caption": "Hourly weather for Seoul.",
+      "expected": "The summary leads into the three-hour forecast chart; the page continues under the banner and the menu, which stay in place."
     },
     {
       "title": "Daily weather",
       "instruction": "Tap 일별날씨 and read the high and low temperatures for each day.",
       "screenshot": "dailyforecast.png",
-      "caption": "Daily weather for the saved Seoul location.",
-      "expected": "The daily chart starts below the selected location’s summary."
+      "caption": "Daily weather for Seoul.",
+      "expected": "The daily chart starts below the selected location's summary."
     },
     {
       "title": "Air quality",
       "instruction": "Tap 대기정보 to read the air grade for your selected place.",
       "screenshot": "air.png",
-      "caption": "Air quality for the saved Seoul location.",
+      "caption": "Air quality for Seoul.",
       "expected": "The air-quality scale appears below the current reading and advice."
+    },
+    {
+      "title": "Scroll to the end",
+      "instruction": "On 시간별날씨, scroll to the bottom of the page.",
+      "screenshot": "forecast-end.png",
+      "caption": "The end of the Hourly page: the last row and the 설정 열기 button.",
+      "expected": "The last row and its button are fully visible above the banner and the menu and can be tapped."
+    },
+    {
+      "title": "Without a banner",
+      "instruction": "When no banner is due (turned off, left out on a short screen, not filled, or before the operator's delay has passed), use the tabs as usual. The menu stays in the same place whether or not a banner shows.",
+      "screenshot": "forecast-no-banner.png",
+      "caption": "Hourly weather without a banner.",
+      "expected": "Without a banner due, the page scrolls under the menu alone and its end stops just above the menu, with no empty space for a banner; a requested banner's empty strip is not shown here."
+    },
+    {
+      "title": "Dark theme",
+      "instruction": "In 테마, choose the dark theme and open 시간별날씨.",
+      "screenshot": "dark-forecast.png",
+      "caption": "Hourly weather in the dark theme with the test banner.",
+      "expected": "The menu turns dark and the page shows through it; the filled 시간별날씨 tab and the banner stay readable."
+    },
+    {
+      "title": "Searching for a place",
+      "instruction": "On 즐겨찾기, tap the search field and type a place name.",
+      "screenshot": "search-keyboard.png",
+      "caption": "Saved Places search with the keyboard open, on an iPhone SE simulator.",
+      "expected": "The banner hides while the keyboard is open and returns after you close it."
+    },
+    {
+      "title": "Landscape and large text",
+      "instruction": "Turn the iPhone sideways with a large text size.",
+      "screenshot": "landscape-large-text.png",
+      "caption": "Hourly weather in landscape at an accessibility text size.",
+      "expected": "The menu grows with the text; the banner is left out when the screen is too short for it."
     }
   ]
 }

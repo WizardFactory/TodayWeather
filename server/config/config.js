@@ -87,20 +87,56 @@ module.exports = {
     image:{
         airkorea_korea_image:{
             coordi: {
-                top_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT || '39.3769'),
-                bottom_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT || '32.6942'),
-                left_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON || '123.9523'),
-                right_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON || '130.6741')
+                top_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT || '39.4289'),
+                bottom_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT || '32.6479'),
+                left_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON || '124.0217'),
+                right_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON || '131.1222')
             },
             size: {
-                width: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_WIDTH || '820'),
-                height: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT || '820')
+                width: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_WIDTH || '608'),
+                height: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT || '772')
             },
             pixel_pos: {
-                left: (process.env.AIRKOREA_KOREA_IMAGE_MAP_LEFT || '77'),
-                right: (process.env.AIRKOREA_KOREA_IMAGE_MAP_RIGHT || '663'),
-                top: (process.env.AIRKOREA_KOREA_IMAGE_MAP_TOP || '75'),
-                bottom: (process.env.AIRKOREA_KOREA_IMAGE_MAP_BOTTOM || '794')
+                left: (process.env.AIRKOREA_KOREA_IMAGE_MAP_LEFT || '11'),
+                right: (process.env.AIRKOREA_KOREA_IMAGE_MAP_RIGHT || '597'),
+                top: (process.env.AIRKOREA_KOREA_IMAGE_MAP_TOP || '42'),
+                bottom: (process.env.AIRKOREA_KOREA_IMAGE_MAP_BOTTOM || '761')
+            },
+            explicitOverrides: {
+                size: Boolean(process.env.AIRKOREA_KOREA_IMAGE_SIZE_WIDTH || process.env.AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT),
+                pixel_pos: Boolean(process.env.AIRKOREA_KOREA_IMAGE_MAP_LEFT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_MAP_RIGHT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_MAP_TOP ||
+                    process.env.AIRKOREA_KOREA_IMAGE_MAP_BOTTOM),
+                coordi: Boolean(process.env.AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON ||
+                    process.env.AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON)
+            },
+            llm: {
+                autoCalibrate: (process.env.AIRKOREA_LLM_AUTO_CALIBRATE !== undefined
+                    ? process.env.AIRKOREA_LLM_AUTO_CALIBRATE
+                    : 'auto'),
+                providers: (process.env.AIRKOREA_LLM_PROVIDERS || 'gemini,openai,anthropic'),
+                cachePath: (process.env.AIRKOREA_LAYOUT_CACHE_PATH || ''),
+                timeoutMs: Number(process.env.AIRKOREA_LLM_TIMEOUT_MS || 60000),
+                cooldownMs: Number(process.env.AIRKOREA_LLM_COOLDOWN_MS || 1800000),
+                models: {
+                    gemini: (process.env.AIRKOREA_LLM_GEMINI_MODEL || 'gemini-4-neon'),
+                    openai: (process.env.AIRKOREA_LLM_OPENAI_MODEL || 'gpt-6.2-astra'),
+                    anthropic: (process.env.AIRKOREA_LLM_ANTHROPIC_MODEL || 'claude-fable-5-2')
+                },
+                geminiThinkingBudget: (process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET !== undefined &&
+                    process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET !== '')
+                    ? Number(process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET)
+                    : 512
+            },
+            s3: {
+                bucket: (process.env.AIRKOREA_LAYOUT_S3_BUCKET || ''),
+                prefix: (process.env.AIRKOREA_LAYOUT_S3_PREFIX || 'airkorea-layouts/v1'),
+                region: (process.env.AIRKOREA_LAYOUT_S3_REGION || process.env.AWS_REGION || 'ap-northeast-2'),
+                cacheTtlMs: Number(process.env.AIRKOREA_LAYOUT_S3_CACHE_TTL_MS || 300000),
+                timeoutMs: Number(process.env.AIRKOREA_LAYOUT_S3_TIMEOUT_MS || 5000)
             }
         },
         kaq_korea_image:{

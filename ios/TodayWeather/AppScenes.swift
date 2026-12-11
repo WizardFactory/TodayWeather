@@ -1,4 +1,5 @@
 import SwiftUI
+import TWDomain
 import UIKit
 import WidgetKit
 
@@ -88,18 +89,32 @@ final class WarmStarts {
 
 /// One window of the app: the shell's root view (`RootView`) over the app's launch (`AppLaunch.shared`), as SwiftUI's
 /// `WindowGroup` hosted it. A link that opens the app waits for the migration like every entry event.
+///
+/// App Open (#3260): the scene registers as App Open's presenter while it is foreground-active, and reports the route of
+/// a link, widget or notification that opens it (E-8) before its activation; its window reports deliberate interactions.
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    /// This scene as App Open's presenter; it holds the scene weakly.
+    private var presenter: ScenePresenter?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         show(in: scene)
-        submit(options.urlContexts.map(\.url) + options.userActivities.compactMap(\.webpageURL))
+        if options.notificationResponse != nil { Monetization.shared.appOpenRouted(.notification) }
+        // E-8: any user activity (Handoff included) and a Home Screen quick action open the app on purpose.
+        if !options.userActivities.isEmpty || options.shortcutItem != nil { Monetization.shared.appOpenRouted(.deepLink) }
+        submit(options.urlContexts.map(\.url) + Self.webLinks(options.userActivities))
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        Monetization.shared.refreshTrackingStatus()
         WidgetStore.activated(at: Date())
         WidgetCenter.shared.reloadAllTimelines()
+        if let presenter { Monetization.shared.sceneActivated(presenter) }
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        if let presenter { Monetization.shared.sceneResigned(presenter) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -107,7 +122,26 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
-        submit([userActivity.webpageURL].compactMap { $0 })
+        Monetization.shared.appOpenRouted(.deepLink)
+        submit(Self.webLinks([userActivity]))
+    }
+
+    /// A Home Screen quick action on a connected scene is a route entry (E-8); the app declares no action to handle.
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        Monetization.shared.appOpenRouted(.deepLink)
+        completionHandler(false)
+    }
+
+    /// The App Open route of an entry link (E-8): the configured widget's place link, else a deep link.
+    static func route(_ url: URL) -> EntryRoute {
+        WidgetSharing.Link(url) != nil ? .widget : .deepLink
+    }
+
+    /// The Universal Links of `activities` (`link.todayweather.ai`, #3097): only a web-browsing activity's page URL;
+    /// Handoff and other activities with a page URL open nothing (specs/deeplink.md §6.2.4).
+    static func webLinks(_ activities: some Sequence<NSUserActivity>) -> [URL] {
+        activities.compactMap { $0.activityType == NSUserActivityTypeBrowsingWeb ? $0.webpageURL : nil }
     }
 
     /// A connecting application scene whose delegate is not this build's (a session restored with an earlier build's
@@ -124,13 +158,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// The window with the root view; a second call for the same scene changes nothing.
     private func show(in scene: UIWindowScene) {
         guard window == nil else { return }
-        let window = UIWindow(windowScene: scene)
+        let window = InteractionWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: RootView(launch: AppLaunch.shared))
         window.makeKeyAndVisible()
         self.window = window
+        presenter = ScenePresenter(scene: scene)
     }
 
     private func submit(_ links: [URL]) {
+        if let first = links.first { Monetization.shared.appOpenRouted(Self.route(first)) }
         for url in links { AppLaunch.shared.entries.submit(.link(url)) }
     }
 }

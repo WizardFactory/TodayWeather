@@ -16,7 +16,6 @@ const VALID_POLLUTANTS = new Set(contract.validPollutants);
 const STATIC_PASSTHROUGH = new Set([
   "/.well-known/apple-app-site-association",
   "/.well-known/assetlinks.json",
-  "/open.html",
 ]);
 
 function roundCoord(value) {
@@ -52,7 +51,9 @@ function normalizePollutant(raw) {
 function parseRawPathAndQuery(rawUrl) {
   const schemeEnd = rawUrl.indexOf("://");
   if (schemeEnd < 0) return null;
-  const rest = rawUrl.slice(schemeEnd + 3);
+  const hashIdx = rawUrl.indexOf("#", schemeEnd + 3);
+  const withoutHash = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+  const rest = withoutHash.slice(schemeEnd + 3);
   const slashIdx = rest.indexOf("/");
   const qIdx = rest.indexOf("?");
   let pathEnd = rest.length;
@@ -80,32 +81,52 @@ function decodeSafePath(rawPath) {
   return decoded;
 }
 
-function referenceParseNative(rawUrl) {
-  if (rawUrl.startsWith(`${contract.legacyScheme}://`)) {
-    const rest = rawUrl.slice(`${contract.legacyScheme}://`.length);
-    if (!rest) return null;
-    if (rest.startsWith("widget?") || rest === "widget") {
-      const parsed = new URL(rawUrl);
-      return {
-        kind: "legacyWidget",
-        placeId: parsed.searchParams.get("place"),
-      };
-    }
-    const idx = Number.parseInt(rest, 10);
-    if (!Number.isNaN(idx)) {
-      return { kind: "legacyWidgetIndex", index: idx };
-    }
-    return null;
-  }
+function rawAuthorityHost(rawUrl) {
+  const match = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/.exec(rawUrl);
+  if (!match) return null;
+  const hostAndPort = match[1].slice(match[1].lastIndexOf("@") + 1);
+  const colonIdx = hostAndPort.indexOf(":");
+  const host = colonIdx >= 0 ? hostAndPort.slice(0, colonIdx) : hostAndPort;
+  return host.toLowerCase();
+}
 
-  let parsed;
+function referenceParseNative(rawUrl) {
+  const canonicalHostMatched = rawAuthorityHost(rawUrl) === contract.canonicalHost;
+  let parsed = null;
   try {
     parsed = new URL(rawUrl);
   } catch {
+    parsed = null;
+  }
+  const canonicalScheme =
+    parsed &&
+    (parsed.protocol === "https:" ||
+      parsed.protocol === `${contract.legacyScheme}:`);
+
+  if (canonicalHostMatched) {
+    if (!canonicalScheme || parsed.hostname.toLowerCase() !== contract.canonicalHost) {
+      return null;
+    }
+  } else {
+    const legacyPrefix = `${contract.legacyScheme}://`;
+    if (rawUrl.startsWith(legacyPrefix)) {
+      const rest = rawUrl.slice(legacyPrefix.length);
+      if (!rest) return null;
+      if (rest.startsWith("widget?") || rest === "widget") {
+        const widgetUrl = new URL(rawUrl);
+        return {
+          kind: "legacyWidget",
+          placeId: widgetUrl.searchParams.get("place"),
+        };
+      }
+      const idx = Number.parseInt(rest, 10);
+      if (!Number.isNaN(idx)) {
+        return { kind: "legacyWidgetIndex", index: idx };
+      }
+      return null;
+    }
     return null;
   }
-  if (parsed.protocol !== "https:") return null;
-  if (parsed.hostname.toLowerCase() !== contract.canonicalHost) return null;
 
   const rawParts = parseRawPathAndQuery(rawUrl);
   if (!rawParts) return null;
@@ -161,7 +182,17 @@ function referenceParseNative(rawUrl) {
   return null;
 }
 
-function referenceRouteEdge(method, rawUrl) {
+function resolveStoreFallback(params, userAgent = "") {
+  if (params.get("fallback") !== "store") return null;
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return contract.appStoreUrl;
+  if (/Android/i.test(userAgent)) return contract.playStoreUrl;
+  const hint = params.get("store");
+  if (hint === "ios") return contract.appStoreUrl;
+  if (hint === "android") return contract.playStoreUrl;
+  return null;
+}
+
+function referenceRouteEdge(method, rawUrl, userAgent = "") {
   if (method !== "GET" && method !== "HEAD") {
     return { action: "error", status: 405 };
   }
@@ -170,10 +201,7 @@ function referenceRouteEdge(method, rawUrl) {
   const decodedPath = decodeSafePath(rawParts.rawPath);
   if (decodedPath === null) return { action: "error", status: 400 };
 
-  if (
-    STATIC_PASSTHROUGH.has(decodedPath) ||
-    /^\/assets\/[^/]+$/.test(decodedPath)
-  ) {
+  if (STATIC_PASSTHROUGH.has(decodedPath)) {
     return { action: "passthrough", status: 200, uri: decodedPath };
   }
 
@@ -181,33 +209,32 @@ function referenceRouteEdge(method, rawUrl) {
     decodedPath.length > 1 && decodedPath.endsWith("/")
       ? decodedPath.slice(0, -1)
       : decodedPath;
+  const params = new URLSearchParams(rawParts.rawQuery);
+  const storeFallback = params.get("fallback") === "store";
+  const storeUrl = resolveStoreFallback(params, userAgent);
+
+  function redirectResult(pwaLocation) {
+    const res = {
+      action: "redirect",
+      status: 302,
+      location: storeUrl ?? pwaLocation,
+    };
+    if (storeFallback) res.vary = "User-Agent";
+    return res;
+  }
 
   if (decodedPath === "/" || trimmed === "/open") {
-    return { action: "rewrite", status: 200, uri: "/open.html" };
+    return redirectResult(`${contract.pwaOrigin}/`);
   }
-
-  const params = new URLSearchParams(rawParts.rawQuery);
 
   if (trimmed === "/nation/weather") {
-    return {
-      action: "redirect",
-      status: 302,
-      location: `${contract.pwaOrigin}/nation/weather?from=link`,
-    };
+    return redirectResult(`${contract.pwaOrigin}/nation/weather?from=link`);
   }
   if (trimmed === "/nation/air") {
-    return {
-      action: "redirect",
-      status: 302,
-      location: `${contract.pwaOrigin}/nation/air?from=link`,
-    };
+    return redirectResult(`${contract.pwaOrigin}/nation/air?from=link`);
   }
   if (trimmed === "/warnings") {
-    return {
-      action: "redirect",
-      status: 302,
-      location: `${contract.pwaOrigin}/warnings?from=link`,
-    };
+    return redirectResult(`${contract.pwaOrigin}/warnings?from=link`);
   }
   if (trimmed.startsWith("/place/")) {
     const slug = trimmed.slice("/place/".length);
@@ -216,38 +243,22 @@ function referenceRouteEdge(method, rawUrl) {
     if (view === "air") {
       const pollutant = normalizePollutant(params.get("pollutant"));
       const q = pollutant !== "aqi" ? `pollutant=${pollutant}&from=link` : "from=link";
-      return {
-        action: "redirect",
-        status: 302,
-        location: `${contract.pwaOrigin}/air/${slug}?${q}`,
-      };
+      return redirectResult(`${contract.pwaOrigin}/air/${slug}?${q}`);
     }
-    return {
-      action: "redirect",
-      status: 302,
-      location: `${contract.pwaOrigin}/weather/${slug}/${view}?from=link`,
-    };
+    return redirectResult(`${contract.pwaOrigin}/weather/${slug}/${view}?from=link`);
   }
   if (trimmed.startsWith("/air/")) {
     const slug = trimmed.slice("/air/".length);
     if (!SLUG_RE.test(slug)) return { action: "error", status: 404 };
     const pollutant = normalizePollutant(params.get("pollutant"));
     const q = pollutant !== "aqi" ? `pollutant=${pollutant}&from=link` : "from=link";
-    return {
-      action: "redirect",
-      status: 302,
-      location: `${contract.pwaOrigin}/air/${slug}?${q}`,
-    };
+    return redirectResult(`${contract.pwaOrigin}/air/${slug}?${q}`);
   }
   if (trimmed === "/loc") {
     const lat = parseFiniteCoord(params.get("lat"), -90, 90);
     const lon = parseFiniteCoord(params.get("lon"), -180, 180);
     if (lat === null || lon === null) {
-      return {
-        action: "redirect",
-        status: 302,
-        location: `${contract.canonicalOrigin}/open`,
-      };
+      return redirectResult(`${contract.pwaOrigin}/`);
     }
     const name = sanitizeName(params.get("name"));
     const view = normalizeView(params.get("view"));
@@ -260,11 +271,7 @@ function referenceRouteEdge(method, rawUrl) {
       parts.push(`pollutant=${pollutant}`);
     }
     parts.push("from=link");
-    return {
-      action: "redirect",
-      status: 302,
-      location: `${contract.pwaOrigin}/loc?${parts.join("&")}`,
-    };
+    return redirectResult(`${contract.pwaOrigin}/loc?${parts.join("&")}`);
   }
   return { action: "error", status: 404 };
 }
@@ -344,6 +351,29 @@ test("golden vector IDs are unique and contain no legacy Branch URLs or secrets"
   assert.deepEqual(contract.excludedHosts, ["todayweather.ai", "app.todayweather.ai"]);
 });
 
+test("store fallbacks carry the share-link campaign for App Store Connect and Google Play", () => {
+  const apple = new URL(contract.appStoreUrl);
+  assert.equal(apple.origin + apple.pathname, "https://apps.apple.com/kr/app/apple-store/id1041700694");
+  assert.match(apple.searchParams.get("pt") ?? "", /^\d+$/);
+  assert.equal(apple.searchParams.get("ct"), "sharelink");
+  // App Store Connect allows campaign names of up to 30 characters.
+  assert.ok(apple.searchParams.get("ct").length <= 30);
+  assert.equal(apple.searchParams.get("mt"), "8");
+
+  const play = new URL(contract.playStoreUrl);
+  assert.equal(play.origin + play.pathname, "https://play.google.com/store/apps/details");
+  assert.equal(play.searchParams.get("id"), "net.wizardfactory.todayweather");
+  const referrer = play.searchParams.get("referrer");
+  assert.ok(encodeURIComponent(referrer).length <= 512);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(referrer)), {
+    utm_source: "link.todayweather.ai",
+    utm_medium: "share",
+    utm_campaign: "sharelink",
+  });
+  // The referrer is a single query value: its own separators stay encoded.
+  assert.equal([...play.searchParams.keys()].join(","), "id,referrer");
+});
+
 test("every parseCase matches the reference native parser and edge router", () => {
   for (const tc of golden.parseCases) {
     const target = referenceParseNative(tc.url);
@@ -357,12 +387,24 @@ test("every parseCase matches the reference native parser and edge router", () =
       assert.equal(catalog.some(({ id }) => id === target.slug), tc.catalogResolved, tc.id);
     }
     if (tc.edge !== null) {
+      const actual = referenceRouteEdge("GET", tc.url);
+      if (tc.edge.vary === undefined) delete actual.vary;
       assert.deepEqual(
-        referenceRouteEdge("GET", tc.url),
+        actual,
         tc.edge,
         `edge mismatch on case ${tc.id}`,
       );
     }
+  }
+});
+
+test("every edgeStoreFallbackCase routes by User-Agent or iPadOS hint", () => {
+  for (const tc of golden.edgeStoreFallbackCases) {
+    assert.deepEqual(
+      referenceRouteEdge("GET", tc.url, tc.userAgent),
+      tc.edge,
+      `store fallback mismatch on case ${tc.id}`,
+    );
   }
 });
 

@@ -7,8 +7,9 @@ import UIKit
 /// The shell keeps everything visible (IN-07, #2956): in iPad windows of every orientation and Split View or Stage
 /// Manager size, on a small iPhone and in landscape, at the default text size and at `xxxLarge` (Dynamic Type), in the
 /// six catalogs' longest labels. Checked on the views' accessibility elements as laid out in a window: every tab item
-/// and menu row inside the window's width, the tab bar inside its height, tab items side by side, and each tab label
-/// needing no more than the two lines it may take, in a button tall enough for it.
+/// and menu row inside the window's width, the rounded tab menu inside its height (#3261), tabs side by side and at
+/// least 48 × 48 pt, and each tab label in the menu's form on one line inside its tab, in a button tall enough for it
+/// (#3395: a label never wraps; the short labels or the glyphs alone take over).
 extension HostedShellTests {
 @MainActor
 struct ShellFitTests {
@@ -106,25 +107,29 @@ struct ShellFitTests {
     private func checkTabs(_ hosted: HostedView, _ shell: ShellModel, _ size: CGSize, _ dynamicType: DynamicTypeSize,
                            _ where_: String) throws {
         let catalog = Catalog(code: shell.locale.catalog)
-        let labelType = dynamicType.isAccessibilitySize ? dynamicType : min(dynamicType, .large)
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(labelType))
-        let font = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption2)
-            .scaledValue(for: ShellMetrics.tabLabel, compatibleWith: traits))
+        let labelType = CordovaChromeTextSize.chrome(dynamicType)
+        // The menu's one label form (#3395): each tab's label in that form, on one line.
+        let form = TabLabelsTests.laidOut(catalog, dynamicType, bold: false, hosted)
         var previous: CGRect?
         for tab in ShellTab.allCases {
             let element = try #require(hosted.element("shell-tab-\(tab.rawValue)"), "\(where_) tab \(tab)")
             let frame = element.accessibilityFrame
             #expect(frame.minX >= -0.5 && frame.maxX <= size.width + 0.5, "\(where_) tab \(tab) \(frame) in \(size)")
             #expect(frame.minY >= 0 && frame.maxY <= size.height + 0.5, "\(where_) tab \(tab) \(frame) in \(size)")
+            #expect(frame.width >= ShellMetrics.menuTarget - 0.5 && frame.height >= ShellMetrics.menuTarget - 0.5,
+                    "\(where_) tab \(tab) target \(frame.size)")
             if let previous { #expect(frame.minX >= previous.maxX - 0.5, "\(where_) tab \(tab) overlaps") }
             previous = frame
-            // The label at the item's width (2 pt padding at each side): at most two lines, and room for them.
-            let text = catalog(tab.textKey) as NSString
-            let needed = text.boundingRect(with: CGSize(width: frame.width - 4, height: .greatestFiniteMagnitude),
-                                           options: [.usesLineFragmentOrigin], attributes: [.font: font], context: nil)
-            let lines = Int((needed.height / font.lineHeight).rounded())
-            #expect(lines <= 2, "\(where_) tab \(tab) label '\(text)' needs \(lines) lines")
-            #expect(frame.height + 0.5 >= ShellMetrics.tabGlyphLine + needed.height, "\(where_) tab \(tab) \(frame.height) < \(needed.height)")
+            // The label in the menu's form on one line inside the tab's width (4 pt padding at each side), with room
+            // for its line under the glyph; the glyph-only form leaves the least tab.
+            guard form != .none else {
+                #expect(frame.height <= ShellMetrics.menuTarget + 0.5, "\(where_) tab \(tab) glyph only \(frame.size)")
+                continue
+            }
+            let text = catalog(form == .full ? tab.textKey : tab.shortTextKey)
+            let line = TabLabelsTests.single(text, labelType, selected: tab == shell.selected, bold: false, scale: hosted.window.traitCollection.displayScale)
+            #expect(line.width <= frame.width - 8 + 0.01, "\(where_) tab \(tab) \"\(text)\" \(line.width) in \(frame.width - 8)")
+            #expect(frame.height + 0.5 >= ShellMetrics.menuGlyph + line.height, "\(where_) tab \(tab) \(frame.height) < \(line.height)")
         }
     }
 }

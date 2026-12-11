@@ -90,21 +90,26 @@ class PullRefreshDeviceTest {
             AppContent(model, entries, loading, retry, session, host, "test", onExit = {})
         }
         rule.runOnUiThread { session.reload(WeatherSession.Sender.INIT) }
-        rule.waitUntil(15_000) { repository.weather.value.isNotEmpty() && repository.loading.value.isEmpty() }
+        // The repository's loading ends with the HTTP answer; parsing and conversion run after it, and the session
+        // applies the response last. Wait for the session's apply (`loadWeatherData` and the applied response), or a
+        // late apply is counted with the next step's.
+        rule.waitUntil(15_000) { session.applies.value >= 2 && repository.loading.value.isEmpty() }
         for ((index, tab) in listOf(Tab.HOURLY, Tab.DAILY, Tab.AIR).withIndex()) {
             rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
             rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
             rule.onNodeWithTag(ShellTags.page(tab)).assertIsDisplayed()
             rule.onNodeWithTag(ShellTags.tab(tab)).assertIsSelected()
             assertEquals("selecting or re-tapping the tab keeps the cache", 1 + index, requests.size)
-            rule.onNodeWithTag(ShellTags.page(tab)).performTouchInput { swipeDown(startY = height * 0.22f) }
+            val appliesBefore = session.applies.value
+            // Gestures start inside the page's viewport, which ends at the stack's top (design E): below it lies no page.
+            rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).performTouchInput { swipeDown(startY = height * 0.22f) }
             rule.waitUntil(10_000) { requests.size >= 2 + index }
-            rule.waitUntil(10_000) { repository.loading.value.isEmpty() }
+            rule.waitUntil(10_000) { session.applies.value >= appliesBefore + 2 && repository.loading.value.isEmpty() }
             rule.onNodeWithTag(ShellTags.page(tab)).assertIsDisplayed()
             assertEquals(1, state.current().placeIndex)
             assertEquals(List(2 + index) { requests.first() }, requests.toList())
             if (tab == Tab.HOURLY) {
-                val page = rule.onNodeWithTag(ShellTags.page(tab))
+                val page = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT)
                 fun scrollOffset() = rule.onNodeWithTag(ForecastTags.PAGE).fetchSemanticsNode()
                     .config[SemanticsProperties.VerticalScrollAxisRange].value()
                 page.performTouchInput { swipeUp(durationMillis = 300) }
@@ -122,7 +127,7 @@ class PullRefreshDeviceTest {
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performClick()
         val appliesBeforePull = session.applies.value
         hold.set(true)
-        val hourly = rule.onNodeWithTag(ShellTags.page(Tab.HOURLY))
+        val hourly = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT)
         hourly.performTouchInput { swipeDown(startY = height * 0.22f) }
         rule.waitUntil(10_000) { repository.loading.value.isNotEmpty() }
         rule.onNodeWithTag(ShellTags.REFRESHING).assertIsDisplayed()

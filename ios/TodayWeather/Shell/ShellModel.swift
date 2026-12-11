@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import TWDomain
 import TWStorage
 
@@ -17,6 +18,7 @@ struct Popup: Identifiable {
     var title: String
     var lines: [String]
     var buttons: [Button]
+    var preferredWidth: CGFloat = 250
     /// A popup with its own box over the backdrop instead of the title, lines and buttons (IN-10: the start choice O02,
     /// `.ionic_popup`).
     var custom: AnyView? = nil
@@ -34,23 +36,31 @@ final class ShellModel {
     private(set) var menuOpen = false
     /// The popups in order; the first shows (Ionic shows one popup at a time and the next after it closes).
     private(set) var popups: [Popup] = []
+    /// A short notice over the tabs (#3180: the star saved a place), gone after `noticeDuration`.
+    private(set) var notice: String?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    static let noticeDuration = Duration.seconds(2)
 
     let holder: AppStateHolder
     let locale: ShellLocale
     let version: String
 
-    /// The analytics choice the menu shows (`Monetization.getCollectionChoice()`); off until the user opts in. IN-15
-    /// keeps it.
+    /// Whether analytics is on, which the menu shows (`Monetization.getCollectionChoice()`): the stored choice, else the
+    /// device region's default (2026-11-24). IN-15 keeps it.
     var analyticsAllowed = false
+    var trackingStatus: TrackingStatus = .unavailable
 
+    @ObservationIgnored var onMenuOpen: () -> Void = {}
     /// A menu row was chosen (after the menu closed when the row closes it). IN-12, IN-13 and IN-15 connect the rows.
     @ObservationIgnored var onMenuRow: (MenuRow) -> Void = { _ in }
     /// A tap on a tab before the shell handles it: true when the app took it (no enabled place: the start choice O02,
     /// IN-10).
     @ObservationIgnored var onTabTap: (ShellTab) -> Bool = { _ in false }
-    /// A deliberate transition, after the no-place/start handler has had first refusal.
-    @ObservationIgnored var onForecastTap: (ShellTab) -> Bool = { _ in false }
+    /// Counts selections: each is a deliberate interaction (App Open, PR-1 and PR-2) and a new page visit (`pageVisit`).
     private(set) var selectionRevision = 0
+
+    /// The places as the weather pages show them: the saved state, or with an unsaved place as its last place (#3097).
+    @ObservationIgnored var shownState: () -> AppState? = { nil }
 
     /// An entry event after the migration (IN-04, IN-14 and IN-16 handle notification taps and links).
     @ObservationIgnored var onEntry: (EntryEvent) -> Void = { _ in }
@@ -64,24 +74,26 @@ final class ShellModel {
         selected = StartupPage.tab(state?.settings.startupPage)
     }
 
-    struct AdVisit: Hashable {
+    /// The identity of the shown page: a new selection or another selected place starts the page afresh (since #3059;
+    /// kept when #3263 retired the native cards that introduced it).
+    struct PageVisit: Hashable {
         let selection: Int
         let place: Int?
         let location: Location?
         let address: String?
     }
 
-    var adVisit: AdVisit {
+    var pageVisit: PageVisit {
         let state = holder.state
         let place = state.flatMap { $0.places.indices.contains($0.placeIndex) ? $0.places[$0.placeIndex] : nil }
-        return AdVisit(selection: selectionRevision, place: state?.placeIndex, location: place?.location,
-                       address: place?.address)
+        return PageVisit(selection: selectionRevision, place: state?.placeIndex, location: place?.location,
+                         address: place?.address)
     }
 
     var theme: Theme { Theme.of(holder.state?.settings.theme) }
 
     /// The rows of the side menu for the region.
-    var menuRows: [MenuRow] { MenuRow.rows(region: locale.region) }
+    var menuRows: [MenuRow] { MenuRow.rows(region: locale.region, tracking: trackingStatus) }
 
     /// The value at the right of a menu row, as a catalog key or a literal (the version).
     func menuValue(_ row: MenuRow) -> MenuValue? {
@@ -103,7 +115,6 @@ final class ShellModel {
     /// A tap on the tab bar.
     func tapTab(_ tab: ShellTab) {
         if onTabTap(tab) { return }
-        if onForecastTap(tab) { return }
         if selected != tab { select(tab) }
     }
 
@@ -119,6 +130,7 @@ final class ShellModel {
     }
 
     func openMenu() {
+        onMenuOpen()
         menuOpen = true
     }
 
@@ -132,6 +144,18 @@ final class ShellModel {
         if row == .version { return }
         if row.closesMenu { menuOpen = false }
         onMenuRow(row)
+    }
+
+    /// Shows `text` as the short notice, in place of one shown, and announces it to VoiceOver.
+    func showNotice(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.noticeDuration)
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+        UIAccessibility.post(notification: .announcement, argument: text)
     }
 
     /// Shows a popup after those already shown.

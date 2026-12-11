@@ -55,6 +55,8 @@ $ npm run emulate:ios           # debug build on the iOS Simulator
 
 ### release mobile application
 
+> **Historical.** AK decided on 2026-11-26 that no Cordova build is released on any store, including a fallback or rollback build. The commands below record how the 1.x releases were built.
+
 Check the version in `config.xml` (`version`, `android-versionCode`, `ios-CFBundleVersion`); it must exceed the store versions.
 
 ```bash
@@ -119,6 +121,8 @@ $ cp -rf ../../../applewatch/TodayWeather\ WatchKit\ 1\ Extension ./
 8. 프로젝트를 모두 복사한게 아니므로 이미지 파일은 watch app 폴더에서 확인하고, Xcode IDE의 프로젝트 디렉토리로 드래그 해야한다. - Copy items if needed 를 체크한다.
 
 ### Publishing
+
+Releases are tagged per target (`android/`, `ios/`, `webapp/`, `backend/…`) with notes in GitHub Releases: [release convention](docs/operations/github-releases.md), [Android release runbook](docs/operations/android-release.md), [PR CI and release CI](docs/development/ci-tiers.md). Private build inputs and their S3 backup: [private inputs](docs/operations/private-inputs.md).
 
 Historical Cordova releases (Android and iOS): see "release mobile application" above. API-authenticated store metadata export and internal/TestFlight upload commands are documented in the [Cordova store release guide](docs/operations/cordova-store-release.md).
 

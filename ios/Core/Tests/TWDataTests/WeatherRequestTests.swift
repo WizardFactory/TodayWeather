@@ -231,7 +231,8 @@ struct WeatherRequestTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let original = try #require(try JSONValue.parse(WeatherFixtures.body("kma-seoul")).objectValue)
         let current = try #require(original["current"]?.objectValue)
-        let marked = current.setting("summary", "calendar").setting("summaryForDate", "2026-02-04")
+        let marked = current.setting("summary", "입춘").setting("summaryForDate", "2026-02-04")
+            .setting("summaryWeather", "흐림")
         let body = Data(JSONValue.object(original.setting("current", .object(marked))).jsonText.utf8)
         let clock = VirtualClock()
         let http = ScriptedWeatherHTTP(clock: clock) { _ in .answer(0, body) }
@@ -246,7 +247,17 @@ struct WeatherRequestTests {
         }
         var fahrenheit = koreanUnits
         fahrenheit.temperatureUnit = "F"
-        #expect(summary(seoul, koreanUnits, "ko") == "calendar")
+        #expect(summary(seoul, koreanUnits, "ko") == "입춘")
+        let request = WeatherRepository.summaryRequest(seoul, koreanUnits, "ko")
+        let restored = cityRecord(seoul, cached, summaryRequest: request)
+        let midnight = try #require(ISO8601DateFormatter().date(from: "2026-02-04T15:00:00Z"))
+        var scope = ForecastScope(type: .short, metrics: ChartMetrics(bodyWidth: 375, bodyHeight: 667),
+                                  fahrenheit: false, photoTheme: false,
+                                  yesterday: YesterdayText(same: "", than: ""), expandShortChart: false)
+        scope.apply(restored, hasPush: false, now: midnight.addingTimeInterval(-1))
+        #expect(scope.summary?.stringValue == "입춘")
+        scope.apply(restored, hasPush: false, now: midnight)
+        #expect(scope.summary?.stringValue == "흐림")
         #expect(summary(seoul, koreanUnits, "en") == nil)
         #expect(summary(seoul, fahrenheit, "ko") == nil)
         #expect(summary(london, koreanUnits, "ko") == nil)
@@ -337,6 +348,40 @@ struct WeatherRequestTests {
         #expect(plants.first?["index"] == nil)
         #expect(plants.last?["index"]?.numberValue?.double == 0)
         #expect(http.attempts.last?.url.path.hasSuffix("/weather/v000903/coord/51.51,-0.13/pollen-forecast") == true)
+    }
+
+    @Test func readCoordinatePollenWithCamsEuropeLocalDay() async throws {
+        let clock = VirtualClock()
+        let at = ISO8601DateFormatter()
+        at.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var weather = try #require(JSONValue.parse(WeatherFixtures.body("vc-london")).objectValue)
+        weather["pollenForecastAvailable"] = .bool(true)
+        let forecast = """
+        {"source":"cams_europe","attribution":"Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)","region":"GB",
+         "timeZone":"Europe/London","unit":"grains/m3","aggregation":"daily-max","referenceTime":"2026-11-14T00:00:00.000Z",
+         "retrievedAt":"\(at.string(from: clock.now))",
+         "days":[{"dateLocal":"2026-11-14","hours":24,"plants":[{"code":"GRASS","concentration":0},{"code":"ALDER"}],"types":[]}]}
+        """
+        let weatherData = Data(JSONValue.object(weather).jsonText.utf8)
+        let forecastData = Data(forecast.utf8)
+        let http = ScriptedWeatherHTTP(clock: clock) { url in
+            .answer(0, url.path.hasSuffix("/pollen-forecast") ? forecastData : weatherData)
+        }
+        let repository = WeatherRepository(baseURL: Self.server, cacheDirectory: nil, http: http, clock: clock)
+        guard case .loaded(_, let entry, let place) = await repository.load(london, units: koreanUnits, acceptLanguage: "en", force: true) else {
+            Issue.record("No weather for London"); return
+        }
+        let pollen = try #require(await repository.coordinatePollenForecast(entry, place: place, acceptLanguage: "en"))
+        #expect(pollen.source == "cams_europe")
+        #expect(pollen.region == "GB")
+        #expect(pollen.timeZone == "Europe/London")
+        #expect(pollen.unit == "grains/m3")
+        #expect(pollen.aggregation == "daily-max")
+        #expect(pollen.days.first?["dateLocal"]?.stringValue == "2026-11-14")
+        #expect(pollen.days.first?["hours"]?.numberValue?.double == 24)
+        let plants = try #require(pollen.days.first?["plants"]?.arrayValue)
+        #expect(plants.first?["concentration"]?.numberValue?.double == 0)
+        #expect(plants.last?["concentration"] == nil)
     }
 }
 }

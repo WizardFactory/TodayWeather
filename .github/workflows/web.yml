@@ -34,6 +34,12 @@ on:
       - ".github/workflows/web-live-smoke.yml"
       - ".github/workflows/web-release.yml"
   workflow_dispatch:
+concurrency:
+  # First attempts of a pull request's runs share a group and cancel older ones. Re-runs,
+  # pushes and manual runs get their own group, so a re-run of an older commit can never
+  # cancel or replace the newest commit's run.
+  group: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 permissions:
   contents: read
 jobs:
@@ -51,17 +57,77 @@ jobs:
       - run: npm test
       - name: Check deep-link contract and edge offline
         run: node --test scripts/verification/deeplink-golden.test.mjs scripts/verification/deeplink-edge.test.mjs scripts/verification/deeplink-deploy.test.mjs
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      # #3277 BC-6: the tracked release switch web/ads-release.json decides
+      # whether the candidate gets the repository ad variables; only a push to
+      # master with the switch on passes them. Pull requests and manual runs
+      # build ad-free whatever the switch says.
+      - name: Choose the candidate's ad values from the release switch
+        id: ads
+        run: node scripts/web-ads-release.mjs inputs >> "$GITHUB_OUTPUT"
+      - name: Build the candidate (web/dist)
+        run: npm run build
+        env:
+          VITE_ADSENSE_CLIENT: ${{ steps.ads.outputs.ads == 'true' && vars.VITE_ADSENSE_CLIENT || '' }}
+          VITE_ADSENSE_UNITS: ${{ steps.ads.outputs.ads == 'true' && vars.VITE_ADSENSE_UNITS || '' }}
+      # Fails when release.json "ads" differs from that choice: the switch is
+      # on but the variables are missing, or ads appeared without the switch.
+      - name: Compare the candidate's release.json with the release switch
+        run: node scripts/web-ads-release.mjs check web/dist
+      # The spec's build table: an ad-free test build beside an ads candidate,
+      # and the fixture ads build (publisher ca-pub-0000000000000000, which the
+      # uploader refuses), which is never uploaded.
+      - name: Build the ad-free test build (web/dist-adfree)
+        if: steps.ads.outputs.ads == 'true'
+        run: npm run build:web:adfree
+      - name: Build the fixture ads build (web/dist-ads-fixture)
+        run: npm run build:web:ads-fixture
+      # The document policy cases (#3277 CS-3, CS-4) run in all three browsers;
+      # playwright.config.ts limits WebKit and Firefox to them.
+      - run: npx playwright install --with-deps chromium webkit firefox
+      # #3277 CI-3296-1: no browser test may reach an external host. Every
+      # browser-test step runs inside a network namespace that leads nowhere
+      # (scripts/web-e2e-offline.sh: loopback and a dummy interface that drops
+      # everything, so browsers still report themselves online); the runner
+      # and the uploads stay outside. Ubuntu 24.04 needs unprivileged user
+      # namespaces allowed.
+      - name: Allow user namespaces for the offline browser network
+        run: |
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Prove the browser-test network leads nowhere
+        run: |
+          scripts/web-e2e-offline.sh sh -c 'ip -brief address; ip route; ip -6 route'
+          scripts/web-e2e-offline.sh node scripts/web-e2e-online-check.mjs
+          scripts/web-e2e-offline.sh scripts/web-e2e-offline-proof.sh
+      - name: Ad-free browser suite
+        run: scripts/web-e2e-offline.sh npm run test:e2e
+        env:
+          WEB_E2E_DIST: ${{ steps.ads.outputs.ads == 'true' && 'web/dist-adfree' || 'web/dist' }}
+          WEB_E2E_EXPECT: ad-free
+      - name: Ads browser suite (fixture build, stub ad script)
+        run: scripts/web-e2e-offline.sh npm run test:e2e:ads
+      # An ads candidate: the policy cases and one weather slot case also run
+      # on the bundle that can be deployed.
+      - name: Candidate checks (ads candidate only)
+        if: steps.ads.outputs.ads == 'true'
+        run: scripts/web-e2e-offline.sh npx playwright test --grep @candidate
+        env:
+          WEB_E2E_DIST: web/dist
+          WEB_E2E_EXPECT: ads
+          WEB_E2E_OUTPUT: test-results-candidate
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: web-browser-evidence
           retention-days: 30
+          if-no-files-found: ignore
           path: |
             reports/verification/web/screenshots
             test-results
+            test-results-ads
+            test-results-candidate
+      # Only web/dist is uploaded as the candidate; the test builds never are.
       - uses: actions/upload-artifact@v4
         with:
           name: web-static-dist

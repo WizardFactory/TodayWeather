@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -101,7 +102,9 @@ fun IonicPopup(title: String, lines: List<String>, buttons: List<PopupButton>, o
     bodyHeightFraction: Float = 1f, body: (@Composable () -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
-    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(Color(0x66000000)).pointerInput(Unit) {},
+    // BA-6: the banner hides under a dialog and its strip is released.
+    CoverBanner()
+    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).modalFocusLayer().background(Color(0x66000000)).pointerInput(Unit) {},
         contentAlignment = Alignment.Center) {
         // `.popup`: at most 90 % of the area high; the body scrolls (`.popup-body { overflow: auto }`), the head and the
         // buttons keep their height.
@@ -141,17 +144,19 @@ fun IonicPopup(title: String, lines: List<String>, buttons: List<PopupButton>, o
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(10.dp)) {
                 buttons.forEachIndexed { i, b ->
                     if (i > 0) Spacer(Modifier.width(5.dp))
-                    Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 45.dp).alpha(0.87f).clip(RoundedCornerShape(2.dp))
-                        .background(if (b.positive) Color(0xFF387EF5) else if (b.dark) Color(0xFF444444) else Color(0xFFF8F8F8))
-                        .border(1.dp, Color.Transparent, RoundedCornerShape(2.dp)).clickable(onClick = b.onTap).testTag(PopupTags.BUTTON)
-                        .padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                        val label = line(15.sp, TextUnit.Unspecified, if (b.positive || b.dark) Color.White else Color(0xFF444444), FontWeight.Bold)
-                        val fits = remember(b.text, density, labelWidth) { measurer.measure(b.text, label).size.width <= labelWidth }
-                        if (fits) {
-                            FixedLine(20.dp) { LineText(b.text, label) }
-                        } else {
-                            Text(chromeRuns(chromeBreaks(b.text).text), style = label.copy(lineHeight = 20.sp, textAlign = TextAlign.Center,
-                                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)))
+                    key(i) {
+                        Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 45.dp).alpha(0.87f).clip(RoundedCornerShape(2.dp))
+                            .background(if (b.positive) Color(0xFF387EF5) else if (b.dark) Color(0xFF444444) else Color(0xFFF8F8F8))
+                            .border(1.dp, Color.Transparent, RoundedCornerShape(2.dp)).clickable(onClick = b.onTap).testTag(PopupTags.BUTTON)
+                            .padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+                            val label = line(15.sp, TextUnit.Unspecified, if (b.positive || b.dark) Color.White else Color(0xFF444444), FontWeight.Bold)
+                            val fits = remember(b.text, density, labelWidth) { measurer.measure(b.text, label).size.width <= labelWidth }
+                            if (fits) {
+                                FixedLine(20.dp) { LineText(b.text, label) }
+                            } else {
+                                Text(chromeRuns(chromeBreaks(b.text).text), style = label.copy(lineHeight = 20.sp, textAlign = TextAlign.Center,
+                                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)))
+                            }
                         }
                     }
                 }

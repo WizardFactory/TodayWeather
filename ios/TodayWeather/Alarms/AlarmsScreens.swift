@@ -195,7 +195,7 @@ struct AlarmsPageView: View {
                     IonicPopupView(popup: popup, onTap: { index in
                         // The page's popups answer the visit, which closes them.
                         popup.buttons[index].action()
-                    })
+                    }, insets: insets)
                     .padding(.top, insets.statusBar)
                 }
             }
@@ -274,7 +274,11 @@ final class NotificationEvents: NSObject, UNUserNotificationCenterDelegate, @unc
         let cityIndex = Self.payload(response.notification.request.content.userInfo)["cityIndex"]?.stringValue
         let handler = Handler(completionHandler)
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { AppLaunch.shared.entries.submit(.notification(cityIndex: cityIndex)) }
+            MainActor.assumeIsolated {
+                // E-8: an entry from a notification is no App Open opportunity (#3260).
+                Monetization.shared.appOpenRouted(.notification)
+                AppLaunch.shared.entries.submit(.notification(cityIndex: cityIndex))
+            }
             handler.call(())
         }
     }

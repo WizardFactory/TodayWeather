@@ -30,19 +30,10 @@ struct ShellScreenshotTests {
                 let shell = ShellFixture.shell(ShellFixture.state(theme: theme), languages: [language])
                 shell.select(tab)
                 let colors = ShellColors.of(Theme.of(theme), tab: tab)
-                let catalog = Catalog(code: shell.locale.catalog)
                 let name = "\(language)-\(theme)-\(tab.rawValue)"
-                // Compare label shape and position using the historical label color.
-                var legacyColors = colors
-                legacyColors.tabSelected = colors.tabText
-                let tabs = render(TabBar(selected: tab, colors: legacyColors, catalog: catalog, insets: Self.insets, onTap: { _ in }))
-                try compare("\(name)-tabs", tabs, "shell-\(name)-tabs.png", tolerances, &report,
-                            mask: Self.legacySelection(tab, width: Self.width))
-                // The hairlines (a whole-image metric barely sees a 0.5 pt line): the tab bar's top row and the header
-                // bar's bottom row as the capture has them.
-                let tabsReference = try References.image("shell-\(name)-tabs.png")
-                #expect(close(tabs.rgb(x: 300, y: 1), tabsReference.rgb(x: 300, y: 1)), "\(name) tab bar hairline")
-                // The header bar over what the page shows under a clear bar.
+                // The Cordova tab bar (`shell-*-tabs.png`) gave way to the rounded menu (#3261, spec BA-8):
+                // `theRoundedMenuFillsTheSelectedTab` checks it instead. The header bar over what the page shows under a
+                // clear bar; its hairline (a whole-image metric barely sees a 0.5 pt line) as the capture has it.
                 let reference = try References.image("shell-\(name)-header.png")
                 let under = reference.color(x: 2, y: 2)
                 let header = render(HeaderBar(colors: colors, title: tab == .search ? "" : "회현동", insets: Self.insets,
@@ -62,36 +53,84 @@ struct ShellScreenshotTests {
         print("SHELL-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }
 
-    @Test func onlyTheSelectedTabShowsTheThemeAccent() {
+    /// The floating rounded menu (#3261, spec BA-8; AK, 2026-12-01, reference: AdMob iOS app): only the selected tab's
+    /// pill is filled, a soft fill over the translucent surface (darker than the surface on the light one, lighter on the
+    /// dark one), in light, dark, photo and old; every tab is at least 48 pt high. Rendered over the page color the menu
+    /// floats on (white or black), so the translucent surface composes the same way it does over a page.
+    @Test func theRoundedMenuFillsTheSelectedTab() {
         for theme in Self.themes {
             for selected in ShellTab.allCases {
                 let colors = ShellColors.of(Theme.of(theme), tab: selected)
-                let tabs = render(TabBar(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"),
-                                         insets: Self.insets, onTap: { _ in }))
-                let accent: [Int]
-                switch (theme, selected) {
-                case ("dark", _): accent = [133, 214, 255]
-                case ("old", .forecast), ("old", .dailyforecast): accent = [8, 52, 76]
-                default: accent = [17, 109, 155]
+                let tabMenu = TabMenu(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"), onTap: { _ in })
+                let dark = tabMenu.scheme == .dark
+                let menu = render(tabMenu.background(dark ? Color.black : Color.white))
+                #expect(menu.height >= Int(ShellMetrics.menuTarget * Self.scale), "\(theme) \(selected): 48 pt targets")
+                let tabWidth = (CGFloat(menu.width) - 2 * ShellMetrics.menuInset * Self.scale - 3 * ShellMetrics.menuTabSpacing * Self.scale) / 4
+                // Inside each tab, beside the glyph and above the label.
+                let y = Int((ShellMetrics.menuInset + 4) * Self.scale)
+                func light(_ index: Int) -> Int {
+                    let center = Int(ShellMetrics.menuInset * Self.scale + (CGFloat(index) + 0.5) * tabWidth
+                                     + CGFloat(index) * ShellMetrics.menuTabSpacing * Self.scale)
+                    return [-90, 90].map { menu.rgb(x: center + $0, y: y).reduce(0, +) }.reduce(0, +)
                 }
-                for (index, tab) in ShellTab.allCases.enumerated() {
-                    let center = Int((CGFloat(index) + 0.5) * CGFloat(tabs.width) / 4)
-                    // Sample inside the 24 pt line and just beyond its rounded ends.
-                    for dx in [-30, 0, 30] {
-                        #expect((tabs.rgb(x: center + dx, y: 6) == accent) == (tab == selected))
-                    }
-                    #expect(tabs.rgb(x: center + 39, y: 6) != accent)
-                    // The glyph and the label both use the accent on the selected tab.
-                    for rows in [24..<95, 102..<142] {
-                        let tinted = rows.contains { y in
-                            (center - 60...center + 60).contains { x in
-                                close(tabs.rgb(x: x, y: y), accent)
-                            }
-                        }
-                        #expect(tinted == (tab == selected))
-                    }
+                let chosen = ShellTab.allCases.firstIndex(of: selected)!
+                for index in ShellTab.allCases.indices where index != chosen {
+                    let difference = light(chosen) - light(index)
+                    #expect(dark ? difference > 20 : difference < -20,
+                            "\(theme) \(selected): the pill \(light(chosen)) against tab \(index) \(light(index))")
                 }
             }
+        }
+    }
+
+    /// CODEX-3269-21: the soft pill stays, the selected tab's label is semibold in every mode, and with Increase
+    /// Contrast the pill gets an outline of at least 3:1 against the surface beside it.
+    @Test func theSelectedTabStandsOutAlsoWithIncreasedContrast() {
+        func luminance(_ c: [Int]) -> Double {
+            let l = c.map { v -> Double in
+                let s = Double(v) / 255
+                return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+        }
+        func contrast(_ a: [Int], _ b: [Int]) -> Double {
+            let (x, y) = (luminance(a), luminance(b))
+            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        for theme in ["light", "dark"] {
+            let colors = ShellColors.of(Theme.of(theme), tab: .forecast)
+            func menu(_ selected: ShellTab, _ level: ColorSchemeContrast) -> Bitmap {
+                let tabMenu = TabMenu(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"), onTap: { _ in })
+                return render(tabMenu.environment(\._colorSchemeContrast, level)
+                    .background(tabMenu.scheme == .dark ? Color.black : Color.white))
+            }
+            let dark = ShellColors.of(Theme.of(theme), tab: .forecast).tabText == CssColor(0xFFFFFF)
+            let increased = menu(.forecast, .increased)
+            let tabWidth = (CGFloat(increased.width) - 2 * ShellMetrics.menuInset * Self.scale - 3 * ShellMetrics.menuTabSpacing * Self.scale) / 4
+            // Hourly is the second tab: its pill starts after the first tab and the spacing.
+            let left = ShellMetrics.menuInset * Self.scale + tabWidth + ShellMetrics.menuTabSpacing * Self.scale
+            let y = increased.height / 2
+            let edge = increased.rgb(x: Int(left + 0.75 * Self.scale), y: y)
+            let beside = increased.rgb(x: Int(left - 1 * Self.scale), y: y)
+            #expect(contrast(edge, beside) >= 3, "\(theme): the outline \(edge) against the surface \(beside)")
+            let standard = menu(.forecast, .standard)
+            let softEdge = standard.rgb(x: Int(left + 0.75 * Self.scale), y: y)
+            #expect(contrast(softEdge, standard.rgb(x: Int(left - 1 * Self.scale), y: y)) < 3, "\(theme): the soft pill by default")
+            // The label's ink: more for the selected (semibold) Hourly label than for the same label unselected.
+            func ink(_ image: Bitmap) -> Int {
+                let top = Int((ShellMetrics.menuInset + 4 + ShellMetrics.menuGlyph) * Self.scale)
+                let bottom = min(image.height - 1, top + Int(ShellMetrics.menuLabelLine * Self.scale))
+                var count = 0
+                for py in top..<bottom {
+                    for px in Int(left + 6 * Self.scale)..<Int(left + tabWidth - 6 * Self.scale) {
+                        let sum = image.rgb(x: px, y: py).reduce(0, +)
+                        if dark ? sum > 500 : sum < 300 { count += 1 }
+                    }
+                }
+                return count
+            }
+            let selectedInk = ink(standard), plainInk = ink(menu(.search, .standard))
+            #expect(Double(selectedInk) > Double(plainInk) * 1.08, "\(theme): semibold \(selectedInk) vs regular \(plainInk)")
         }
     }
 
@@ -123,15 +162,6 @@ struct ShellScreenshotTests {
         try compare("ko-KR-splash", splash, "shell-ko-KR-splash.png", tolerances, &report, mask: [CGRect(x: 0, y: 0, width: 393, height: 54)],
                     scale: 1)
         print("SHELL-COMPARE\n" + report.joined(separator: "\n"))
-    }
-
-    /// The historical tabs used a filled star or reload glyph and had no selection line.
-    static func legacySelection(_ tab: ShellTab, width: CGFloat) -> [CGRect] {
-        guard let index = ShellTab.allCases.firstIndex(of: tab) else { return [] }
-        let itemWidth = min(width / CGFloat(ShellTab.allCases.count), ShellMetrics.tabItemMaxWidth)
-        let center = width / 2 + (CGFloat(index) - 1.5) * itemWidth
-        return [CGRect(x: center - 17, y: 2, width: 34, height: 32),
-                CGRect(x: center - 13, y: 1, width: 26, height: 3)]
     }
 
     /// Two colors within 24 levels per channel (WebKit blends the half-pixel line into its neighbor rows).

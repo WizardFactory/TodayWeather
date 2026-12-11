@@ -1,4 +1,4 @@
-import { type CoordinateAirForecast, type CoordinatePollenForecast, type Place, type Units, type Weather } from "@todayweather/core";
+import { type CoordinateAirForecast, type CoordinatePollenForecast, type CoordinateWarnings, type Place, type Units, type Weather } from "@todayweather/core";
 import { readSnapshot, weatherKey, writeSnapshot } from "./state";
 import { directApi } from "./direct-api";
 import { readTransportSettings } from "./transport-config";
@@ -52,6 +52,15 @@ export function fetchCoordinateAirForecast(weather: Weather, signal: AbortSignal
 
 export function fetchCoordinatePollenForecast(weather: Weather, signal: AbortSignal) {
   return fetchCoordinateForecast<CoordinatePollenForecast>(weather, signal, "pollen-forecast", weather.coordinatePollenForecastAvailable);
+}
+export async function fetchCoordinateWarnings(place: Place, signal: AbortSignal): Promise<CoordinateWarnings | undefined> {
+  const {lat, lon} = place.warningLocation ?? place;
+  try {
+    return await api<CoordinateWarnings | undefined>(`/weather/warnings?lat=${lat}&lon=${lon}`, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return undefined;
+  }
 }
 export async function fetchWeather(
   place: Place,
@@ -141,9 +150,14 @@ export async function readAnySnapshot(
       newestAt = Number.isNaN(time) ? -Infinity : time;
     }
   }
-  if (newest?.daySummary) {
-    const { daySummary: ignored, ...weather } = newest;
-    return weather;
-  }
-  return newest;
+  return newest && withoutDaySummary(newest);
+}
+/**
+ * Weather of one language shown under another: the localized day summary is dropped, the rest is server data in any
+ * language (stored snapshots above, and the weather page while an answer in a new language loads, CODEX-3296-4).
+ */
+export function withoutDaySummary(weather: Weather): Weather {
+  if (!weather.daySummary) return weather;
+  const { daySummary: ignored, ...rest } = weather;
+  return rest;
 }

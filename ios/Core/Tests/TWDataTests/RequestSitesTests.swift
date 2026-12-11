@@ -14,6 +14,8 @@ struct RequestSitesTests {
     static let targetSources = [
         "TodayWeather": ["TodayWeather", "WidgetShared"],
         "WeatherWidget": ["WeatherWidget", "WidgetRefresh", "WidgetShared"],
+        "TodayWeatherWatch": ["TodayWeatherWatch"],
+        "TodayWeatherWatchWidget": ["TodayWeatherWatchWidget"],
     ]
     static let sourceRoots = Set(targetSources.values.flatMap { $0 }).union(["Core/Sources"])
 
@@ -35,12 +37,23 @@ struct RequestSitesTests {
         return out
     }()
 
-    /// The sources where `pattern` occurs in code, or anywhere including strings with `inStrings`.
-    static func filesMatching(_ pattern: String, inStrings: Bool = false) -> [String] {
+    /// The sources where `pattern` occurs outside string literals.
+    static func filesMatching(_ pattern: String) -> [String] {
         sources.filter { _, code in
-            let text = inStrings ? code : code.replacingOccurrences(of: string, with: "\"\"", options: .regularExpression)
+            let text = code.replacingOccurrences(of: string, with: "\"\"", options: .regularExpression)
             return text.range(of: pattern, options: .regularExpression) != nil
         }.keys.sorted()
+    }
+
+    private static func hasServerPath(_ code: String, in file: String) -> Bool {
+        let range = NSRange(code.startIndex..., in: code)
+        if file != regionalProfile {
+            return serverPath.firstMatch(in: code, range: range) != nil
+        }
+        let source = code as NSString
+        return serverPath.matches(in: code, range: range).contains { match in
+            !warningPortalLiterals.contains(source.substring(with: match.range))
+        }
     }
 
     static func entry(_ id: String) throws -> JSONValue {
@@ -58,11 +71,13 @@ struct RequestSitesTests {
         #expect(Self.filesMatching(Self.network) == [
             "Core/Sources/TWData/PushTransport.swift",
             "Core/Sources/TWData/WeatherPhotoFeed.swift",
+            "Core/Sources/TWWatch/WatchWeatherClient.swift",
             "TodayWeather/Weather/WeatherPageView.swift",
             "WidgetRefresh/WidgetRefresh.swift",
         ], "the sources using a network API")
         #expect(Self.filesMatching(#"\bWeatherRequests\.url\b"#) == [
             "Core/Sources/TWData/WeatherRepository.swift",
+            "Core/Sources/TWWatch/WatchWeatherClient.swift",
             "TodayWeather/Weather/WidgetSharing.swift",
         ], "the app and widget use the weather routes covered by RequestPathsTests")
         let sites = try Self.entry("E3")["sites"]?.arrayValue?.compactMap(\.stringValue)
@@ -81,20 +96,23 @@ struct RequestSitesTests {
     }
 
     /// The WKWebView of the settings is only asked for its user agent and loads nothing; Network's path monitor only
-    /// watches the connection.
+    /// watches the connection (the app's photo feed and the Watch app's retry after reconnection, #3339).
     @Test func webKitAndNetworkSendNothing() {
         #expect(Self.filesMatching(#"\bimport\s+WebKit\b"#) == ["TodayWeather/Settings/SettingsScreens.swift"])
         let webKit = Self.sources["TodayWeather/Settings/SettingsScreens.swift"] ?? ""
         #expect(webKit.range(of: #"\.load(HTML|FileURL|Request)?\(|\bload\("#, options: .regularExpression) == nil,
                 "the WKWebView loads nothing")
-        #expect(Self.filesMatching(#"\bimport\s+Network\b"#) == ["TodayWeather/Shell/AppLaunch.swift"])
-        let launch = Self.sources["TodayWeather/Shell/AppLaunch.swift"] ?? ""
-        #expect(launch.range(of: #"\bNW(Connection|Listener|Browser)\b"#, options: .regularExpression) == nil,
-                "Network is only NWPathMonitor")
+        let monitors = ["TodayWeather/Shell/AppLaunch.swift", "TodayWeatherWatch/TodayWatchModel.swift"]
+        #expect(Self.filesMatching(#"\bimport\s+Network\b"#) == monitors)
+        for file in monitors {
+            let code = Self.sources[file] ?? ""
+            #expect(code.range(of: #"\bNW(Connection|Listener|Browser)\b"#, options: .regularExpression) == nil,
+                    "Network is only NWPathMonitor in \(file)")
+        }
     }
 
     @Test func serverPathsAreWrittenOnlyInTheRequestBuilders() {
-        #expect(Self.filesMatching(Self.serverPath, inStrings: true) == [
+        #expect(Self.sources.filter { Self.hasServerPath($0.value, in: $0.key) }.keys.sorted() == [
             "Core/Sources/TWData/GeocodeClient.swift",
             "Core/Sources/TWData/NationSource.swift",
             // The request log's route label (coord, kma-addr, addr), not a request.
@@ -106,12 +124,23 @@ struct RequestSitesTests {
         ])
     }
 
+    @Test func onlyExactWarningPortalsAreExemptFromTheServerPathGuard() {
+        for portal in Self.warningPortalLiterals {
+            #expect(!Self.hasServerPath(portal, in: Self.regionalProfile))
+            #expect(Self.hasServerPath(portal, in: "Core/Sources/TWDomain/Other.swift"))
+            let mixed = portal + "\n" + #""/weather/v000903/coord/0,0""#
+            #expect(Self.hasServerPath(mixed, in: Self.regionalProfile))
+        }
+        #expect(Self.hasServerPath(#""https://api.todayweather.ai/geocode/v000903/coord/0,0""#, in: Self.regionalProfile))
+        #expect(Self.hasServerPath(#""/push/registration""#, in: Self.regionalProfile))
+        #expect(Self.hasServerPath(#""v000903""#, in: Self.regionalProfile))
+    }
+
     @Test func sdksAreUsedWhereTheRegisterSays() {
         #expect(Self.filesMatching(Self.sdk) == [
+            "TodayWeather/Ads/AdMobBanner.swift",
+            "TodayWeather/Ads/AppOpen.swift",
             "TodayWeather/Ads/FirebaseBridges.swift",
-            "TodayWeather/Ads/ForecastCreativeHost.swift",
-            "TodayWeather/Ads/ForecastInterstitial.swift",
-            "TodayWeather/Ads/ForecastNativeAds.swift",
             "TodayWeather/Ads/GoogleAdsPlatform.swift",
             "TodayWeather/Ads/Monetization.swift",
             "TodayWeather/AnalyticsGuard.swift",
@@ -121,12 +150,13 @@ struct RequestSitesTests {
     }
 
     /// Reads of a URL's contents (`Data(contentsOf:)`, `String(contentsOf:)`) are the reviewed local files: the state
-    /// file, the local interstitial allowance, the consent files, the weather cache, the bundled fonts and towns and the file probe. A new one, which could
+    /// file, App Open's local allowance, the consent files, the weather cache, the bundled fonts and towns and the file probe. A new one, which could
     /// read a remote URL past the transports, changes the list (CODEX-IN18P1-4).
     @Test func urlReadsAreTheReviewedLocalFiles() {
         #expect(Self.filesMatching(#"\b(?:Data|String|NSData|NSString)\(\s*contentsOf:"#) == [
             "Core/Sources/TWData/WeatherRepository.swift",
-            "Core/Sources/TWDomain/Ads/ForecastAdVisits.swift",
+            // App Open's allowance record (#3260), a local file.
+            "Core/Sources/TWDomain/Ads/DailyAllowance.swift",
             "Core/Sources/TWStorage/AppStateStore.swift",
             "Core/Sources/TWStorage/FileProbe.swift",
             "TodayWeather/Ads/AnalyticsConsentFiles.swift",
@@ -143,8 +173,11 @@ struct RequestSitesTests {
         let objects = try #require(project["objects"] as? [String: [String: Any]])
         let sdks = try #require(try Self.entry("E4")["sdks"]?.arrayValue?.compactMap(\.stringValue))
         let reviewed: [String: Set<String>] = [
-            "TodayWeather": Set(Self.local.keys).union(sdks),
+            // TWWatch builds the versioned Watch catalog the phone sends over WatchConnectivity (#3339).
+            "TodayWeather": Set(["TWData", "TWDomain", "TWModel", "TWResources", "TWStorage", "TWWatch"]).union(sdks),
             "WeatherWidget": ["TWDomain", "TWModel"],
+            "TodayWeatherWatch": ["TWDomain", "TWModel", "TWWatch"],
+            "TodayWeatherWatchWidget": ["TWDomain", "TWModel", "TWWatch"],
             "TodayWeatherTests": [],
             "TodayWeatherUITests": [],
         ]
@@ -181,7 +214,18 @@ struct RequestSitesTests {
     static let transports = #"\b(?:URLSessionGet|HTTPPushTransport|PushTransport|firstSettled)\b"#
 
     /// A server path or the API version written in a string.
-    static let serverPath = #""[^"\n]*(?:v0[0-9]{5}|/(?:weather|geocode|kma|nation|push)\b)[^"\n]*""#
+    private static let serverPath = try! NSRegularExpression(
+        pattern: #""[^"\n]*(?:v0[0-9]{5}|/(?:weather|geocode|kma|nation|push)\b)[^"\n]*""#
+    )
+
+    // These official browser handoffs contain a server-like path or host label.
+    private static let regionalProfile = "Core/Sources/TWDomain/RegionalProfile.swift"
+    private static let warningPortalLiterals: Set<String> = [
+        #""https://www.weather.go.kr/w/weather/warning.do""#,
+        #""https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings""#,
+        #""https://weather.gc.ca/?layers=alert""#,
+        #""https://www.bom.gov.au/weather-and-climate/warnings-and-alerts""#,
+    ]
 
     /// The modules of E4's SDKs.
     static let sdk = #"\bimport\s+(?:Firebase[A-Za-z]*|GoogleMobileAds|UserMessagingPlatform|GooglePlaces)\b"#
@@ -195,6 +239,7 @@ struct RequestSitesTests {
         "TWModel": "JSON, no I/O",
         "TWResources": "the copies from client/",
         "TWStorage": "the state file and the Cordova migration; the push requests are built here and sent by TWData",
+        "TWWatch": "Apple Watch weather client, snapshot store, formatters (#3337) and the phone catalog sync payload (#3339)",
     ]
 
     /// `Package.resolved`: Firebase 13.1.1, Google Mobile Ads, UMP, the Places SDK and the packages they depend on.

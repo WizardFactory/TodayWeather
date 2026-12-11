@@ -3,6 +3,8 @@ package net.wizardfactory.todayweather.core.data
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -30,9 +32,9 @@ class RequestSitesTest {
         }.toList()
     }.toMap()
 
-    /** The sources where [pattern] occurs in code, or anywhere including strings with [inStrings]. */
-    private fun filesMatching(pattern: Regex, inStrings: Boolean = false) =
-        sources.filterValues { pattern.containsMatchIn(if (inStrings) it else it.replace(STRING, "\"\"")) }.keys.sorted()
+    /** The sources where [pattern] occurs in code. */
+    private fun filesMatching(pattern: Regex) =
+        sources.filterValues { pattern.containsMatchIn(it.replace(STRING, "\"\"")) }.keys.sorted()
 
     private fun entry(id: String) = register.single { it.text("id") == id }
 
@@ -74,9 +76,25 @@ class RequestSitesTest {
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRequests.kt",
                 "core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt",
             ),
-            filesMatching(SERVER_PATH, inStrings = true),
+            sources.filter { (path, code) -> hasServerPath(path, code) }.keys.sorted(),
         )
     }
+
+    @Test
+    fun onlyExactWarningPortalsAreExemptFromTheServerPathGuard() {
+        for (portal in WARNING_PORTAL_LITERALS) assertFalse(hasServerPath(REGIONAL_PROFILE, portal), portal)
+
+        val portal = WARNING_PORTAL_LITERALS.first()
+        assertTrue(hasServerPath(REGIONAL_PROFILE, "$portal\n\"/weather/v000903/coord/0,0\""))
+        assertTrue(hasServerPath(REGIONAL_PROFILE, "\"https://api.todayweather.ai/geocode/v000903/coord/0,0\""))
+        assertTrue(hasServerPath(REGIONAL_PROFILE, "\"/push/registration\""))
+        assertTrue(hasServerPath("core-domain/Other.kt", portal))
+    }
+
+    private fun hasServerPath(path: String, code: String): Boolean =
+        SERVER_PATH.findAll(code).any { match ->
+            path != REGIONAL_PROFILE || match.value !in WARNING_PORTAL_LITERALS
+        }
 
     @Test
     fun sdksAreUsedWhereTheRegisterSays() {
@@ -123,6 +141,17 @@ class RequestSitesTest {
         /** A server path or the API version written in a string. */
         val SERVER_PATH = Regex(""""[^"\n]*(?:v0\d{5}|VERSION\}|/(?:weather|geocode|kma|nation|push)\b)[^"\n]*"""")
 
+        // User-facing official warning portals can contain a server-like path or host label.
+        // Match the exact literal in the catalog so new request sites in that file still trigger the guard.
+        const val REGIONAL_PROFILE =
+            "core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/RegionalProfile.kt"
+        val WARNING_PORTAL_LITERALS = setOf(
+            "\"https://www.weather.go.kr/w/weather/warning.do\"",
+            "\"https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings\"",
+            "\"https://weather.gc.ca/?layers=alert\"",
+            "\"https://www.bom.gov.au/weather-and-climate/warnings-and-alerts\"",
+        )
+
         /** The SDKs of E4. */
         val SDK = Regex("""\bcom\.google\.(?:firebase|android\.gms|android\.libraries\.places|android\.ump)\.""")
 
@@ -144,6 +173,7 @@ class RequestSitesTest {
             "androidx.core:core-splashscreen" to "the splash screen",
             "androidx.datastore:datastore" to "the saved state",
             "androidx.glance:glance-appwidget" to "rendering cached widget content through Android RemoteViews",
+            "androidx.profileinstaller:profileinstaller" to "writing the packaged baseline profile for ART on the device (#3224)",
             "androidx.work:work-runtime" to "background work",
             "com.android.tools:desugar_jdk_libs" to "Java APIs on old Android versions",
             "org.jetbrains.kotlinx:kotlinx-coroutines-android" to "coroutines",

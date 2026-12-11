@@ -39,6 +39,7 @@ final class WeatherScreens {
     /// The window's size in points, for the chart and header sizes (`initSize`'s `bodyWidth` and `bodyHeight`; CODEX-IN08-2):
     /// the screen until the page reports its window, then the window as it is resized.
     @ObservationIgnored private(set) var screenSize: CGSize
+    @ObservationIgnored private var attachedWindows: [UUID: CGSize] = [:]
 
     init(session: WeatherSession, shell: ShellModel, screenSize: CGSize) {
         self.session = session
@@ -143,7 +144,7 @@ final class WeatherScreens {
     /// AirCtrl's `init`: the sizes, the pollutant of the link (`?code=`, else the overall index), the enabled places, then
     /// `_applyWeatherData`.
     private func openAirVisit() {
-        guard let state = shell.holder.state else { return }
+        guard let state = session.state else { return }
         visitTab = .air
         var visit = AirScope(metrics: ChartMetrics(bodyWidth: screenSize.width, bodyHeight: screenSize.height),
                              airUnit: state.units.airUnit)
@@ -157,7 +158,7 @@ final class WeatherScreens {
     /// The air visit follows the session: each `applyEvent` returns to the first station and applies the selected place;
     /// a new standard from the units page goes to the visit as it is (`changeAirUnitEvent`).
     private func applyAir() {
-        guard var visit = airScope, let state = shell.holder.state else { return }
+        guard var visit = airScope, let state = session.state else { return }
         if visit.airUnit != state.units.airUnit { visit.airUnit = state.units.airUnit }
         if airApplies != session.applies {
             airApplies = session.applies
@@ -172,6 +173,16 @@ final class WeatherScreens {
         guard var visit = airScope else { return }
         visit.setCode(code)
         airScope = visit
+    }
+
+    /// A link's tab (#3097): Hourly, Daily, or Air on its pollutant as a new visit (`goAirInfoPage(code)`).
+    func openLinkTab(_ tab: ShellTab, pollutant: String?) {
+        if tab == .air {
+            airLink = pollutant
+            if shell.selected == .air { visitTab = nil }
+        }
+        shell.select(tab)
+        update()
     }
 
     /// The main box's current weather (`goWeather()`): S03 (`$location.path('/tab/forecast')`; the link's pollutant stays
@@ -189,7 +200,7 @@ final class WeatherScreens {
 
     /// ForecastCtrl's `init`: the sizes, `expandShortChart`, the enabled places, then `applyWeatherData`.
     private func openVisit(_ tab: ShellTab) {
-        guard let state = shell.holder.state else { return }
+        guard let state = session.state else { return }
         visitTab = tab
         var visit = ForecastScope(
             type: tab == .forecast ? .short : .mid,
@@ -206,8 +217,8 @@ final class WeatherScreens {
     }
 
     /// `applyEvent`: the selected place again, with the units and theme as they are now.
-    private func applySelected() {
-        guard var visit = scope, let state = shell.holder.state else { return }
+    fileprivate func applySelected() {
+        guard var visit = scope, let state = session.state else { return }
         visit.fahrenheit = state.units.temperatureUnit == "F"
         visit.photoTheme = state.settings.theme == "photo"
         visit.apply(selectedRecord(), hasPush: hasPush(state))
@@ -215,26 +226,37 @@ final class WeatherScreens {
         scope = visit
     }
 
-    /// The page's window has a new size (it opened, rotated or was resized). Cordova's `initSize` measures once per page
-    /// visit, from `window.screen` (the WebView filled the screen); the native window can be smaller than the screen (Split
-    /// View, Stage Manager) and change while the page is open, so the visit starts again with the window's sizes: the
-    /// header, the fonts and the chart columns follow it, and the charts open at today's position again.
+    /// The page's window has a new size (it opened, rotated or was resized). Recomputes only layout-metric fields in O(1)
+    /// while preserving all resolved weather and visit state, and bumps `visits` so charts reopen at today's position.
     func windowChanged(_ size: CGSize) {
         guard size.width > 0, size.height > 0, size != screenSize else { return }
         screenSize = size
         guard let tab = visitTab else { return }
-        // The air page measures the same way (AirCtrl's `initSize`), so its visit starts again too.
+        let metrics = ChartMetrics(bodyWidth: size.width, bodyHeight: size.height)
         if tab == .air {
-            if airScope != nil { openAirVisit() }
-        } else if scope != nil {
-            openVisit(tab)
+            if let airScope { self.airScope = airScope.resized(to: metrics) }
+        } else if let scope {
+            visits += 1
+            self.scope = scope.resized(to: metrics)
         }
+    }
+
+    func windowChanged(_ size: CGSize, for id: UUID) {
+        guard size.width > 0, size.height > 0 else { return }
+        attachedWindows[id] = size
+        if attachedWindows.count <= 1 {
+            windowChanged(size)
+        }
+    }
+
+    func windowClosed(_ id: UUID) {
+        attachedWindows.removeValue(forKey: id)
     }
 
     /// `loadWeatherPhotosEvent`: in the photo theme the page takes the selected place's new photo, without an apply (the
     /// charts stay where they are).
     private func photoLoaded() {
-        guard var visit = scope, let state = shell.holder.state else { return }
+        guard var visit = scope, let state = session.state else { return }
         visit.photoTheme = state.settings.theme == "photo"
         let before = visit.photo
         visit.photoLoaded(selectedRecord())
@@ -258,6 +280,18 @@ final class WeatherScreens {
     /// The bell (`goPushPage`, IN-14) and share (`doTabShare`, IN-16) buttons.
     @ObservationIgnored var onBell: () -> Void = {}
     @ObservationIgnored var onShare: () -> Void = {}
+    /// The search button beside the place name (#3180): S02's search from this tab.
+    @ObservationIgnored var onSearch: (ShellTab) -> Void = { _ in }
+    /// The star of an unsaved place (#3180): saves it.
+    @ObservationIgnored var onStar: () -> Void = {}
+    /// Whether the selected place of the shown state is the unsaved one (`UnsavedPlaces.isSelected`).
+    @ObservationIgnored var isUnsaved: (AppState) -> Bool = { _ in false }
+    /// The header's texts that the Cordova catalogs lack (#3180).
+    @ObservationIgnored lazy var linkTexts = LinkTexts.of(shell.locale.catalog)
+
+    /// The room the weather pages' title leaves on each side: the widest right side, the star's 44 pt area, share (34 pt)
+    /// with its 4 pt margin and the bar's 5 pt padding, plus 1 pt (#3180, CODEX-3195-6).
+    static let titleClearance: CGFloat = 88
 
     /// The units the pages show (`Units.getUnit`).
     static func units(_ u: UnitSettings) -> PageUnits {
@@ -267,10 +301,28 @@ final class WeatherScreens {
 
     /// The page model of the shown visit.
     var pageContent: WeatherPageContent? {
-        guard let scope, let state = shell.holder.state else { return nil }
+        guard let scope, let state = session.state else { return nil }
         let photo = scope.photo?.stringValue.flatMap { URL(string: $0) }
         var content = WeatherPageContent(scope: scope, units: Self.units(state.units), texts: texts, photo: photo)
         content.visit = visits
+        return content
+    }
+
+    /// Window-scoped page model so simultaneous windows keep independent chart widths, headers, detail wrapping and visit state.
+    func pageContent(for tab: ShellTab, size: CGSize?, windowResize: Int = 0) -> WeatherPageContent? {
+        guard let scope, tab == visitTab, let state = session.state else { return nil }
+        let units = Self.units(state.units)
+        let target: ForecastScope
+        if let size,
+           Double(size.width) != scope.metrics.bodyWidth || Double(size.height) != scope.metrics.bodyHeight {
+            target = scope.resized(to: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height))
+        } else {
+            target = scope
+        }
+        let photo = target.photo?.stringValue.flatMap { URL(string: $0) }
+        var content = WeatherPageContent(scope: target, units: units, texts: texts, photo: photo)
+        content.visit = visits
+        content.windowResize = windowResize
         return content
     }
 
@@ -279,13 +331,24 @@ final class WeatherScreens {
         airScope.map { AirPageContent(scope: $0, texts: texts) }
     }
 
+    /// Window-scoped air page model so simultaneous windows keep independent header/detail wrapping widths and visit state.
+    func airContent(size: CGSize?) -> AirPageContent? {
+        guard let airScope, visitTab == .air else { return nil }
+        if let size,
+           Double(size.width) != airScope.metrics.bodyWidth || Double(size.height) != airScope.metrics.bodyHeight {
+            return AirPageContent(scope: airScope.resized(to: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height)),
+                                  texts: texts)
+        }
+        return AirPageContent(scope: airScope, texts: texts)
+    }
+
     /// What the shell shows on a weather or the air tab: the place's title with the location glyph or the spinner, the
     /// bell and share buttons, and the page. Nil on other tabs and before the visit applied (the shell's default).
     func content(_ tab: ShellTab) -> TabContent? {
         if tab == .air { return airTabContent() }
         // The scope is read first, so a shell drawn before the visit opened (S01 just closed, IN-10) is drawn again
         // when it does.
-        guard let content = pageContent, tab == visitTab, let state = shell.holder.state else { return nil }
+        guard let content = pageContent, tab == visitTab, let state = session.state else { return nil }
         let theme = Theme.of(state.settings.theme)
         let colors = ShellColors.of(theme, tab: tab)
         let actions = WeatherPageActions(
@@ -296,25 +359,17 @@ final class WeatherScreens {
             perform: { [weak self] in self?.perform($0) })
         return TabContent(
             title: content.page.title,
-            titleAccessory: titleAccessory(content.page, colors: colors),
-            actions: AnyView(WeatherBarActions(hasPush: content.page.hasPush, colors: colors,
-                                               onBell: { [weak self] in self?.onBell() }, onShare: { [weak self] in self?.onShare() })),
-            page: AnyView(WeatherPageView(content: content, theme: theme, actions: actions)
-                .task(id: scope?.summaryExpiresAt) { [weak self] in
-                    guard let expiry = self?.scope?.summaryExpiresAt else { return }
-                    do {
-                        try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
-                    } catch { return }
-                    self?.applySelected()
-                }
-                .background(WindowSizeReader { [weak self] size in self?.windowChanged(size) })
-                .accessibilityIdentifier("forecast-page-\(tab.rawValue)")))
+            titleLeading: titleLeading(content.page.currentPosition, colors: colors, tappable: true),
+            titleAccessory: titleAccessory(tab, colors: colors),
+            titleClearance: Self.titleClearance,
+            actions: barActions(content.page.hasPush, state: state, colors: colors),
+            page: AnyView(WeatherTabHostView(screens: self, tab: tab, actions: actions)))
     }
 
     /// S05 in the shell: the title, the location glyph (inert on S05: `switchToLocationSettings` is ForecastCtrl's, A10)
     /// or the spinner, the bell and share buttons, and the page with its taps.
     private func airTabContent() -> TabContent? {
-        guard let content = airContent, visitTab == .air, let state = shell.holder.state else { return nil }
+        guard let content = airContent, visitTab == .air, let state = session.state else { return nil }
         let theme = Theme.of(state.settings.theme)
         let colors = ShellColors.of(theme, tab: .air)
         let actions = AirPageActions(
@@ -325,40 +380,63 @@ final class WeatherScreens {
             station: { [weak self] in self?.selectAirStation($0) },
             weather: { [weak self] in self?.airWeatherTapped() },
             perform: { [weak self] in self?.perform($0) })
-        let accessory: AnyView?
-        if session.loadingSelected {
-            accessory = AnyView(BubblesSpinner().padding(.leading, 4).accessibilityIdentifier("air-spinner"))
-        } else if content.page.currentPosition {
-            accessory = AnyView(Text(Self.locationEnabled ? Glyphs.locationOn : Glyphs.locationOff)
-                .font(Glyphs.material(24)).foregroundStyle(colors.headerText.color)
-                .accessibilityIdentifier("air-location"))
-        } else {
-            accessory = nil
-        }
         return TabContent(
             title: content.page.title,
-            titleAccessory: accessory,
-            actions: AnyView(WeatherBarActions(hasPush: content.page.hasPush, colors: colors,
-                                               onBell: { [weak self] in self?.onBell() }, onShare: { [weak self] in self?.onShare() })),
-            page: AnyView(AirPageView(content: content, theme: theme, actions: actions)
-                .background(WindowSizeReader { [weak self] size in self?.windowChanged(size) })
-                .accessibilityIdentifier("air-page")))
+            titleLeading: titleLeading(content.page.currentPosition, colors: colors, tappable: false),
+            titleAccessory: titleAccessory(.air, colors: colors),
+            titleClearance: Self.titleClearance,
+            actions: barActions(content.page.hasPush, state: state, colors: colors),
+            page: AnyView(AirTabHostView(screens: self, actions: actions)))
     }
 
-    /// Inside the title: the current position's location glyph (`location_on` while location is allowed, else
-    /// `location_off`; a tap opens the settings) unless the place loads; the spinner (O17) while it loads.
-    private func titleAccessory(_ page: ForecastPage, colors: ShellColors) -> AnyView? {
-        if session.loadingSelected {
-            return AnyView(BubblesSpinner().padding(.leading, 4).accessibilityIdentifier("forecast-spinner"))
-        }
-        guard page.currentPosition else { return nil }
-        return AnyView(Button { [weak self] in self?.locationGlyphTapped() } label: {
-            Text(Self.locationEnabled ? Glyphs.locationOn : Glyphs.locationOff)
-                .font(Glyphs.material(24)).foregroundStyle(colors.headerText.color)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("location")
-        .accessibilityIdentifier("forecast-location"))
+    fileprivate func trackingNotice(colors: WeatherColors) -> TrackingNotice? {
+        guard shell.trackingStatus == .denied else { return nil }
+        return TrackingNotice(catalog: catalog, colors: colors) { [weak shell] in shell?.chooseMenuRow(.trackingPermission) }
+    }
+
+    /// Before the title (#3180: moved from after it): the current position's location glyph (`location_on` while location
+    /// is allowed, else `location_off`) unless the place loads. On S03 and S04 a tap opens the settings; on S05 it is inert
+    /// (`switchToLocationSettings` is ForecastCtrl's, A10).
+    private func titleLeading(_ currentPosition: Bool, colors: ShellColors, tappable: Bool) -> AnyView? {
+        guard currentPosition, !session.loadingSelected else { return nil }
+        let glyph = Text(Self.locationEnabled ? Glyphs.locationOn : Glyphs.locationOff)
+            .font(Glyphs.material(24)).foregroundStyle(colors.headerText.color)
+            .padding(.trailing, 2)
+        guard tappable else { return AnyView(glyph.accessibilityIdentifier("air-location")) }
+        return AnyView(Button { [weak self] in self?.locationGlyphTapped() } label: { glyph }
+            .buttonStyle(.plain)
+            .accessibilityLabel("location")
+            .accessibilityIdentifier("forecast-location"))
+    }
+
+    /// After the title: the spinner (O17) while the place loads, then the search button (#3180), which opens S02's
+    /// search from `tab`. The button keeps a 44 × 44 pt touch area (CODEX-3195-6).
+    private func titleAccessory(_ tab: ShellTab, colors: ShellColors) -> AnyView {
+        let spinner = session.loadingSelected
+        let search = linkTexts.search
+        return AnyView(HStack(spacing: 0) {
+            if spinner {
+                BubblesSpinner().padding(.leading, 4)
+                    .accessibilityIdentifier(tab == .air ? "air-spinner" : "forecast-spinner")
+            }
+            Button { [weak self] in self?.onSearch(tab) } label: {
+                Text(Glyphs.iosSearch)
+                    .font(Glyphs.ionicons(22)).foregroundStyle(colors.headerText.color)
+                    .outlined(colors.headerOutline)
+                    .frame(width: 44, height: ShellMetrics.headerHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(search)
+            .accessibilityIdentifier("forecast-search")
+        })
+    }
+
+    /// The bell, or the star of an unsaved place (#3180), and share.
+    private func barActions(_ hasPush: Bool, state: AppState, colors: ShellColors) -> AnyView {
+        AnyView(WeatherBarActions(hasPush: hasPush, colors: colors, unsaved: isUnsaved(state), starLabel: linkTexts.addFavorite,
+                                  onBell: { [weak self] in self?.onBell() }, onShare: { [weak self] in self?.onShare() },
+                                  onStar: { [weak self] in self?.onStar() }))
     }
 
     // MARK: - Actions
@@ -393,9 +471,12 @@ final class WeatherScreens {
             shell.show(pollenPopup(rows))
         case .url(let url):
             // `openUrl`: the system browser (`window.open(src, '_system')` on the device).
-            if let url = URL(string: url) { UIApplication.shared.open(url) }
+            if let url = URL(string: url) { openURL(url) }
         }
     }
+
+    /// Opens a page's link in the system browser (`HandOff`); hosted tests record it instead (#3261).
+    @ObservationIgnored var openURL: @MainActor (URL) -> Void = { HandOff.open($0) }
 
     /// `showPollenInfo`: per pollen type its label and grade, the information and the advice, then the source.
     func pollenPopup(_ rows: [PollenRow]) -> Popup {
@@ -430,7 +511,7 @@ final class WeatherScreens {
     /// settings; the selected place may load again (`reloadCity`).
     func locationGlyphTapped() {
         if !Self.locationEnabled, let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
+            HandOff.open(url)
         }
         if let place = session.selected { session.repository.invalidate(place) }
     }
@@ -439,5 +520,68 @@ final class WeatherScreens {
     static var locationEnabled: Bool {
         let status = CLLocationManager().authorizationStatus
         return status == .authorizedWhenInUse || status == .authorizedAlways
+    }
+}
+
+private struct WeatherTabHostView: View {
+    let screens: WeatherScreens
+    let tab: ShellTab
+    let actions: WeatherPageActions
+    @State private var windowID = UUID()
+    @State private var contentSize: CGSize?
+    @State private var localResize = 0
+
+    var body: some View {
+        let screens = self.screens
+        let theme = Theme.of(screens.session.state?.settings.theme ?? "light")
+        Group {
+            if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
+                WeatherPageView(content: content, theme: theme, actions: actions,
+                                trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
+                    .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
+                        guard let expiry = screens?.scope?.summaryExpiresAt else { return }
+                        do {
+                            try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
+                        } catch { return }
+                        screens?.applySelected()
+                    }
+                    .background(ContentSizeReader { size in
+                        guard size != contentSize else { return }
+                        let previous = contentSize ?? screens.screenSize
+                        contentSize = size
+                        if abs(size.width - previous.width) >= 0.5 || abs(size.height - previous.height) >= 0.5 {
+                            localResize += 1
+                        }
+                        screens.windowChanged(size, for: windowID)
+                    })
+                    .accessibilityIdentifier("forecast-page-\(tab.rawValue)")
+            }
+        }
+        .onDisappear { screens.windowClosed(windowID) }
+    }
+}
+
+private struct AirTabHostView: View {
+    let screens: WeatherScreens
+    let actions: AirPageActions
+    @State private var windowID = UUID()
+    @State private var contentSize: CGSize?
+
+    var body: some View {
+        let screens = self.screens
+        let theme = Theme.of(screens.session.state?.settings.theme ?? "light")
+        Group {
+            if let content = screens.airContent(size: contentSize) {
+                AirPageView(content: content, theme: theme, actions: actions,
+                            trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page))
+                    .background(ContentSizeReader { size in
+                        guard size != contentSize else { return }
+                        contentSize = size
+                        screens.windowChanged(size, for: windowID)
+                    })
+                    .accessibilityIdentifier("air-page")
+            }
+        }
+        .onDisappear { screens.windowClosed(windowID) }
     }
 }

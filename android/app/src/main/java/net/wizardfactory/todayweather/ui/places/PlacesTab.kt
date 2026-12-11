@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather.ui.places
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,6 +90,7 @@ import net.wizardfactory.todayweather.search.PlaceSearch
 import net.wizardfactory.todayweather.search.Prediction
 import net.wizardfactory.todayweather.ui.chart.ChartImages
 import net.wizardfactory.todayweather.ui.chart.rememberChartImages
+import net.wizardfactory.todayweather.ui.shell.rememberKeyboardOpen
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Glyphs
@@ -106,6 +109,8 @@ object PlacesTags {
     const val INPUT = "places-input"
     const val MODE = "places-mode"
     const val LIST = "places-list"
+    /** The page's scroll container (the list and its end padding under the bottom stack, #3270). */
+    const val PAGE = "places-page"
     const val FIND = "places-find"
     const val TOWN_DIVIDER = "places-town-divider"
     const val GOOGLE_DIVIDER = "places-google-divider"
@@ -140,21 +145,26 @@ private class PlacesColors(val page: Color, val row: Color, val border: Color, v
  *   a focus on the input enters search mode;
  * - the list: each place in saved order with its label, the current position's glyph, the sky icon, the temperature
  *   and today's minimum and maximum, and the bell of the visit; a disabled current position shows only while editing;
- *   a row tap selects the place ([onSelect], `goPage`), a tap while the keyboard shows only closes it; an added result
- *   is selected already ([onAdded], `goPage`);
+ *   a row tap selects the place ([onSelect], `goPage`), a tap while the keyboard shows only closes it; a chosen search
+ *   result is shown without being saved (#3180) and [onOpened] follows (`goPage`);
  * - edit mode: the current position's switch, a ⊗ on every other row (no confirmation);
  * - search mode: 현재위치로 지역찾기 (at once, also with the keyboard up; its result replaces the others), the bundled towns (10 at a time, more on each scroll) under "powered by TodayWeather",
  *   then Google's predictions, 300 ms after the last change and the latest answer only, or the found position, under
  *   Google's logo; a word without predictions keeps the last ones. With no enabled place the input takes focus.
+ * - opened by the weather header's search button ([fromHeader], #3180): the visit starts in search mode with the input
+ *   focused, and 취소 or Android back returns to the tab it came from ([onBack]) instead of showing the list; while the
+ *   side menu is open over it ([menuOpen]), back closes the menu first (CODEX-3190-5).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme: Theme, page: PlacesPage, host: PlacesHost, onSelect: (Int) -> Unit,
-                      onAdded: () -> Unit, onAlarm: (Int) -> Unit = {}, nativeAd: (@Composable () -> Unit)? = null): TabContent {
+                      onOpened: () -> Unit, onAlarm: (Int) -> Unit = {},
+                      fromHeader: Boolean = false, onBack: () -> Unit = {}, menuOpen: Boolean = false): TabContent {
     val colors = PlacesColors.of(theme)
     var headerHeight by remember { mutableStateOf(44.dp) }
     var editing by rememberSaveable { mutableStateOf(false) }
-    var searching by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(fromHeader) }
+    BackHandler(enabled = fromHeader && !menuOpen) { onBack() }
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val word = field.text.trim()
     var predictions by remember { mutableStateOf<List<Prediction>>(emptyList()) }
@@ -164,7 +174,8 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
+    // The shell's answer (#3259): on API 24 to 29 Compose may not report the keyboard the window has.
+    val imeVisible = rememberKeyboardOpen()
     val scroll = rememberScrollState()
     fun clearSearch() {
         field = TextFieldValue("")
@@ -201,19 +212,19 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
             if (towns === shown) towns = TownPage(shown.towns + more.towns, more.next)
         }
     }
-    // `setInputFocus`: with no enabled place the input takes focus after 100 ms.
+    // `setInputFocus`: with no enabled place, or opened by the header's search button, the input takes focus after 100 ms.
     LaunchedEffect(Unit) {
         page.open()
-        if (PlaceIndex.enabledCount(state.places.map { it.disable }) == 0) {
+        if (fromHeader || PlaceIndex.enabledCount(state.places.map { it.disable }) == 0) {
             delay(100)
             focus.requestFocus()
         }
     }
     LaunchedEffect(page) {
-        page.added.collect {
+        page.opened.collect {
             clearSearch()
             searching = false
-            onAdded()
+            onOpened()
         }
     }
     fun keyboardOnly(): Boolean {
@@ -229,6 +240,8 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
     }
     val images = rememberChartImages()
     return TabContent(
+        // BA-6: saved-place editing hides the banner (the keyboard does too, in the shell).
+        hidesBanner = editing,
         header = { shell, onMenu ->
             SearchHeader(shell, field, onHeight = { headerHeight = it }, onChange = { value ->
                 if (value.text.trim() != field.text.trim()) {
@@ -248,6 +261,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                             keyboard?.hide()
                             focusManager.clearFocus()
                             clearSearch()
+                            if (fromHeader) onBack()
                         }
                         else -> {
                             editing = true
@@ -258,7 +272,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
         },
         page = {
             // The page starts under the header bar, which the shell draws over it.
-            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).padding(top = headerHeight)) {
+            Column(Modifier.fillMaxSize().background(colors.page).scrollOwner(scroll).verticalScroll(scroll).testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
                 if (searching) {
                     FindButton(colors) { page.findByLocation() }
                     val shownTowns = towns?.towns.orEmpty()
@@ -268,10 +282,13 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 10.dp)) {
                             var first = true
                             shownTowns.forEachIndexed { i, town ->
-                                ResultRow(listOf(town.first, town.second, town.third).joinToString(" "), colors, first, Modifier.testTag(PlacesTags.town(i))) {
-                                    if (!keyboardOnly()) page.addTown(town)
-                                }
+                                val isFirst = first
                                 first = false
+                                key(i) {
+                                    ResultRow(listOf(town.first, town.second, town.third).joinToString(" "), colors, isFirst, Modifier.testTag(PlacesTags.town(i))) {
+                                        if (!keyboardOnly()) page.openTown(town)
+                                    }
+                                }
                             }
                             if (shownTowns.isNotEmpty()) {
                                 DividerRow(colors, first, Modifier.testTag(PlacesTags.TOWN_DIVIDER)) {
@@ -280,12 +297,15 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                                 first = false
                             }
                             places.forEachIndexed { i, text ->
-                                val tag = if (found != null) PlacesTags.FOUND else PlacesTags.prediction(i)
-                                ResultRow(text, colors, first, Modifier.testTag(tag)) {
-                                    if (keyboardOnly()) return@ResultRow
-                                    if (found != null) page.addFound() else predictions.getOrNull(i)?.let { page.addPrediction(it.fullText, it.firstMatch, word) }
-                                }
+                                val isFirst = first
                                 first = false
+                                val tag = if (found != null) PlacesTags.FOUND else PlacesTags.prediction(i)
+                                key(i) {
+                                    ResultRow(text, colors, isFirst, Modifier.testTag(tag)) {
+                                        if (keyboardOnly()) return@ResultRow
+                                        if (found != null) page.openFound() else predictions.getOrNull(i)?.let { page.openPrediction(it.fullText, it.firstMatch, word) }
+                                    }
+                                }
                             }
                             if (places.isNotEmpty()) DividerRow(colors, first, Modifier.testTag(PlacesTags.GOOGLE_DIVIDER), Color(0xFF222222)) { GoogleLogo() }
                         }
@@ -295,15 +315,17 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                         var first = true
                         rows.forEachIndexed { i, row ->
                             if (row.disabled && !editing) return@forEachIndexed
-                            PlaceRowItem(row, theme, images, colors, first, editing, Modifier.testTag(PlacesTags.row(i)),
-                                onSelect = { if (!editing && !keyboardOnly()) onSelect(i) },
-                                onBell = { onAlarm(i) },
-                                onSwitch = { on -> page.setCurrentPosition(on) },
-                                onDelete = { page.delete(i) }, index = i)
+                            val isFirst = first
                             first = false
+                            key(i) {
+                                PlaceRowItem(row, theme, images, colors, isFirst, editing, Modifier.testTag(PlacesTags.row(i)),
+                                    onSelect = { if (!editing && !keyboardOnly()) onSelect(i) },
+                                    onBell = { onAlarm(i) },
+                                    onSwitch = { on -> page.setCurrentPosition(on) },
+                                    onDelete = { page.delete(i) }, index = i)
+                            }
                         }
                     }
-                    if (!editing && rows.any { !it.disabled }) nativeAd?.invoke()
                 }
             }
         },

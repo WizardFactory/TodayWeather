@@ -154,6 +154,20 @@ const de: Catalog = {
   "common.retry": "Erneut versuchen",
   "common.viewWeather": "Wetter ansehen",
   "country.KR": "Südkorea",
+  "ads.label": "Werbung",
+  "ads.privacy.choices": "Datenschutzoptionen für Werbung",
+  "ads.privacy.loading": "Datenschutzoptionen für Werbung von Google werden geladen …",
+  "ads.privacy.opened": "Die Datenschutzmeldung von Google für Werbung ist geöffnet.",
+  "ads.privacy.none":
+    "In Ihrer Region lässt sich keine europäische Werbeeinwilligung erneut öffnen. Wenn Google hier einen Widerspruchslink für einen US-Bundesstaat anzeigt, können Sie ihn verwenden.",
+  "ads.privacy.failed":
+    "Die Datenschutzoptionen für Werbung konnten nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+  "privacy.ads.body":
+    "Seiten, die Werbung zeigen können, laden das Werbeskript von Google, auch wenn keine Anzeige erscheint. Google und seine Partner verwenden Cookies und ähnliche Technologien, um Anzeigen zu zeigen und zu messen. Personalisierte Werbung können Sie in den Google-Anzeigeneinstellungen deaktivieren.",
+  "privacy.ads.row":
+    "Wenn Sie in den Einstellungen auf „Datenschutzoptionen für Werbung“ klicken, wird das Werbeskript von Google geladen. Wo die europäische Einwilligung gilt, öffnet sich die Meldung erneut.",
+  "privacy.ads.settings": "Google-Anzeigeneinstellungen",
+  "privacy.policy": "Datenschutzerklärung",
   "shell.skipToContent": "Zum Inhalt springen",
   "shell.mainMenu": "Hauptmenü",
   "shell.openMenu": "Menü öffnen",
@@ -199,8 +213,11 @@ const de: Catalog = {
   "public.body":
     "Speichern Sie den Ort, um das stündliche Wetter und die Luftqualität zu sehen.",
   "public.open": "Wetter für diesen Ort",
-  "link.appOption": "App öffnen oder installieren",
+  "link.appOption": "In der App öffnen",
   "link.dismiss": "Schließen",
+  "link.qrTitle": "Mobile App",
+  "link.qrBody": "Mit der Kamera scannen, um App oder Store zu öffnen.",
+  "link.qrAlt": "QR-Code zum Öffnen der TodayWeather-App oder des Stores",
   "link.addFavorite": "Zu Favoriten hinzufügen",
   "link.invalidLocation": "Dieser geteilte Ort ist ungültig.",
   "public.notFound": "Geteilter Ort nicht gefunden",
@@ -334,6 +351,8 @@ const de: Catalog = {
   "settings.data.clear": "TodayWeather-Daten in diesem Browser löschen",
   "settings.data.confirm":
     "Alle in diesem Browser gespeicherten Orte, Einstellungen und Wetterdaten werden gelöscht. Fortfahren?",
+  "settings.data.clearFailed":
+    "Nicht alle TodayWeather-Daten in diesem Browser konnten gelöscht werden. Schließe andere TodayWeather-Tabs und versuche es erneut.",
   "settings.data.cleared":
     "Die TodayWeather-Daten in diesem Browser wurden gelöscht.",
   "settings.service.title": "Über den Dienst",
@@ -511,6 +530,7 @@ const de: Catalog = {
   "chart.label":
     "Temperaturverlauf nach Stunden; Werte in der Tabelle darunter",
   "chart.empty": "Keine stündliche Vorhersage",
+  "chart.hour": "{hour}Uhr",
   "chart.table": "Stündliche Werte anzeigen",
   "chart.col.time": "Uhrzeit",
   "chart.col.temperature": "Temperatur (°{unit})",

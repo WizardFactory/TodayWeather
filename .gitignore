@@ -39,6 +39,8 @@ node_modules
 /.planning/
 /reports/
 /.archify/
+# Preserve the local GTM record cache in existing checkouts.
+/gtm/data/
 __pycache__/
 
 # Archify visual-check outputs are local-only, regardless of directory or format.
@@ -66,7 +68,11 @@ visual-check.*
 
 # Web workspaces and local browser verification
 /web/dist/
+# Test builds of #3277 (scripts/web-build.mjs)
+/web/dist-ads-fixture/
+/web/dist-adfree/
 /test-results/
+/test-results-*/
 /playwright-report/
 
 # Local Fastlane/Bundler runtime and generated reports.
@@ -96,3 +102,10 @@ docs/architecture/diagrams/food-poisoning.*.json
 # Narrative diagram browser/finalize recovery state.
 /docs/architecture/diagrams/kma-warnings.*.json
 /docs/architecture/diagrams/android-ad-delivery.delivery.json
+/docs/architecture/diagrams/web-deeplink.delivery.json
+/docs/architecture/diagrams/ios-forecast-ad-delivery.delivery.json
+/docs/architecture/diagrams/web-ad-delivery.delivery.json
+
+# Runtime LLM-calibrated AirKorea layout cache (generated locally in gather runtime)
+/server/data/airkorea-layout-cache.json
+/server/data/airkorea-layout-cache.json.*.tmp

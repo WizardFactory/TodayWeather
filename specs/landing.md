@@ -12,7 +12,7 @@ TodayWeather separates public web responsibilities across three hostnames:
 
 | Hostname | Role | Universal / App Links | Runtime Weather API Calls |
 | --- | --- | --- | --- |
-| `https://todayweather.ai` | Brand landing page, Developer Website (`#2871`), `/app-ads.txt`, `/mobile/*` legal/support documents | **Forbidden** | **None** |
+| `https://todayweather.ai` | Brand landing page, Developer Website (`#2871`), `/app-ads.txt`, `/ads.txt` (`#3277`), `/mobile/*` legal/support documents | **Forbidden** | **None** |
 | `https://app.todayweather.ai` | Static responsive PWA & desktop web app (`web/`) | **Forbidden** | Direct public API (`todayweather.wizardfactory.net`) |
 | `https://link.todayweather.ai` | Universal Links, App Links & share hub (`#3092`) | **Yes (`/.well-known/*`)** | None (edge fallback / PWA redirect) |
 
@@ -34,6 +34,7 @@ TodayWeather separates public web responsibilities across three hostnames:
 | `/robots.txt`, `/sitemap.xml` | Served directly from S3 | `200` | `public, max-age=3600` |
 | `/landing-release.json` | Build descriptor (commit, builtAt, siteOrigin, languages) | `200` | `public, max-age=0, must-revalidate` |
 | `/app-ads.txt` | **Pass-through untouched** (owned by `#2871` release script) | `200` | Managed externally (`public, max-age=300`) |
+| `/ads.txt` | **Pass-through untouched** (AdSense seller declaration for the web, owned by `#3277`; [monetization runbook](../docs/operations/monetization.md#webapp-ads-3277)) | `200` | Managed externally (`public, max-age=300`) |
 | `/mobile/*` | **Pass-through untouched** (owned by `#2660` / policy workflow) | `200` | Managed externally (`public, max-age=300`) |
 | Any unknown path | Pass through to S3 (403/404) or dedicated static `/404.html` without rewriting arbitrary paths to `200` | `404` / `403` | — |
 
@@ -41,7 +42,7 @@ TodayWeather separates public web responsibilities across three hostnames:
 
 The `viewer-request` CloudFront Function (`cloudfront-js-2.0`) runs on `$LANDING_DISTRIBUTION` with zero external calls:
 
-1. **Protected pass-through first**: Requests for `/app-ads.txt`, `/mobile/*`, `/robots.txt`, `/sitemap.xml`, `/landing-assets/*`, `/og/*`, `/landing-release.json`, and known static icons pass directly to S3 without redirect or URI rewrite.
+1. **Protected pass-through first**: Requests for `/app-ads.txt`, `/ads.txt`, `/mobile/*`, `/robots.txt`, `/sitemap.xml`, `/landing-assets/*`, `/og/*`, `/landing-release.json`, and known static icons pass directly to S3 without redirect or URI rewrite.
 2. **Root `/` redirect precedence** (preserves parameter names and values, including repeats and escaped values, within the CloudFront event format):
    - **Priority 1 — Explicit user choice cookie (`tw_locale`)**: If cookie `tw_locale` is one of `ko | en | ja | de | fr | pt | es`, redirect `302` to `/{tw_locale}/`.
    - **Priority 2 — Browser `Accept-Language` header**: Parse ordered `Accept-Language` entries by `q`-weight (default `1.0`, ignoring `q=0`, preserving input order on ties). For each entry, extract the primary language subtag (case-insensitive, split on `-` or `_`, e.g., `pt-BR` → `pt`, `fr-CA` → `fr`, `es-MX` → `es`, `ko-KR` → `ko`, `zh-TW` → `zh`). Return the first primary subtag present in `{ko, en, ja, de, fr, pt, es}` and redirect `302` to `/{lang}/`.
@@ -84,6 +85,8 @@ This specification records the settled cross-platform locale direction (AK, 2026
 
 ### 4.1 Page Structure (All 7 Languages)
 
+> **Korean page before the locale release.** The Korean page is published at `https://todayweather.ai/` ahead of the locale routes in §2. Until they ship, its canonical link, `og:url` and the sitemap entry use the root URL, its header links are Charts (`#features`), Widgets (`#widgets`), WebApp (`#platforms`) and Reviews (`#reviews`), and the language switcher, the quick-open header button, the air-quality and worldwide showcases, structured data and the consent controls wait for the locale release. Everything else below applies to it now.
+
 Each `/{lang}/index.html` is a single semantic, accessible document with clear landmark regions (`<header>`, `<main>`, `<footer>`):
 
 1. **Top Navigation (`<header>`)**:
@@ -93,7 +96,7 @@ Each `/{lang}/index.html` is a single semantic, accessible document with clear l
    - Primary quick-open button to `https://app.todayweather.ai`.
 2. **Hero Section**:
    - Core product promise ("어제보다 오늘은" / "Understand today's weather at a glance compared to yesterday").
-   - Use one primary action, **Open TodayWeather**, linking to `https://link.todayweather.ai/open` on every platform. The OS can open an associated app. Browser visitors can choose the WebApp or a store on the link host's fallback page, as specified in [#3092](https://github.com/WizardFactory/TodayWeather/issues/3092).
+   - Use one primary action, **Open TodayWeather**, linking to `https://link.todayweather.ai/open` on every platform. On installed mobile devices the OS can open the native app directly; browser visitors redirect straight to the WebApp (`https://app.todayweather.ai/`), where mobile visitors see an "Open in app" action (native app or OS store) and desktop visitors see a fixed QR code to open the store on their phone, as specified in [#3092](https://github.com/WizardFactory/TodayWeather/issues/3092).
    - Link the hourly chart caption to `https://link.todayweather.ai/place/seoul` so visitors can open the Seoul forecast in the app or via the web fallback. Use a responsive native hourly chart capture in the hero. Offer direct browser entry in the WebApp section.
 3. **Core Feature Showcase (`#features`)**:
    - **Hourly Yesterday Comparison**: Visual showcase of today vs. yesterday temperature curve, precipitation amounts, and wind/humidity details.
@@ -102,10 +105,16 @@ Each `/{lang}/index.html` is a single semantic, accessible document with clear l
    - **Worldwide Coverage & Regional Fit**: 21 priority markets & worldwide cities, regional units, official warnings, and Korean nationwide weather and air maps and solar-term summaries. Verify feature availability by client and market before publishing the claims.
    - **Home-screen widget**: Show a released native widget on the phone’s home screen with a localized caption about checking the weather at a glance. The [Korean store review summary](../docs/evidence/research/landing-store-voice-2026-11-21.md) documents the use case.
 4. **Cross-Platform Availability (`#platforms`)**:
-   - Side-by-side summary of **WebApp (PWA & Desktop)**, **iOS Native App**, and **Android Native App** (explicitly noting offline snapshot support on WebApp and scheduled/alert notifications on native mobile apps; no claims of web push or retired TodayAir/Cordova).
-5. **Weather & Air Data Attribution (`#sources`)**:
-   - Transparent source credits matching [cordova-store-release.md](../docs/operations/cordova-store-release.md#L143-L155): KMA (Korea Meteorological Administration), AirKorea (Ministry of Environment / Korea Environment Corporation), Visual Crossing, Google Air Quality / Pollen, OpenWeather (and provisional-data / official-warning caution).
-6. **Footer (`<footer>`)**:
+   - Show the released WebApp with a current desktop capture in which the hourly comparison and the daily range chart appear together. Below 640 px, show a phone capture. Link directly to `https://app.todayweather.ai`.
+   - Link the iPhone summary title to the Korean-storefront App Store campaign link `https://apps.apple.com/kr/app/apple-store/id1041700694?pt={provider token}&ct=landing&mt=8` and the Android title to `https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&referrer=utm_source%3Dtodayweather.ai%26utm_medium%3Dweb%26utm_campaign%3Dlanding`, on every device ([store campaign links](deeplink.md#42-store-campaign-links)). Do not add the Smart App Banner meta tag: the page header already shows the app icon and name. The hero keeps its single action.
+   - On wide windows with a mouse or trackpad (`min-width: 64rem`, `hover: hover`, `pointer: fine`), add a fourth summary item with a QR code for `https://link.todayweather.ai/open?fallback=store`, the same code as the WebApp's desktop QR ([deep-link store fallback](deeplink.md)). Scanning it with a phone opens the installed app when the OS handles the link; otherwise a supported phone goes to its own store, even with the app installed. The caption says the code opens or installs the app. Phones and touch tablets do not show it.
+   - Below the capture, a side-by-side summary of **WebApp (PWA & Desktop)**, **iOS Native App**, and **Android Native App** (explicitly noting offline snapshot support on WebApp and scheduled/alert notifications on native mobile apps; no claims of web push or retired TodayAir/Cordova).
+5. **What reviewers praise (`#reviews`)**:
+   - Present the most praised points from App Store and Google Play reviews: the comparison with yesterday, deciding what to wear, the clear screen and the hourly forecast. Quote excerpts verbatim, labelled with the store only, without dates or reviewer names. The [store review summary](../docs/evidence/research/landing-store-voice-2026-11-21.md) lists each excerpt and the theme counts.
+   - Close with a second **Open TodayWeather** action to `https://link.todayweather.ai/open`.
+6. **Weather & Air Data Attribution (`#sources`)**:
+   - Transparent source credits matching [cordova-store-release.md](../docs/operations/cordova-store-release.md#L145-L157): KMA (Korea Meteorological Administration), AirKorea (Ministry of Environment / Korea Environment Corporation), Visual Crossing, Google Air Quality / Pollen, OpenWeather (and provisional-data / official-warning caution).
+7. **Footer (`<footer>`)**:
    - Official Developer / Operator identification matching [support.html](../client/fastlane/privacy/support.html): Flying Inc. (주식회사 플라잉) · Product Team · `mailto:todayweather@wizardfactory.net`.
    - Language-matched legal & support links to `/mobile/{privacy,terms,support}{suffix}.html`.
    - Persistent **"Analytics & Cookie Settings"** button (opens the consent preference modal in every region, allowing opt-in/opt-out at any time).
@@ -147,6 +156,8 @@ Rules:
 
 ### 6.1 GA4 + Basic Consent Mode v2
 
+**First Korean-page rollout, 2026-12-03 (#3288).** AK approved a landing-specific notice in Korean, English and Japanese and explicit opt-in worldwide. This release does not use a regional default or depend on the seven-language cutover. The larger rollout below retains its separate policy and region requirements. The two store buttons use targets `app_store` and `google_play`. The final open button uses placement `closing`.
+
 - **Measurement ID**: Supply `LANDING_GA_ID` at build time. With the ID absent, the site works without loading any Google analytics resources.
 - **Events while measurement is enabled**:
   - Send one `page_view` per document load with the locale path and approved campaign fields. Filter incoming query parameters to an explicit campaign allowlist for measurement. Exclude arbitrary queries, fragments, identifiers and any user-supplied personal data from analytics payloads.
@@ -163,7 +174,7 @@ Rules:
 
 ### 6.2 Security Headers & Isolated CloudFront Policy
 
-Use a landing-specific Response Headers Policy. Preserve headers and behavior for `/app-ads.txt` and `/mobile/*` through explicit path behaviors where needed. Verify these routes, including computed styles and external links, before changing the default behavior.
+Use a landing-specific Response Headers Policy. Preserve headers and behavior for `/app-ads.txt`, `/ads.txt` and `/mobile/*` through explicit path behaviors where needed. Verify these routes, including computed styles and external links, before changing the default behavior.
 
 - Retain the verified HSTS policy. Review subdomain scope before adding `includeSubDomains`.
 - `X-Content-Type-Options: nosniff`
@@ -188,7 +199,7 @@ Use only tested GA4 endpoint origins. Verify CSP on the actual browser routes, i
   - `<html lang="{lang}">`
   - `<link rel="canonical" href="https://todayweather.ai/{lang}/">`
   - `<link rel="alternate" hreflang="{l}" href="https://todayweather.ai/{l}/">` for all 7 languages plus `<link rel="alternate" hreflang="x-default" href="https://todayweather.ai/en/">`.
-  - Localized `<title>`, `<meta name="description">`, `og:title`, `og:description`, `og:url`, `og:locale`, `og:image` (absolute `https://todayweather.ai/og/...`), and `twitter:card=summary_large_image`.
+  - Localized `<title>`, `<meta name="description">`, `og:title`, `og:description`, `og:url`, `og:locale`, `og:image` (absolute `https://todayweather.ai/og/...`, named with the first eight hex digits of the image's SHA-256 so that a changed image gets a new URL past messenger preview caches), and `twitter:card=summary_large_image`.
   - Structured data describing `SoftwareApplication` and `Organization`. Validate the markup and browser behavior under the deployed CSP.
 - `/robots.txt`: Allows crawling of `/ko/`, `/en/`, `/ja/`, `/de/`, `/fr/`, `/pt/`, `/es/`, `/mobile/`, references `Sitemap: https://todayweather.ai/sitemap.xml`.
 - `/sitemap.xml`: Lists all 7 canonical locale URLs with `xhtml:link` `hreflang` alternates (and `/mobile/*` policy pages if desired).
@@ -205,7 +216,7 @@ Use only tested GA4 endpoint origins. Verify CSP on the actual browser routes, i
   - `landing-assets/*` (hashed CSS/JS/fonts/images)
   - `og/*`, `favicon.ico`, `apple-touch-icon.png`
   - `robots.txt`, `sitemap.xml`, `landing-release.json`
-- Build refuses to emit any file under `mobile/`, `app-ads.txt`, or `.well-known/` (guarded by build test and uploader allowlist).
+- Build refuses to emit any file under `mobile/`, `app-ads.txt`, `ads.txt`, or `.well-known/` (guarded by build test and uploader allowlist).
 
 ### 8.2 Safe Allowlist Uploader (`scripts/deploy-landing-static.mjs`)
 
@@ -224,8 +235,8 @@ Modelled on `scripts/deploy-web-static.mjs` with stricter co-location guards:
 
 | Layer | Planned Verification | Covered AC |
 | --- | --- | --- |
-| Edge function unit tests | Node test harness exercising `infra/landing/route-request.js` across `Accept-Language` weights, `tw_locale` cookie precedence, `zh-TW`/`it-CH` fallback, query preservation, direct locale pass-through, and `/app-ads.txt` + `/mobile/*` pass-through | AC1, AC3 |
-| Build & allowlist guard tests | Verify all 7 locale HTML files, `hreflang`/canonical/`sitemap.xml`/`robots.txt`, zero runtime weather API calls, forbidden-path rejection (`app-ads.txt`, `mobile/*`, `.well-known/*`), and dry-run/dirty-commit uploader preflight mismatches | AC1, AC2, AC7, AC8 |
+| Edge function unit tests | Node test harness exercising `infra/landing/route-request.js` across `Accept-Language` weights, `tw_locale` cookie precedence, `zh-TW`/`it-CH` fallback, query preservation, direct locale pass-through, and `/app-ads.txt` + `/ads.txt` + `/mobile/*` pass-through | AC1, AC3 |
+| Build & allowlist guard tests | Verify all 7 locale HTML files, `hreflang`/canonical/`sitemap.xml`/`robots.txt`, zero runtime weather API calls, forbidden-path rejection (`app-ads.txt`, `ads.txt`, `mobile/*`, `.well-known/*`), and dry-run/dirty-commit uploader preflight mismatches | AC1, AC2, AC7, AC8 |
 | Browser & layout tests (Playwright + axe) | Local static preview with production CSP and edge function: check all 7 languages across mobile/tablet/desktop viewports (`scrollWidth <= clientWidth`), light/dark mode, zero CSP violations, zero weather API calls, switcher cookie persistence, and GA4 eligibility, unknown or conflicting region signals, and zero Google requests before grant on opt-in paths and after denial | AC2, AC4, AC6 |
 | Policy HTML check | Link/structure/CSP check on all 21 `/mobile/{privacy,terms,support}` files (no inline script/style regressions) | AC5 |
 | Post-deploy live smoke (`scripts/landing-live-smoke.mjs`) | Read-only HTTPS checks against `https://todayweather.ai` verifying `302` at `/`, `200` on all 7 locales + `/robots.txt` + `/sitemap.xml`, protected-path `200` responses and byte hashes against the approved policy-release baseline, and CSP headers | AC1, AC3, AC5, AC8 |

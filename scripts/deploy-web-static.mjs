@@ -5,13 +5,26 @@ import { tmpdir } from "node:os";
 import { resolve, join, extname, dirname } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import {
+  API_ORIGIN,
+  compatibilityProblem,
+  readDocument,
+  readHeader,
+} from "./web-csp.mjs";
 /** Must match web/vite.config.ts release.json and web/src/transport-config.ts defaults. */
 export const SITE_DOMAIN = "app.todayweather.ai";
-export const API_ORIGIN = "https://todayweather.wizardfactory.net";
+export { API_ORIGIN };
 const ROUTE_FUNCTION = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../infra/web/static/route-request.js",
 );
+const FONT_LICENSE = "assets/Pretendard-OFL.txt";
+/**
+ * The publisher ID the browser tests build with (#3277 BC-5,
+ * web/src/ads/config.ts FIXTURE_CLIENT). An artifact that carries it is a test
+ * build and never a deployment candidate.
+ */
+export const FIXTURE_CLIENT = "ca-pub-0000000000000000";
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -22,6 +35,9 @@ const types = {
   ".png": "image/png",
   ".woff2": "font/woff2",
 };
+const contentType = (file) =>
+  file === FONT_LICENSE ? "text/plain; charset=utf-8" : types[extname(file)];
+
 export async function planUpload({ dir = "web/dist", bucket, distribution }) {
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket ?? ""))
     throw new Error("Supply --bucket with the stack BucketName output");
@@ -70,7 +86,7 @@ export async function planUpload({ dir = "web/dist", bucket, distribution }) {
     throw new Error("Run the complete web build including precache generation");
   for (const file of files)
     if (
-      !types[extname(file)] ||
+      !contentType(file) ||
       (!file.startsWith("assets/") &&
         !file.startsWith("icons/") &&
         ![
@@ -83,6 +99,11 @@ export async function planUpload({ dir = "web/dist", bucket, distribution }) {
         ].includes(file))
     )
       throw new Error("Unexpected artifact: " + file);
+  for (const file of files)
+    if ((await readFile(join(dir, file))).includes(FIXTURE_CLIENT))
+      throw new Error(
+        `Refusing the test build: ${file} carries the fixture publisher ID ${FIXTURE_CLIENT} (BC-5); upload the Web app workflow's master push artifact`,
+      );
   const priority = (f) =>
     f === "sw.js"
       ? 3
@@ -99,9 +120,9 @@ export async function planUpload({ dir = "web/dist", bucket, distribution }) {
       resolve(dir, file),
       `s3://${bucket}/${file}`,
       "--content-type",
-      types[extname(file)],
+      contentType(file),
       "--cache-control",
-      file.startsWith("assets/")
+      file.startsWith("assets/") && file !== FONT_LICENSE
         ? "public,max-age=31536000,immutable"
         : "no-cache",
       "--only-show-errors",
@@ -119,10 +140,14 @@ export async function planUpload({ dir = "web/dist", bucket, distribution }) {
 }
 const normalize = (text) => text.replace(/\s+/g, " ").trim();
 /**
- * Read-only destination checks run before any upload command. `run` executes
- * one AWS CLI invocation and returns stdout. Every failure throws.
+ * Read-only hosting checks (spec CS-7): alias, S3 origin, Origin Access
+ * Control, HTTPS, error mappings, the LIVE route function and an attached
+ * response headers policy. They make no claim about an artifact and accept
+ * every header state, so the backup step (web-release-snapshot.mjs) can use
+ * them before either artifact form. `run` executes one AWS CLI invocation and
+ * returns stdout. Every failure throws. Returns the response headers policy ID.
  */
-export function preflight(run, { bucket, distribution }) {
+export function preflightHosting(run, { bucket, distribution }) {
   const cf = JSON.parse(
     run([
       "cloudfront",
@@ -200,12 +225,21 @@ export function preflight(run, { bucket, distribution }) {
     throw Error(
       `Viewer-request function ${functionName} LIVE code does not match infra/web/static/route-request.js; publish the repository version first`,
     );
+  return behavior.ResponseHeadersPolicyId;
+}
+/**
+ * The upload preflight: the hosting checks, then the artifact-to-live-header
+ * compatibility check (spec CS-6) of `dir`/index.html against the live
+ * response headers policy. Read-only; every failure throws before any write.
+ */
+export function preflight(run, { bucket, distribution, dir = "web/dist" }) {
+  const policyId = preflightHosting(run, { bucket, distribution });
   const policy = JSON.parse(
     run([
       "cloudfront",
       "get-response-headers-policy",
       "--id",
-      behavior.ResponseHeadersPolicyId,
+      policyId,
       "--output",
       "json",
     ]),
@@ -213,13 +247,12 @@ export function preflight(run, { bucket, distribution }) {
   const csp =
     policy?.SecurityHeadersConfig?.ContentSecurityPolicy
       ?.ContentSecurityPolicy ?? "";
-  const connect = csp
-    .split(";")
-    .map((d) => d.trim().split(/\s+/))
-    .find((d) => d[0].toLowerCase() === "connect-src");
-  if (!connect?.slice(1).includes(API_ORIGIN))
+  const header = readHeader(csp);
+  const document = readDocument(readFileSync(join(dir, "index.html"), "utf8"));
+  const problem = compatibilityProblem(document, header);
+  if (problem)
     throw Error(
-      `Response headers policy ${behavior.ResponseHeadersPolicyId} CSP connect-src does not include ${API_ORIGIN}`,
+      `Artifact ${document.kind === "none" ? "without a document policy" : `with ${document.kind === "ads" ? "an ads" : "an ad-free"} document policy`} and response headers policy ${policyId} (${header.state} header) are not an allowed pair: ${problem}`,
     );
 }
 export async function main(argv) {

@@ -11,13 +11,8 @@
   "heightDifference": 0
  },
  "recordedOn": "2026-11-13, API36 nominal display and Robolectric SDK34",
- "why": "Four-size Korean/English header, tabs, menu and partial/full photo scroll gradient. Inspected narrow Korean dark menu, wide English old tabs and photo scroll overlays. Text, rows, hairlines and artwork align; residuals are glyph rasterization/advances and fractional outline edges. The gradient independently matches glyph-free edge colors within 3 channel levels after reproducing active/cached surfaces; captured backdrop is explicitly component input. Historical margins retained; dimensions match. 2026-11-15 (#2990): menu cases re-measured after the privacy rows moved to the end of the side menu; native and Cordova show the same rows, the residuals are glyph rasterization.",
+ "why": "Four-size Korean/English header, tabs, menu and partial/full photo scroll gradient. Inspected narrow Korean dark menu, wide English old tabs and photo scroll overlays. Text, rows, hairlines and artwork align; residuals are glyph rasterization/advances and fractional outline edges. The gradient independently matches glyph-free edge colors within 3 channel levels after reproducing active/cached surfaces; captured backdrop is explicitly component input. Historical margins retained; dimensions match. 2026-11-15 (#2990): menu cases re-measured after the privacy rows moved to the end of the side menu; native and Cordova show the same rows, the residuals are glyph rasterization. 2026-11-24 (analytics default-on, B34): failing cases re-measured after the native menu row became 이용 통계 · 꺼짐 / 켜짐 (Usage analytics · Off / On) and the popup title 이용 통계, native texts the Cordova captures (선택적 이용 통계 · 꺼짐 / 동의함) cannot show; the added residual is that row's and title's text. 2026-11-30 (#3259): the tab cases are retired: the rounded inset menu replaced the Cordova tab bar by design (AK, 2026-11-29; specs/issue-3246.md BA-1, BA-8), so its captures (*-tabs.png, kept as captured evidence) have no native counterpart; the menu is checked by BottomAreaTest, ShellTest and the fit suites.",
  "cases": {
-  "en-US-dark-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001499,
-   "mean": 2.185
-  },
   "en-US-dark-header": {
    "heightDifference": 0,
    "strong": 0.007991,
@@ -25,13 +20,8 @@
   },
   "en-US-dark-menu": {
    "heightDifference": 0,
-   "strong": 0.011379,
-   "mean": 2.621
-  },
-  "en-US-light-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001786,
-   "mean": 2.403
+   "strong": 0.015182,
+   "mean": 3.141
   },
   "en-US-light-header": {
    "heightDifference": 0,
@@ -40,13 +30,8 @@
   },
   "en-US-light-menu": {
    "heightDifference": 0,
-   "strong": 0.007938,
-   "mean": 2.448
-  },
-  "en-US-photo-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001786,
-   "mean": 2.403
+   "strong": 0.012455,
+   "mean": 2.894
   },
   "en-US-photo-header": {
    "heightDifference": 0,
@@ -55,18 +40,13 @@
   },
   "en-US-photo-menu": {
    "heightDifference": 0,
-   "strong": 0.008315,
-   "mean": 2.442
+   "strong": 0.012628,
+   "mean": 2.952
   },
   "en-US-photo-scroll-176": {
    "heightDifference": 0,
    "strong": 0.001865,
    "mean": 1.947
-  },
-  "en-US-old-tabs": {
-   "heightDifference": 0,
-   "strong": 0.002121,
-   "mean": 2.413
   },
   "en-US-old-header": {
    "heightDifference": 0,
@@ -75,18 +55,13 @@
   },
   "en-US-old-menu": {
    "heightDifference": 0,
-   "strong": 0.007143,
-   "mean": 2.332
+   "strong": 0.01166,
+   "mean": 2.778
   },
   "en-US-photo-scroll-88": {
    "heightDifference": 0,
    "strong": 0.000462,
    "mean": 1.94
-  },
-  "ko-KR-dark-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001244,
-   "mean": 2.968
   },
   "ko-KR-dark-header": {
    "heightDifference": 0,
@@ -98,11 +73,6 @@
    "strong": 0.020768,
    "mean": 3.78
   },
-  "ko-KR-light-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001659,
-   "mean": 3.089
-  },
   "ko-KR-light-header": {
    "heightDifference": 0,
    "strong": 0.011773,
@@ -112,11 +82,6 @@
    "heightDifference": 0,
    "strong": 0.01446,
    "mean": 3.109
-  },
-  "ko-KR-photo-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001659,
-   "mean": 3.089
   },
   "ko-KR-photo-header": {
    "heightDifference": 0,
@@ -132,11 +97,6 @@
    "heightDifference": 0,
    "strong": 0.0019,
    "mean": 1.964
-  },
-  "ko-KR-old-tabs": {
-   "heightDifference": 0,
-   "strong": 0.002121,
-   "mean": 3.277
   },
   "ko-KR-old-header": {
    "heightDifference": 0,

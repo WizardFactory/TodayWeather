@@ -2,6 +2,7 @@ import { test, expect } from "./fixtures";
 import { readFile, readdir } from "node:fs/promises";
 import fixture from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 import { PLACES } from "@todayweather/core";
+import { DIST } from "./artifact";
 const API = "https://todayweather.wizardfactory.net";
 const kma = () => structuredClone(fixture.response) as any;
 const base = {
@@ -158,7 +159,11 @@ test("search submission resolves addresses instead of guessing by substring (F5)
   await page.goto("/locations");
   await page.getByLabel("지역 검색").fill("중구");
   await page.getByLabel("지역 검색").press("Enter");
-  await expect(page).toHaveURL(/\/weather\/p_37\.567_126\.978\/hourly$/);
+  // The saved address-search place opens at its coordinate-free address (#3277 AD-2).
+  await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]{8,}\/hourly$/);
+  await expect(
+    page.evaluate(() => localStorage.getItem("tw.web.v1.preferences")),
+  ).resolves.toContain("p_37.567_126.978");
 });
 
 test("importing a backup deletes stored weather of places it removes (F6)", async ({
@@ -225,10 +230,10 @@ test("an air link can preselect a pollutant; help explains units", async ({
 });
 
 test("the live build does not ship demo fixtures (F12)", async () => {
-  const files = await readdir("web/dist/assets");
+  const files = await readdir(DIST + "/assets");
   for (const file of files.filter((f) => f.endsWith(".js")))
     expect(
-      (await readFile("web/dist/assets/" + file, "utf8")).includes(
+      (await readFile(DIST + "/assets/" + file, "utf8")).includes(
         "화면 테스트",
       ),
       file,

@@ -31,10 +31,6 @@ class AnalyticsSchemaTest {
     fun validEventsKeepOnlyTheirFields() {
         assertEquals(mapOf("outcome" to "success", "duration_ms" to 1234L),
             AnalyticsSchema.validate("weather_fetch", mapOf("outcome" to "success", "duration_ms" to 1234, "city" to "회현동", "lat" to 37.5)))
-        for (format in listOf("native", "interstitial")) {
-            val impression = mapOf("action" to "impression", "ad_format" to format)
-            assertEquals(impression, AnalyticsSchema.validate("ad_lifecycle", impression))
-        }
         assertEquals(mapOf("action" to "impression", "ad_format" to "banner"),
             AnalyticsSchema.validate("ad_lifecycle", mapOf("action" to "impression", "ad_format" to "banner")))
         assertEquals(mapOf("ad_format" to "banner", "error_code" to 3L),
@@ -44,6 +40,37 @@ class AnalyticsSchemaTest {
         assertEquals(mapOf("action" to "remove"), AnalyticsSchema.validate("favorite_change", mapOf("action" to "remove")))
         assertEquals(mapOf("outcome" to "invalid_response", "duration_ms" to 600_000L),
             AnalyticsSchema.validate("weather_load", mapOf("outcome" to "invalid_response", "duration_ms" to 600_000)))
+    }
+
+    /** #3258 (specs/issue-3246.md "Units, validation and analytics"): App Open events and presentation errors pass. */
+    @Test
+    fun appOpenLifecycleEventsAndShowFailedPassValidation() {
+        for (action in listOf("request", "loaded", "failed", "impression", "show", "hide", "show_failed")) {
+            val event = mapOf("action" to action, "ad_format" to "app_open")
+            assertEquals(event, AnalyticsSchema.validate("ad_lifecycle", event), action)
+        }
+        assertEquals(mapOf("ad_format" to "app_open", "error_code" to 3L),
+            AnalyticsSchema.validate("ad_load_error", mapOf("ad_format" to "app_open", "error_code" to 3)))
+        val bannerFailed = mapOf("action" to "show_failed", "ad_format" to "banner")
+        assertEquals(bannerFailed, AnalyticsSchema.validate("ad_lifecycle", bannerFailed))
+        assertNull(AnalyticsSchema.validate("ad_lifecycle", mapOf("action" to "show_failed", "ad_format" to "appopen")))
+        assertNull(AnalyticsSchema.validate("ad_lifecycle", mapOf("action" to "showfailed", "ad_format" to "app_open")))
+    }
+
+    /**
+     * #3262 (specs/issue-3246.md "Units, validation and analytics"): the redesigned build emits no `native` or
+     * `interstitial` format; an event naming one of the retired formats is dropped before the SDK.
+     */
+    @Test
+    fun theRetiredNativeAndInterstitialFormatsAreDropped() {
+        assertEquals(listOf("banner", "app_open"), AnalyticsSchema.EVENTS.getValue("ad_lifecycle")["ad_format"])
+        assertEquals(listOf("banner", "app_open"), AnalyticsSchema.EVENTS.getValue("ad_load_error")["ad_format"])
+        for (format in listOf("native", "interstitial")) {
+            for (action in listOf("request", "loaded", "failed", "impression", "show", "hide", "show_failed")) {
+                assertNull(AnalyticsSchema.validate("ad_lifecycle", mapOf("action" to action, "ad_format" to format)), "$action $format")
+            }
+            assertNull(AnalyticsSchema.validate("ad_load_error", mapOf("ad_format" to format, "error_code" to 3)), format)
+        }
     }
 
     @Test

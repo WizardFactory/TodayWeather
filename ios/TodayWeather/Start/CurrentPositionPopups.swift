@@ -19,7 +19,7 @@ final class CurrentPositionPopups {
     private var retryPopupID: UUID?
     private var shownRetry: RetryConfirm?
 
-    init(session: WeatherSession, shell: ShellModel, openURL: @escaping (URL) -> Void = { UIApplication.shared.open($0) }) {
+    init(session: WeatherSession, shell: ShellModel, openURL: @escaping (URL) -> Void = { HandOff.open($0) }) {
         self.session = session
         self.shell = shell
         self.openURL = openURL
@@ -68,9 +68,11 @@ final class CurrentPositionPopups {
     /// O02: the two radio rows on `data.autoSearch` (Cordova's inverted values kept, A07) and OK. OK's answer true
     /// enables the current position and loads it on Hourly; false opens the Locations tab (S02, IN-11).
     private func showStartChoice() {
-        let popup = Popup(title: "", lines: [], buttons: [], custom: AnyView(StartChoiceView(session: session, catalog: catalog) { [weak self] in
+        let choice = StartChoiceView(session: session, catalog: catalog) { [weak self] in
             self?.answerStartChoice()
-        }))
+        }
+        let popup = Popup(title: "", lines: [], buttons: [], preferredWidth: StartChoiceView.preferredWidth,
+                          custom: AnyView(choice))
         startPopupID = popup.id
         shell.show(popup)
     }
@@ -121,6 +123,8 @@ final class CurrentPositionPopups {
 /// room for the check mark at the right (`ion-checkmark` 24 pt, 14 pt in); the chosen row is #f7f7f7. The buttons'
 /// row has no padding and is 44 pt high: one positive OK.
 struct StartChoiceView: View {
+    static let preferredWidth: CGFloat = 280
+    @Environment(\.shellDivision) private var division
     let session: WeatherSession
     let catalog: Catalog
     let onOK: () -> Void
@@ -139,7 +143,7 @@ struct StartChoiceView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("start-choice-ok")
         }
-        .frame(width: 280)
+        .frame(width: division?.popupWidth(Self.preferredWidth) ?? Self.preferredWidth)
         .background(Color.white)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("start-choice")

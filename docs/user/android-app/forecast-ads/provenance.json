@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "product": "TodayWeather Android native 2.0.0 preview",
-  "product_base_commit": "feb9a7dbc547802c503c1c8ecc150f04ab218d71",
-  "candidate": "Source and APK digests identify the captured advertising UI. The later integration of widget refresh code also changed MainActivity; use capture_source_commit for the archived source hashes. Individual screenshots identify their capture revision below.",
-  "capture_date": "2026-11-19",
+  "product": "TodayWeather Android native, branch feat/3392-android-full-width-tab-bar (2.2.0 candidate work)",
+  "issue": 3392,
+  "product_base_commit": "05f2de71a",
+  "candidate": "Debug build of the commit above (#3392's change with the fixes of Codex round 1 on PR #3393), with the private Firebase configuration that android/tools/emulator/run-ads-check.sh requires (copied in for the build, removed right after it, never in Git); Google's test ad units of the debug build. No release APK.",
+  "capture_date": "2026-12-09",
   "environment": {
-    "device": "task-owned Android 14 API 34 Google Play emulator; arm64-v8a",
-    "system_build": "UE1A.230829.036.A4/12096271",
+    "device": "task-owned API 36 emulator (AVD tw_api36_3393, Pixel 8, google_apis arm64-v8a), headless, gesture navigation",
     "system_locale": "en-US",
     "timezone": "Asia/Seoul",
     "raw_pixels": [
@@ -15,92 +15,531 @@
     ],
     "density_dpi": 420
   },
-  "capture": "AdsDeviceTest#aTestNativeCardLoadsOnAllFourPagesWhileAnalyticsStaysOff, ads=online. ScreenFitWalk seeded the Seoul fixture. On the review candidate the SDK served Google native test ads on all four pages at both default and enlarged font sizes. The source and APK digests below describe the review candidate. Retained screenshots identify their own earlier capture where applicable.",
+  "capture": "android/tools/emulator/run-ads-check.sh, complete (online and offline parts): AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff with -e ads online -e adFormats banner -e analyticsRegion DE, then AppOpenOnlineDeviceTest with -e adFormats appopen, each in a new install; both reported OK (1 test) and the script passed (1 banner request, 0 native, 0 interstitial; the loaded AdView measured against the strip, CODEX-3393-1). FixedRemoteConfig (androidTest) supplied the switches; no Firebase console value was changed. ScreenFitWalk / AppOpenDevice seeded the Seoul corpus fixture; the test app has no weather server. app-open-shown.png is kept from the previous edition (see its record).",
   "apk_sha256": {
-    "app-debug.apk": "0435fc7c77364b99527802d874c408aee2170aa089e3b60688676e715d7fbd35",
-    "app-debug-androidTest.apk": "3e70197d15576793e70903a4a0f3602e5de4a71e2a5a1f599ee5e2ded9646b52"
+    "app-debug.apk": "21ea49d5d2c0f347eb14f364935791bb54288c1849d69cc15b8b076f16db27c8",
+    "app-debug-androidTest.apk": "f832c7f1369f9fa6d7d2ebd7f754d09e1057536eca580f7b924c0ad4e966a323"
   },
-  "processing": "Lanczos resize to 720x1600, 256-color MEDIANCUT palette. No content replaced or redrawn.",
+  "processing": "RGB, Lanczos resize 1080x2400 -> 720x1600, 256-color MEDIANCUT without dithering. No content replaced or redrawn.",
   "screenshots": {
-    "screenshots/hourly-native.png": {
-      "sha256": "f356782038b6cabcd0677b06c843dbca30a400458db77ad1d2322ccca4ca52d8",
+    "screenshots/hourly-banner.png": {
+      "sha256": "09abb84512603f6c9653179945b6da139146fb65c26fa7c4f8b98db4ab0bbcdb",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "733e4b20dd9b34df8a01c79230781d2a1ab9af6baa46946a88f2c114f3f3848b",
+      "raw_sha256": "30599e1fb184e282214c609fb821695a74dc3a284bd7e9dc0cca3ed43c039e57",
       "raw_size": [
         1080,
         2400
-      ]
+      ],
+      "capture": "AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff, its first capture (Hourly with the test banner). Raw file retired-hourly-banner.png."
     },
-    "screenshots/daily-native.png": {
-      "sha256": "db70ad172bbf035fb51b34446f2320d568f9fedb0b6de239551fdb469683ec7e",
+    "screenshots/daily-direct.png": {
+      "sha256": "ee0e95c9b2493de270d2ca4b86833d56bdc209e38f5725122e8635e940606260",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "2f668a792dba48f370310729e72c7e7eb7eca97274534f81852b1f9fe538f420",
+      "raw_sha256": "d121ff3240381d689591f252a64aa495509ed419a28f73a59a8382966d4d0f74",
       "raw_size": [
         1080,
         2400
-      ]
+      ],
+      "capture": "Same test, after its first Hourly -> Daily switch (taken after a read past the chart). Raw file retired-daily-direct.png."
     },
-    "screenshots/locations-native.png": {
-      "sha256": "5cd752b8cfc89fe08375f352f797647a3002a5e35515ef377ac119b9a56ee970",
+    "screenshots/app-open-shown.png": {
+      "sha256": "644dc8f61646ebc78591483409b62532b2b7301e33c0f80f0771a76e48d855e6",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "308953d8627c522b4824151bae9268e4ab5bb1e6faf18565d59d5db9da34b023",
+      "raw_sha256": "918c61bfe960321858ed4bd3f464c44167e9360f488360d33a7ccc360790f81f",
       "raw_size": [
         1080,
         2400
       ],
-      "capture": "Previously captured at 411dp on the compact layout. See the screenshot provenance committed in 53d3d19a. The review-candidate SDK validator obscured part of the surrounding page.",
-      "apk_sha256": {
-        "app-debug.apk": "5c5abe4dc8efbf016dd0f921a603dc53661ba66ec5502938d2c9a46942871159",
-        "app-debug-androidTest.apk": "90d9a06c71b6eb7302c6758989f052773691df68e81df41976f2d59c3d07e571"
-      }
+      "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab at 56b00c3c6 (#3372), run by android/tools/emulator/run-ads-check.sh: Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png. Kept from the #3270 edition (its environment and APK are in this file at 04561f4ad): the ad covers the whole screen and shows no tab menu, so #3392 does not change it. This run's capture of the same moment carries Android's first-run \"Viewing full screen\" notice of the new emulator over the ad."
     },
-    "screenshots/air-native.png": {
-      "sha256": "f8ad21ddb3749e8c37f010f41b8899843480fe4be7bba1c5020af5b70a4c6252",
+    "screenshots/app-open-closed.png": {
+      "sha256": "4112ffd18e43feeaf95c1cc0c188b75d425eaa096833e536369c1a4dc98a82dc",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "0a6638afe1a7184d9a6f766d5d922773b00d5398ad32420f76ec687ffd63fac8",
+      "raw_sha256": "0738826996ee8101c076a000e48930dc7c8c52515c506942c4fe50a3d74bd3d7",
       "raw_size": [
         1080,
         2400
       ],
-      "capture": "Previously captured at 411dp on the compact layout. See the screenshot provenance committed in 53d3d19a. The review-candidate SDK validator obscured part of the surrounding page.",
-      "apk_sha256": {
-        "app-debug.apk": "5c5abe4dc8efbf016dd0f921a603dc53661ba66ec5502938d2c9a46942871159",
-        "app-debug-androidTest.apk": "90d9a06c71b6eb7302c6758989f052773691df68e81df41976f2d59c3d07e571"
-      }
+      "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with Compose's semantics OnClick action (no touch): Daily at the offset it had before the ad (the test reads it 300 px from the page's end) and the test banner back above the menu, which the test waits for with no interaction (PR-4, #3372). Raw file app-open-closed.png."
     }
   },
   "sources": {
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "d50c79c9935e49a5a1de59d40013da9fa797ef959f4845db0092a3caca19cd21",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "27d10089bc64b053d342da75ca18eb32270c3e8d1f0ec46b15954f7a5b454abd",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "72dd01d404fa7d831f72132df964ebd9a962228b1b8a930009890b9652b86532",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
-    "android/app/src/main/res/layout/native_forecast_ad.xml": "de286887a721d222c3f2d5ad575d50b948ee67b84e78c28e8f7f235b05832c24",
-    "android/app/src/main/res/values/ad_strings.xml": "ac8c54e6cefa094a3f45ce837f798b330d8d6c91d54ca405798204c25e673681",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt": "f98e25e9361a58af5ba314a8c403c40d676b82aff0dae7aabe35b462add3d8ef",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt": "5b3304d40bb903f49aaddfdf21b0b868067fba442d74a4409bf2f5448b9f9523",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/places/PlacesTab.kt": "68da81a98687eeeaf6b5f3e436c3695d8f83f9c16ff7bddc3991a940e327391d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherPage.kt": "9fc2e9b2568bad9d9c9d0e7672daf446a791056aae6389e9f0c3b564b9395074",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirScreen.kt": "f3dab320907448271e2b341607a9eb749f5a3423e7bbb835b62ec639a2246e29",
-    "android/app/src/main/res/layout/native_forecast_ad_compact.xml": "7fe5acb067ba1f6b690791d830e2f3692c8391daae9891feeb4eeb46cdc56ef1",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "6f91d70c9fe7ef50d417bb3537f7cd012b612ad8012a692eff818b90fd2f403a",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirTab.kt": "31bec3845bd521d3aa80e0eb18c4f497d2c9ec5154ade9bf1ad7a1ecb70ffca5",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherTab.kt": "fbfb2fff75baed762e26a3be3ee71b236690907fbbad67d822b5a2709eeed40d"
+    "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4eab7b411c4a44f7af8f61d20ec0240ddf8685881da755ac1ba492812736bcad",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "af6f2ad1f94503cbe0d9648172eb66f8b43a3575f78ddced0d0c82ae4f8d99c2",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "f956991bc4138fbb395a27b48334e12c07ea9b4d3c020f5e02522852f673ff86",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "3b83e186dfbec5298a0d859c3544acf8e16d37e6c9b694044d77f614d9f0a5a9",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "8588e14cb6df326a702789106aa13906979186f2388e070e002f8c97c4e0050e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
+    "android/app/build.gradle.kts": "47d0707b016aaf2bd951472018eb79a5c4d43a014c19da7e24fb30855d37b2fc",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt": "5ae8797084c50306e183356b0a8c7603a037f310e061599e389dee67e985f6f8",
+    "android/app/src/main/res/values/tab_strings.xml": "bcb7bd11e8113766999a3ddfada00c88fbe8da7dfcc6ea76498554dc5d8b23d0"
   },
-  "manual_sha256": "04145d9c95bd2e05942735b36eb4e94e770fa8cc18c100fb4a0673e95ec3da8d",
-  "pdf_sha256": "77436031bbaf2c4a81d5a4744c94b7fea3b01cf678011a575f6c403c4834e22d",
+  "manual_sha256": "b154fb8e8af56433f9aff42793e656f4e6e22bdfb33823394f6ae82e4461e187",
+  "pdf_sha256": "74a708931909259acd6c1e2ab63eddc6918826cb06b19692270a87f0423d05e8",
   "limitations": [
-    "The illustrated native placements display Google sample ads. Creative dimensions and text can vary with content, device width and font settings.",
-    "Full-screen ads, paid impressions and revenue are outside the scope of these screenshots."
+    "Google test ads on an emulator; real creatives, fill, paid impressions and revenue are outside these screenshots.",
+    "The App Open captures show App Open on every eligible entry (chance 100); the published default is off, chance 30, cap 1.",
+    "The weather is the Seoul corpus fixture; its summary lines are Korean while the controls follow the English system locale.",
+    "Light theme with gesture navigation only; the dark theme, the largest font scale and a tablet-sized window of the full-width bar are in docs/evidence/tasks/issue-3392/android; three-button navigation and the keyboard (with the earlier menu) in docs/evidence/tasks/issue-3270.",
+    "Built with the screenshot-manual skill (PDF title in ASCII: the builder needs a font for non-ASCII text)."
   ],
-  "capture_source_commit": "281781416e115e2f1230202abccd455fb9116916"
+  "previous_edition": {
+    "commit": "04561f4ad",
+    "scope": "The #3270 edition (2026-12-02, design E: the banner above the floating, opaque rounded menu at its width, with the source updates of #3383) is superseded by #3392; its record is in this file at that commit."
+  },
+  "source_updates": [
+    {
+      "id": "dark-navigation-scrim",
+      "issue": 3270,
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt"
+      ],
+      "scope": "After the capture, MainActivity asks for the dark navigation-bar style in the dark theme only. These captures use the light theme, whose navigation bar keeps the system appearance, so they still match; the hash is renewed."
+    },
+    {
+      "id": "review-round-1",
+      "issue": 3270,
+      "review": "CODEX-3271-1..-9",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
+      ],
+      "scope": "After the capture, review round 1 moved the strip's touch guard behind the ad, made the banner request wait for the laid-out strip, matched loads by width and height, narrowed the margins in windows under 238 dp, hid the banner under the share sheet and kept the dark navigation style across configuration changes. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-2",
+      "issue": 3270,
+      "review": "CODEX-3271-4, -5, -10",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, review round 2 kept the share-sheet cover across state restoration, gave the menu and the banner one pixel box (narrow windows) and made focus scroll items above the stack. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-3",
+      "issue": 3270,
+      "review": "CODEX-3271-5, -11, -12 (design return)",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, review round 3 ended each page's viewport at the stack's top and draws the content past it again under the stack, and computed the menu's least pixel width from its parts. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-5",
+      "issue": 3270,
+      "review": "CODEX-3271-11, -15, -16, -17 (design C)",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 5 returned the pages to real content under the stack with an end padding of the stack's height (as these captures were taken) and added an accessibility hook that brings a node shown on screen above the stack. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-6",
+      "issue": 3270,
+      "review": "CODEX-3271-18, -19, -20, -21",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 6 replaced the focus-on-grow hook with one stack-grow policy for the input- and accessibility-focused nodes and kept one pending show-on-screen correction. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-8",
+      "issue": 3270,
+      "review": "CODEX-3271-25, -26, -27",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 8 made each correction one immediate scroll under a rule table and gave the shell's pages their scroll for it. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-9",
+      "issue": 3270,
+      "review": "CODEX-3271-28 to -31 (design D)",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 9 removed the corrections: with touch exploration on or keyboard input each page's viewport ends at the stack's top (touch, as these captures were taken, is unchanged). None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "design-e-recapture",
+      "issue": 3270,
+      "date": "2026-12-02 (Asia/Seoul)",
+      "scope": "AK's design E (2026-12-02): an opaque menu, the banner in a fixed space and the page ending above the stack at a hairline. All five captures were taken again on the same emulator with the same scripts from the debug build of 1e0045e57 (the previous edition's captures came from 1c089bb64); the manual's text and PDF were rebuilt and every page was rendered and looked at."
+    },
+    {
+      "id": "review-round-11",
+      "issue": 3270,
+      "review": "CODEX-3271-20, -34, -35, -36",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 11 drew the hairline on the shell layer (also over pages over the tabs), scrolled the focused node's own scroll at a reservation and took a node ending exactly at the viewport's end as shown. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-12",
+      "issue": 3270,
+      "review": "CODEX-3271-23, -37, -38, -39",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 12 registered each page's scroll with the shell, moved the focused node's owner at once in the frame of the shrink and took the covered menu out of the accessibility tree. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-13",
+      "issue": 3270,
+      "review": "CODEX-3271-20, -23, -41",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 13 chose the focused node's owner by its centre and moved it by its own layer's new end (a small control's touch bounds, a page over the tabs' inset). None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-14",
+      "issue": 3270,
+      "review": "CODEX-3271-42, -43",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 14 kept the pages still while a surface outside the page registry (the side menu, also as it leaves; a dialog; a page over the tabs for the tab layer) may hold the accessibility focus, and reworded the covered menu's comments. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3297-app-open-recapture",
+      "issue": 3297,
+      "date": "2026-12-06 (Asia/Seoul)",
+      "product_commit": "4cb838cf6",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
+      ],
+      "apk_sha256": {
+        "app-debug.apk": "b8836d6e7d1146c1ac27dd88357609e93919364d58b8646c3b0df7b7dfa57bf8",
+        "app-debug-androidTest.apk": "82304f38b692732549bc0fc4b4d935f57ec144e9c66392abba3daa9df694ce7e"
+      },
+      "scope": "#3297 keeps the strip reserved and empty while App Open's hold hides the banner, so the page no longer reaches down to the menu after the ad closes, and AppOpenOnlineDeviceTest now reads the page 300 px from its end before the ad. The three App Open screenshots were captured again at 4cb838cf6 with #3270's capture-supplement.sh (paths only adapted; both tests OK (1 test)) and process_supplement.py's processing (Lanczos 1080x2400 -> 720x1600, 256-color MEDIANCUT, no dithering), on the same device profile: a task-owned API 36 emulator (AVD tw_issue3297, google_apis arm64-v8a, pixel_6, 1080x2400 at 420 dpi), headless with SwiftShader, three-button navigation, system locale en-US, timezone Asia/Seoul, the Seoul corpus fixture. The debug build carried the private Firebase configuration (analytics stays off for the DE region the test passes; the file was removed after the run). Android's one-time 'Viewing full screen' hint was marked as seen on the emulator beforehand (settings secure immersive_mode_confirmations), as a used device has; nothing was done to the ad by hand. Google's App Open test creative differs from the earlier capture (the test unit rotates its creatives). The closed step's caption now says the banner's space above the menu stays empty. The Hourly and Daily banner screenshots were not replaced: the same run's banner captures show the same layout, and #3297 does not change a shown banner; the manual's text and PDF were rebuilt and every page was rendered and looked at."
+    },
+    {
+      "id": "issue-3372-banner-back-at-close",
+      "issue": 3372,
+      "date": "2026-12-06 (Asia/Seoul)",
+      "product_commit": "56b00c3c6",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt",
+        "android/tools/emulator/run-ads-check.sh",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
+      ],
+      "apk_sha256": {
+        "app-debug.apk": "b4feb6878aaabd70096c4d6ed10288f229e3898fea673decb35fbf41b4eb5e23",
+        "app-debug-androidTest.apk": "c2946d7b7b0cdd13175178e6c24a94dde8639290ee850ab752eeeac3f4fa9ad9"
+      },
+      "scope": "#3372 (AK, 2026-12-06): the banner held for an App Open ad returns at the end of the presentation as the SDK reports it, with no interaction. The closed step now shows the banner back, and the separate 'The banner returns' step and its screenshot app-open-banner-back.png are removed; the closed step's caption and expected text say so. The two App Open screenshots were captured again at 56b00c3c6 by the online release gate android/tools/emulator/run-ads-check.sh (its banner check and AppOpenOnlineDeviceTest both OK (1 test)), with #3297's processing (Lanczos 1080x2400 -> 720x1600, 256-color MEDIANCUT, no dithering), on the same device profile: a task-owned API 36 emulator (AVD tw_api36_3372, google_apis arm64-v8a, pixel_6, 1080x2400 at 420 dpi), headless with SwiftShader, three-button navigation, system locale en-US, timezone Asia/Seoul, the Seoul corpus fixture. The debug build carried the private Firebase configuration the gate requires (removed after the run). Android's one-time 'Viewing full screen' hint was marked as seen beforehand (settings secure immersive_mode_confirmations), as a used device has; nothing was done to the ad by hand. The Hourly, Daily and App Open shown screenshots' layout is unchanged by #3372 (the shown one was recaptured with the run); the manual's text and PDF were rebuilt and every page was rendered and looked at."
+    },
+    {
+      "id": "issue-3372-review-round-1",
+      "issue": 3372,
+      "review": "CODEX-3375-1, -3, -4",
+      "date": "2026-12-06 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
+      ],
+      "scope": "After the capture, PR #3375's review round 1 made a new banner request wait for its activity's resume (BannerDecision's resumed input, TwAds.setResumed from MainActivity) and made AppOpenOnlineDeviceTest also check the presenting activity's banner state before, during and after the ad. In the captured flow the loaded banner fits its strip, so it returns at the ad's close as captured; none of these changes what the captures show. The hashes are renewed; the manual's capture was not rerun (the round's run of the online gate kept its own screenshots as review evidence)."
+    },
+    {
+      "id": "issue-3372-review-round-2",
+      "issue": 3372,
+      "review": "CODEX-3375-5",
+      "date": "2026-12-06 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt"
+      ],
+      "scope": "After the capture, PR #3375's review round 2 marked the banner's activity resumed after App Open's entry in MainActivity.onResume (TwAds.resumeAfter), so an ad presented from a resume holds the banner before a request held back while paused runs. In the captured flow nothing was held back (the strip did not change while paused), so none of this changes what the captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "After the capture, #3383 (AK, 2026-12-08) made a page over the tabs hide the banner and release its strip (BA-6): the shell counts the page as a hiding input, the page ends at the navigation bar's inset, and the start choice covers the banner like the other dialogs; AdsDeviceTest's banner walk now expects no banner on the units page. Every capture of this manual shows a tab with its menu (Hourly, Daily, App Open over a tab and the tab after it), none a page over the tabs or the start choice, so none of this changes what the captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-1",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 1 of #3383 (CODEX-3386-1 to -4): the shell knows a page over the tabs from the routes that compose it, so the page's first frame has no banner view or strip and no uncovered report reaches the banner between the menu and the page; the page's opening releases the strip with it, and one opened under App Open's ad waits for the stable transition after the ad; AdsDeviceTest checks the units page shows before checking the banner is absent. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-2",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 2 of #3383 (CODEX-3386-6): the at-once release of the strip under a page over the tabs is removed; the reservation follows BA-5 and the #3297 rules as for any hiding input, and the strip reservation is again as on #3375. The page shows no banner view and no strip either way. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-3",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 3 of #3383 (CODEX-3386-7): a page over the tabs covers the tab layer as App Open's ad does, so StripReservation holds the tab's strip while it shows and the tab is found as it was left (viewport and reading position); each cover's end starts a fresh quiet period. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-4",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 4 of #3383 (CODEX-3386-8, -9): the page's hold of the tab's strip belongs to the window the strip was laid out in. Under the page the plan is the tab's own, a reservation created with the page shown holds nothing, the close's quiet period protects the window the page was left in only, and the banner hears of a laid-out strip only with the slot planned for the window it was laid out in. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs or a window change, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-5",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 5 of #3383 (CODEX-3386-10, -11): the page's hold is removed. StripReservation is back to #3375's code; the strip's plan under a page is the tab's own, so the tab's reservation follows it under BA-5 as without the page, and the banner hears of a laid-out strip only with the slot planned for the window it was laid out in. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs or a window change, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-6",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 6 of #3383 (CODEX-3386-12): the tab's plan under a page over the tabs takes each hiding input by whose it is. The covers composed outside the page (the app's and the tab's popups), the side menu, the exit question and S02's editing stay inputs of it under the page; the page, the covers composed inside it and the keyboard while it shows do not. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-7",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 7 of #3383 (CODEX-3386-15, -16): the tab's plan has the same terms as without a page (the keyboard, the side menu, the exit question, S02's editing and the covers composed outside a page); the banner hears that plan's input or the page; covers composed inside a page are counted apart, for the accessibility focus only. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-8",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 8 of #3383 (CODEX-3386-17, -18): the strip's report tells the banner the covers as registered when it reports, so a strip laid out in the frame a dialog first shows is told with the dialog (with or without a page over the tabs); the README states that a page or a dialog inside it leaves the tab's strip alone. The captures show tabs in one window with their menu and App Open over a tab, none a dialog arriving as a strip is laid out, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-9",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 9 of #3383 (CODEX-3386-19, -20), wording only: the README and the shell's KDoc state what the strip's report guarantees (the covers registered when it reports) and that the page's guarantee starts at its first frame; a decision TwAds makes from outside the shell before that frame (App Open's end, a warm return's resume) can still request, as on the base. No behaviour changed and the capture was not rerun; the hashes are renewed."
+    },
+    {
+      "id": "issue-3383-review-10",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 10 of #3383 (CODEX-3386-21), comment only: the shell's KDoc names `TwAds` as code, not as a link it cannot resolve. No behaviour changed and the capture was not rerun; the hashes are renewed."
+    },
+    {
+      "id": "issue-3392",
+      "issue": 3392,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt"
+      ],
+      "scope": "AK's decision of 2026-12-09: the floating rounded menu becomes a full-width opaque tab bar, as YouTube Android, with the banner at the window's inner width (filled glyph and semibold label on the selected tab, no pill). The three captures that show the menu were taken again with run-ads-check.sh from the debug build of 18a678056 on a new emulator; app-open-shown.png, which shows no menu, is kept. The manual's text and PDF were rebuilt and every page was rendered and looked at. TwAds.kt and AdsDeviceTest.kt changed in comments only."
+    },
+    {
+      "id": "issue-3392-review-1",
+      "issue": 3392,
+      "review": "CODEX-3393-1 to -5",
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt",
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt"
+      ],
+      "scope": "Review round 1 of PR #3393: the banner is requested at the widest whole dp the Ads SDK lays out within the strip's pixels, BA-7 counts the layout's pixels, and the tab bar's own hairline is the one line (the page's line above the banner is gone). The three captures that show the menu were taken again with run-ads-check.sh from the debug build of 05f2de71a on a new emulator, the manual's text names the bar's line and its PDF was rebuilt, every page rendered and looked at. The core-domain BottomArea.kt and Glyphs.kt are now capture sources (CODEX-3393-5)."
+    },
+    {
+      "id": "issue-3395",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "added_sources": [
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt",
+        "android/app/src/main/res/values/tab_strings.xml"
+      ],
+      "scope": "#3395 (AK, 2026-12-09): a tab label that would wrap gives way to a short label, and to icons only when a short label would wrap too, one form for the whole bar; each tab's accessible name stays its full label. These captures are English at font scale 1.0 on a 411 dp wide Pixel 8 window, where every full label fits on one line (TabLabelsFitTest picks the full form for English already at 320 dp), so the bar shows the same full labels; the Locations label now comes from the native saved_locations (values/tab_strings.xml), the same \"Locations\". The core-domain TabLabels.kt, which decides the form, and values/tab_strings.xml are now capture sources. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r1",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt"
+      ],
+      "scope": "Review round 1 of PR #3396: each tab is one accessibility node named by its full label (CODEX-3396-1); the bar's form and height are decided in the composition that plans the bottom stack, so BA-7, the page's padding and the strip move with the bar in the frame its form changes (CODEX-3396-2); each label is compared with its own tab's width as the Row divides the bar (CODEX-3396-3). On these English captures at 411 dp the bar keeps its full labels and its height, so it looks the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r2",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 2 of PR #3396 (CODEX-3396-5, -6): the tab bar's form and height follow the width each layout pass gives the bar, and the page's viewport, the strip's place and the hairline are laid out from the same width in that pass, so no frame draws labels chosen for another width. On these English captures at 411 dp the bar keeps its full labels and its height, so it looks the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r3",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 3 of PR #3396 (CODEX-3396-7, -8): the strip's own layout pass checks BA-7 and the plan and shows no banner in a pass that fails either; a page keeps the accessibility focus by the viewport's whole change. These captures show the banner in strips whose layout keeps BA-7 and the plan, so they look the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r4",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 4 of PR #3396 (CODEX-3396-9): the banner's permission to request or show comes only from the layout pass that places its strip, never from an earlier layout; a withdrawn strip is granted again only by a new placement. The captures show banners in strips placed by such passes, so they look the same. The hash is renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-selected-independent",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "TabBarMetrics computes the bar height across both regular and selected weights for every tab, independent of which tab is selected, so switching tabs never re-measures or shifts the bar height (BA-5). These captures do not change; the hash is renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-codex-r5",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 5 (CODEX-3396-11, -12; CLAUDE-3396-1, -2): BannerStripBox keeps its strip container while subcomposing and detaching its child banner subtree synchronously on BA-7/plan failure and AdMobBanner tracks visibility explicitly; PageViewport prepares focus adjustments during measure before child clipping and commits only when placed. The screenshots do not change; the hashes are renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-codex-r6",
+      "issue": 3395,
+      "date": "2026-12-10 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 6 (CODEX-3396-14, CLAUDE-3396-1): PageViewport reads live cover state at measure and placement so a CoverBanner opening on the same frame as a viewport shrink never scrolls the covered page, and stale comment names are updated. The screenshots do not change; the hash is renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-banner-gap-4dp",
+      "issue": 3395,
+      "date": "2026-12-10 (Asia/Seoul)",
+      "changed_sources": [
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt"
+      ],
+      "scope": "AK 2026-12-10 spacing adjustment: tightened BottomArea.GAP_DP between the anchored banner and the full-width tab bar from 8 dp to 4 dp (and updated AdsDeviceTest's assertion and Shell.kt KDoc). The manual's earlier screenshots were not recaptured for this 4 dp gap tweak; the hashes are renewed to record the current source revision."
+    },
+    {
+      "id": "version-2.2.1",
+      "issue": 3395,
+      "date": "2026-12-11 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/build.gradle.kts"
+      ],
+      "scope": "AK 2026-12-11 version update: bumped android/app/build.gradle.kts to versionName 2.2.1 (versionCode 202010). The earlier captures were not rerun; the hash is renewed to record the current build file."
+    }
+  ]
 }

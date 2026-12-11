@@ -2,30 +2,44 @@
 
 [Read the PDF](manual.pdf) · [Editable source](manual.json) · [Capture provenance](provenance.json)
 
-The [forecast advertising supplement](forecast-ads/manual.pdf) shows the Android
-native cards on Hourly, Daily, Locations and AQI. Its four device captures from
-18 November replace the older manual’s bottom-banner depiction for those pages.
-The [editable supplement](forecast-ads/manual.json) and [capture record](forecast-ads/provenance.json)
-identify the Android 14 Google Play emulator, sample ads and saved Seoul fixture.
+**[갤럭시 Z 폴드8용 오늘날씨 사용 안내 (한국어 PDF)](fold8/manual.pdf)** follows the English-language Play Store 2.1.0 app on a Galaxy Z Fold8. It covers moving from the cover display to the inner display, comparing forecasts and air quality, and using the phone half folded. [Editable source](fold8/manual.json) · [Capture details](fold8/provenance.json)
 
-This is the **native Kotlin / Jetpack Compose app**, version 2.0.0 preview. Its
-45 illustrated steps cover first launch and permissions, current location,
+The released app shows ads; this manual's screens are captured without them (#3122).
+The [advertising supplement](forecast-ads/manual.pdf) shows the formats of the
+redesigned build (#3262, #3270, #3392): the banner directly above the full-width
+tab bar, tab switches without an ad, and the App Open ad on a return to the app,
+with Google's test ads. The in-content native cards and the full-screen ad
+between Hourly and Daily of earlier builds are retired.
+The [editable supplement](forecast-ads/manual.json) and [capture record](forecast-ads/provenance.json)
+identify the API 36 emulator, test ads and saved Seoul fixture.
+
+This is the **native Kotlin / Jetpack Compose app**, version 2.0. Its
+46 illustrated steps cover first launch and permissions, current location,
 hourly/daily charts, air quality and stations, saved places, alarms, units,
 startup/refresh settings, themes, nationwide information, privacy, sharing and exit.
 The app screens are Korean; the instructions are English with Korean control labels.
 The [home-screen widget guide](widgets/README.md) covers configuration, resizing, the five-day visit interval and recovery.
+The [usage analytics supplement](usage-analytics/manual.pdf) shows the withdrawal progress dialog and how to confirm the saved choice. See the [editable source](usage-analytics/manual.json) and [capture record](usage-analytics/provenance.json).
 The [older Cordova app manual](../cordova-app/README.md) describes version 1.1.1.
 
-The original 44 screenshots were captured from the running native app on 15 November 2026
-(all 44 again after the privacy rows moved to the end of the menu, #2990),
-using an owned API36 emulator at 1080×2400 pixels, 420dpi, font scale 1.0,
-Korean app/system language and Asia/Seoul time. Saved places are seeded for later
-sections. Weather, geocoding, nationwide data and Google Places search use the
+All 45 journey screenshots were captured from the running native app **without ads**: 41 on
+30 November 2026 for the rounded bottom menu (#3259), and the four alarm screens (23a–25, which cover the menu) on
+23 November 2026 (`capture.sh --no-ads`: the test application replaces the consent and
+Ads SDK platform; every capture asserts that the Ads SDK did not start, and every
+capture of an app screen also asserted that no native ad card was in it (since #3262, that no banner is) — the three
+system screens, the location and notification permission dialogs and the share
+chooser, are outside the app's view tree), using an owned API36 emulator at 1080×2400 pixels, 420dpi,
+font scale 1.0, Korean app/system language and Asia/Seoul time. Saved places are seeded
+for later sections. Weather, geocoding, nationwide data and Google Places search use the
 configured live services; weather values and warnings are dated examples. Images
 are reduced to 720×1600 and a 256-color palette without replacing screen content.
-Debug banners are Google's test ads; their availability and contents vary.
+The pull-to-refresh page was captured on 30 November 2026 by `PullRefreshDeviceTest` with sample Seoul weather.
+
+[Read the header-search supplement](header-search/README.md) for the search button beside the place name and places shown without being saved (#3180): a search result or a shared `link.todayweather.ai` link opens a place with a star in the bell's position, and the star saves it. The main manual's screenshots of 30 November 2026 show this header: a search result opens unsaved and its star saves it (steps 18–21).
 
 [Read the current-temperature supplement](current-temperature/manual.pdf) for the updated fractional reading in the forecast header. Its [editable source](current-temperature/manual.json) uses a Korean Seoul fixture rendered with the native Android Compose screen under Robolectric SDK 34.
+
+[Read the nationwide weather supplement](nation-narrow/manual.pdf) to see how the full mode names wrap in a narrow window. The [editable source](nation-narrow/manual.json) uses the [split-screen capture](nation-narrow/provenance.json) from #3247.
 
 ## Refresh the selected place
 
@@ -35,20 +49,35 @@ while the selected place refreshes. If the request fails, use the retry option.
 The bottom tabs switch between pages. You can set the automatic refresh interval
 under 업데이트 주기 in the menu.
 
-All four tabs use outline icons. On the selected tab, the icon and its label
-use the theme’s accent color, with a short line above the icon. The hourly,
-daily, air and refresh examples show the updated navigation in the running app
-with sample Seoul weather. Earlier captures of other tasks are cropped to the
-page content wherever they showed the previous tab bar. The capture record
-lists the replacement images and the crop bounds.
+The four tabs sit in an opaque bar across the full width of the bottom of the
+screen (#3392), with a thin line at its top edge; each page ends above it, so
+scrolled to the end the last row stops above the bar. The selected tab shows a filled icon and a semibold
+label, the others outline icons; with high-contrast text on, a short line at the
+bar's top edge also marks the selected tab. The bar shows on the pages with tabs (the
+start, alarm, settings and nationwide pages have none). When the app shows a banner
+ad, it sits directly above the bar at the screen's width, with a small gap; this
+manual's screens are captured without ads. The journey screenshots of this edition
+predate #3270 and #3392: they show the earlier menu with its pill filled with the
+accent color. The [advertising supplement](forecast-ads/manual.pdf) shows the tab bar
+and the banner.
+The 45 journey screenshots of this edition are full device frames; the
+pull-to-refresh example is a capture of the app's own view from a device test,
+without the system bars. The earlier cropped captures are in the previous edition
+named in the capture record.
 
 ## Reader notes
 
 - Location permission is optional if you search for a place. Android 13+ asks
   separately for notification permission. Android versions and device vendors may
   present different system dialogs.
-- Optional usage analytics stays off throughout this manual. Advertising privacy
-  choices depend on region and the consent service; they are separate from analytics.
+- Usage analytics (이용 통계) is on by default in Korea and other regions outside the EEA,
+  the United Kingdom and Switzerland, and can be turned off in the menu; in the EEA, the United Kingdom and Switzerland,
+  and when the device region is unknown, it stays off until you allow it. The menu screens show the Korean default (켜짐); the
+  opt-in page sets the app's region to Germany (`analyticsOptIn` capture section). The
+  capture's test application sends no analytics. Advertising privacy choices depend on
+  region and the consent service; they are separate from analytics.
+  In Korea no consent form is required, so the 광고 개인정보 선택 page shows the same
+  message with or without ads.
 - The alarm example edits settings and discards them. Product push requests were
   intercepted by the test application; **real notification delivery was not tested**.
   The inherited noon-picker behavior is called out on its page. Android Back does

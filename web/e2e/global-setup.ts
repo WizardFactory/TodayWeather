@@ -1,13 +1,14 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { DIST } from "./artifact";
 
-/** Fails fast when web/dist is older than its sources (G22). */
+/** Fails fast when the artifact under test (web/dist by default) is older than its sources (G22). */
 export default function globalSetup() {
   // Explicit opt-out for recording Red runs against a deliberately older build.
   if (process.env.WEB_E2E_ALLOW_STALE_DIST === "1") return;
-  const built = statSync("web/dist/index.html", { throwIfNoEntry: false });
+  const built = statSync(join(DIST, "index.html"), { throwIfNoEntry: false });
   if (!built)
-    throw new Error("web/dist is missing; run npm run build:web first.");
+    throw new Error(`${DIST} is missing; run npm run build:web (or the build of that directory) first.`);
   const newest = (path: string): number => {
     const s = statSync(path);
     if (!s.isDirectory()) return s.mtimeMs;
@@ -31,6 +32,6 @@ export default function globalSetup() {
   );
   if (sources > built.mtimeMs)
     throw new Error(
-      "web/dist is older than its sources (web app, build config, precache script or weather-core); run npm run build:web first.",
+      `${DIST} is older than its sources (web app, build config, precache script or weather-core); build it again first.`,
     );
 }

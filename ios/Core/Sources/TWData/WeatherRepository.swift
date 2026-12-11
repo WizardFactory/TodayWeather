@@ -54,13 +54,30 @@ public struct CoordinateAirForecast: Sendable {
     public let rows: [JSONValue]
 }
 
-/// Optional Google day rows retain the reported UTC dates for the viewed coordinate.
+/// Optional pollen forecast rows (`google` UTC dates or `cams_europe` local civil dates).
 public struct CoordinatePollenForecast: Sendable {
-    public let source = "google"
+    public let source: String
     public let attribution: String
     public let region: String
     public let days: [JSONValue]
     public let validUntil: Date
+    public let timeZone: String?
+    public let unit: String?
+    public let aggregation: String?
+    public let referenceTime: String?
+
+    public init(source: String = "google", attribution: String, region: String, days: [JSONValue], validUntil: Date,
+                timeZone: String? = nil, unit: String? = nil, aggregation: String? = nil, referenceTime: String? = nil) {
+        self.source = source
+        self.attribution = attribution
+        self.region = region
+        self.days = days
+        self.validUntil = validUntil
+        self.timeZone = timeZone
+        self.unit = unit
+        self.aggregation = aggregation
+        self.referenceTime = referenceTime
+    }
 }
 
 public enum LoadResult: Sendable {
@@ -244,7 +261,7 @@ public final class WeatherRepository {
     public func coordinatePollenForecast(_ entry: WeatherEntry, place: Place, acceptLanguage: String) async -> CoordinatePollenForecast? {
         guard entry.coordinatePollenForecastAvailable,
               let json = await readCoordinateForecast(place, "pollen-forecast", acceptLanguage),
-              json["source"]?.stringValue == "google",
+              let source = json["source"]?.stringValue,
               let attribution = json["attribution"]?.stringValue, !attribution.isEmpty,
               let region = json["region"]?.stringValue, region.range(of: "^[A-Z]{2}$", options: .regularExpression) != nil,
               let days = json["days"]?.arrayValue, !days.isEmpty
@@ -253,16 +270,53 @@ public final class WeatherRepository {
         guard let retrieved = json["retrievedAt"]?.stringValue.flatMap(parser.date(from:)),
               (-60..<86400).contains(clock.now.timeIntervalSince(retrieved))
         else { return nil }
-        return CoordinatePollenForecast(attribution: attribution, region: region, days: days,
-                                       validUntil: retrieved.addingTimeInterval(86400))
+        if source == "google" {
+            guard days.allSatisfy({
+                $0["dateUtc"]?.stringValue?.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil
+            }) else { return nil }
+            return CoordinatePollenForecast(source: source, attribution: attribution, region: region, days: days,
+                                          validUntil: retrieved.addingTimeInterval(86400))
+        }
+        if source == "cams_europe" {
+            let basicParser = ISO8601DateFormatter()
+            guard let timeZone = json["timeZone"]?.stringValue,
+                  !timeZone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let unit = json["unit"]?.stringValue, unit == "grains/m3",
+                  let aggregation = json["aggregation"]?.stringValue, aggregation == "daily-max",
+                  let referenceTime = json["referenceTime"]?.stringValue,
+                  (parser.date(from: referenceTime) ?? basicParser.date(from: referenceTime)) != nil,
+                  days.allSatisfy({
+                      guard let d = $0["dateLocal"]?.stringValue,
+                            d.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil,
+                            let h = $0["hours"]?.numberValue, h.isInteger,
+                            let hours = Int(exactly: h.double), (23...25).contains(hours)
+                      else { return false }
+                      return true
+                  })
+            else { return nil }
+            return CoordinatePollenForecast(source: source, attribution: attribution, region: region, days: days,
+                                          validUntil: retrieved.addingTimeInterval(86400),
+                                          timeZone: timeZone, unit: unit, aggregation: aggregation, referenceTime: referenceTime)
+        }
+        return nil
     }
 
-    private func readCoordinateForecast(_ place: Place, _ product: String, _ acceptLanguage: String) async -> JSONValue? {
+    /// Official warnings follow the place being viewed. The place weather cache does not own this response.
+    public func coordinateWarnings(place: Place, acceptLanguage: String) async -> CoordinateWarnings? {
+        guard let point = place.location,
+              let json = await readCoordinateForecast(place, "warnings", acceptLanguage, timeout: .seconds(8)),
+              !Task.isCancelled
+        else { return nil }
+        return CoordinateWarnings.decode(json, lat: point.lat, lon: point.long, parser: forecastTimeParser())?.current(at: clock.now)
+    }
+
+    private func readCoordinateForecast(_ place: Place, _ product: String, _ acceptLanguage: String,
+                                        timeout: Duration = .milliseconds(2500)) async -> JSONValue? {
         guard let baseURL, let location = place.location,
               let url = WeatherRequests.coordinateForecastURL(base: baseURL, lat: location.lat, long: location.long, product: product)
         else { return nil }
         let http = self.http, clock = self.clock
-        let response = await firstSettled(attempts: 1, gap: .zero, timeout: .milliseconds(2500), clock: clock) {
+        let response = await firstSettled(attempts: 1, gap: .zero, timeout: timeout, clock: clock) {
             try await http.get(url, headers: ["Accept-Language": acceptLanguage, "Cache-Control": "no-store"])
         }
         guard case .success(let data) = response else { return nil }
@@ -298,10 +352,11 @@ public final class WeatherRepository {
 
     private nonisolated static let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "weather")
 
-    /// Which place a request and its entry belong to: the current position, else its coordinates, else its address.
+    /// Which place a request and its entry belong to: the current position, else its coordinates when the request uses
+    /// them (`WeatherRequests.usesCoordinates`), else its address, so places with different requests never share a key.
     public nonisolated static func key(_ place: Place) -> String {
         if place.currentPosition { return "current" }
-        if let location = place.location, location.lat != 0, !location.lat.isNaN {
+        if let location = place.location, WeatherRequests.usesCoordinates(lat: location.lat, address: place.address) {
             return "coord:\(Js.numberToString(location.lat)),\(Js.numberToString(location.long))"
         }
         return "addr:\(place.address ?? "")"
@@ -335,8 +390,7 @@ public final class WeatherRepository {
             updated.location = location ?? place.location
             return updated
         }
-        let own = place.location
-        let hasLocation = own.map { $0.lat != 0 && !$0.lat.isNaN } ?? false
+        let hasLocation = WeatherRequests.usesCoordinates(lat: place.location?.lat, address: place.address)
         if !hasLocation, let location, location.lat != 0 { updated.location = location }
         return updated
     }

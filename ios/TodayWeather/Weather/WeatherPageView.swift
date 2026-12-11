@@ -15,6 +15,8 @@ struct WeatherPageContent {
     /// The page visit (`WeatherScreens` counts them): a new visit, also after a resize, is a new chart that opens at
     /// today's position, whatever its apply count (CODEX-IN08-3).
     var visit = 0
+    /// Per-window resize counter so simultaneous windows re-open at today's position independently on resize.
+    var windowResize = 0
     var expanded = false
     /// The photo theme's picture of the place (`[photo-url]`), nil without one.
     var photo: URL? = nil
@@ -34,17 +36,6 @@ struct WeatherPageContent {
         scrolls = scope.scrolls
         expanded = scope.expand
         self.photo = scope.photoTheme ? photo : nil
-    }
-
-    /// Anchor follows visible optional sections in the outer vertical scroll. The chart block can exist without data.
-    var nativeAnchor: WeatherBlock? {
-        if type == .short {
-            guard hourly != nil else { return nil }
-            return page.hourlyAqi == nil ? .chart : .hourlyAqi
-        }
-        guard daily != nil else { return nil }
-        if page.dayDetails != nil { return .dayDetails }
-        return page.dailyAqi == nil ? .chart : .dailyAqi
     }
 
     /// The blocks as the references number them: 0 the header block, 1 the chart, then each card and the attribution.
@@ -74,36 +65,6 @@ struct WeatherPageActions {
     var perform: (PageAction) -> Void = { _ in }
 }
 
-/// One forecast visit qualifies after a deliberate forward drag and the vertical viewport reaches a detail section.
-struct ForecastDetailRead {
-    private var forwardDrag = false
-    private var reachedDetails = false
-    private var reported = false
-
-    mutating func drag(_ translation: CGSize) -> Bool {
-        if -translation.height > abs(translation.width) { forwardDrag = true }
-        return take()
-    }
-
-    /// Count a readable portion of the first actual detail block. A short Daily page can reach its
-    /// final scroll offset while much of the chart is still visible above the details.
-    static func reachesDetail(height: CGFloat, viewport: CGRect?) -> Bool {
-        guard height > 0, let viewport else { return false }
-        return viewport.maxY >= min(44, height)
-    }
-
-    mutating func observeDetail(_ reached: Bool) -> Bool {
-        reachedDetails = reached
-        return take()
-    }
-
-    private mutating func take() -> Bool {
-        guard forwardDrag, reachedDetails, !reported else { return false }
-        reported = true
-        return true
-    }
-}
-
 /// S03 (Hourly) or S04 (Daily) as tab-forecast.html and tab-dailyforecast.html draw them (#2957): the first card with
 /// the header block (photo, arrows, temperature, sky image, summary) and the chart, then the cards and the data-source
 /// notice, on the theme's page color. The shell's header bar lies over the header block's top. Port of the Android
@@ -114,18 +75,13 @@ struct WeatherPageView: View {
     var actions = WeatherPageActions()
     /// False: the blocks at the top without a scroll view (the screenshot tests render it, as `HourlyChartFrame`).
     var scrolls = true
+    var trackingNotice: TrackingNotice?
     @Environment(\.shellInsets) private var shellInsets
     @Environment(\.sizeCategory) private var sizeCategory
-
-    @Environment(\.forecastChartRead) private var chartRead
-    @State private var reading = ForecastDetailRead()
-
-    private var tab: ShellTab { content.type == .short ? .forecast : .dailyforecast }
 
     var body: some View {
         let colors = WeatherColors.of(theme, daily: content.type == .mid)
         let barHeight = ShellMetrics.headerHeight + shellInsets.top
-        let firstDetail = content.nativeAnchor == nil ? nil : content.blocks.dropFirst(2).first { $0 != .attribution }
         let stack = VStack(spacing: 0) {
             VStack(spacing: 0) {
                 WeatherBlockView(block: .header, content: content, theme: theme, actions: actions)
@@ -136,21 +92,11 @@ struct WeatherPageView: View {
             .background(colors.card.color)
             .cardShadow()
             Spacer().frame(height: WeatherMetrics.gap)
-            if content.nativeAnchor == .chart {
-                ForecastNativeSlot(tab: tab, theme: theme)
-            }
             ForEach(content.blocks.dropFirst(2), id: \.self) { block in
                 WeatherBlockView(block: block, content: content, theme: theme, actions: actions)
-                    .onGeometryChange(for: Bool?.self) { geometry in
-                        guard block == firstDetail else { return nil }
-                        return ForecastDetailRead.reachesDetail(height: geometry.size.height,
-                            viewport: geometry.bounds(of: .scrollView(axis: .vertical)))
-                    } action: { reached in
-                        if let reached, reading.observeDetail(reached) { chartRead(tab) }
-                    }
                 if block != .attribution { Spacer().frame(height: WeatherMetrics.gap) }
-                if block == content.nativeAnchor { ForecastNativeSlot(tab: tab, theme: theme) }
             }
+            trackingNotice
         }
         Group {
             if scrolls {
@@ -158,18 +104,12 @@ struct WeatherPageView: View {
                     stack.padding(.top, -barHeight)
                 }
                     // Keep the hero under the translucent bar and the pull indicator below it.
-                    .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
-                        if firstDetail != nil, reading.drag(drag.translation) { chartRead(tab) }
-                    })
                     .scrollClipDisabled()
                     .padding(.top, barHeight)
                     .refreshable { await actions.refresh() }
             } else {
                 stack.frame(maxHeight: .infinity, alignment: .top)
             }
-        }
-        .onChange(of: content.visit) {
-            reading = ForecastDetailRead()
         }
         // Not into the safe area: the shell lays the page out under its own status bar color.
         .background(colors.page.color, ignoresSafeAreaEdges: [])
@@ -193,6 +133,7 @@ struct WeatherBlockView: View {
     var actions = WeatherPageActions()
     /// The chart's horizontal offset when rendered without a scroll view (nil: the live scroll view).
     var chartOffset: Double? = nil
+    @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
     var body: some View {
@@ -206,6 +147,8 @@ struct WeatherBlockView: View {
                 .modifier(CordovaChromeTextSize())
         case .chart:
             chart(colors)
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
         case .hourlyAqi:
             Card(title: page.hourlyAqiTitle, colors: colors, s: s, action: { actions.perform(.airInfo("aqi")) }) {
                 AqiTable(cells: page.hourlyAqi ?? [], colors: colors, s: s, perform: nil)
@@ -241,6 +184,8 @@ struct WeatherBlockView: View {
         case .attribution:
             if let attribution = page.attribution {
                 AttributionView(attribution: attribution, colors: colors, s: s) { actions.perform(.url(attribution.url)) }
+                    .padding(.leading, insets.leading)
+                    .padding(.trailing, insets.trailing)
             }
         }
     }
@@ -254,7 +199,7 @@ struct WeatherBlockView: View {
             } else {
                 HourlyChartView(chart: hourly, expanded: content.expanded, applyCount: content.scrolls, colors: colors.chart,
                                 onToggleExpanded: actions.toggleExpanded)
-                    .id(content.visit)
+                    .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     // IN-11's UI test drags it sideways.
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("forecast-chart")
@@ -264,7 +209,7 @@ struct WeatherBlockView: View {
                 DailyChartFrame(chart: daily, offset: offset, colors: colors.chart)
             } else {
                 DailyChartView(chart: daily, applyCount: content.scrolls, colors: colors.chart)
-                    .id(content.visit)
+                    .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("forecast-chart")
             }
@@ -282,6 +227,7 @@ private struct HeaderBlock: View {
     let theme: Theme
     let colors: WeatherColors
     let photo: URL?
+    @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
     private var s: TextScale { TextScale(sizeCategory) }
@@ -289,7 +235,8 @@ private struct HeaderBlock: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = g.size.width
+            let trailing = division.map { g.size.width - $0.x.firstPane.upperBound } ?? insets.trailing
+            let width = max(0, g.size.width - insets.leading - trailing)
             ZStack {
                 if let photo { PhotoBox(url: photo) }
                 HStack(spacing: 0) {
@@ -302,25 +249,22 @@ private struct HeaderBlock: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.top, WeatherMetrics.headerPadding(insets: insets))
                 .padding(.bottom, colors.headerBottom)
+                .headerSwipe(width: width, previous: actions.previous, next: actions.next)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("forecast-header")
+                .padding(.leading, insets.leading)
+                .padding(.trailing, trailing)
             }
         }
         .frame(height: height)
         .background(colors.header.color)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-            // Ionic's swipe: a horizontal fling; left shows the next place.
-            let dx = value.predictedEndTranslation.width
-            guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            if dx < -60 { actions.next() } else if dx > 60 { actions.previous() }
-        })
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("forecast-header")
     }
 
     /// The block's height: `min-height: headerHeight`, or the content with its padding when taller (larger text). The
     /// main box is 80 % of the page, whose width is the window's (`metrics.bodyWidth`, CODEX-IN08-2).
     var height: CGFloat {
-        let content = MainBox.height(page: page, metrics: metrics, s: s, width: metrics.bodyWidth * 0.8)
+        let width = division.flatMap { $0.isBook ? $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound : nil } ?? metrics.bodyWidth
+        let content = MainBox.height(page: page, metrics: metrics, s: s, width: width * 0.8)
         return WeatherMetrics.visibleHeaderHeight(metrics.headerHeight, content: content, bottom: colors.headerBottom, insets: insets)
     }
 
@@ -337,49 +281,67 @@ private struct HeaderBlock: View {
     }
 }
 
-/// Reports the size of the window the view is in, at once and whenever the window is resized (rotation, Split View,
-/// Stage Manager): the WebView's area that Cordova's `initSize` measured, which the native page fills.
-struct WindowSizeReader: UIViewRepresentable {
+/// Reports the page's content-column size (the window minus horizontal shell insets), at once and whenever the window
+/// or its horizontal insets change (rotation, Split View, Stage Manager, fold posture).
+struct ContentSizeReader: View {
     let onChange: (CGSize) -> Void
+    @Environment(\.shellInsets) private var insets
 
-    final class Probe: UIView {
-        var onChange: (CGSize) -> Void = { _ in }
-        private var last: CGSize?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            report()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            report()
-        }
-
-        private func report() {
-            guard let size = window?.bounds.size, size.width > 0, size.height > 0, size != last else { return }
-            last = size
-            let onChange = self.onChange
-            // After the layout pass: the change updates the page's model.
-            Task { @MainActor in onChange(size) }
-        }
+    var body: some View {
+        ProbeView(sideInsets: insets.leading + insets.trailing, onChange: onChange)
     }
 
-    func makeUIView(context: Context) -> Probe {
-        let probe = Probe()
-        probe.isUserInteractionEnabled = false
-        probe.onChange = onChange
-        return probe
-    }
+    private struct ProbeView: UIViewRepresentable {
+        let sideInsets: CGFloat
+        let onChange: (CGSize) -> Void
 
-    func updateUIView(_ probe: Probe, context: Context) {
-        probe.onChange = onChange
+        final class Probe: UIView {
+            var sideInsets: CGFloat = 0
+            var onChange: (CGSize) -> Void = { _ in }
+            private var last: CGSize?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                report()
+            }
+
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                report()
+            }
+
+            func report() {
+                guard let bounds = window?.bounds.size, bounds.width > 0, bounds.height > 0 else { return }
+                let size = CGSize(width: max(0, bounds.width - sideInsets), height: bounds.height)
+                guard size.width > 0, size != last else { return }
+                last = size
+                let onChange = self.onChange
+                // After the layout pass: the change updates the page's model.
+                Task { @MainActor in onChange(size) }
+            }
+        }
+
+        func makeUIView(context: Context) -> Probe {
+            let probe = Probe()
+            probe.isUserInteractionEnabled = false
+            probe.sideInsets = sideInsets
+            probe.onChange = onChange
+            return probe
+        }
+
+        func updateUIView(_ probe: Probe, context: Context) {
+            probe.onChange = onChange
+            if probe.sideInsets != sideInsets {
+                probe.sideInsets = sideInsets
+                probe.report()
+            }
+        }
     }
 }
 
 /// `.main-box`: the temperature with its unit sign (`vertical-align: super`) and the sky image side by side, then the
 /// summary lines (21 pt on 24 pt lines, centered, wrapping as WebKit wraps them).
-private struct MainBox: View {
+struct MainBox: View {
     let page: ForecastPage
     let metrics: ChartMetrics
     let theme: Theme
@@ -535,6 +497,7 @@ struct Card<Body: View>: View {
     let s: TextScale
     var action: (() -> Void)? = nil
     @ViewBuilder let body_: () -> Body
+    @Environment(\.shellInsets) private var insets
 
     init(title: String?, colors: WeatherColors, s: TextScale, action: (() -> Void)? = nil, @ViewBuilder _ body: @escaping () -> Body) {
         self.title = title
@@ -562,6 +525,8 @@ struct Card<Body: View>: View {
         }
         .padding(.vertical, WeatherMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, insets.leading)
+        .padding(.trailing, insets.trailing)
         .background(colors.card.color)
         .cardShadow()
     }
@@ -686,7 +651,7 @@ private struct WeatherRows: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 if let pollen = row.pollen {
-                    PollenButton(row: row, theme: theme, colors: colors, s: s) { perform(.pollen(pollen)) }
+                    PollenButton(row: row, theme: theme, colors: colors, s: s, width: width) { perform(.pollen(pollen)) }
                 } else {
                     HStack(alignment: .top, spacing: 0) {
                         ThemeImage(image: row.image, theme: theme, height: 24)
@@ -712,15 +677,17 @@ private struct PollenButton: View {
     let theme: Theme
     let colors: WeatherColors
     let s: TextScale
+    let width: CGFloat
     let action: () -> Void
 
     var body: some View {
         let color = colors.forced ?? CssColor(0x444444)
+        let pollenRuns = runs(row.text, base: s(15), colors: colors, s: s).map { var r = $0; r.weight = .bold; return r }
+            + [CssRun(text: " " + Glyphs.informationOutline, size: s(15), face: .ionicons)]
         Button(action: action) {
             HStack(spacing: 0) {
                 ThemeImage(image: row.image, theme: theme, height: 24).padding(.horizontal, 8)
-                CssLine(runs: runs(row.text, base: s(15), colors: colors, s: s).map { var r = $0; r.weight = .bold; return r }
-                        + [CssRun(text: " " + Glyphs.informationOutline, size: s(15), face: .ionicons)], color: color)
+                TableText(runs: pollenRuns, color: color, cap: max(1, width - 64))
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 47)
@@ -729,6 +696,43 @@ private struct PollenButton: View {
         .buttonStyle(.plain)
         .opacity(0.87)
         .accessibilityIdentifier("forecast-pollen")
+    }
+}
+
+private struct ChartVisitKey: Hashable {
+    let visit: Int
+    let resize: Int
+}
+
+enum HeaderSwipe {
+    enum Action: Equatable {
+        case next, previous
+    }
+
+    static func action(startX: CGFloat, width: CGFloat, translation: CGSize, predictedWidth: CGFloat) -> Action? {
+        guard startX >= 0, startX <= width, abs(translation.width) > abs(translation.height) else { return nil }
+        if predictedWidth < -60 { return .next }
+        if predictedWidth > 60 { return .previous }
+        return nil
+    }
+}
+
+extension View {
+    /// Header place-swipe restricted to the padded content column so trailing/side system insets stay inert background.
+    func headerSwipe(width: CGFloat, previous: @escaping () -> Void, next: @escaping () -> Void) -> some View {
+        contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                switch HeaderSwipe.action(
+                    startX: value.startLocation.x,
+                    width: width,
+                    translation: value.translation,
+                    predictedWidth: value.predictedEndTranslation.width
+                ) {
+                case .next: next()
+                case .previous: previous()
+                case nil: break
+                }
+            })
     }
 }
 
@@ -764,9 +768,25 @@ struct AirRows: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if let action = row.action { perform(action) } }
                 .accessibilityAddTraits(row.action == nil ? [] : .isButton)
+                // The tap's own action for VoiceOver, on rows with one only (#3261, CODEX-3269-10).
+                .modifier(RowAction(action: row.action, perform: perform))
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// A row's page action as its VoiceOver default action, the closure its tap runs; a row without one gets none.
+private struct RowAction: ViewModifier {
+    let action: PageAction?
+    let perform: (PageAction) -> Void
+
+    func body(content: Content) -> some View {
+        if let action {
+            content.accessibilityAction { perform(action) }
+        } else {
+            content
+        }
     }
 }
 
@@ -837,7 +857,7 @@ private struct DayCells: View {
                 }
             }
             if scrolls {
-                ScrollView(.horizontal, showsIndicators: false) { row }
+                ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
             } else {
                 row
             }
@@ -904,6 +924,8 @@ private struct AttributionView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .accessibilityAddTraits(.isLink)
+        // The tap's own action for VoiceOver (#3261: a link that could not be activated).
+        .accessibilityAction { open() }
         .accessibilityIdentifier("forecast-attribution")
     }
 }

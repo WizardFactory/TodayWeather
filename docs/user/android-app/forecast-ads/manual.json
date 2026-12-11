@@ -1,34 +1,34 @@
 {
-  "title": "TodayWeather for Android · Forecast advertising",
-  "scenario": "Version 2.0.0 preview. English controls and a saved Seoul forecast. Ads are embedded in the reading flow. The first Hourly and Daily visits each day are protected. At most one full-screen ad can appear across both tabs on eligible return visits that day.",
+  "title": "TodayWeather for Android: advertising",
+  "scenario": "Android build after #3262, #3270 and #3392 (the redesign of #3246), with English controls and the saved Seoul forecast of the test fixture (its summary lines are Korean). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between Hourly and Daily are retired. The page ends above an opaque tab bar across the full width of the screen, whose top edge is a thin line; one adaptive banner sits directly above the bar at the same width, in a space of its own that no page content enters, and an App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry.",
   "steps": [
     {
-      "title": "Hourly forecast",
-      "instruction": "Read the temperature and precipitation chart. Scroll past the hourly air-quality outlook if present.",
-      "screenshot": "screenshots/hourly-native.png",
-      "caption": "The sample ad shows its image on the left and text on the right.",
-      "expected": "The compact card follows the chart and any hourly air-quality outlook."
+      "title": "Hourly forecast with the banner",
+      "instruction": "Open Hourly and read the chart. The page ends above the banner and the tab bar, which stay where they are, with a thin line at the bar's top edge; the banner sits directly above the bar, separated by a small gap that does not react to taps. The selected tab shows a filled icon and a bold label.",
+      "screenshot": "screenshots/hourly-banner.png",
+      "caption": "Google's test banner above the opaque, full-width tab bar, at the same width; no page content lies under the banner or the bar.",
+      "expected": "Scrolled to the end, the last row of the forecast stops above the banner. Without a banner (switched off, not filled or too little room), the page stops above the tab bar and no empty strip remains."
     },
     {
-      "title": "Daily forecast",
-      "instruction": "Open Daily and read the week at a glance. Scroll past the detailed-weather row to continue to the data source.",
-      "screenshot": "screenshots/daily-native.png",
-      "caption": "The sideways-scrolling dates and weather details sit above the compact sample ad.",
-      "expected": "The card appears above source attribution."
+      "title": "Switch to Daily",
+      "instruction": "Tap Daily, then Hourly again, as often as you like, also after scrolling past the chart.",
+      "screenshot": "screenshots/daily-direct.png",
+      "caption": "Daily opened at once from Hourly; the banner stays above the tab bar.",
+      "expected": "Each tap opens its tab directly. No full-screen ad appears between tabs and no ad card is added to the pages."
     },
     {
-      "title": "Locations",
-      "instruction": "Open Locations and scroll beneath the saved places. Search and edit mode keep the list available for choosing a place.",
-      "screenshot": "screenshots/locations-native.png",
-      "caption": "The sample ad below Seoul uses a full-width card with its image above the description.",
-      "expected": "The card follows the saved locations while viewing the populated list."
+      "title": "Return to the app",
+      "instruction": "Leave the app with Home and open it again from the launcher. When the operator has App Open on, an App Open ad may cover the app before you continue.",
+      "screenshot": "screenshots/app-open-shown.png",
+      "caption": "Google's App Open test ad over the app; Continue to app returns to it.",
+      "expected": "At most a set number of App Open ads per day. None appears when you come back from a widget, a notification, a link, a permission or settings screen, or the app's first setup."
     },
     {
-      "title": "Air quality (AQI)",
-      "instruction": "Open Air and read the current grade and health advice. Follow the hourly outlook before continuing to detailed pollutant readings.",
-      "screenshot": "screenshots/air-native.png",
-      "caption": "The sample ad shows its image beside the text, below the hourly AQI forecast.",
-      "expected": "The compact card comes before the detailed pollutant readings."
+      "title": "Close the App Open ad",
+      "instruction": "Close the ad with its own control (Continue to app or the close button).",
+      "screenshot": "screenshots/app-open-closed.png",
+      "caption": "Back on Daily, near the end of the page where you were reading; the test banner is back above the tab bar, in the space it had before the ad.",
+      "expected": "The app shows the same tab, place and reading position as before, without loading twice. The banner, hidden while the ad covered the app, comes back as soon as the ad closes, without a tap."
     }
   ]
 }

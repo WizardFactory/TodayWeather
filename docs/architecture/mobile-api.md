@@ -127,47 +127,104 @@ The default server configuration leaves this product disabled. See the
 
 ### Coordinate pollen forecast (#3073)
 
-When `POLLEN_MONTHLY_REQUEST_CAP` is greater than zero, server1 can advertise
-`pollenForecastAvailable: true` on an ordinary v000903 coordinate weather reply.
-The follow-up `GET /weather/v000903/coord/{lat},{lon}/pollen-forecast` resolves the
-viewed coordinate's ISO country before a provider request. The operation uses
-the existing `GOOGLE_SECRET_KEY` with the Pollen API enabled. The allowance
-belongs to the separate Pollen SKU.
+When `CAMS_EUROPE_POLLEN_ENABLED=true` or `POLLEN_MONTHLY_REQUEST_CAP` is greater
+than zero, server1 can advertise `pollenForecastAvailable: true` on an ordinary
+v000903 coordinate weather reply. Both default to disabled (`false` / `0`). The
+follow-up `GET /weather/v000903/coord/{lat},{lon}/pollen-forecast` resolves the
+viewed coordinate's ISO country and location before selecting a provider:
 
-The optional response uses `Cache-Control: no-store` and returns `source`,
-`attribution`, `region`, `retrievedAt`, and `days`. Each `day.dateUtc` is the
-UTC date reported by Google for the viewed coordinate. The API does not
-deliver intraday values for a conversion to a complete local civil day.
-For example, a one-day Tokyo lookup at 2026-11-20 15:56 UTC returned November
-20 while Tokyo's local date was November 21. Display the source date with
-its UTC basis. [Google's DayInfo contract](https://developers.google.com/maps/documentation/pollen/reference/rest/v1/forecast/lookup#DayInfo)
+1. **Nine European focus markets (`AT`, `BE`, `CH`, `DE`, `ES`, `FR`, `GB`, `IE`, `PT`) inside the CAMS Europe grid (`30.0°N–72.0°N`, `25.0°W–45.0°E`):**
+   When `CAMS_EUROPE_POLLEN_ENABLED=true`, server1 reads hourly Copernicus
+   Atmosphere Monitoring Service (CAMS) European pollen concentrations for six
+   species (`ALDER`, `BIRCH`, `GRASS`, `MUGWORT`, `OLIVE`, `RAGWEED`) from the
+   CC BY 4.0 Open-Meteo AWS Open Data `.om` time-chunk store via HTTP Range
+   requests, spending zero Google Pollen reservations. The decoder uses
+   server-only `@openmeteo/file-reader` (`GPL-2.0-only`, never bundled into
+   WebApp or native clients). Server1 aggregates complete local calendar days
+   (`hours` `23–25` across DST transitions, starting from the viewed country's
+   local midnight using a 2-hour pre-00:00Z prefix when needed) as daily maximum
+   `concentration` in `grains/m3` (`aggregation: "daily-max"`). Out-of-bounds
+   territories (e.g. Canary Islands or western Azores) and CAMS failures fall
+   back to Google Pollen only if Google is enabled (`POLLEN_MONTHLY_REQUEST_CAP > 0`
+   with a valid `GOOGLE_SECRET_KEY`).
 
-The `plants` and `types` have their source codes,
-optional season flags and optional index values 0 through 5. Missing indices
-stay absent. A Google index, measured pollen concentration and Korean KMA
-risk grade are separate. Colombia and Uruguay are absent from Google coverage.
-The Korean Google product supplies grass where available. Existing KMA
-oak, pine and weed products keep their current route, dates and scale.
-[Google's country and species table](https://developers.google.com/maps/documentation/pollen/coverage)
+2. **Non-European Google-covered markets and fallback (`AR`, `AU`, `BR`, `CA`, `CL`, `JP`, `KR`, `MX`, `NZ`, `US`):**
+   When `POLLEN_MONTHLY_REQUEST_CAP` is greater than zero and `GOOGLE_SECRET_KEY`
+   is configured, server1 reserves from `pollen:google:m:YYYY-MM` (at most 4,750
+   monthly reservations below the 5,000 monthly free usage threshold) and queries
+   Google Pollen (`days=5`). Google returns `source: "google"`, `region`,
+   `retrievedAt`, and `days` with `day.dateUtc` (the UTC date reported by Google;
+   the API does not deliver intraday values for local civil-day conversion).
+   Missing indices stay absent (`index` 0–5 when present). Display Google dates
+   with their UTC basis. [Google's DayInfo contract](https://developers.google.com/maps/documentation/pollen/reference/rest/v1/forecast/lookup#DayInfo) ·
+   [Google's country and species table](https://developers.google.com/maps/documentation/pollen/coverage)
 
-WebApp (PWA and desktop) and the native weather repositories make the
-optional read independently of saved weather. Keep provider data out of disk
-weather snapshots and reject payloads aged 24 hours or more. An unavailable
-response is `{available: false}`; the normal forecast remains readable. The
-default cap is zero (disabled). It accepts at most 4,750 reservations per UTC
-calendar month, leaving headroom below the documented 5,000 monthly free
-usage threshold. The shared Mongo collection stores only per-month counts
-for `pollen:google:m:YYYY-MM`. A missing or invalid reservation denies the
-provider request. Normal weather and other Google billing totals have their
-own paths. External calls by other consumers of the same Google project are
-outside this local counter. [Google Maps Platform pricing](https://developers.google.com/maps/billing-and-pricing/pricing)
+All responses use `Cache-Control: no-store`. Retain the attribution returned by
+`attribution` (CAMS/Open-Meteo CC BY 4.0 or Google Maps) at display time. A
+concentration in `grains/m3`, a Google index (0–5) and a Korean KMA risk grade
+are distinct scales. Colombia and Uruguay are absent from Google coverage; Korea's
+existing KMA oak, pine and weed products keep their current route, dates and scale.
+
+WebApp (PWA and desktop) and the native weather repositories read both
+`source: "cams_europe"` (`dateLocal`, `hours`, `timeZone`, `unit`, `aggregation`,
+`referenceTime`) and `source: "google"` (`dateUtc`) independently of saved
+weather, keep provider data out of disk weather snapshots, and reject payloads
+aged 24 hours or more. An unavailable response is `{available: false}`; the
+normal forecast remains readable. Normal weather and other Google billing totals
+have their own paths; external calls by other consumers of the same Google
+project are outside the local counter. [Google Maps Platform pricing](https://developers.google.com/maps/billing-and-pricing/pricing)
 
 Both the [standard service terms](https://cloud.google.com/maps-platform/terms/maps-service-terms)
 and the [EEA service terms](https://cloud.google.com/terms/maps-platform/eea/maps-service-terms)
 give future pollen forecasts a 24-hour storage limit. Retain [Google Maps
 attribution](https://developers.google.com/maps/documentation/pollen/policies)
-at display time. See the [request sequence](diagrams/coordinate-pollen-forecast.html)
-and its [editable source](diagrams/coordinate-pollen-forecast.json).
+and CAMS/Open-Meteo attribution at display time. See the
+[request sequence](diagrams/coordinate-pollen-forecast.html) and its
+[editable source](diagrams/coordinate-pollen-forecast.json).
+
+### Météo-France Vigilance by coordinate
+
+`GET /weather/v000903/coord/{lat},{lon}/warnings` is a separate `no-store`
+read for metropolitan land departments. Enable it with
+`METEOFRANCE_VIGILANCE_ENABLED=true` and configure
+`METEOFRANCE_VIGILANCE_API_KEY` on server1. The code defaults to disabled.
+The coordinate is validated without rounding and the official French
+[administrative API](https://geo.api.gouv.fr/decoupage-administratif/communes)
+resolves the containing municipality and department. Points with no match
+include ocean and points outside the territory. Four-digit coastal product
+domains and overseas bulletins are outside this route's scope.
+
+The [provider adapter](../../server/lib/warnings/franceVigilance.js)
+shares one national map refresh among concurrent requests in each worker.
+Successful reads are reused for up to five minutes, bounded by product
+validity and a 16-hour age ceiling. Failed or regressing refreshes and conflicting snapshot IDs with equal
+publication times enter a one-minute cooldown and return unavailable coverage.
+Malformed color and phenomenon codes leave the affected coverage unavailable. No provider data enter
+the normal weather cache. Météo-France requests have a bounded timeout and
+body size. The API key is attached to the Météo-France host only.
+
+The response is `{location, checkedAt, sources, warnings}`. A matching
+department sets `location.country` to `FR`; the source reports the actual
+department code and, where available, publication and freshness times.
+A current source and empty warnings are a successful clear result for the
+covered scope. Unsupported and unavailable coverage are explicit. One
+incomplete period can produce unavailable coverage alongside independently
+validated intervals from another period.
+
+The map provides department-specific warning intervals in UTC. Upcoming
+intervals carry their actual onset while `effectiveAt` records the source
+product's effective time. For un-timed river-flood maxima, `timing` is
+`period-maximum` and `periodStartsAt` and `expiresAt` bound the reported
+window. These are summary values without a known hazard onset. French
+bulletin text is optional and must match the map snapshot, department,
+hazard, severity and validity. Render issuer text as text and show the
+official source and publication time.
+
+See the [request sequence](diagrams/france-vigilance.html),
+[editable source](diagrams/france-vigilance.json), and
+[illustrated API examples](../user/weather-api/france-vigilance/manual.pdf).
+The [issuer record](../reference/regional-weather/official-warnings.md#direct-france-sample)
+documents the earlier report, product reference and territory resolution.
 
 ### Current public-origin check, 2026-11-12 (#2937)
 
@@ -569,6 +626,8 @@ Firebase Analytics rather than retired UA/Fabric. `Monetization` drops raw
 labels/identifiers and delegates delivery to native collection/consent. Native automatic
 screen reporting is disabled to avoid duplicate Ionic `screen_view`; AdMob
 automatic revenue remains the sole `ad_impression` source after account linkage.
+GA4 does not export that event to BigQuery, so the queries count `ad_lifecycle`
+impressions and revenue comes from the AdMob report by platform and ad format (#2654).
 The common weather request emits `weather_fetch` once after its existing retry
 chain; the Tab parser records a separate `weather_load` result without address
 or coordinate labels. Neither changes API URLs or retry semantics.
@@ -761,3 +820,56 @@ The four native widgets use the app's place-keyed weather repository. Each cache
 The clock widget reads the selected place's optional `timeZoneId` from the same cache entry. The repository stores `Asia/Seoul` for KMA and a recognized `timezone.timezoneId` from a world weather response. Older KMA entries also resolve to `Asia/Seoul` from their cached source. Android's native clocks show the time and date in that zone, including daylight-saving changes and local midnight, without a weather request. If the zone is unknown, the clock shows a dash and omits the date while the forecast stays visible. Forecast hours come from the provider. The update stamp uses the phone's time zone. [Weather repository](../../android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRepository.kt) · [Widget clock](../../android/app/src/main/java/net/wizardfactory/todayweather/widget/WeatherWidgets.kt)
 
 Only a main-activity visit renews the device-local 120-hour window. The expiry worker redraws offline; Android controls when it runs. The [access lifecycle](diagrams/android-widget-access.html) shows the product rule. See the [widget sources](../../android/app/src/main/java/net/wizardfactory/todayweather/widget/) and [launcher guide](../user/android-app/widgets/README.md).
+
+
+## Apple Watch app and complications
+
+The native Watch app and its WidgetKit complication extension (#3325, watchOS 10.0 and later) are independent clients of the same v000903 contract; the historical `applewatch/` extension described under [native widget differences](#native-widget-differences) is not used. The [iOS README](../../ios/README.md#apple-watch-3325) lists the targets and build settings, and the [specification](../../specs/issue-3325.md) defines the screens.
+
+- **Request.** `WatchWeatherClient` builds the URL with the shared `WeatherRequests` builder: `GET {TWServerURL}/weather/v000903/coord/{lat},{long}` with the six unit query pairs and `airForecastSource=kaq`, for the Watch's own fix (normalized) and for a saved place. The phone syncs only places with coordinates, so the builder's address paths are not reached by the current sync. The request has `Accept-Language` from the Watch's languages, no URL cache and a 10-second timeout. There is no device identity header and no new endpoint. `TWServerURL` comes from the same `Private.xcconfig` as the iPhone app; empty, the Watch sends nothing.
+- **Where the requests start.** The app refreshes at its first start, when it becomes active and its data needs it, on a complication route, on retry, after a place or unit change and when connectivity returns after a network failure. The complication extension fetches only for a saved place (it has no location of its own; for 현재 위치 it reads the app's cache) and asks WidgetKit to reload after 30 minutes, which the system may delay. Nothing guarantees a periodic wake-up.
+- **Cache and deduplication.** The app and the extension share the App Group `group.net.wizardfactory.todayweather` on the Watch, in an isolated key space: `watch.v1.selection`, `watch.v1.units`, `watch.v1.savedPlaces`, `watch.v1.syncRevision` / `watch.v1.syncUpdatedAt`, and per place `watch.v1.snapshot.<id>`, `watch.v1.snapshotSeq.<id>` and the in-flight lease `watch.v1.inflight.<id>`. Writes hold a file lock (`watch.v1.store.lock` in the group container). A request joins a matching in-flight request in the same process; across processes a 15-second lease bound to the place, fix and units lets a peer wait for the other process's result instead of sending a second request. A snapshot records its request identity (selection, coordinates or address, units) and fetch time; a late response for another place or units is not stored as the current place's weather.
+- **No phone visit limit.** The iPhone `WidgetStore` and its five-day `WidgetVisit` window do not apply: the Watch never reads the phone's visit time, and first use, 120 hours and day six follow the same rules. The iPhone widget's visit contract is unchanged.
+- **Freshness.** Current temperature and air are judged by their own observation time: up to 1 hour normal, over 1 through 3 hours dated, beyond 3 hours expired (갱신 필요, the face hides the value), with 5 minutes of clock-skew tolerance. Overseas VC responses carry no observation time ([field contract](../design-system/apple-watch/qualification.md#field-to-screen-contract)), so `observedAt` stays `nil`: the face suppresses the live-looking current value (`시각 미상 · 확인 필요`), W1 shows 시각 미상, and the cached reading expires 3 hours after its fetch. Rain rows keep their source interval and expire at their own end; an attributed KMA cycle is reused for up to 12 hours after its issue time, an unattributed VC cycle only for one hour after a live fetch and never from a persisted copy.
+- **Phone catalog sync.** The iPhone sends its enabled saved places with coordinates and the six units as the WatchConnectivity application context (`tw.watch.settings` payload, `tw.watch.schema` 2, `tw.watch.revision`). Revisions only increase; the Watch applies a payload only when `(revision, updatedAt)` is strictly newer, replaces the whole catalog atomically and drops cached snapshots of removed or edited places. `WatchPlaceIdentityRegistry` on the phone keeps a place's Watch identity across reorders and name or address edits; identities that leave the catalog are retired (`retiredIDs`) and never reused. The phone's selected place is not sent: a phone change never overrides the Watch's selection, and a selected place that a newer catalog removes is reported as removed (W4/W5) rather than replaced. The Watch works without any sync.
+
+Sources: [Watch client](../../ios/Core/Sources/TWWatch/WatchWeatherClient.swift) · [store](../../ios/Core/Sources/TWWatch/WatchSnapshotStore.swift) · [freshness](../../ios/Core/Sources/TWWatch/WatchFreshness.swift) · [rain formatter](../../ios/Core/Sources/TWWatch/WatchRainFormatter.swift) · [timeline planner](../../ios/Core/Sources/TWWatch/WatchTimelinePlanner.swift) · [sync types](../../ios/Core/Sources/TWWatch/WatchPhoneSync.swift) · [phone sender](../../ios/TodayWeather/Weather/WatchSharing.swift) · [complication timeline](../../ios/TodayWeatherWatchWidget/TodayWeatherWatchWidget.swift)
+
+## Spain AEMET CAP data
+
+Server1's existing `GET /weather/v000903/coord/{lat},{lon}/warnings` route selects AEMET when the exact viewed coordinate matches a qualified Spanish Meteoalerta zone. Other points can use the existing France adapter when enabled. `AEMET_WARNINGS_ENABLED` defaults to false. The public warnings feed uses no key. The separately configured OpenData key is for authorized verification and other OpenData products.
+
+The AEMET adapter follows the first official national Atom archive link, verifies the declared archive revision and the inventory of all 233 official zone identifiers, and atomically replaces its worker-local snapshot. A five-minute lease bounds rechecks on demand. For a selected zone, the reported lease also ends at the last surviving issuer validity boundary. An unchanged archive cannot extend that boundary. Worker requests coalesce within each process. Failed refreshes return unavailable outside the lease and use a bounded cooldown. There is no intermediary caching of the coordinate response. Separate source time, effective time, onset and expiry allow consumers to distinguish upcoming warnings, current empty coverage and unavailable coverage.
+
+WebApp desktop/PWA and native iOS/Android can read the response through their existing transport boundaries. The decoded result retains its requested coordinates. Web search and GPS keep their unrounded warning point across saved place restoration without changing ordinary weather keys. Reevaluate expiry and source freshness when consuming a retained response. The ordinary weather cache does not confer warning status. This integration adds no page or notification behavior.
+
+[AEMET CAP request flow](diagrams/aemet-cap.html) · [Diagram source](diagrams/aemet-cap.json) · [Official warning contract](../reference/regional-weather/official-warnings.md) · [API manual](../user/weather-api/aemet-cap/manual.pdf)
+
+## Deep links and share URLs (`link.todayweather.ai`, #3092)
+
+Native iOS, native Android, and the Web PWA replace legacy Branch (`twa.app.link`) share URLs with canonical HTTPS deep links hosted on a dedicated static edge domain (`https://link.todayweather.ai`), governed by [specs/deeplink.md](../../specs/deeplink.md) and verified cross-platform against [specs/deeplink.golden.json](../../specs/deeplink.golden.json).
+
+### Host isolation
+
+- **`https://link.todayweather.ai` (deep-link host only):** serves `/.well-known/apple-app-site-association` (iOS Universal Links) and `/.well-known/assetlinks.json` (Android App Links) directly with HTTP `200` and `Content-Type: application/json` (no redirect), redirects recognized routes `302` to `https://app.todayweather.ai/...` (or OS store campaign links when `?fallback=store` is set on mobile User-Agents), and returns `404` for unknown paths ([infra/deeplink/route-request.js](../../infra/deeplink/route-request.js)).
+- **`https://todayweather.ai` and `https://app.todayweather.ai` (no app-link association):** neither host serves `.well-known` app-link files, preventing in-app policy links (`/mobile/privacy.html`, `/mobile/support.html`, `/mobile/terms.html`) and deliberate PWA visits from looping back into the native apps.
+- **`todayweather://` (internal widgets and Android web-fallback handoffs only):** native clients retain iOS `todayweather://widget?place={id}` ([WidgetSharing.swift](../../ios/TodayWeather/Weather/WidgetSharing.swift)) and Android `todayweather://{index}` ([Share.kt](../../android/app/src/main/java/net/wizardfactory/todayweather/Share.kt)) for home-screen widgets, and Android also accepts `todayweather://link.todayweather.ai/{pathAndQuery}` from the web fallback's "Open in app" `intent://` link ([#3219](https://github.com/WizardFactory/TodayWeather/issues/3219)) while excluding custom schemes from external share output.
+
+### Share generation and native entry contract
+
+- **Share output (`ShareMessage`):** iOS ([DeepLink.swift](../../ios/Core/Sources/TWDomain/Share/DeepLink.swift), [ShareMessage.swift](../../ios/Core/Sources/TWDomain/Share/ShareMessage.swift)) and Android ([DeepLink.kt](../../android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/share/DeepLink.kt), [ShareMessage.kt](../../android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/share/ShareMessage.kt)) emit `/place/{slug}` (Hourly or `?view=daily`) or `/air/{slug}` (optional non-default `?pollutant=...`) for catalog matches within `0.04°`, `/loc?lat=...&lon=...` with 3-decimal coordinate rounding for other finite coordinates, and `/open` as fallback. Existing Branch links are to be kept during a post-release grace period for historical shared messages (policy; their redirects were not re-checked in #3098); post-install deferred deep linking is intentionally unsupported ([D35](../rewrite/decisions-and-open-questions.md)).
+- **Native entry and unsaved places:** inbound `link.todayweather.ai` links (iOS `NSUserActivityTypeBrowsingWeb` in [AppScenes.swift](../../ios/TodayWeather/AppScenes.swift) and [AppLaunch.swift](../../ios/TodayWeather/Shell/AppLaunch.swift); Android verified `https://link.todayweather.ai` `autoVerify` intent filter plus `todayweather://link.todayweather.ai/...` web-fallback handoffs in [Share.kt](../../android/app/src/main/java/net/wizardfactory/todayweather/Share.kt) with `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` filtering in [MainActivity.kt](../../android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt)) close transient overlays, select a matching enabled saved place within `0.01°` (excluding the moving current position on links), or open one in-memory unsaved place ([UnsavedPlaces.swift](../../ios/Core/Sources/TWData/UnsavedPlaces.swift), [LinkPreview.kt](../../android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/LinkPreview.kt)) with a header star to save it. Location links arriving on `S01` temporarily bypass onboarding without writing to persisted `places[]` until saved.
+
+### Observed rollout status (2026-11-26, #3098)
+
+- **Verified live:** `scripts/deeplink-live-smoke.mjs` passed against `https://link.todayweather.ai` (`.well-known/*` `200` `application/json` zero-redirect, `302` content and `?fallback=store` redirects, `404`/`405`), non-association was confirmed on `todayweather.ai` and `app.todayweather.ai` (with `200` on `/mobile/{privacy,support,terms}.html` and `/`), and live browser verification on `https://app.todayweather.ai` confirmed catalog matching, `/loc` ephemeral preview with add/share/QR controls, and mobile Android (`intent://`) and iOS (`?fallback=store` + Smart App Banner) app-open links. See [web client](web-client.md) for PWA details.
+- **Physical device checks (2026-11-26, [#3098](https://github.com/WizardFactory/TodayWeather/issues/3098)), builds of `master` `fb1b136ee`:**
+  - iOS: TestFlight 2.0.4 (1) (App Store distribution signing with `applinks:link.todayweather.ai`) on an iPhone XR. Links opened through the system URL handler from an XCUITest runner (`XCUIDevice.shared.system.open`).
+  - Android: a release build signed locally with the release key on a Galaxy S21+, installed with `adb install -r`; it was not uploaded to Play. The app is not enrolled in Play App Signing, so Play delivers the same certificate, the one in `assetlinks.json`; `adb shell pm get-app-links` reported `link.todayweather.ai: verified`. Links opened with `am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d <url>`.
+  - On both: `/open`, `/place/seoul?view=daily`, `/loc?lat=37.556&lon=126.979&name=…`, `/air/seoul?pollutant=pm25`, `/nation/weather` and `/warnings` opened the app on the expected screen in cold and warm starts; `todayweather.ai/mobile/{privacy,support,terms}.html` and `app.todayweather.ai/` stayed in the browser; the share button's message carries the current place's `link.todayweather.ai` URL.
+  - Fresh install (iOS on the iPhone after reinstalling from TestFlight; Android on an emulator with the same signed build): a place link opened an unsaved preview without `S01`; without an add the next start showed `S01`; `/nation/weather` kept `S01`; the star completed onboarding.
+  - Widget (iOS on the iPhone; Android on the emulator): a widget set to another place than the app's selection opened the app on the widget's place.
+  - Tapped in a messaging app: iMessage on the iPhone (`/air/seoul?pollutant=pm25`) opened the app directly. Samsung Messages on Android (`/warnings`) opened Samsung Internet (next item).
+  - In-app browsers keep the link: KakaoTalk on Android (link tapped in a chat) and NAVER on iOS (opened with `naversearchapp://inappbrowser`) showed the web fallback, and its "앱에서 보기" opened the app on the shared screen.
+  - Substitutions for the gate in #3098, not yet accepted (AK's decision before #3098 closes): a locally signed APK instead of a Play Internal Testing install, and an emulator instead of the phone for Android's fresh install and widget.
+- **Browser hand-off on Android ([#3219](https://github.com/WizardFactory/TodayWeather/issues/3219)):** Samsung Messages opens a tapped link in Samsung Internet explicitly (`VIEW` with the browser's component), so App Links are not consulted and the web fallback appears. Chrome and Samsung Internet sent the original `intent://…;scheme=https;…` "앱에서 보기" link to Google Play even with the app installed. The web app now emits `scheme=todayweather` (#3220). With production web `b26ed2ce9` (live since 2026-11-26) and an Android build containing #3220, links opened in Chrome and in Samsung Internet (started explicitly, as Samsung Messages does) handed off to the app on the shared screen. In one Samsung Internet session the old service worker still served the `scheme=https` build until its update prompt was accepted. Android 2.0.1 opens the app from the new link without its route; the route needs an Android release containing #3220.

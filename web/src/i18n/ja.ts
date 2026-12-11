@@ -150,6 +150,20 @@ const ja: Catalog = {
   "common.retry": "再試行",
   "common.viewWeather": "天気を見る",
   "country.KR": "韓国",
+  "ads.label": "広告",
+  "ads.privacy.choices": "広告のプライバシー設定",
+  "ads.privacy.loading": "Googleの広告のプライバシー設定を読み込んでいます…",
+  "ads.privacy.opened": "Googleの広告のプライバシーメッセージを開きました。",
+  "ads.privacy.none":
+    "お住まいの地域には、再度開ける欧州向けの広告同意設定はありません。この画面にGoogleの米国州別オプトアウトのリンクが表示されている場合は、そちらをご利用ください。",
+  "ads.privacy.failed":
+    "広告のプライバシー設定を読み込めませんでした。接続を確認して、もう一度お試しください。",
+  "privacy.ads.body":
+    "広告を表示できる画面は、広告が表示されないときもGoogleの広告スクリプトを読み込みます。Googleとそのパートナーは、広告の表示と測定のためにCookieや類似の技術を使用します。パーソナライズ広告はGoogleの広告設定でオフにできます。",
+  "privacy.ads.row":
+    "設定の「広告のプライバシー設定」を押すとGoogleの広告スクリプトを読み込み、対象地域では欧州向けの同意メッセージを再度開きます。",
+  "privacy.ads.settings": "Googleの広告設定",
+  "privacy.policy": "プライバシーポリシー",
   "shell.skipToContent": "本文へスキップ",
   "shell.mainMenu": "メインメニュー",
   "shell.openMenu": "メニューを開く",
@@ -194,8 +208,11 @@ const ja: Catalog = {
   "public.body":
     "お気に入り地域に保存して、時間別の天気と大気質を確認しましょう。",
   "public.open": "この地域の天気を見る",
-  "link.appOption": "アプリで開く・インストール",
+  "link.appOption": "アプリで見る",
   "link.dismiss": "閉じる",
+  "link.qrTitle": "モバイルアプリ",
+  "link.qrBody": "カメラで読み取ってアプリを開くかストアへ移動できます。",
+  "link.qrAlt": "TodayWeatherアプリを開く・ストアへ移動するQRコード",
   "link.addFavorite": "お気に入りに追加",
   "link.invalidLocation": "共有された場所を確認できません。",
   "public.notFound": "共有された地域が見つかりません",
@@ -320,6 +337,8 @@ const ja: Catalog = {
   "settings.data.clear": "このブラウザのTodayWeatherデータを削除",
   "settings.data.confirm":
     "このブラウザに保存されたお気に入り地域、設定、保存された天気データをすべて削除します。続けますか？",
+  "settings.data.clearFailed":
+    "このブラウザのTodayWeatherデータをすべて削除できませんでした。ほかのTodayWeatherのタブを閉じてもう一度お試しください。",
   "settings.data.cleared": "このブラウザのTodayWeatherデータを削除しました。",
   "settings.service.title": "サービス案内",
   "settings.service.privacy": "個人情報・データについて",
@@ -494,6 +513,7 @@ const ja: Catalog = {
     "観測時刻が古いデータです。外出前に最新の気象情報をご確認ください。",
   "chart.label": "時間別の気温の推移（数値は下の表で確認できます）",
   "chart.empty": "時間別予報はありません",
+  "chart.hour": "{hour}時",
   "chart.table": "時間別の詳細な数値を見る",
   "chart.col.time": "時刻",
   "chart.col.temperature": "気温 (°{unit})",

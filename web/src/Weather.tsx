@@ -2,12 +2,18 @@ import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { dateText, hourText } from "./locale";
 import {
   useParams,
-  useNavigate,
   useSearchParams,
   useLocation,
   useNavigationType,
-  Link,
 } from "react-router-dom";
+import { AppLink, Redirect, useGo } from "./navigation";
+import {
+  isCoordinateId,
+  isKeySegment,
+  placePath,
+  placeSegment,
+  type PlaceView,
+} from "./addresses";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
@@ -35,9 +41,14 @@ import {
   type Place,
 } from "@todayweather/core";
 import { useApp } from "./context";
-import { fetchWeather, readStoredWeather } from "./api";
-import { weatherKey, resolvePlace } from "./state";
-import { linkPollutant, shareLink } from "./deeplink";
+import { fetchWeather, readStoredWeather, withoutDaySummary } from "./api";
+import { weatherKey, resolvePlace, sameWeatherExceptLanguage } from "./state";
+import {
+  catalogOnlyRoute,
+  linkArrivalPlace,
+  linkPollutant,
+  shareLink,
+} from "./deeplink";
 import {
   WeatherIcon,
   Stamp,
@@ -71,6 +82,7 @@ import { coreText, t, useLanguage } from "./i18n";
 import { placeArea, placeName } from "./places";
 import { HourlyChart, DailyChart } from "./Charts";
 import { iconKind } from "./format";
+import { AdSlot } from "./ads/AdSlot";
 const pollutantLabel = (code: Pollutant) => t(`pollutant.${code}`);
 /** Rain text that labels observed, approximate and server-forecast amounts. */
 function rainText(p: Point, unit: string): string {
@@ -134,24 +146,43 @@ export default function WeatherPage({
   savePreview?: () => void;
 }) {
   useLanguage();
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
   const linkedPollutant = linkPollutant(search.get("pollutant"));
   const { locationId, view: paramView } = useParams(),
     view = fixedView ?? paramView ?? "hourly";
-  const { state, setState, notify, contentInert } = useApp();
-  const navigate = useNavigate();
+  const { state, setState, notify, contentInert, salt, addressSalt } =
+    useApp();
+  const go = useGo();
   const route = useLocation();
   const navigationType = useNavigationType();
-  const linkPlaceKind = route.state?.linkPlaceKind;
+  // An s_<key> address names a saved place; after a document load the router state is derived from it (AD-3).
+  const linkPlaceKind =
+    route.state?.linkPlaceKind ??
+    (isKeySegment(locationId) ? ("saved" as const) : undefined);
   // A catalog deep link must never open an unrelated favorite with the same ID.
-  const catalogOnly =
-    linkPlaceKind === "catalog" ||
-    (search.get("from") === "link" && linkPlaceKind !== "saved");
+  const catalogOnly = catalogOnlyRoute(search, linkPlaceKind);
   const place =
     preview ??
     (catalogOnly
-      ? PLACES.find((p) => p.id === locationId)
-      : resolvePlace(state, locationId));
+      ? linkArrivalPlace(state.places, locationId)
+      : resolvePlace(state, locationId, salt));
+  // AD-3: the old p_… address of a saved coordinate place goes to its s_<key> address, keeping the view, pollutant
+  // and from=link (a p_… ID names its own coordinates, so a link arrival there is the same place). The place is
+  // in the stored preferences, so its derived key resolves after the load (AD-1).
+  const segment =
+    preview || !locationId || !isCoordinateId(locationId)
+      ? locationId
+      : placeSegment(state.places, addressSalt, locationId);
+  const redirectTo =
+    segment !== locationId &&
+    ["hourly", "daily", "overview", "air"].includes(view)
+      ? placePath(
+          segment!,
+          view as PlaceView,
+          linkedPollutant,
+          search.get("from") === "link",
+        )
+      : undefined;
   useEffect(() => {
     if (
       !preview &&
@@ -168,7 +199,12 @@ export default function WeatherPage({
   const stored = useQuery({
     queryKey: ["stored-weather", key],
     queryFn: () => readStoredWeather(key),
-    enabled: !!place && !preview,
+    // A language change also keeps a shown snapshot while the new key is read (issue 3277, RQ-4, CODEX-3296-3).
+    placeholderData: (previous, previousQuery) =>
+      previous && previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
+        ? withoutDaySummary(previous)
+        : undefined,
+    enabled: !!place && !preview && !redirectTo,
     staleTime: Infinity,
   });
   const query = useQuery({
@@ -176,7 +212,14 @@ export default function WeatherPage({
       ? ["weather-preview", key, preview.name]
       : ["weather", key],
     queryFn: ({ signal }) => fetchWeather(place!, units, signal, !preview),
-    enabled: !!place,
+    // A language change (the key's language part) keeps the shown weather, and with it the page's ad, until the
+    // answer in the new language arrives (issue 3277, RQ-4), without the old language's day summary, as for stored
+    // weather of another language (CODEX-3296-4). Any other change of place or units shows the loading state.
+    placeholderData: (previous, previousQuery) =>
+      previous && previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
+        ? { ...previous, weather: withoutDaySummary(previous.weather) }
+        : undefined,
+    enabled: !!place && !redirectTo,
     staleTime: (q) => weatherStaleTime(q.state.data, q.state.dataUpdatedAt),
     refetchOnWindowFocus: true,
     refetchInterval: state.settings.refreshMinutes
@@ -281,12 +324,16 @@ export default function WeatherPage({
       document.getElementById("main-content")?.focus({ preventScroll: true });
     }
   }, [contentInert, view, route.key]);
+  if (redirectTo) return <Redirect to={redirectTo} />;
   if (!place)
     return (
       <Empty title={t(catalogOnly ? "public.notFound" : "weather.selectFirst")}>
-        <Link to="/locations">{t("weather.manageLocations")}</Link>
+        <AppLink to="/locations">{t("weather.manageLocations")}</AppLink>
       </Empty>
     );
+  const placeAddress = catalogOnly && !isCoordinateId(place.id)
+    ? place.id
+    : placeSegment(state.places, addressSalt, place.id);
   const headerPlace = preview && data ? data.location : place;
   const locationLabel = [
     headerPlace.country === "KR" ? t("country.KR") : headerPlace.country,
@@ -306,7 +353,7 @@ export default function WeatherPage({
       params.set("view", tab);
       return "/loc?" + params;
     }
-    const segment = encodeURIComponent(place!.id);
+    const segment = encodeURIComponent(placeAddress);
     const path =
       tab === "air" ? `/air/${segment}` : `/weather/${segment}/${tab}`;
     return params.size ? path + "?" + params : path;
@@ -375,13 +422,13 @@ export default function WeatherPage({
               {t("link.addFavorite")}
             </button>
           ) : (
-            <Link
+            <AppLink
               className="icon-button"
               aria-label={t("weather.notifications")}
-              to={"/notifications/" + place.id}
+              to={"/notifications/" + encodeURIComponent(placeAddress)}
             >
               <Bell size={18} />
-            </Link>
+            </AppLink>
           )}
         </div>
       </div>
@@ -394,7 +441,7 @@ export default function WeatherPage({
               className={view === id ? "active" : ""}
               aria-pressed={view === id}
               onClick={() =>
-                navigate(viewPath(id), {
+                go(viewPath(id), {
                   state: { linkPlaceKind, keepFocus: true },
                 })
               }
@@ -425,7 +472,7 @@ export default function WeatherPage({
                 const params = new URLSearchParams(search);
                 if (code === "aqi") params.delete("pollutant");
                 else params.set("pollutant", code);
-                setSearch(params, {
+                go(route.pathname + (params.size ? "?" + params : ""), {
                   replace: true,
                   state: { linkPlaceKind, keepFocus: true },
                 });
@@ -686,13 +733,13 @@ function WeatherDetails({
         <SectionHead
           title={t("weather.air.title")}
           aside={
-            <Link
+            <AppLink
               aria-label={t("weather.air.more")}
               to={airPath}
               state={{ linkPlaceKind }}
             >
               <ArrowUpRight size={18} />
-            </Link>
+            </AppLink>
           }
         />
         {air ? (
@@ -752,6 +799,7 @@ function WeatherDetails({
           </div>
         )}
       </section>
+      <AdSlot placement="weather" ready />
       <div className="metrics-grid">
         {[
           [Droplets, t("metric.humidity"), `${formatValue(now.humidity)}%`, ""],
@@ -1138,6 +1186,7 @@ function AirDetails({
         )}
         <AirAttribution weather={w} station={station} />
       </section>
+      <AdSlot placement="air" ready />
     </>
   );
 }

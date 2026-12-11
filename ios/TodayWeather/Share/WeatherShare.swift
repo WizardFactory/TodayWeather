@@ -45,13 +45,18 @@ final class WeatherShare {
         }
     }
 
-    /// `doTabShare`: the selected place's record (`WeatherInfo.getCityOfIndex(getCityIndex())`) with the shell's catalog
-    /// and the WebView's `navigator.language` (`Util.language`).
+    /// `doTabShare`: the selected place's record (`WeatherInfo.getCityOfIndex(getCityIndex())`) with the shell's catalog,
+    /// ending with the `link.todayweather.ai` link of the tab shared from (the Air tab with its pollutant; #3097).
     func share(from screens: WeatherScreens) {
-        let locale = screens.shell.locale
-        let catalog = Catalog(code: locale.catalog)
+        let catalog = Catalog(code: screens.shell.locale.catalog)
         let record = screens.session.selected.map { screens.session.record($0) }
-        guard let message = ShareMessage.build(record, texts: ShareMessage.Texts { catalog($0) }, language: locale.webLanguage)
+        let view: WeatherView = switch screens.shell.selected {
+        case .dailyforecast: .daily
+        case .air: .air
+        default: .hourly
+        }
+        guard let message = ShareMessage.build(record, texts: ShareMessage.Texts { catalog($0) }, view: view,
+                                               pollutant: view == .air ? screens.airScope?.aqiCode : nil)
         else {
             onNoLocation()
             return
@@ -75,7 +80,20 @@ struct SystemSharePresenter: SharePresenting {
             .flatMap(\.windows).first { $0.isKeyWindow }
         guard var top = window?.rootViewController else { return }
         while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
-        top.present(Self.sheet(message, anchor: anchor, fallback: top.view), animated: true)
+        let sheet = Self.sheet(message, anchor: anchor, fallback: top.view)
+        // E-9 (#3260): an app the sheet hands off to returns as no App Open entry, while it shows and right after.
+        // An app it switches to leaves while it shows; a cancel or an activity inside the app leaves nothing (E-2).
+        let entries = Monetization.shared.appOpen.entries
+        let handoff = entries.begin(.sheet)
+        // BA-6 (#3261): the banner hides, and its strip goes, while the sheet shows.
+        Monetization.shared.coverBanner(true)
+        sheet.completionWithItemsHandler = { _, _, _, _ in
+            MainActor.assumeIsolated {
+                entries.ended(handoff)
+                Monetization.shared.coverBanner(false)
+            }
+        }
+        top.present(sheet, animated: true)
     }
 
     /// The plugin's `UIActivityViewController(activityItems: [message])`, anchored at `anchor`, else at the plugin's rect

@@ -29,6 +29,12 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import {
+  livePolicyProblems,
+  readDocument,
+  readHeader,
+  releaseAds,
+} from "./web-csp.mjs";
 
 export const API_ORIGIN = "https://todayweather.wizardfactory.net";
 /** Same console pattern as the e2e CSP guard in web/e2e/fixtures.ts. */
@@ -46,16 +52,22 @@ export const DEEP_LINKS = [
   "/settings",
   "/help",
 ];
-/** Suffixes produced by rainSuffix in web/src/Weather.tsx for KMA data. */
+/**
+ * Suffixes of the `rain.suffix.*` messages (web/src/i18n/ko.ts) for KMA data.
+ * Forecast amounts carry the hours the service covers, up to a day
+ * (`{hours}시간 예보`: 1 to 24, partial-day totals included); observed amounts
+ * are the current hour or a three-hour row (`1시간 관측`, `3시간 관측`), as
+ * `point()` in packages/weather-core assigns them. RAIN_HOURS matches these.
+ */
 export const RAIN_LABELS = [
-  "1시간 관측",
-  "3시간 관측",
   "지금까지 관측",
   "관측 누적",
   "1시간 예보(근사)",
-  "3시간 예보",
   "예보",
 ];
+const RAIN_HOURS = /^(?:(?:[1-9]|1\d|2[0-4])시간 예보|[13]시간 관측)$/;
+const knownRainLabel = (label) =>
+  RAIN_LABELS.includes(label) || RAIN_HOURS.test(label);
 /** Weather request paths of the probed places (coordinates from PLACES). */
 const SEOUL_WEATHER = "/weather/v000903/coord/37.567";
 const TOKYO_WEATHER = "/weather/v000903/coord/35.69";
@@ -87,10 +99,18 @@ export function unknownRainLabels(texts) {
     if (text === "강수 —" || /^강수확률 (\d+%|—)$/.test(text)) return false;
     const m = text.match(/^(강수량|강수 .+?)(?: · (.+))?$/);
     if (!m) return true;
-    if (m[1] === "강수량")
-      return m[2] !== undefined && !RAIN_LABELS.includes(m[2]);
-    return m[2] === undefined || !RAIN_LABELS.includes(m[2]);
+    if (m[1] === "강수량") return m[2] !== undefined && !knownRainLabel(m[2]);
+    return m[2] === undefined || !knownRainLabel(m[2]);
   });
+}
+/**
+ * Hourly chart columns from the current one on, given each column's
+ * current-column flag. The chart also draws yesterday's columns, which must
+ * not satisfy the forecast minimum: without a current column the count is 0.
+ */
+export function upcomingHourColumns(currentFlags) {
+  const current = currentFlags.indexOf(true);
+  return current < 0 ? 0 : currentFlags.length - current;
 }
 /** True when a KMA "YYYY.MM.DD.HH:MM" time was shown without parsing. */
 export function dottedKmaTime(text) {
@@ -320,10 +340,86 @@ export function parsePrecache(text) {
     ? list
     : null;
 }
-/** Same-origin absolute paths in index.html `src`/`href` attributes. */
+/**
+ * Google ad and consent hosts (AdSense, Ad Manager, Funding Choices, ad
+ * traffic quality). The smoke aborts every request to them, so no run of it
+ * (scheduled, local or after a deployment) makes an ad request.
+ */
+export const AD_HOSTS = [
+  "googlesyndication.com",
+  "doubleclick.net",
+  "googleadservices.com",
+  "googletagservices.com",
+  "adtrafficquality.google",
+  "fundingchoicesmessages.google.com",
+  "adservice.google.com",
+];
+export const isAdHost = (hostname) =>
+  AD_HOSTS.some(
+    (host) => hostname === host || String(hostname).endsWith("." + host),
+  );
+/**
+ * Aborts requests to AD_HOSTS in a browser context and returns the live
+ * counts it records: { total, hosts: { <hostname>: n } }.
+ */
+export async function blockAdHosts(context) {
+  const blocked = { total: 0, hosts: {} };
+  await context.route(
+    (url) => isAdHost(url.hostname),
+    (route) => {
+      const host = new URL(route.request().url()).hostname;
+      blocked.total++;
+      blocked.hosts[host] = (blocked.hosts[host] ?? 0) + 1;
+      return route.abort("blockedbyclient");
+    },
+  );
+  return blocked;
+}
+/**
+ * The live policy check (spec CS-9) and the shell's cache headers. `get`
+ * returns { status, headers (lower-case names), text (string or promise) }
+ * for a path of the site. Throws with the problems; returns the evidence and
+ * the recorded `policy` (header state, document policy kind, bootstrap hash).
+ */
+export async function checkLivePolicy(get) {
+  const index = await get("/");
+  const csp = index.headers["content-security-policy"] ?? "";
+  const html = await index.text;
+  const document = readDocument(html);
+  const asset = document.entry;
+  const script = asset ? await get(asset) : null;
+  const problems = livePolicyProblems({
+    csp,
+    html,
+    entryStatus: script?.status ?? null,
+  });
+  if (problems.length) throw Error(problems.join("; "));
+  const worker = await get("/sw.js");
+  const workerCache = worker.headers["cache-control"] ?? "";
+  if (worker.status !== 200 || !workerCache.includes("no-cache"))
+    throw Error(`/sw.js ${worker.status} cache-control ${workerCache}`);
+  const assetCache = script.headers["cache-control"] ?? "";
+  if (!assetCache.includes("immutable"))
+    throw Error(`${asset} ${script.status} cache-control ${assetCache}`);
+  const policy = {
+    header: readHeader(csp).state,
+    document: document.kind,
+    bootstrapHash: document.bootstrapHash,
+  };
+  return {
+    policy,
+    evidence: `CSP ${policy.header} header with ${document.kind === "none" ? "no document policy" : `${document.kind} document policy ${document.bootstrapHash}`}; sw.js ${workerCache}; ${asset} ${assetCache}`,
+  };
+}
+/**
+ * Same-origin absolute paths in index.html `src`/`href` attributes and the
+ * entry module the bootstrap names (`data-entry`).
+ */
 export function shellReferences(html) {
   const paths = [
-    ...String(html ?? "").matchAll(/\s(?:src|href)=["']?(\/[^"'\s>]*)/gi),
+    ...String(html ?? "").matchAll(
+      /\s(?:src|href|data-entry)=["']?(\/[^"'\s>]*)/gi,
+    ),
   ]
     .map((m) => m[1])
     .filter((p) => !p.startsWith("//"));
@@ -636,6 +732,8 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
       locale: "ko-KR",
       timezoneId: "Asia/Seoul",
     });
+    // Before any navigation: no run of the smoke makes an ad request.
+    result.adRequestsBlocked = await blockAdHosts(context);
     const http = context.request;
     const get = (path) =>
       http.get(base + path, { timeout: STEP_TIMEOUT, maxRedirects: 0 });
@@ -777,6 +875,8 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
         if (r.status() !== 200) throw Error(`status ${r.status()}`);
         const release = JSON.parse(await r.text());
         result.release = release;
+        // A release.json from before the field counts as ad-free.
+        result.ads = releaseAds(release);
         const problems = [];
         if (release.schemaVersion !== 1) problems.push("schemaVersion");
         if (release.mode !== "live") problems.push("mode " + release.mode);
@@ -797,30 +897,17 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
           throw Error("builtAt " + release.builtAt);
         return {
           status: commit.status,
-          evidence: `${commit.evidence}; builtAt ${release.builtAt}`,
+          evidence: `${commit.evidence}; builtAt ${release.builtAt}; ads ${result.ads}`,
         };
       },
     );
     await check("HTML, worker and asset headers", "hosting", async () => {
-      const index = await get("/");
-      const csp = index.headers()["content-security-policy"] ?? "";
-      const connect = csp
-        .split(";")
-        .map((d) => d.trim().split(/\s+/))
-        .find((d) => d[0]?.toLowerCase() === "connect-src");
-      if (!connect?.includes(API_ORIGIN))
-        throw Error("CSP connect-src lacks " + API_ORIGIN);
-      const worker = await get("/sw.js");
-      const workerCache = worker.headers()["cache-control"] ?? "";
-      if (worker.status() !== 200 || !workerCache.includes("no-cache"))
-        throw Error(`/sw.js ${worker.status()} cache-control ${workerCache}`);
-      const asset = (await index.text()).match(/\/assets\/[^"']+\.js/)?.[0];
-      if (!asset) throw Error("no hashed script in index.html");
-      const script = await get(asset);
-      const assetCache = script.headers()["cache-control"] ?? "";
-      if (script.status() !== 200 || !assetCache.includes("immutable"))
-        throw Error(`${asset} ${script.status()} cache-control ${assetCache}`);
-      return `CSP connect-src ok; sw.js ${workerCache}; ${asset} ${assetCache}`;
+      const checked = await checkLivePolicy(async (path) => {
+        const r = await get(path);
+        return { status: r.status(), headers: r.headers(), text: r.text() };
+      });
+      result.policy = checked.policy;
+      return checked.evidence;
     });
     // Every file the shell loads (theme script, hashed bundle, icons).
     const served = async (paths) => {
@@ -1083,14 +1170,21 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
       async () => {
         await rendered(".temperature");
         const temperature = await temperatureText();
-        const hours = await page.locator(".chart-label").count();
+        const hours = upcomingHourColumns(
+          await page
+            .locator(".hourly-chart .hourly-columns .chart-column")
+            .evaluateAll((columns) =>
+              columns.map((c) => c.classList.contains("current-column")),
+            ),
+        );
         const problems = [];
         if (!/\d/.test(temperature))
           problems.push("temperature " + JSON.stringify(temperature));
-        if (hours < 8) problems.push(`${hours} hourly chart labels (< 8)`);
+        if (hours < 8)
+          problems.push(`${hours} current and later hourly columns (< 8)`);
         if (problems.length)
           await renderFailure(problems.join(", "), SEOUL_WEATHER);
-        return `temperature ${temperature}, ${hours} hourly chart labels`;
+        return `temperature ${temperature}, ${hours} current and later hourly columns`;
       },
       "/weather/",
     );
@@ -1122,17 +1216,18 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
       },
       "/weather/",
     );
-    // The daily list renders with the weather data; wait for its rows.
+    // Wait for the rendered daily chart columns before checking the count.
+    const dailyColumns = ".daily-chart .chart-column";
     await visit(
       "/weather/seoul/daily",
-      ".daily-row, .empty-state:not([role=status]), .empty-state.error",
+      `${dailyColumns}, .empty-state:not([role=status]), .empty-state.error`,
     );
     await check(
       "Seoul daily view renders >=3 daily rows",
       "app",
       async () => {
         await rendered(".temperature");
-        const days = await page.locator(".daily-row").count();
+        const days = await page.locator(dailyColumns).count();
         if (days < 3)
           await renderFailure(`${days} daily rows (< 3)`, SEOUL_WEATHER);
         return `${days} daily rows`;

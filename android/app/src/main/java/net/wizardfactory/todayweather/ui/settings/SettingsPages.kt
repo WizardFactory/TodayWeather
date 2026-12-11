@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.settings
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,10 +15,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
@@ -32,6 +41,8 @@ import net.wizardfactory.todayweather.ui.shell.Glyphs
 import net.wizardfactory.todayweather.ui.shell.Icon
 import net.wizardfactory.todayweather.ui.shell.LabelAndValue
 import net.wizardfactory.todayweather.ui.shell.LineText
+import net.wizardfactory.todayweather.ui.shell.LocalModalFocus
+import net.wizardfactory.todayweather.ui.shell.LocalOverlayFocus
 import net.wizardfactory.todayweather.ui.shell.PlainHeader
 import net.wizardfactory.todayweather.ui.shell.ShellColors
 import net.wizardfactory.todayweather.ui.shell.line
@@ -53,14 +64,41 @@ object SettingsTags {
  * The page covers what is under it and takes its touches.
  */
 @Composable
-fun SettingsPage(title: String, rows: List<SettingsRow>, radio: Boolean, colors: ShellColors, onBack: () -> Unit, onRow: (Int) -> Unit,
-                 modifier: Modifier = Modifier) {
+fun SettingsPage(
+    title: String,
+    rows: List<SettingsRow>,
+    radio: Boolean,
+    colors: ShellColors,
+    onBack: () -> Unit,
+    onRow: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    initialFocusRow: Int? = null,
+    onInitialFocusApplied: () -> Unit = {},
+) {
     BackHandler(onBack = onBack)
+    val focusManager = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
+    val modalFocus = LocalModalFocus.current
+    val focusOverlay = LocalOverlayFocus.current
+    val initialRowRequester = remember { FocusRequester() }
+    LaunchedEffect(initialFocusRow) {
+        if (initialFocusRow != null && initialFocusRow in rows.indices) {
+            if (modalFocus?.hasAny != true) {
+                if (inputMode.inputMode == InputMode.Touch) {
+                    focusManager.clearFocus(force = true)
+                } else if (!initialRowRequester.requestFocus()) {
+                    focusOverlay()
+                }
+            }
+            onInitialFocusApplied()
+        }
+    }
     Column(modifier.fillMaxSize().background(colors.menuList).pointerInput(Unit) {}.testTag(SettingsTags.PAGE)) {
         PlainHeader(title, colors, onBack, backTag = SettingsTags.BACK)
         // The list scrolls when it is longer than the page: S08's (ion-content), and S07's too, whose rows (scroll="false")
         // always fit the Cordova app's fixed text size but not larger text (AN-06).
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth().weight(1f).scrollOwner(scroll).verticalScroll(scroll)) {
             // Chrome puts each box edge on the device pixel nearest its fractional position; so does this list.
             val px = LocalDensity.current.density
             var y = 44f * px
@@ -70,7 +108,12 @@ fun SettingsPage(title: String, rows: List<SettingsRow>, radio: Boolean, colors:
                 return ((Math.round(y) - top) / px).dp
             }
             rows.forEachIndexed { i, row ->
-                Item(row, radio, colors, snapped(1.dp), snapped(54.85.dp), Modifier.testTag(SettingsTags.row(i))) { onRow(i) }
+                val border = snapped(1.dp)
+                val height = snapped(54.85.dp)
+                key(i) {
+                    val rowFocus = if (i == initialFocusRow) Modifier.focusRequester(initialRowRequester) else Modifier
+                    Item(row, radio, colors, border, height, rowFocus.testTag(SettingsTags.row(i))) { onRow(i) }
+                }
             }
             if (rows.isNotEmpty()) Box(Modifier.fillMaxWidth().height(snapped(1.dp)).background(colors.menuBorder))
         }
@@ -120,14 +163,33 @@ object SettingsRoutes {
  * theme's plain colors (the menu's). [texts] translates as the translate filter does: a missing key shows itself.
  */
 @Composable
-fun SettingsScreen(route: String, state: AppState, theme: Theme, texts: ChartTexts, onBack: () -> Unit, onUnit: (String) -> Unit,
-                   onChoose: (String, String) -> Unit) {
+fun SettingsScreen(
+    route: String,
+    state: AppState,
+    theme: Theme,
+    texts: ChartTexts,
+    onBack: () -> Unit,
+    onUnit: (String) -> Unit,
+    onChoose: (String, String) -> Unit,
+    restoreUnit: String? = null,
+    onRestoreUnitConsumed: () -> Unit = {},
+) {
     val colors = ShellColors.menu(theme)
     if (route == SettingsRoutes.UNITS) {
         val rows = SettingLists.UNITS.map { name ->
             SettingsRow(texts[SettingLists.unitName(name)], SettingLists.unitValue(name, state.units.value(name))?.let { texts[it] } ?: "")
         }
-        SettingsPage(texts["LOC_UNITS"], rows, radio = false, colors, onBack, onRow = { i -> onUnit(SettingLists.UNITS[i]) })
+        val restoreIndex = restoreUnit?.let { SettingLists.UNITS.indexOf(it).takeIf { idx -> idx >= 0 } }
+        SettingsPage(
+            texts["LOC_UNITS"],
+            rows,
+            radio = false,
+            colors,
+            onBack,
+            onRow = { i -> onUnit(SettingLists.UNITS[i]) },
+            initialFocusRow = restoreIndex,
+            onInitialFocusApplied = onRestoreUnitConsumed,
+        )
     } else {
         val list = SettingLists.list(route.removePrefix("list:"))
         val current = if (list.unit) state.units.value(list.name) else state.settings.value(list.name)

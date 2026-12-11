@@ -15,6 +15,12 @@ object Glyphs {
     const val CALENDAR_OUTLINE = "\uF3F3"
     const val CALENDAR = ""
     const val CLOUD_OUTLINE = ""
+    // The selected tab's filled glyphs (#3392): ion-android-star, ion-ios-clock, ion-ios-calendar, ion-android-cloud, the
+    // filled forms of the outlined ones above.
+    const val STAR = "\uF2FC"
+    const val CLOCK = "\uF403"
+    const val IOS_CALENDAR = "\uF3F4"
+    const val CLOUD = "\uF37A"
     const val NAVICON = ""
     const val ARROW_BACK = ""
     const val NOTIFICATIONS = ""

@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -27,10 +28,12 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -41,10 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
@@ -55,13 +54,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.withStyle
@@ -100,6 +100,9 @@ import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Icon
 import net.wizardfactory.todayweather.ui.shell.LineText
 import net.wizardfactory.todayweather.ui.shell.OutlinedText
+import net.wizardfactory.todayweather.ui.shell.HeaderParagraph
+import net.wizardfactory.todayweather.ui.shell.outlineOffsets
+import net.wizardfactory.todayweather.ui.shell.referenceLine
 import net.wizardfactory.todayweather.ui.shell.line
 import net.wizardfactory.todayweather.ui.text.CssMetrics
 import net.wizardfactory.todayweather.ui.text.CssText
@@ -150,31 +153,13 @@ fun WeatherPage(
     onAction: (PageAction) -> Unit,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
-    nativeAd: (@Composable () -> Unit)? = null,
-    onForecastRead: () -> Unit = {},
 ) {
     val daily = content.type == ForecastType.MID
     val colors = ForecastColors.of(theme, daily)
     val page = content.page
-    val chartVisible = if (daily) content.daily != null else page.showChart && content.hourly != null
-    val chartCardHeight = remember { mutableIntStateOf(0) }
-    val read = rememberUpdatedState(onForecastRead)
-    val detector = remember(scrollState, chartVisible) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // Only a deliberate vertical read beyond the chart qualifies. Restoration, chart swipes,
-                // semantics/programmatic scrolling and an SDK layout change do not establish a break.
-                if (chartVisible && source == NestedScrollSource.UserInput && consumed.y < 0 &&
-                    chartCardHeight.intValue > 0 && scrollState.value >= chartCardHeight.intValue) {
-                    read.value()
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    Column(modifier.fillMaxSize().background(colors.page).nestedScroll(detector).verticalScroll(scrollState).testTag(ForecastTags.PAGE)) {
+    Column(modifier.fillMaxSize().background(colors.page).scrollOwner(scrollState).verticalScroll(scrollState).testTag(ForecastTags.PAGE)) {
         // `.card:first-child`: the header block, its 5 dp margin, the chart and 10 dp of padding.
-        Column(Modifier.fillMaxWidth().onSizeChanged { chartCardHeight.intValue = it.height }.cardShadow().background(colors.card)) {
+        Column(Modifier.fillMaxWidth().cardShadow().background(colors.card)) {
             HeaderBlock(page, content.metrics, theme, colors, photo, photoGradient, onPrevious, onNext, onAction)
             Spacer(Modifier.height(5.dp))
             Box(Modifier.testTag(ForecastTags.block(1))) {
@@ -197,7 +182,6 @@ fun WeatherPage(
         fun card(title: String?, action: PageAction? = null, body: @Composable ColumnScope.() -> Unit) =
             Card(colors, title, Modifier.testTag(ForecastTags.block(block++)), action?.let { { onAction(it) } }, body)
         page.hourlyAqi?.let { cells -> card(page.hourlyAqiTitle, PageAction.AirInfo("aqi")) { AqiTable(cells, colors, null) } }
-        if (!daily && chartVisible) nativeAd?.invoke()
         page.currentAir?.let { cells -> card(null) { AqiTable(cells, colors, onAction) } }
         page.detailWeather?.let { rows -> card(page.detailWeatherTitle) { WeatherRows(rows, theme, colors, onAction) } }
         page.detailAir?.let { rows -> card(page.detailAirTitle) { AirRows(rows, colors, onAction) } }
@@ -208,7 +192,6 @@ fun WeatherPage(
             }
         }
         page.dayDetails?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors) } }
-        if (daily && chartVisible) nativeAd?.invoke()
         page.attribution?.let { Box(Modifier.testTag(ForecastTags.block(block++))) { Attribution(it, colors, onAction) } }
     }
 }
@@ -253,9 +236,7 @@ private fun MainBox(page: ForecastPage, metrics: ChartMetrics, theme: Theme, col
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         val hero = page.hero ?: return@Column
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Outlined(colors.headerOutline) { color, offset ->
-                Temperature(hero.temperature, metrics.bigFontSize, color ?: colors.headerText, offset)
-            }
+            Temperature(hero.temperature, metrics.bigFontSize, colors.headerText, colors.headerOutline)
             ThemeImage(hero.sky, theme, metrics.bigImageSize.dp)
         }
         if (hero.rankedSummary) {
@@ -283,21 +264,37 @@ internal fun temperatureNumber(value: String, size: Double): AnnotatedString = b
  * (`vertical-align: super`) without making the line taller, as in the WebView.
  */
 @Composable
-private fun Temperature(value: String, size: Double, color: Color, modifier: Modifier) {
+internal fun Temperature(value: String, size: Double, color: Color, outline: Color?) {
     val style = plain(size.sp, color, FontWeight.Light)
+    val layers = if (outline != null) remember { TemperatureLayers() } else null
+    val modifier = if (outline == null || layers == null) Modifier else Modifier.drawBehind {
+        // The CSS temperature uses absolute offsets. Both shadows sit behind both foreground runs.
+        outlineOffsets(relative = false) { x, y ->
+            layers.number?.let { drawText(it, outline, Offset(x, y)) }
+            layers.degree?.let { drawText(it, outline, layers.degreeOrigin + Offset(x, y)) }
+        }
+    }
     Layout(content = {
-        Text(temperatureNumber(value, size), style = style)
-        Text("˚", style = style.copy(fontSize = (size / 2).sp))
+        Text(temperatureNumber(value, size), style = style, onTextLayout = { layers?.number = it })
+        Text("˚", style = style.copy(fontSize = (size / 2).sp), onTextLayout = layers?.let { runs -> { layout -> runs.degree = layout } })
     }, modifier = modifier) { (number, sign), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val n = number.measure(loose)
         val s = sign.measure(loose)
         val raise = (size / 3).sp.toPx()
+        val degreeTop = (n[FirstBaseline] - raise - s[FirstBaseline]).roundToInt()
+        layers?.degreeOrigin = Offset(n.width.toFloat(), degreeTop.toFloat())
         layout(n.width + s.width, n.height) {
             n.place(0, 0)
-            s.place(n.width, (n[FirstBaseline] - raise - s[FirstBaseline]).roundToInt())
+            s.place(n.width, degreeTop)
         }
     }
+}
+
+private class TemperatureLayers {
+    var number by mutableStateOf<TextLayoutResult?>(null)
+    var degree by mutableStateOf<TextLayoutResult?>(null)
+    var degreeOrigin by mutableStateOf(Offset.Zero)
 }
 
 /**
@@ -306,23 +303,11 @@ private fun Temperature(value: String, size: Double, color: Color, modifier: Mod
  */
 @Composable
 internal fun Summary(text: String, colors: ForecastColors, modifier: Modifier) {
-    val measurer = rememberTextMeasurer()
     val style = line(21.sp, TextUnit.Unspecified, colors.headerText).copy(textMotion = TextMotion.Animated)
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val width = constraints.maxWidth
-        val lines = remember(text, style, width, measurer) {
-            val layout = measurer.measure(text, style, constraints = androidx.compose.ui.unit.Constraints(maxWidth = width))
-            (0 until layout.lineCount).map { text.substring(layout.getLineStart(it), layout.getLineEnd(it, visibleEnd = true)) }
-        }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            for (line in lines) {
-                // The glyphs may reach past the 24 sp line, as in CSS: the text keeps its own height, centered on it.
-                FixedLine(with(LocalDensity.current) { 24.sp.toDp() }) {
-                    OutlinedText(line, style, colors.headerOutline, Modifier.wrapContentHeight(unbounded = true))
-                }
-            }
-        }
-    }
+    val reference = referenceLine(AnnotatedString("x"), style)
+    val height = with(LocalDensity.current) { 24.sp.roundToPx() }
+    val baseline = reference.firstBaseline.roundToInt() + ((height - reference.size.height) / 2f).roundToInt()
+    HeaderParagraph(AnnotatedString(text), style, modifier, height, baseline, colors.headerOutline)
 }
 
 /**
@@ -370,18 +355,20 @@ internal fun Card(colors: ForecastColors, title: String?, modifier: Modifier, on
 @Composable
 internal fun AqiTable(cells: List<AqiCell>, colors: ForecastColors, onAction: ((PageAction) -> Unit)?, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth()) {
-        for (cell in cells) {
-            val action = cell.action
-            Column(
-                Modifier.weight(1f).then(if (onAction != null && action != null) Modifier.clickable { onAction(action) } else Modifier),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
-                Spacer(Modifier.height(5.dp))
-                GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
-                CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
-                if (cell.value.isNotEmpty()) {
-                    CssText(runs(cell.value, 17.sp, colors, prefix = ""), plain(17.sp, colors.text), align = TextAlign.Center)
+        cells.forEachIndexed { i, cell ->
+            key(i) {
+                val action = cell.action
+                Column(
+                    Modifier.weight(1f).then(if (onAction != null && action != null) Modifier.clickable { onAction(action) } else Modifier),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
+                    Spacer(Modifier.height(5.dp))
+                    GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
+                    CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
+                    if (cell.value.isNotEmpty()) {
+                        CssText(runs(cell.value, 17.sp, colors, prefix = ""), plain(17.sp, colors.text), align = TextAlign.Center)
+                    }
                 }
             }
         }
@@ -407,15 +394,17 @@ internal fun GlyphLine(glyph: String, color: Color) {
 private fun WeatherRows(rows: List<WeatherRow>, theme: Theme, colors: ForecastColors, onAction: (PageAction) -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.width(IntrinsicSize.Max)) {
-            for (row in rows) {
-                val pollen = row.pollen
-                if (pollen != null) {
-                    PollenButton(row, theme, colors) { onAction(pollen) }
-                    continue
-                }
-                Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ThemeImage(row.image, theme, 24.dp, Modifier.padding(horizontal = 8.dp))
-                    CssText(runs(row.text, 17.sp, colors), plain(17.sp, colors.forced ?: colors.text))
+            rows.forEachIndexed { i, row ->
+                key(i) {
+                    val pollen = row.pollen
+                    if (pollen != null) {
+                        PollenButton(row, theme, colors) { onAction(pollen) }
+                    } else {
+                        Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ThemeImage(row.image, theme, 24.dp, Modifier.padding(horizontal = 8.dp))
+                            CssText(runs(row.text, 17.sp, colors), plain(17.sp, colors.forced ?: colors.text))
+                        }
+                    }
                 }
             }
         }
@@ -446,15 +435,19 @@ internal fun AirRows(rows: List<AirRow>, colors: ForecastColors, onAction: (Page
     val text = colors.forced ?: colors.text
     Layout(
         content = {
-            for (row in rows) {
-                CssText(AnnotatedString(row.label), plain(17.sp, text), modifier = row.click(onAction))
+            rows.forEachIndexed { i, row ->
+                key("label", i) {
+                    CssText(AnnotatedString(row.label), plain(17.sp, text), modifier = row.click(onAction))
+                }
             }
-            for (row in rows) {
-                Row(row.click(onAction).heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(8.dp))
-                    Icon { Text(row.glyph, style = glyphStyle(24.sp, colors.forced ?: gradeColor(row.color) ?: text, Glyphs.materialIcons)) }
-                    Spacer(Modifier.width(8.dp))
-                    CssText(runs(row.text, 17.sp, colors), plain(17.sp, text))
+            rows.forEachIndexed { i, row ->
+                key("value", i) {
+                    Row(row.click(onAction).heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon { Text(row.glyph, style = glyphStyle(24.sp, colors.forced ?: gradeColor(row.color) ?: text, Glyphs.materialIcons)) }
+                        Spacer(Modifier.width(8.dp))
+                        CssText(runs(row.text, 17.sp, colors), plain(17.sp, text))
+                    }
                 }
             }
         },
@@ -492,25 +485,29 @@ private fun AirRow.click(onAction: (PageAction) -> Unit): Modifier = action?.let
 private fun DustRows(rows: List<DustRow>, colors: ForecastColors, onAction: (PageAction) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         rows.forEachIndexed { i, row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = if (i < rows.lastIndex) 10.dp else 0.dp)) {
-                Column(Modifier.weight(2f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CssText(AnnotatedString(row.weekday), plain(15.sp, colors.text), align = TextAlign.Center)
-                    Spacer(Modifier.height(5.dp))
-                    Column(Modifier.fillMaxWidth().drawBehind {
-                        drawRect(colors.divider, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
-                    }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        CssText(AnnotatedString(row.date), plain(32.sp, colors.forced ?: colors.text), align = TextAlign.Center)
-                        CssText(AnnotatedString(row.dayString), plain(17.sp, colors.forced ?: colors.text, FontWeight.Bold), align = TextAlign.Center)
-                    }
-                }
-                for (cell in row.cells) {
-                    val action = cell.action
-                    Column(Modifier.weight(1f).then(if (action != null) Modifier.clickable { onAction(action) } else Modifier),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
+            key(i) {
+                Row(Modifier.fillMaxWidth().padding(bottom = if (i < rows.lastIndex) 10.dp else 0.dp)) {
+                    Column(Modifier.weight(2f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CssText(AnnotatedString(row.weekday), plain(15.sp, colors.text), align = TextAlign.Center)
                         Spacer(Modifier.height(5.dp))
-                        GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
-                        CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
+                        Column(Modifier.fillMaxWidth().drawBehind {
+                            drawRect(colors.divider, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
+                        }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            CssText(AnnotatedString(row.date), plain(32.sp, colors.forced ?: colors.text), align = TextAlign.Center)
+                            CssText(AnnotatedString(row.dayString), plain(17.sp, colors.forced ?: colors.text, FontWeight.Bold), align = TextAlign.Center)
+                        }
+                    }
+                    row.cells.forEachIndexed { j, cell ->
+                        key(j) {
+                            val action = cell.action
+                            Column(Modifier.weight(1f).then(if (action != null) Modifier.clickable { onAction(action) } else Modifier),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
+                                Spacer(Modifier.height(5.dp))
+                                GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
+                                CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
+                            }
+                        }
                     }
                 }
             }
@@ -567,7 +564,7 @@ private fun Attribution(attribution: Attribution, colors: ForecastColors, onActi
         when (attribution) {
             Attribution.DARK_SKY -> {
                 val images = rememberChartImages()
-                images["img/poweredby_darksky.png"]?.let { image ->
+                images[DARK_SKY_IMAGE]?.let { image ->
                     Image(image, null, open.width(160.dp).height((160.0 * image.height / image.width).dp), filterQuality = FilterQuality.High)
                 }
             }
@@ -584,7 +581,7 @@ internal fun ThemeImage(image: PageImage, theme: Theme, height: Dp, modifier: Mo
     ForecastBitmap(images[image.assetPath(theme)], height, modifier)
 }
 
-private fun PageImage.assetPath(theme: Theme) = (if (weather) theme.weather else theme.icons) + "/" + name
+internal fun PageImage.assetPath(theme: Theme) = (if (weather) theme.weather else theme.icons) + "/" + name
 
 @Composable
 private fun ForecastBitmap(bitmap: ImageBitmap?, height: Dp, modifier: Modifier) {
@@ -631,19 +628,6 @@ internal fun glyphStyle(size: TextUnit, color: Color, family: FontFamily) = plai
 /** `box-shadow: 0 1px 1px rgba(0, 0, 0, .1)` under a card. */
 internal fun Modifier.cardShadow() = drawBehind {
     drawRect(Color(0x14000000), Offset(0f, size.height), Size(size.width, 1.dp.toPx()))
-}
-
-/** [content] with the photo theme's [outline] around it (four 0.5 dp diagonal copies, `text-shadow`). */
-@Composable
-private fun Outlined(outline: Color?, content: @Composable (Color?, Modifier) -> Unit) {
-    Box {
-        if (outline != null) {
-            for ((dx, dy) in listOf(-0.5f to -0.5f, 0.5f to -0.5f, -0.5f to 0.5f, 0.5f to 0.5f)) {
-                content(outline, Modifier.layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { p.place(dx.dp.roundToPx(), dy.dp.roundToPx()) } })
-            }
-        }
-        content(null, Modifier)
-    }
 }
 
 /** Ionic's swipe on the header block: a horizontal fling of at least 0.4 dp/ms; left shows the next place. */

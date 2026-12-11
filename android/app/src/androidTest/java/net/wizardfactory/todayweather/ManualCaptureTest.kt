@@ -42,8 +42,9 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 
 /** Actual native UI and live read-only data for AN-18's manual. One method per cleared install.
- * The test application records product push requests locally; no token is supplied and analytics stays off.
- * No fake weather, predictions or bitmap is injected. Never select a share recipient or enable analytics.
+ * The test application records product push requests locally; no token is supplied and analytics sends nothing
+ * ([SilentAnalyticsSdk]; the menu shows the state a user of the device's region gets). No fake weather, predictions or
+ * bitmap is injected. Never select a share recipient.
  */
 internal class ManualWalk(val rule: AndroidComposeTestRule<*, MainActivity>) {
     val app get() = rule.activity.application as TestTodayWeatherApp
@@ -51,12 +52,19 @@ internal class ManualWalk(val rule: AndroidComposeTestRule<*, MainActivity>) {
     fun capture(name: String, system: Boolean = false) {
         if (!system) rule.waitForIdle()
         Thread.sleep(600)
-        assertFalse("manual never opts into analytics", app.analytics.choice.value)
+        assertTrue("manual captures send no analytics", app.analyticsSdkInUse === SilentAnalyticsSdk)
+        val ads = adsOff()
+        if (ads) {
+            assertEquals("an ad-free capture never starts the Ads SDK", 0, NoAdsPlatform.sdkStarts.get())
+            if (!system) assertTrue("an ad-free capture shows no banner",
+                rule.onAllNodesWithTag(ShellTags.BANNER, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }
         val shot = checkNotNull(automation.takeScreenshot()) { "No screenshot: $name" }
         val dir = File(rule.activity.getExternalFilesDir(null), "manual").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { check(shot.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         File(dir, "$name.json").writeText(JSONObject().put("name", name).put("capturedAt", java.time.Instant.now().toString())
             .put("width", shot.width).put("height", shot.height).put("analytics", false)
+            .put("ads", if (ads) "off" else "debug-test-units")
             .put("pushTransport", "intercepted").put("recordedPushRequests", app.sent.size)
             .put("language", rule.activity.resources.configuration.locales.toLanguageTags()).toString(2))
         shot.recycle()
@@ -75,6 +83,26 @@ internal class ManualWalk(val rule: AndroidComposeTestRule<*, MainActivity>) {
         assertTrue("weather has a current observation", app.weather.weather.value.getValue(WeatherRepository.key(place)).weather.containsKey("currentWeather"))
     }
     fun tab(tab: Tab) { tap(ShellTags.tab(tab)); Thread.sleep(800) }
+    /** The launcher's confirmation of a pinned widget: its add button, found by label in the launcher's window. */
+    fun launcherAdd() {
+        automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        val labels = listOf("홈 화면에 추가", "추가", "Add to home screen", "Add automatically", "Add", "ホーム画面に追加", "追加")
+        val deadline = System.currentTimeMillis() + 20_000
+        var seen = emptyList<String>()
+        while (System.currentTimeMillis() < deadline) {
+            val nodes = automation.windows.mapNotNull { it.root }.filter { it.packageName?.toString()?.contains("launcher") == true }
+                .flatMap { root -> generateSequence(listOf(root)) { level -> level.flatMap { n -> (0 until n.childCount).mapNotNull { n.getChild(it) } }.ifEmpty { null } }.flatten() }
+            seen = nodes.mapNotNull { n -> n.text?.toString()?.let { "$it|${n.viewIdResourceName}|${n.isClickable}" } }
+            val button = labels.firstNotNullOfOrNull { label -> nodes.firstOrNull { it.isClickable && it.text?.toString() == label } }
+            if (button != null) {
+                check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                Thread.sleep(2500)
+                return
+            }
+            Thread.sleep(400)
+        }
+        error("Launcher add button absent; visible texts: $seen")
+    }
     fun permission(id: String, name: String? = null) {
         automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         val deadline = System.currentTimeMillis() + 20_000
@@ -135,6 +163,8 @@ class ManualCaptureTest {
         rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(PlacesTags.town(0))).fetchSemanticsNodes().isNotEmpty() }
         Espresso.closeSoftKeyboard(); walk.capture("17-place-search")
         walk.tap(PlacesTags.town(0))
+        // #3180: a result opens unsaved; its star saves it.
+        saveShownPlace()
         rule.waitUntil(30_000) { app.appState.current()!!.places.size == 3 }
         walk.weather(); walk.capture("18-busan")
         walk.tap(ForecastTags.PREVIOUS)
@@ -144,6 +174,7 @@ class ManualCaptureTest {
         rule.onNodeWithTag(PlacesTags.INPUT).performClick().performTextReplacement("London")
         rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(PlacesTags.prediction(0))).fetchSemanticsNodes().isNotEmpty() }
         Espresso.closeSoftKeyboard(); rule.waitForIdle(); Thread.sleep(800); walk.tap(PlacesTags.prediction(0))
+        saveShownPlace()
         rule.waitUntil(30_000) { app.appState.current()!!.places.size == 4 }
         walk.weather(); walk.capture("20-london")
         walk.tab(Tab.LOCATIONS); walk.tap(PlacesTags.MODE); walk.capture("21-delete-place")
@@ -151,6 +182,12 @@ class ManualCaptureTest {
         rule.waitUntil(10_000) { app.appState.current()!!.places.size == 3 }
         walk.capture("22-place-deleted")
     }
+    /** The star in the weather header of a place shown without being saved (#3180). */
+    private fun saveShownPlace() {
+        rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(WeatherTabTags.STAR)).fetchSemanticsNodes().isNotEmpty() }
+        walk.tap(WeatherTabTags.STAR)
+    }
+
     @Test fun alarms() {
         walk.tap(WeatherTabTags.BELL)
         walk.permission("permission_allow_button", "23a-notification-permission")
@@ -166,7 +203,7 @@ class ManualCaptureTest {
         // Close without saving. Capturing this manual must never claim delivery of a real alarm.
         rule.onAllNodes(hasTestTag(PopupTags.BUTTON))[0].performClick()
         assertEquals(saved, app.appState.current()!!.push)
-        assertFalse(app.analytics.choice.value)
+        assertNull("the walk makes no analytics choice", net.wizardfactory.todayweather.analytics.ConsentStore(app).storedChoice())
     }
     @Test fun settings() {
         walk.tap(ShellTags.MENU_BUTTON); walk.capture("26-menu"); walk.back()
@@ -221,8 +258,19 @@ class ManualCaptureTest {
         walk.tap(NationTags.BACK)
         open(MenuRow.NATIONAL_AIR, "38-national-air")
     }
+    /**
+     * The consent popup of an opt-in region (analytics default-on, 2026-11-24): capture.sh runs this section with
+     * `-e analyticsRegion DE`; the app language stays Korean. Nothing is chosen.
+     */
+    @Test fun analyticsOptIn() {
+        assertTrue("needs -e analyticsRegion DE", app.analytics.optInRegion)
+        assertFalse(app.analytics.choice.value)
+        walk.menu(MenuRow.ANALYTICS); walk.capture("40a-analytics-opt-in"); walk.back(); walk.back()
+        assertNull(net.wizardfactory.todayweather.analytics.ConsentStore(app).storedChoice())
+    }
     @Test fun privacyAndShare() {
         walk.menu(MenuRow.ABOUT); walk.capture("39-about"); walk.back(); walk.back()
+        assertFalse("a default-on region (the capture emulator's KR)", app.analytics.optInRegion)
         walk.menu(MenuRow.ANALYTICS); walk.capture("40-analytics"); walk.back(); walk.back()
         walk.menu(MenuRow.AD_PRIVACY)
         rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(PopupTags.POPUP)).fetchSemanticsNodes().isNotEmpty() }

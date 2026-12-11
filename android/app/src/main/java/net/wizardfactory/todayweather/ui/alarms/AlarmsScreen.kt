@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.alarms
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -78,6 +80,7 @@ import net.wizardfactory.todayweather.core.domain.alarms.AlarmRow
 import net.wizardfactory.todayweather.core.domain.alarms.TimePicker
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.AlarmSettings
+import net.wizardfactory.todayweather.ui.shell.CoverBanner
 import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Glyphs
 import net.wizardfactory.todayweather.ui.shell.Icon
@@ -87,7 +90,10 @@ import net.wizardfactory.todayweather.ui.shell.LineText
 import net.wizardfactory.todayweather.ui.shell.PlainHeader
 import net.wizardfactory.todayweather.ui.shell.PopupButton
 import net.wizardfactory.todayweather.ui.shell.ShellColors
+import net.wizardfactory.todayweather.ui.shell.blockCoveredFocus
+import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
 import net.wizardfactory.todayweather.ui.shell.line
+import net.wizardfactory.todayweather.ui.shell.modalFocusLayer
 import net.wizardfactory.todayweather.ui.text.CssMetrics
 import net.wizardfactory.todayweather.ui.text.CssFixedLine
 import net.wizardfactory.todayweather.ui.text.CssText
@@ -199,7 +205,7 @@ fun AlarmsScreen(route: String, visit: Int, theme: Theme, host: AlarmsHost, onBa
     val title by page.title.collectAsState()
     val colors = PushColors.of(theme)
     BackHandler(onBack = page::back)
-    Column(Modifier.fillMaxSize().background(colors.page).testTag(AlarmsTags.PAGE)) {
+    Column(Modifier.fillMaxSize().background(colors.page).layerFocusContainer().blockCoveredFocus { popup != null }.testTag(AlarmsTags.PAGE)) {
         PlainHeader(title, ShellColors.menu(theme), onBack = page::cancel, backTag = AlarmsTags.BACK)
         settings?.let { s -> Content(s, colors, page, zone()) }
     }
@@ -245,7 +251,8 @@ private val DAYS = listOf(R.string.LOC_SUN, R.string.LOC_MON, R.string.LOC_TUE, 
 private fun Content(s: AlarmSettings, colors: PushColors, page: AlarmPage, zone: TimeZone) = BoxWithConstraints(Modifier.fillMaxSize()) {
     // `@media (max-width: 359px)`: the weekday row's padding and buttons shrink in a narrow window.
     val narrow = maxWidth < 360.dp
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
         // `.list.card`: 5 dp under each card, which draws its shadow (0 1 px 3 px, 30 % black) and 2 dp corners.
         Card(colors) {
             TitleItem(stringResource(R.string.LOC_WEATHER_ALERT), colors, Modifier.testTag(AlarmsTags.title(0))) {
@@ -259,8 +266,10 @@ private fun Content(s: AlarmSettings, colors: PushColors, page: AlarmPage, zone:
             Description(stringResource(R.string.LOC_ALARM_DESCRIPTION), colors, Modifier.testTag(AlarmsTags.description(1)))
             Item(colors, bottomBorder = true, horizontal = if (narrow) 8.dp else 16.dp) { Days(s.days, colors, narrow, page::toggleDay) }
             s.rows(zone).forEach { (index, seconds) ->
-                AlarmItem(AlarmRow.text(seconds), Glyphs.IOS_GEAR_OUTLINE, colors, bottomBorder = true, Modifier.testTag(AlarmsTags.row(index))) {
-                    page.openPicker(index)
+                key(index) {
+                    AlarmItem(AlarmRow.text(seconds), Glyphs.IOS_GEAR_OUTLINE, colors, bottomBorder = true, Modifier.testTag(AlarmsTags.row(index))) {
+                        page.openPicker(index)
+                    }
                 }
             }
             if (s.canAdd) AlarmItem("HH:MM", Glyphs.IOS_PLUS_EMPTY, colors, bottomBorder = false, Modifier.testTag(AlarmsTags.ADD)) {
@@ -388,11 +397,13 @@ private fun Days(days: List<Boolean>, colors: PushColors, narrow: Boolean, onTog
     Layout({
         labels.forEachIndexed { i, label ->
             val on = days.getOrElse(i) { false }
-            Box(Modifier.clip(RoundedCornerShape(4.dp))
-                .background(if (on) Color(0xFFE5E5E5) else Color.Transparent)
-                .border(1.dp, if (on) Color(0xFFA2A2A2) else Color(0xFFCCCCCC), RoundedCornerShape(4.dp))
-                .clickable { onToggle(i) }.testTag(AlarmsTags.day(i)).padding(horizontal = 1.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                CssFixedLine(label, line(size, TextUnit.Unspecified, if (on) colors.dayActiveText else colors.dayText, FontWeight.Medium), 32.dp)
+            key(i) {
+                Box(Modifier.clip(RoundedCornerShape(4.dp))
+                    .background(if (on) Color(0xFFE5E5E5) else Color.Transparent)
+                    .border(1.dp, if (on) Color(0xFFA2A2A2) else Color(0xFFCCCCCC), RoundedCornerShape(4.dp))
+                    .clickable { onToggle(i) }.testTag(AlarmsTags.day(i)).padding(horizontal = 1.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    CssFixedLine(label, line(size, TextUnit.Unspecified, if (on) colors.dayActiveText else colors.dayText, FontWeight.Medium), 32.dp)
+                }
             }
         }
     }, Modifier.fillMaxWidth()) { parts, c ->
@@ -532,8 +543,9 @@ private fun fmt(v: Double) = if (v == Math.floor(v)) v.toInt().toString() else v
 @Composable
 private fun TimePickerPopup(popup: AlarmPopup.Picker, page: AlarmPage) {
     BackHandler(onBack = page::back)
+    CoverBanner()
     val time = popup.time
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(Color(0x66000000)).pointerInput(Unit) {}
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).modalFocusLayer().background(Color(0x66000000)).pointerInput(Unit) {}
         .testTag(AlarmsTags.PICKER_BACKDROP), contentAlignment = Alignment.Center) {
         Column(Modifier.width(250.dp).background(Color.White).testTag(AlarmsTags.PICKER)) {
             Box(Modifier.fillMaxWidth().height(44.dp).border(1.dp, Color(0xFFDDDDDD)).testTag(AlarmsTags.PICKER_HEADING), contentAlignment = Alignment.Center) {
@@ -546,25 +558,29 @@ private fun TimePickerPopup(popup: AlarmPopup.Picker, page: AlarmPage) {
                     time.meridian to (TimePicker::changeMeridian to TimePicker::changeMeridian))
                 columns.forEachIndexed { i, (value, arrows) ->
                     if (i > 0) Colon()
-                    Column(Modifier.width(57.5.dp).padding(5.dp)) {
-                        Arrow(Glyphs.CHEVRON_UP, Modifier.testTag(AlarmsTags.up(i))) { page.turnPicker(arrows.first) }
-                        Box(Modifier.fillMaxWidth().height(40.dp).border(1.dp, Color(0xFFDDDDDD)), contentAlignment = Alignment.Center) {
-                            CssFixedLine(AnnotatedString(value), line(16.sp, TextUnit.Unspecified, Color.Black), 38.dp)
+                    key(i) {
+                        Column(Modifier.width(57.5.dp).padding(5.dp)) {
+                            Arrow(Glyphs.CHEVRON_UP, Modifier.testTag(AlarmsTags.up(i))) { page.turnPicker(arrows.first) }
+                            Box(Modifier.fillMaxWidth().height(40.dp).border(1.dp, Color(0xFFDDDDDD)), contentAlignment = Alignment.Center) {
+                                CssFixedLine(AnnotatedString(value), line(16.sp, TextUnit.Unspecified, Color.Black), 38.dp)
+                            }
+                            Arrow(Glyphs.CHEVRON_DOWN, Modifier.testTag(AlarmsTags.down(i))) { page.turnPicker(arrows.second) }
                         }
-                        Arrow(Glyphs.CHEVRON_DOWN, Modifier.testTag(AlarmsTags.down(i))) { page.turnPicker(arrows.second) }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().height(44.dp)) {
                 listOf(Triple(R.string.LOC_SETTING, AlarmsTags.PICKER_SET) { page.pickerSet() },
                     Triple(R.string.LOC_DELETE, AlarmsTags.PICKER_DELETE) { page.answerPicker(0) },
-                    Triple(R.string.LOC_CLOSE, AlarmsTags.PICKER_CLOSE) { page.answerPicker(null) }).forEachIndexed { i, (key, tag, onTap) ->
+                    Triple(R.string.LOC_CLOSE, AlarmsTags.PICKER_CLOSE) { page.answerPicker(null) }).forEachIndexed { i, (labelRes, tag, onTap) ->
                     if (i > 0) Spacer(Modifier.width(1.dp))
-                    // `.button` is 45 dp high in the 44 dp bar: it overflows the popup by 1 dp at the bottom.
-                    Box(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true).height(45.dp).alpha(0.87f).clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFF444444))
-                        .clickable(onClick = onTap).testTag(tag), contentAlignment = Alignment.Center) {
-                        CssFixedLine(chromeRuns(stringResource(key)), line(15.sp, TextUnit.Unspecified, Color.White, FontWeight.Bold), 20.dp)
+                    key(i) {
+                        // `.button` is 45 dp high in the 44 dp bar: it overflows the popup by 1 dp at the bottom.
+                        Box(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true).height(45.dp).alpha(0.87f).clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF444444))
+                            .clickable(onClick = onTap).testTag(tag), contentAlignment = Alignment.Center) {
+                            CssFixedLine(chromeRuns(stringResource(labelRes)), line(15.sp, TextUnit.Unspecified, Color.White, FontWeight.Bold), 20.dp)
+                        }
                     }
                 }
             }

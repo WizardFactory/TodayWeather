@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오늘날씨 · 광고 배치 시안</title>
+<style>
+* {box-sizing:border-box}
+:root {font:16px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;color:#123b46;background:#e7eeec}
+body {margin:0;min-height:100svh;display:grid;place-items:center;padding:24px}
+main {display:flex;align-items:center;justify-content:center;gap:clamp(32px,7vw,100px);max-width:100%}
+aside {max-width:290px}
+h1 {font-size:clamp(30px,4vw,52px);line-height:1.12;letter-spacing:-.06em;margin:.25em 0}
+p {color:#45626b}
+button {cursor:pointer;font:inherit}
+.tools {display:grid;gap:10px;margin-top:32px}
+.tools button, .open button {background:#134b57;color:white;border:0;border-radius:14px;padding:12px 18px;text-align:left}
+button:focus-visible {outline:3px solid #e98233;outline-offset:2px}
+.phone {width:min(372px,92vw);height:min(743px,85svh);min-height:405px;padding:0;border:5px solid #2a3c41;border-radius:38px;overflow:hidden;position:relative;background:#f7faf8;box-shadow:0 24px 45px #23484229;display:flex;flex-direction:column}
+header {padding:24px 20px 10px;display:flex;align-items:center;justify-content:space-between;font-size:14px}
+header b {font-size:20px}
+.content {overflow:auto;min-height:0;flex:1;padding:0 16px 16px;scrollbar-width:thin}
+.hero {padding:18px 20px 22px;border-radius:22px;background:linear-gradient(120deg,#dbefd9,#d1eae8);position:relative;overflow:hidden}
+.hero::after {content:"☀";position:absolute;right:12px;top:10px;font:80px Georgia;color:#e6a63c}
+.hero strong {display:block;font:58px/1.2 Georgia;color:#174a53}
+h2 {font-size:20px;margin:18px 4px 8px}
+.row {display:flex;align-items:center;gap:12px;min-height:54px;border-bottom:1px solid #d9e5e1;padding:0 8px}
+.row span:last-child {margin-left:auto;font-weight:700}
+footer {border-top:1px solid #c5d5d2;background:#edf3f0;padding:12px 13px 10px;flex:none}
+.ad {height:50px;margin:16px auto 0;max-width:320px;background:#224b58;color:white;display:flex;gap:12px;align-items:center;justify-content:center}
+.ad small {font-size:10px;border:1px solid #9db6ba;padding:0 3px}
+nav {padding:4px;display:flex;gap:2px;background:white;border:1px solid #d5e0dd;border-radius:30px;box-shadow:0 3px 8px #23484214}
+nav button {background:transparent;color:#43616a;width:25%;min-height:45px;border:0;border-radius:23px;font-size:12px;font-weight:600}
+nav i {display:block;font:19px/22px system-ui}
+nav button[aria-pressed=true] {color:#063e42;background:#d6ede4}
+.home {width:96px;height:4px;background:#33494b;border-radius:5px;margin:12px auto 0}
+.open {position:absolute;inset:0;background:#eff4f1;display:grid;grid-template-rows:auto 1fr;gap:18px;padding:30px 14px 22px}
+.open header {padding:0}
+.poster {display:grid;align-content:center;gap:8px;padding:26px;border-radius:22px;background:linear-gradient(155deg,#123d50,#3b7472);color:#fff}
+.poster strong {font-size:34px}
+[hidden] {display:none!important}
+@media(max-width:700px){body{padding:12px}main{flex-direction:column;gap:12px}aside{max-width:100%;width:min(372px,92vw)}h1{font-size:24px}aside p{margin:4px 0}.tools{display:flex;margin:10px 0 0}.tools button{padding:7px 12px;font-size:14px}.phone{height:70svh}}
+</style>
+<main>
+<aside><h1>오늘날씨<br>광고 배치 시안</h1><p role="note" style="border:1px solid #b45309;background:#fff7ed;color:#7c2d12;padding:8px;border-radius:8px"><strong>Superseded (AK, 2026-12-01).</strong> The apps float a translucent menu over the page, with the banner directly above it and a small non-interactive gap (<a href="issue-3246.md#bottom-area">spec BA-1</a>; reference: AdMob iOS app). iOS uses it (#3261). Android (#3270; AK, 2026-12-02) puts the banner above an opaque menu in a fixed space, with the page ending above them.</p><p>본문을 스크롤하거나 탭을 눌러 하단 배치를 비교해 보세요.</p>
+<div class="tools"><button id="toggle" aria-pressed="true">배너 켜짐</button><button id="resume">앱 복귀 · 광고 예시</button></div></aside>
+<section class="phone" aria-label="오늘날씨 화면 예시">
+<header><b>서울 종로구</b><span>오늘날씨</span></header>
+<div class="content"><div class="hero"><small>현재 날씨</small><strong>12°</strong><b>맑음</b> · 최고 14° / 최저 6°</div>
+<h2 id="title"></h2><div id="rows"></div></div>
+<footer><nav aria-label="날씨 탭"></nav><div class="ad"><small>광고</small><b>테스트 배너</b></div><div class="home"></div></footer>
+<section class="open" role="dialog" aria-label="앱 오픈 광고 예시" hidden><header><b>오늘날씨</b><button id="dismiss">앱으로 이동 ›</button></header><div class="poster"><small>광고 · 형식 예시</small><strong>앱 오픈 테스트 광고</strong></div></section>
+</section></main>
+<script>
+const tabs = ['즐겨찾기','시간별날씨','일별날씨','대기정보'];
+const icons = ['☆','◷','☼','≋'];
+const places = ['서울 종로구','부산 해운대구','제주 제주시'];
+const air = ['미세먼지','초미세먼지','오존','이산화질소'];
+const rows = document.querySelector('#rows');
+function showTab(index) {
+  document.querySelector('#title').textContent=tabs[index];
+  const count=[3,24,10,4][index];
+  rows.replaceChildren();
+  for(let n=0;n<count;n++) {
+    const row=document.createElement('div');
+    row.className='row';
+    const label=[places[n],((12+n)%24)+'시',n===0?'오늘':n+'일 후',air[n]][index];
+    for(const text of [label,index===3?'좋음':(12+Math.round(3*Math.sin(n)))+'°']) {
+      const span=document.createElement('span');span.textContent=text;row.append(span);
+    }
+    rows.append(row);
+  }
+  document.querySelectorAll('nav button').forEach((el,i)=>el.setAttribute('aria-pressed',i===index));
+  document.querySelector('.content').scrollTop=0;
+}
+tabs.forEach((name,index)=>{
+  const button=document.createElement('button');
+  button.innerHTML='<i aria-hidden="true">'+icons[index]+'</i>'+name;
+  button.onclick=()=>showTab(index);document.querySelector('nav').append(button);
+});
+showTab(1);
+const ad=document.querySelector('.ad'),toggle=document.querySelector('#toggle');
+toggle.onclick=()=>{ ad.hidden=!ad.hidden;toggle.textContent=ad.hidden?'배너 꺼짐':'배너 켜짐';toggle.setAttribute('aria-pressed',!ad.hidden); };
+const opening=document.querySelector('.open');
+function resumeBanner() { ad.style.display=''; }
+document.querySelector('nav').addEventListener('click',resumeBanner);
+let scrollIdle;
+document.querySelector('.content').addEventListener('scroll',()=>{clearTimeout(scrollIdle);scrollIdle=setTimeout(resumeBanner,200);});
+document.querySelector('.content').addEventListener('click',resumeBanner);
+function setOpening(visible) {
+  clearTimeout(scrollIdle);
+  for(const element of document.querySelectorAll('.phone > header,.content,footer')) element.hidden=visible;
+  opening.hidden=!visible;
+  if (!visible) ad.style.display='none';
+  document.querySelector(visible?'#dismiss':'#resume').focus();
+}
+document.querySelector('#resume').onclick=()=>setOpening(true);
+document.querySelector('#dismiss').onclick=()=>setOpening(false);
+</script>
+</html>
