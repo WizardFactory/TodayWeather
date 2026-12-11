@@ -199,4 +199,31 @@ struct TabScrollRestoreTests {
         r.updateShell(hasStrip: true, hidden: false, keyboardOpen: false, windowWidth: Self.windowW, windowHeight: Self.windowH)
         #expect(r.observeScroll(metrics(offset: Self.withoutStripMax, maxOffset: Self.withStripMax), isUserScrolling: false) == nil)
     }
+
+    @Test("GEM-3430-1: split KVO where maxOffset shrinks before UIKit clamps contentOffset still captures clamp and restores")
+    func splitMaxOffsetShrinkThenContentOffsetClampRestores() {
+        var r = TabScrollRestore()
+        r.updateShell(hasStrip: true, hidden: false, keyboardOpen: false, windowWidth: Self.windowW, windowHeight: Self.windowH)
+        r.observeScroll(metrics(offset: Self.withStripMax), isUserScrolling: false)
+
+        r.updateShell(hasStrip: true, hidden: true, keyboardOpen: false, windowWidth: Self.windowW, windowHeight: Self.windowH)
+        r.updateShell(hasStrip: false, hidden: true, keyboardOpen: false, windowWidth: Self.windowW, windowHeight: Self.windowH)
+
+        // Observation 1 (contentInset/bounds KVO): maxOffset shrank, offset not yet clamped.
+        #expect(r.observeScroll(metrics(offset: Self.withStripMax, maxOffset: Self.withoutStripMax), isUserScrolling: false) == nil)
+        #expect(!r.userScrolledWhileHidden)
+        #expect(r.pendingRestore == 0)
+
+        // Observation 2 (contentOffset KVO): UIKit clamps offset down to new maxOffset.
+        #expect(r.observeScroll(metrics(offset: Self.withoutStripMax, maxOffset: Self.withoutStripMax), isUserScrolling: false) == nil)
+        #expect(!r.userScrolledWhileHidden)
+        #expect(abs(r.pendingRestore - 54.0) < 0.01)
+
+        // Strip returns -> restores exact pre-release offset.
+        r.updateShell(hasStrip: false, hidden: false, keyboardOpen: false, windowWidth: Self.windowW, windowHeight: Self.windowH)
+        r.updateShell(hasStrip: true, hidden: false, keyboardOpen: false, windowWidth: Self.windowW, windowHeight: Self.windowH)
+        let target = r.observeScroll(metrics(offset: Self.withoutStripMax, maxOffset: Self.withStripMax), isUserScrolling: false)
+        #expect(target == Self.withStripMax)
+        #expect(r.pendingRestore == 0)
+    }
 }

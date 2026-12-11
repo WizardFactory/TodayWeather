@@ -368,7 +368,7 @@ struct TabScrollRestoreProbe: UIViewRepresentable {
         private func resolveScrollView() {
             guard let window else { return }
             if let current = scrollView, current.window === window { return }
-            if scrollView != nil { detach() }
+            if scrollView != nil || !kvo.isEmpty { detach() }
             // Only discover the tab's vertical scroll view when the shell bottom inset is applied (keyboard closed),
             // so `adjustedContentInset.bottom` uniquely identifies the tab page's scroll view and excludes SideMenu,
             // pages over the tabs, popups, and horizontal chart scrollers (`.withoutShellBottomInset()`).

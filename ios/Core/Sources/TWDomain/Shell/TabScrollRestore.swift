@@ -120,26 +120,8 @@ public struct TabScrollRestore: Sendable {
 
         // Case 1: maxOffset shrank (viewport expanded or bottom content inset shrank, e.g. strip released or keyboard closed).
         if metrics.maxOffset < prev.maxOffset - 0.5 {
-            let wasClamped = prev.offset > metrics.maxOffset + 0.5
-                && metrics.offset < prev.offset - 0.5
-                && abs(metrics.offset - metrics.maxOffset) < 1.5
-            if wasClamped {
-                if (releasedByHide || hidden) && !userScrolledWhileHidden {
-                    let lost = prev.offset - metrics.offset
-                    if pendingRestore <= 0.5 {
-                        savedContentHeight = metrics.contentHeight
-                        pendingRestore = lost
-                    } else if abs(prev.offset - clampedAtOffset) < 1.5 {
-                        pendingRestore += lost
-                    } else {
-                        clearRestore()
-                    }
-                    if pendingRestore > 0.5 {
-                        clampedAtOffset = metrics.offset
-                    }
-                } else {
-                    clearRestore()
-                }
+            if isClamp(from: prev.offset, to: metrics) {
+                recordClamp(from: prev.offset, to: metrics)
             } else if abs(metrics.offset - prev.offset) > 0.5 {
                 if hidden || releasedByHide {
                     userScrolledWhileHidden = true
@@ -184,8 +166,11 @@ public struct TabScrollRestore: Sendable {
             return nil
         }
 
-        // Case 3: maxOffset unchanged — any offset move is manual or programmatic scrolling.
-        if abs(metrics.offset - prev.offset) > 0.5 {
+        // Case 3: maxOffset unchanged — either UIKit's delayed clamp following an earlier maxOffset shrink
+        // (e.g. contentInset/bounds KVO fired before contentOffset KVO; GEM-3430-1) or manual/programmatic scrolling.
+        if isClamp(from: prev.offset, to: metrics) {
+            recordClamp(from: prev.offset, to: metrics)
+        } else if abs(metrics.offset - prev.offset) > 0.5 {
             if hidden || releasedByHide {
                 userScrolledWhileHidden = true
             }
@@ -193,6 +178,31 @@ public struct TabScrollRestore: Sendable {
         }
         lastMetrics = metrics
         return nil
+    }
+
+    private func isClamp(from prevOffset: Double, to metrics: Metrics) -> Bool {
+        prevOffset > metrics.maxOffset + 0.5
+            && metrics.offset < prevOffset - 0.5
+            && abs(metrics.offset - metrics.maxOffset) < 1.5
+    }
+
+    private mutating func recordClamp(from prevOffset: Double, to metrics: Metrics) {
+        if (releasedByHide || hidden) && !userScrolledWhileHidden {
+            let lost = prevOffset - metrics.offset
+            if pendingRestore <= 0.5 {
+                savedContentHeight = metrics.contentHeight
+                pendingRestore = lost
+            } else if abs(prevOffset - clampedAtOffset) < 1.5 {
+                pendingRestore += lost
+            } else {
+                clearRestore()
+            }
+            if pendingRestore > 0.5 {
+                clampedAtOffset = metrics.offset
+            }
+        } else {
+            clearRestore()
+        }
     }
 
     private mutating func clearRestore() {

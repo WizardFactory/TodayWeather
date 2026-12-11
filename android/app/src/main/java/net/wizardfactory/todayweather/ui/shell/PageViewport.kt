@@ -257,8 +257,8 @@ internal class PageViewport {
             val (postValue, postMax, postViewport) = Snapshot.withoutReadObservation {
                 Triple(owner.state.value, owner.state.maxValue, owner.state.viewportSize)
             }
-            val preContent = if (snap.preMax > 0) snap.preViewport + snap.preMax else -1
-            val postContent = if (postMax > 0) postViewport + postMax else -1
+            val preContent = if (snap.preMax in 1 until Int.MAX_VALUE) snap.preViewport + snap.preMax else -1
+            val postContent = if (postMax in 1 until Int.MAX_VALUE) postViewport + postMax else -1
 
             if (wasHidingCycle && owner.lastCommittedValue >= 0 && snap.preValue != owner.lastCommittedValue) {
                 owner.userScrolled = true
@@ -405,8 +405,13 @@ fun Modifier.scrollOwner(state: ScrollState): Modifier {
         snapshotFlow { state.value }.collect { value ->
             if (value != last) {
                 last = value
-                if ((owner.pendingRestore > 0 && value != owner.clampedAtValue) ||
-                    (owner.pendingRestore == 0 && owners.viewport.isHidingTabStrip())
+                // Gate on `value != owner.lastCommittedValue` so a scroll already committed before a hide opened
+                // (or a strip-return restore followed immediately by another hide) never looks like a manual scroll
+                // while hidden (GEM-3430-2).
+                if (value != owner.lastCommittedValue && (
+                    (owner.pendingRestore > 0 && value != owner.clampedAtValue) ||
+                        (owner.pendingRestore == 0 && owners.viewport.isHidingTabStrip())
+                    )
                 ) {
                     owners.viewport.onManualScroll(owner)
                 }

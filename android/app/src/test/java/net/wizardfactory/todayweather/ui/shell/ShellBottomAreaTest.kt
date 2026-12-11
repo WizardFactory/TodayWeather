@@ -2145,4 +2145,115 @@ class ShellBottomAreaTest {
         assertTrue("focused row stays whole above the stack", wholeAboveTheStack(focusedRow))
         assertEquals("reconciled without double-scroll: restored to partial offset", partial, pageOffset(), 1f)
     }
+
+    /**
+     * GEM-3430-2: scrolling to the end and opening a BA-6 hide in the same frame (before `snapshotFlow` drains), and
+     * opening a second hide right after a strip-return restore, must not misclassify the pre-hide scroll or restore as
+     * a manual scroll while hidden.
+     */
+    @Test
+    fun GEM_3430_2_scrollAndHideInSameFrameAndBackToBackHidesStillRestore() {
+        val banner = TestBanner()
+        var coverOpen by mutableStateOf(false)
+        rule.setContent {
+            TodayWeatherShell(
+                ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"),
+                onRefresh = {},
+                onMenuRow = {},
+                onExit = {},
+                banner = banner.host(),
+                popups = { if (coverOpen) Box(Modifier.fillMaxSize()) { CoverBanner() } },
+            ) {
+                TabContent(refreshing = false, page = {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                        repeat(ROWS) { i ->
+                            Text("row $i", Modifier.fillMaxWidth().height(48.dp).testTag(row(i)))
+                        }
+                    }
+                })
+            }
+        }
+        rule.waitForIdle()
+        insets()
+        quiet()
+
+        // 1. Scroll to end and open a hide in the same manual-clock tick before snapshotFlow drains.
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        coverOpen = true
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        quiet()
+        assertFalse("strip released under cover", exists(ShellTags.BANNER_STRIP))
+        val clamped = pageOffset()
+        coverOpen = false
+        rule.waitForIdle()
+        quiet()
+        assertTrue("strip returned", exists(ShellTags.BANNER_STRIP))
+        val end = node(LONG_PAGE).config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+        assertTrue("clamped was below end ($clamped < $end)", clamped < end - 10f)
+        assertEquals("restored to exact end after same-frame scroll + hide", end, pageOffset(), 0.5f)
+
+        // 2. Immediately open a second hide on the very next frame after strip return (before snapshotFlow drains).
+        rule.mainClock.autoAdvance = false
+        coverOpen = true
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        quiet()
+        assertFalse("second hide released strip", exists(ShellTags.BANNER_STRIP))
+        coverOpen = false
+        rule.waitForIdle()
+        quiet()
+        assertTrue("strip returned after second hide", exists(ShellTags.BANNER_STRIP))
+        assertEquals("restored to exact end after back-to-back hide", end, pageOffset(), 0.5f)
+    }
+
+    /** #3388 edge cases: window resize while hidden clears pending restore, and non-BA-6 no-fill release does not arm restore. */
+    @Test
+    fun BA_6_windowResizeClearsPendingRestoreAndNoFillDoesNotArmRestore() {
+        val banner = TestBanner()
+        var height by mutableStateOf<Dp?>(null)
+        show(banner, longPage = true, height = { height })
+        insets()
+        quiet()
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        val end = pageOffset()
+
+        // 1. Non-BA-6 strip release (no-fill: banner.wanted = false -> true) does not arm BA-6 restore.
+        banner.wanted = false
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        val afterNoFill = pageOffset()
+        assertTrue("no-fill release expanded viewport and clamped ($afterNoFill < $end)", afterNoFill < end - 10f)
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("non-BA-6 release did not arm BA-6 restore", afterNoFill, pageOffset(), 0.5f)
+
+        // 2. Window resize while BA-6 hidden clears pending restore.
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        assertEquals(end, pageOffset(), 0.5f)
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        // Resize window shorter and back while menu is open -> pending restore is cleared.
+        height = 700.dp
+        rule.waitForIdle()
+        height = null
+        rule.waitForIdle()
+        val afterResize = pageOffset()
+        rule.onNodeWithTag(ShellTags.MENU_BACK).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("window resize while hidden cleared pending restore", afterResize, pageOffset(), 0.5f)
+    }
 }
