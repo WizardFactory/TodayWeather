@@ -412,4 +412,34 @@ class WeatherSessionTest {
         runCurrent()
         assertEquals(3, t.requests.size, "re-armed timer fires in foreground")
     }
+
+    /** #3403 (CLAUDE-3408-1): an in-flight load that fails after moving to background must not leave a stale retry dialog. */
+    @Test
+    fun inFlightFailureAfterBackgroundingDoesNotTripRetry() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var fail = true
+        val t = setup(interval = "30", http = { _, _ ->
+            if (fail) {
+                gate.await()
+                throw HttpStatusException(500)
+            }
+            seoulBody
+        })
+        t.session.reload(WeatherSession.Sender.TAB)
+        runCurrent()
+        assertEquals(1, t.requests.size)
+
+        t.session.setForeground(false)
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(t.session.retry.value, "failure settling in background must not trip retry")
+
+        // Returning to foreground reloads cleanly via RESUME since retry stayed false and the failed load did not stamp loadTimes.
+        fail = false
+        t.session.setForeground(true)
+        t.session.reload(WeatherSession.Sender.RESUME)
+        runCurrent()
+        assertEquals(2, t.requests.size, "RESUME reloads on foreground return")
+        assertFalse(t.session.retry.value)
+    }
 }

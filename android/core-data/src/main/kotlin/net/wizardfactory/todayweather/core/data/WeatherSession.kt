@@ -316,8 +316,11 @@ class WeatherSession(
                 is LoadResult.Loaded -> save(result)
                 is LoadResult.Failed -> {
                     // One confirmation at a time: a new one closes the open one (`showRetryConfirm`).
-                    positionConfirm.value = null
-                    retryShown.value = true
+                    // Skip tripping `retry` if the app moved to the background before the failure settled (#3403).
+                    if (foreground) {
+                        positionConfirm.value = null
+                        retryShown.value = true
+                    }
                 }
                 LoadResult.Skipped, LoadResult.Superseded -> {}
             }
