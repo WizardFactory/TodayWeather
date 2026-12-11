@@ -11,7 +11,7 @@
     "title": "KMA warnings and weather forecast narratives",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "82d45efff24e23fb3263dd00114d0dc8b42eb648",
+      "revision": "36711f8e2a62615a98e5b4cc613df207999774ea",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -36,7 +36,7 @@
       "id": "prose-translator",
       "type": "backend",
       "label": "Prose translator",
-      "sublabel": "Eager + demand drain · 100k/d",
+      "sublabel": "Eager + 28d pre-warm · 100k/d",
       "pos": [
         355,
         70
@@ -61,7 +61,7 @@
       "id": "translation-cache",
       "type": "database",
       "label": "Translation store",
-      "sublabel": "cache, demand & usage",
+      "sublabel": "cache, active, demand, usage",
       "pos": [
         685,
         70
@@ -287,13 +287,13 @@
       "id": "prose-cache-write",
       "from": "prose-translator",
       "to": "translation-cache",
-      "label": "Drain demand & save"
+      "label": "Pre-warm & drain"
     },
     {
       "id": "special-cache-read",
       "from": "special",
       "to": "translation-cache",
-      "label": "300ms read / enqueue"
+      "label": "300ms read / touch"
     },
     {
       "id": "timer-warning",
@@ -373,7 +373,7 @@
       "title": "Optional response extension (#2798, #2612)",
       "items": [
         "forecastNarrative: plain text, trueUTC publication and expiry; DB-only read ≤2s, age <24h.",
-        "ko stays byte-identical with 0 cache reads; non-ko uses 300ms demand-driven translation.cache + Vary: Accept-Language."
+        "ko stays byte-identical with 0 cache reads; non-ko touches translation.active (28d window), reads translation.cache (300ms) & enqueues misses."
       ]
     },
     {
@@ -382,14 +382,14 @@
       "items": [
         "Seven catalogs format warning type, coded hazard, level, recognized times and overseas daily[].desc.",
         "GET /v000903/kma/special sets Vary: Accept-Language; ko skips cache; non-ko reads translation.cache (300ms, HTML-escaped).",
-        "Overseas /warnings (Météo-France fr, AEMET es/en) pass native languages through and enqueue non-native misses into translation.demand."
+        "Overseas /warnings (Météo-France fr, AEMET es/en) pass native languages through, touch translation.active, and pre-warm/enqueue non-native targets."
       ]
     },
     {
       "dot": "emerald",
       "title": "Warning translation & push (#2612)",
       "items": [
-        "Collector kicks eager 6-lang /special translation and drains translation.demand (narrative & overseas warnings) after every cycle (shared 100k/day translation.usage).",
+        "Collector kicks eager 6-lang /special translation, pre-warms active forecastNarrative targets (TRANSLATION_ACTIVE_WINDOW_DAYS=28), and drains translation.demand (100k/d shared limit).",
         "Raw warning feed releases Korean push immediately; detached push task validates title and official area in Mongo before S3 readiness.",
         "Later cycles reconcile ready bundles within each zone's validity and warning window; immutable keys allow recovery from older copies."
       ]
