@@ -24,7 +24,6 @@
   "advertising": "Ad-free captures (#3122): Android NoAdsPlatform (test APK only), iOS build without ad units; the shipped apps show ads.",
   "locale_fallbacks": {
     "android": [
-      "de-DE",
       "zh-CN",
       "zh-TW"
     ],
@@ -37,6 +36,66 @@
   },
   "review_limit": "Live weather of the capture time; recapture if the visible UI changes.",
   "files": [
+    {
+      "file": "metadata/android/de-DE/images/phoneScreenshots/01-compare.jpg",
+      "platform": "android",
+      "locale": "de-DE",
+      "display_type": "phoneScreenshots",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "2c93cde78013f55473105ced130fb73da99cdea805075a6bcecdcd224e12bdb9",
+      "raw_source_sha256": "45c8e13aac642d28cf4ee008084e42c27c1ce6f63552f7b8a770fdf29d7e09dd"
+    },
+    {
+      "file": "metadata/android/de-DE/images/phoneScreenshots/02-hourly.jpg",
+      "platform": "android",
+      "locale": "de-DE",
+      "display_type": "phoneScreenshots",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "4494b411896a48248bafcc2c30d9612a86a2614b1f296b23a68e18d144ab876e",
+      "raw_source_sha256": "e77834f82502116fd3239fd582bb978a8b9ef02de4f27b9b0b83ad95252ec078"
+    },
+    {
+      "file": "metadata/android/de-DE/images/phoneScreenshots/03-daily.jpg",
+      "platform": "android",
+      "locale": "de-DE",
+      "display_type": "phoneScreenshots",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "2ab6475873376e59feefe299eda0aa6bf03962e1712bcf183ca6867c354d6ffb",
+      "raw_source_sha256": "d2d074c1f173fa696b486da615136cb40aa1f1d9918d2fbca53f0b9c0ee5c4e4"
+    },
+    {
+      "file": "metadata/android/de-DE/images/phoneScreenshots/04-air.jpg",
+      "platform": "android",
+      "locale": "de-DE",
+      "display_type": "phoneScreenshots",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "640b7614addeed8f817041288033f4f3b3bbb75886ac0894c873e33baabf1fd7",
+      "raw_source_sha256": "0d946eed145a3e884f5755b0852df437903151b9dd7c990b18a16f988e6a2075"
+    },
+    {
+      "file": "metadata/android/de-DE/images/phoneScreenshots/05-widgets.jpg",
+      "platform": "android",
+      "locale": "de-DE",
+      "display_type": "phoneScreenshots",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "469399bcddbcd656da4d145001abe9c310fe1d41e24e1513292a35e67cbd1dac",
+      "raw_source_sha256": "895de629a842b893680179c69856180d4973bc2a2d6a313a77bb3ff254d0cb1f"
+    },
+    {
+      "file": "metadata/android/de-DE/images/phoneScreenshots/06-widgets.jpg",
+      "platform": "android",
+      "locale": "de-DE",
+      "display_type": "phoneScreenshots",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "1d906e08124d56760817dd1d984c38196cf69fd09bdc44dadb73dd3c2b0410f1",
+      "raw_source_sha256": "0af49c13f1bb9daae5b532877cdbda1ac5d61ba0ca8eb406c3c64f146f7ea17d"
+    },
     {
       "file": "metadata/android/en-US/images/phoneScreenshots/01-compare.jpg",
       "platform": "android",
@@ -317,5 +376,15 @@
       "sha256": "07cc714190d639fea79fd7c78911f8c5be2420b24281f2d4b59e58f509110427",
       "raw_source_sha256": "40d7ca8871d0f5fcafa25c2d7cb8d787c445709ef7d3f6b9f9487e59dcd7df23"
     }
-  ]
+  ],
+  "locale_updates": {
+    "android/de-DE": {
+      "captured_on": "2026-12-11",
+      "source_base_commit": "caa2ea83ac17940ce9fc0b8304b579920e8599a1",
+      "capture_tooling_commit": "caa2ea83ac17940ce9fc0b8304b579920e8599a1",
+      "crop_top": 106,
+      "crop_bottom": 63,
+      "device": "Disposable Android 16 AVD created by the run, display 1080x1920 at density 420, freshly booted in de-DE system language"
+    }
+  }
 }

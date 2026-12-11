@@ -1,6 +1,11 @@
 package net.wizardfactory.todayweather.core.data
 
 import java.io.File
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
@@ -8,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -18,9 +24,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -40,6 +48,7 @@ import net.wizardfactory.todayweather.core.storage.UnitSettings
  * The weather of the saved places (#2887 AC1): requests, the A01 fix, the ten-minute gate, `updateCity`'s merge (A02)
  * and place updates, failures and the cache. Responses are the AN-02 corpus captures.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class WeatherRepositoryTest {
     private val corpus = File(javaClass.getResource("/corpus")!!.toURI())
     private val seoulBody = File(corpus, "inputs/kma-seoul.json").readText()
@@ -53,8 +62,8 @@ class WeatherRepositoryTest {
 
     private fun currentOf(entry: WeatherEntry?) = entry!!.weather["currentWeather"]!!.jsonObject
 
-    private fun TestScope.repository(http: HttpGet, cache: File? = null) =
-        WeatherRepository("https://server.test.invalid", cache, http, { now }, compute = StandardTestDispatcher(testScheduler))
+    private fun TestScope.repository(http: HttpGet, cache: File? = null, isOnline: () -> Boolean = { true }) =
+        WeatherRepository("https://server.test.invalid", cache, http, { now }, compute = StandardTestDispatcher(testScheduler), isOnline = isOnline)
 
     @Test
     fun datedSummaryKeepsItsRequestWhenReopeningOffline() = runTest {
@@ -1175,5 +1184,195 @@ class WeatherRepositoryTest {
         assertEquals("p.jpg", record["photo"]!!.jsonPrimitive.content)
         assertEquals("false", record["currentPosition"]!!.jsonPrimitive.content)
         assertEquals(entry.weather["dayChart"], record["dayChart"])
+    }
+
+    /** #3405: a fast transient non-HTTP IOException while online retries once after backoff and recovers. */
+    @Test
+    fun fastTransientIoFailureRetriesOnceAndRecoversWhileOnline() = runTest {
+        val startedAt = mutableListOf<Long>()
+        val repo = repository({ _, _ ->
+            startedAt += currentTime
+            if (startedAt.size == 1) {
+                delay(50)
+                throw UnknownHostException("temporary dns")
+            }
+            delay(100)
+            seoulBody
+        })
+        val result = repo.load(seoul, units, listOf("ko"), force = true)
+        assertIs<LoadResult.Loaded>(result)
+        assertEquals(listOf(0L, 550L), startedAt)
+        assertEquals(650L, currentTime)
+    }
+
+    /** #3405: persistent transient IOExceptions stop after one bounded retry rather than looping. */
+    @Test
+    fun persistentTransientIoFailureStopsAfterOneRetryWhileOnline() = runTest {
+        val startedAt = mutableListOf<Long>()
+        val repo = repository({ _, _ ->
+            startedAt += currentTime
+            delay(50)
+            throw SocketException("connection reset")
+        })
+        val result = assertIs<LoadResult.Failed>(repo.load(seoul, units, listOf("ko"), force = true))
+        assertTrue(result.network)
+        assertIs<SocketException>(result.error)
+        assertEquals(listOf(0L, 550L), startedAt)
+        assertEquals(600L, currentTime)
+    }
+
+    /** #3405: HTTP error statuses fail fast with zero retries. */
+    @Test
+    fun httpStatusFailureDoesNotRetry() = runTest {
+        var calls = 0
+        val repo = repository({ _, _ ->
+            calls++
+            delay(50)
+            throw HttpStatusException(500)
+        })
+        val result = assertIs<LoadResult.Failed>(repo.load(seoul, units, listOf("ko"), force = true))
+        assertEquals(500, assertIs<HttpStatusException>(result.error).code)
+        assertEquals(1, calls)
+        assertEquals(50L, currentTime)
+    }
+
+    /** #3405: timeout exceptions (InterruptedIOException / SocketTimeoutException) fail fast without transient retry. */
+    @Test
+    fun timeoutFailureDoesNotRetryAsTransient() = runTest {
+        var calls = 0
+        val socketTimeoutRepo = repository({ _, _ ->
+            calls++
+            delay(50)
+            throw SocketTimeoutException("read timed out")
+        })
+        val socketResult = assertIs<LoadResult.Failed>(socketTimeoutRepo.load(seoul, units, listOf("ko"), force = true))
+        assertIs<SocketTimeoutException>(socketResult.error)
+        assertEquals(1, calls)
+        assertEquals(50L, currentTime)
+
+        calls = 0
+        val callTimeoutRepo = repository({ _, _ ->
+            calls++
+            delay(50)
+            throw InterruptedIOException("timeout")
+        })
+        val callResult = assertIs<LoadResult.Failed>(callTimeoutRepo.load(seoul, units, listOf("ko"), force = true))
+        assertIs<InterruptedIOException>(callResult.error)
+        assertEquals(1, calls)
+        assertEquals(100L, currentTime)
+    }
+
+    /** #3405: a transient IOException on an earlier attempt does not cancel an already-in-flight hedged attempt. */
+    @Test
+    fun transientFailureOnEarlierAttemptDoesNotCancelInFlightHedgedAttempt() = runTest {
+        val startedAt = mutableListOf<Long>()
+        val repo = repository({ _, _ ->
+            val attempt = startedAt.size + 1
+            startedAt += currentTime
+            if (attempt == 1) {
+                delay(2_100)
+                throw IOException("stale socket reset")
+            }
+            delay(300)
+            seoulBody
+        })
+        val result = repo.load(seoul, units, listOf("ko"), force = true)
+        assertIs<LoadResult.Loaded>(result)
+        assertEquals(listOf(0L, 2_000L), startedAt)
+        assertEquals(2_300L, currentTime)
+    }
+
+    /** #3405: widget loads stay strictly single-attempt even on fast transient IOException. */
+    @Test
+    fun widgetLoadDoesNotRetryFastTransientIoFailure() = runTest {
+        var calls = 0
+        val repo = repository({ _, _ ->
+            calls++
+            delay(50)
+            throw UnknownHostException("temporary dns")
+        })
+        val result = assertIs<LoadResult.Failed>(repo.loadFromWidget(seoul, units, listOf("ko")) { true })
+        assertIs<UnknownHostException>(result.error)
+        assertEquals(1, calls)
+        assertEquals(50L, currentTime)
+    }
+
+    /** #3405: fast transient IOExceptions fail fast when the device reports offline. */
+    @Test
+    fun offlineTransientIoFailureDoesNotRetry() = runTest {
+        var calls = 0
+        val repo = repository({ _, _ ->
+            calls++
+            delay(50)
+            throw UnknownHostException("offline")
+        }, isOnline = { false })
+        val result = assertIs<LoadResult.Failed>(repo.load(seoul, units, listOf("ko"), force = true))
+        assertIs<UnknownHostException>(result.error)
+        assertEquals(1, calls)
+        assertEquals(50L, currentTime)
+    }
+
+    /** #3405: going offline during the transient retry backoff cancels the pending retry without a second request. */
+    @Test
+    fun goingOfflineDuringRetryBackoffSkipsSecondAttempt() = runTest {
+        var online = true
+        var calls = 0
+        val repo = repository({ _, _ ->
+            calls++
+            delay(50)
+            throw UnknownHostException("temporary dns")
+        }, isOnline = { online })
+        val load = async { repo.load(seoul, units, listOf("ko"), force = true) }
+        testScheduler.advanceTimeBy(200)
+        runCurrent()
+        assertEquals(1, calls)
+        assertTrue(load.isActive, "waiting in transient retry backoff")
+        online = false
+        val result = assertIs<LoadResult.Failed>(load.await())
+        assertIs<UnknownHostException>(result.error)
+        assertEquals(1, calls)
+        assertEquals(550L, currentTime)
+    }
+
+    /** #3405: after one fast transient retry, a slow second attempt still hedges with the third attempt within the 3-attempt budget. */
+    @Test
+    fun slowRetryAttemptStillHedgesWithinAttemptBudget() = runTest {
+        val startedAt = mutableListOf<Long>()
+        val repo = repository({ _, _ ->
+            val attempt = startedAt.size + 1
+            startedAt += currentTime
+            when (attempt) {
+                1 -> {
+                    delay(50)
+                    throw UnknownHostException("temporary dns")
+                }
+                2 -> {
+                    delay(10_000)
+                    seoulBody
+                }
+                else -> {
+                    delay(100)
+                    seoulBody
+                }
+            }
+        })
+        val result = assertIs<LoadResult.Loaded>(repo.load(seoul, units, listOf("ko"), force = true))
+        assertEquals(listOf(0L, 550L, 2_550L), startedAt)
+        assertEquals(2_650L, currentTime)
+    }
+
+    /** #3405 (CLAUDE-3407-1): HTTP and timeout failures must short-circuit before calling isOnline(). */
+    @Test
+    fun nonTransientFailureDoesNotQueryIsOnline() = runTest {
+        var onlineChecks = 0
+        val httpRepo = repository({ _, _ -> throw HttpStatusException(500) }, isOnline = { onlineChecks++; true })
+        val httpFailed = assertIs<LoadResult.Failed>(httpRepo.load(seoul, units, listOf("ko"), force = true))
+        assertIs<HttpStatusException>(httpFailed.error)
+        assertEquals(0, onlineChecks, "HttpStatusException must not invoke isOnline()")
+
+        val timeoutRepo = repository({ _, _ -> throw SocketTimeoutException("read timed out") }, isOnline = { onlineChecks++; true })
+        val timeoutFailed = assertIs<LoadResult.Failed>(timeoutRepo.load(seoul, units, listOf("ko"), force = true))
+        assertIs<SocketTimeoutException>(timeoutFailed.error)
+        assertEquals(0, onlineChecks, "SocketTimeoutException must not invoke isOnline()")
     }
 }

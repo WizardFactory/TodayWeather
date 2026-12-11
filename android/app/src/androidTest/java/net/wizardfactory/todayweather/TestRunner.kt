@@ -122,6 +122,9 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     fun startAnalyticsWithArguments() = analytics.start()
     // An ad-free capture (manual and store screenshots, #3122): no consent request, no SDK start, no ads.
     override fun adsPlatform() = if (adsOff()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
+    // Never trigger Google Play's in-app review dialog during device tests or manual/store captures (#3412).
+    override fun inAppReviewPlatform(): net.wizardfactory.todayweather.review.InAppReviewPlatform =
+        net.wizardfactory.todayweather.review.NoOpInAppReviewPlatform
     /** `appOpen` `fixture`: weather answers wait for [HeldWeather], so the loading surface stays up (PR-1). */
     override fun weatherHttp() = when {
         TestRunner.args.getString("weather") == "locale-reopen" -> LocaleWeatherFixture

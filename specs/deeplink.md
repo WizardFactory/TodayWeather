@@ -148,6 +148,8 @@ Every store link that TodayWeather's web surfaces control carries a campaign so 
 | Surface | App Store `ct` | `utm_source` | `utm_medium` | `utm_campaign` |
 | --- | --- | --- | --- | --- |
 | Landing page `todayweather.ai` ([landing/ko/index.html](../landing/ko/index.html)) | `landing` | `todayweather.ai` | `web` | `landing` |
+| Comparison landing page `todayweather.ai/ko/compare/` ([landing/ko/compare/index.html](../landing/ko/compare/index.html)) | `landing_compare` | `todayweather.ai` | `web` | `landing_compare` |
+| Widget landing page `todayweather.ai/ko/widget/` ([landing/ko/widget/index.html](../landing/ko/widget/index.html)) | `landing_widget` | `todayweather.ai` | `web` | `landing_widget` |
 | Web app `app.todayweather.ai` ([web/src/deeplink.ts](../web/src/deeplink.ts), including the Android `intent://` `browser_fallback_url`) | `webapp` | `app.todayweather.ai` | `web` | `webapp` |
 | Share-link store fallback on `link.todayweather.ai` ([route-request.js](../infra/deeplink/route-request.js)) | `sharelink` | `link.todayweather.ai` | `share` | `sharelink` |
 

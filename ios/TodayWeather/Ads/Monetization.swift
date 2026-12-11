@@ -85,6 +85,7 @@ final class Monetization {
     @ObservationIgnored private var windowStarted = false
     @ObservationIgnored private var privacyFormOpen = false
     @ObservationIgnored private var previousPersonalization: Bool?
+    @ObservationIgnored private var lastEvaluatedTracking: TrackingStatus?
     @ObservationIgnored private weak var shell: ShellModel?
     /// App Open's one owner in the process (#3260): its coordinator, allowance, entries and Remote Config reader.
     @ObservationIgnored private(set) var appOpen: AppOpenService!
@@ -310,7 +311,13 @@ final class Monetization {
     var pageScreen: @MainActor () -> String? = { nil }
 
     func refreshTrackingStatus() {
-        shell?.trackingStatus = readTracking()
+        let status = readTracking()
+        shell?.trackingStatus = status
+        if let last = lastEvaluatedTracking, last != status, platform != nil, config != nil, consent != nil {
+            refreshEligibility()
+        } else if status != .authorized {
+            analytics.setAdMeasurementConsent(.denied)
+        }
     }
 
     /// A new shell: the stored analytics choice applies, and the privacy rows and the screens connect.
@@ -419,10 +426,22 @@ final class Monetization {
         consent.start()
     }
 
-    /// A changed ATT/TCF choice invalidates previously loaded creatives even when ads remain permitted.
+    /// A changed ATT/TCF choice invalidates previously loaded creatives even when ads remain permitted,
+    /// and keeps Firebase Analytics' separate ad-measurement consent (`ad_storage`, `ad_user_data`; `#3409`) in sync.
     func refreshEligibility() {
         guard let platform, config != nil, let consent else { return }
         let (tracking, record) = platform.privacyState()
+        lastEvaluatedTracking = tracking
+        analytics.setAdTrackingStatus(tracking.name)
+        if tracking != .authorized {
+            // Always revoke immediately when ATT is not authorized, even while the UMP privacy form is open (AGY-GEMINI-3417-01).
+            analytics.setAdMeasurementConsent(.denied)
+        } else if !privacyFormOpen {
+            let adConsent = AdRequestRule.adMeasurementConsent(tracking: tracking, consent: record,
+                                                               umpResolved: consent.hasResolvedUmpConsent,
+                                                               collectsByDefault: analytics.collectsByDefault)
+            analytics.setAdMeasurementConsent(adConsent)
+        }
         let personalized = AdRequestRule.personalized(tracking, record)
         if previousPersonalization != personalized {
             // The banner's request carries the old choice: a new one loads with the current choice.

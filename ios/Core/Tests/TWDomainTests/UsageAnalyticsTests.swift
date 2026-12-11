@@ -331,4 +331,39 @@ struct UsageAnalyticsTests {
         analytics.start()
         #expect(sdk.calls.count == 2)
     }
+
+    /// #3409: separate ad_storage / ad_user_data consent never grants while usage analytics is off, applies on a later
+    /// opt-in, updates live while collecting (deduplicated), and revokes to denied on withdrawal.
+    @Test func adMeasurementConsentAppliesOnlyWhileCollectingAndRevokesCleanly() {
+        let (eea, eeaSdk, _) = make(region: "DE")
+        eea.start()
+        eeaSdk.calls.removeAll()
+        eeaSdk.consents.removeAll()
+
+        // While collection is off in EEA, granting ad measurement sends nothing to the SDK.
+        eea.setAdMeasurementConsent(AdMeasurementConsent(adStorage: true, adUserData: true))
+        #expect(eeaSdk.calls.isEmpty && eeaSdk.consents.isEmpty)
+
+        // Turning usage analytics on applies analytics_storage together with the stored ad measurement consent.
+        #expect(eea.setCollectionEnabled(true))
+        #expect(eeaSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: true, adUserData: true))
+        let countBeforeDuplicate = eeaSdk.consents.count
+        eea.setAdMeasurementConsent(AdMeasurementConsent(adStorage: true, adUserData: true))
+        #expect(eeaSdk.consents.count == countBeforeDuplicate, "identical consent updates are deduplicated")
+
+        // Partial revocation (Purpose 7 withdrawn, Purpose 1 retained).
+        eea.setAdMeasurementConsent(AdMeasurementConsent(adStorage: true, adUserData: false))
+        #expect(eeaSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: true, adUserData: false))
+
+        // Full revocation (e.g. ATT revoked in Settings).
+        eea.setAdMeasurementConsent(.denied)
+        #expect(eeaSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: false, adUserData: false))
+
+        // Withdrawal of usage analytics denies every signal immediately.
+        eea.setAdMeasurementConsent(AdMeasurementConsent(adStorage: true, adUserData: true))
+        #expect(eeaSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: true, adUserData: true))
+        #expect(eea.setCollectionEnabled(false))
+        #expect(eeaSdk.consents.last == .denied)
+        #expect(eeaSdk.collectionEnabled == false)
+    }
 }

@@ -133,10 +133,15 @@ class StartScreenTest {
     }
 
     /** S01 of a new install over [device], with [predictions] for the search box. */
-    private fun start(device: Device, weather: suspend () -> String = { seoulBody }, predictions: List<Prediction> = emptyList()) {
+    private fun start(
+        device: Device,
+        weather: suspend () -> String = { seoulBody },
+        predictions: List<Prediction> = emptyList(),
+        isOnline: () -> Boolean = { true },
+    ) {
         memory = Memory(AppState(places = listOf(Place.currentPositionPlaceholder()), placeIndex = -1, units = UnitSettings.defaults("KR")))
         val get = http(weather)
-        val repository = WeatherRepository("https://server.test.invalid", null, get, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
+        val repository = WeatherRepository("https://server.test.invalid", null, get, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined, isOnline = isOnline)
         val telemetry = Telemetry { name, params -> events += "$name:${params.values.joinToString()}" }
         val flow = StartFlow(memory, repository, GeocodeClient("https://server.test.invalid", get), device, { listOf("ko-KR") }, telemetry)
         val page = StartPage(flow, scope)
@@ -291,7 +296,7 @@ class StartScreenTest {
 
     @Test
     fun aWeatherFailureShowsTheAlertAndKeepsTheStartPage() {
-        start(Device(true, PermissionStatus.GRANTED), weather = { throw IOException("offline") })
+        start(Device(true, PermissionStatus.GRANTED), weather = { throw IOException("offline") }, isOnline = { false })
         closeNotice()
         rule.onNodeWithTag(StartTags.chip(1)).performClick()
         rule.waitForIdle()

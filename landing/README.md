@@ -10,8 +10,15 @@ negotiation and translated content are covered by the [release plan](../plans/la
 map and checks it against the page text, and checks that every referenced file
 exists.
 
-The Korean page is published at `https://todayweather.ai/` until the locale
-routes ship, so its canonical link, `og:url` and the sitemap name the root.
+The Korean main page is published at `https://todayweather.ai/` until the locale
+routes ship, so its canonical link and `og:url` name the root. Korean sub-pages
+live under `ko/compare/index.html` (`/ko/compare/`) and `ko/widget/index.html`
+(`/ko/widget/`); each declares its own canonical URL and `og:url` and is listed
+in `root/sitemap.xml`. CloudFront `viewer-request` routing in
+[`infra/landing/route-request.js`](../infra/landing/route-request.js) rewrites
+only explicitly allowlisted sub-pages to their `index.html` objects and
+redirects trailing-slash-free aliases (`301`) while preserving query strings so
+unknown paths continue to return `403`/`404`.
 Release packaging rewrites only the relative asset paths.
 
 ## Font
@@ -49,8 +56,11 @@ the two drift apart. It is shown only on wide windows with a mouse or trackpad.
 | Hourly chart (evergreen) | [iOS current location (2026-11-17)](https://github.com/WizardFactory/TodayWeather/blob/8b5e7e168692122ee21f4ec475d410e753a6dbf2/docs/user/ios-app/screenshots/03-current-location.png) | Crop at (0, 742), 720 × 492 from commit `8b5e7e168`. Midnight, the two series and the legend remain visible. Retained as `assets/ios-hourly.webp` for seasonal reversion. |
 | Hourly chart (December winter campaign, #3331) | [iOS current location (2026-11-22 10:01 KST)](../docs/user/ios-app/screenshots/03-current-location.png) | Crop at (0, 646), 720 × 486 (`assets/winter-hourly.webp`). Seoul Myeongdong `-1.1°`, feels like `-4°`, yesterday `+0.6°`; 6시 (`-5°` vs `-4°`), 9시 (`-4°` vs `-3°`), both series and the legend remain visible. |
 | Daily chart | [Android daily forecast](../docs/user/android-app/screenshots/09-daily.png) | Crop at (0, 746), 720 × 530. The current dot, both temperature bounds and adjacent days remain visible. |
-| iOS widget | [Temperature Curve on the iPhone simulator](../docs/user/ios-app/widgets/screenshots/curve-hourly-comparison.png) | Hourly forecast and previous-day comparison from the November 19 style update. Lossy WebP at quality 90. |
-| Android widget | [City clocks on Galaxy S21+](../docs/user/android-app/widgets/screenshots/place-clocks.png) | New York Blue Hour widget from the November 20 guide update. Crop at (0, 530), 967 × 518. |
+| iOS widget | [Temperature Curve on the iPhone simulator](../docs/user/ios-app/widgets/screenshots/curve-hourly-comparison.png) | Hourly forecast and previous-day comparison from the November 19, 2026 style update on the iPhone 16 simulator (iOS 26.5, Korean) using synthetic seeded Seoul weather and native `ios/WeatherWidget` (same widget code as released `ios/v2.1.0`). Lossy WebP at quality 90 (`assets/ios-widget.webp`, 1050 × 510). |
+| iOS widget home screen (#3381) | [Small widgets with medium Temperature Curve on the iPhone 16 simulator](../docs/user/ios-app/widgets/screenshots/styles-hourly.png) | Crop at (0, 0), 553 × 956 (`assets/ios-widget-home.webp`, WebP quality 90). Captured November 19, 2026 on the iPhone 16 simulator (iOS 26.5, Korean) with synthetic seeded Seoul weather (`8°`, `12°/8°`) using native `ios/WeatherWidget` (identical widget code to released `ios/v2.1.0`); shows the medium 기온 곡선 hourly comparison widget (`예보` vs `전날 같은 시각`) on the Home Screen. Reuses the existing simulator capture set alongside `assets/ios-widget.webp` because physical-device capture requires separate per-run authorization; can be swapped in place if live-weather physical iPhone captures are taken later. |
+| iOS widget three designs (#3381) | [Three medium widgets on the iPhone 16 simulator](../docs/user/ios-app/widgets/screenshots/styles-medium.png) | Crop at (0, 82), 553 × 874 (`assets/ios-widget-designs.webp`, WebP quality 90). Captured November 19, 2026 on the iPhone 16 simulator (iOS 26.5, Korean) with synthetic seeded Seoul weather using native `ios/WeatherWidget` (identical widget code to released `ios/v2.1.0`); shows all three designs (`클래식 컬러`, `아침 하늘`, `기온 곡선`) in one Home Screen image. |
+| iOS widget edit controls (#3381) | [Widget edit sheet on the iPhone 16 simulator](../docs/user/ios-app/widgets/screenshots/settings.png) | Crop at (44, 240), 632 × 300 (`assets/ios-widget-edit.webp`, WebP quality 90). Captured November 18, 2026 on the iPhone 16 simulator (iOS 26.5, Korean) with the widget capture host; cropped below the host's placeholder icon to show the real iOS `위젯 편집` controls (`지역` and enabled `시간대별 예보` switch) matching `ios/v2.1.0` `WeatherConfiguration.swift`. |
+| Android widget | [City clocks on Galaxy S21+](../docs/user/android-app/widgets/screenshots/place-clocks.png) | New York Blue Hour widget from the November 20 guide update (`android/v2.1.0` `WeatherWidgets.kt`). Crop at (0, 530), 967 × 518. |
 | WebApp, desktop | `https://app.todayweather.ai/weather/seoul/hourly` on November 24, 2026 | 1360 × 1250 viewport at 2×, scrolled to the hourly card, cropped to 1222 px and scaled to 2040 × 1833. Live Seoul data. The hourly forecast, the previous-day series and the 18-day range chart are visible together. Captured in light and dark themes. |
 | WebApp, phone | Same address at a 390 × 844 viewport at 2× | Top 1102 px (780 × 2204): current conditions, the comparison with yesterday and the hourly card. Shown below 640 px. Captured in light and dark themes. |
 
@@ -80,15 +90,19 @@ preferences and script. The consent notice and controls render in a single
 language (`ko`, `en`, or `ja`) selected from browser preferences (falling back
 to `<html lang>` / Korean). Every region requires an explicit grant.
 
-Only the root and index document need the landing-specific response headers.
-Use a separate header policy for them and preserve the default on other paths.
+Only landing HTML routes (`/`, `/index.html`, and `/ko/*`) need the landing-specific
+consented GA4 response headers. Use a separate header policy for them and preserve the
+default policy on other paths (`/app-ads.txt`, `/ads.txt`, `/mobile/*`).
 The first rollout and its verification are tracked in [#3288](https://github.com/WizardFactory/TodayWeather/issues/3288).
 
-### Seasonal campaign UTM parameters and reversion (#3331)
+### Seasonal campaign UTM parameters and reversion (#3331, #3380, #3381)
 
-- `assets/landing-analytics.js` allows `utm_campaign` values `landing` and `winter_2026_12` and `utm_content` values `gloves`, `daycare`, and `snow` alongside `utm_source` (`google`, `todayweather.ai`) and `utm_medium` (`cpc`, `web`). Unlisted parameters continue to be stripped before loading `gtag/js`.
+- `assets/landing-analytics.js` allows `utm_campaign` values `landing`, `winter_2026_12`, `yesterday_search_2026_12`, and `yesterday_dg_2026_12`, and `utm_content` values `gloves`, `daycare`, `snow`, `compare`, `widget`, `number`, and `simple`, alongside `utm_source` (`google`, `todayweather.ai`) and `utm_medium` (`cpc`, `web`). Unlisted parameters continue to be stripped before loading `gtag/js`.
+- Korean sub-pages (`/ko/compare/`, `/ko/widget/`) use the same `landing/src/analytics/render.mjs` pipeline after rewriting relative asset paths (`../../assets/` and `../../landing.css` / `../../../packages/design-tokens/generated/tokens.css`) to `/landing-assets/<release>/`, and require publishing `infra/landing/route-request.js` as the `viewer-request` CloudFront Function so `/ko/compare/` and `/ko/widget/` resolve to their S3 `index.html` objects while unknown paths continue to return `403`/`404`.
+- Widget statements on `/ko/widget/` were verified against released `ios/v2.1.0` (`ios/WeatherWidget/`) and `android/v2.1.0` (`android/app/src/main/java/net/wizardfactory/todayweather/widget/`): iOS widgets display the air-quality grade badge on all sizes and designs, and Android ships four widgets (`현재 날씨`, `예보`, `시계와 날씨`, `대기질`) including optional yesterday comparison on `현재 날씨` and daily `예보`/`시계와 날씨`.
 - `root/og/ko-d785e0ab.png` and `assets/ios-hourly.webp` stay evergreen so reverting after winter is straightforward:
   1. In `ko/index.html`, restore the full hero `<section class="hero wrap">` intro and `<figure class="forecast">` card from baseline commit `324f92c3fe190188a7f446e36549744f9b6db890` (`git checkout 324f92c3fe190188a7f446e36549744f9b6db890 -- landing/ko/index.html`, or restore `<h1 id="intro">`, supporting `<p>`, `<div class="reading">` to `11.5°` / `구름많음` / `어제보다 +3°`, and `<img class="chart" width="720" height="492" src="../assets/ios-hourly.webp" alt="오늘 11월 17일 자정을 지나는 시간별 차트. 오전 6시는 오늘 11도, 어제 9도입니다. 파란색은 당일, 회색은 전일 기온입니다.">`). Do not swap `src` alone, or winter temperatures, dimensions (`486` vs `492`), and alt text would remain stale.
   2. In `scripts/verification/landing-page.test.mjs`, remove or replace the December winter assertion block (`'the Korean landing hero shows the December winter glove campaign while retaining evergreen assets'`) to match the restored evergreen copy/image.
   3. Regenerate `assets/landing-sans.woff2` (`python3 scripts/landing-font-subset.py`), then run `npm run generate:tokens && npm run test:landing` (`0` failures) before packaging via `landing/src/analytics/render.mjs`.
-- Before production S3/CloudFront deployment, render `index.html` through `landing/src/analytics/render.mjs` with `LANDING_GA_ID`, hash-publish `landing.css`, `landing-analytics.js`, and new `winter-hourly.webp` under `/landing-assets/<release>/`, record the prior `index.html` S3 version ID/ETag for rollback, and invalidate `/` and `/index.html`.
+- For the full step-by-step operator deployment, CloudFront `viewer-request` / CSP behavior, live verification, and rollback procedure, follow the [landing deployment runbook](../docs/operations/landing-deploy.md).
+- Before production S3/CloudFront deployment, render each HTML document through `landing/src/analytics/render.mjs` with `LANDING_GA_ID`, hash-publish `landing.css` and `landing-analytics.js` alongside static assets under `/landing-assets/<release>/`, record prior mutable S3 `VersionId`s and CloudFront `DistributionConfig` for rollback, and invalidate changed mutable routes.

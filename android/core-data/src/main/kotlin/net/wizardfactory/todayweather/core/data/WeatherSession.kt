@@ -55,6 +55,8 @@ class WeatherSession(
     private val location: LocationAccess? = null,
     /** `window.updateCityInfo(index)`, which `updateCity` calls after each update of a place. */
     private val cityUpdated: (Int) -> Unit = {},
+    /** Notified when a foreground weather load settles with success (`true`) or failure (`false`) (#3412). */
+    private val onWeatherLoadSettled: (Boolean) -> Unit = {},
 ) {
     /** Who asks for a reload (`reloadEvent` senders). */
     enum class Sender {
@@ -101,6 +103,7 @@ class WeatherSession(
     private val locatingNow = MutableStateFlow(false)
     private val applyEvents = MutableStateFlow(0)
     private var timer: Job? = null
+    private var foreground = true
 
     /** TabCtrl's `gLocationAuthorizationStatus`: the status the lookup read or the prompt answered last in this app open. */
     private var recorded: PermissionStatus? = null
@@ -127,10 +130,27 @@ class WeatherSession(
     val applies: StateFlow<Int> = applyEvents.asStateFlow()
 
     /**
+     * Tracks whether the UI is in the foreground (#3403): backgrounding cancels the refresh timer and suppresses
+     * background-only reloads (`TIMER`, `LOCATION_ON`) so Doze network restrictions cannot trip `retry`; returning to
+     * the foreground re-arms the refresh timer if state is present. Idempotent when the state is unchanged.
+     */
+    fun setForeground(foreground: Boolean) {
+        if (this.foreground == foreground) return
+        this.foreground = foreground
+        if (!foreground) {
+            timer?.cancel()
+            timer = null
+        } else {
+            state.current()?.let(::restartTimer)
+        }
+    }
+
+    /**
      * `reloadEvent`: ignored while a retry confirmation is open; a resume or a return from search waits for the gate,
-     * `locationOn` reloads only the current position.
+     * `locationOn` reloads only the current position. `TIMER` and `LOCATION_ON` are suppressed while backgrounded (#3403).
      */
     fun reload(sender: Sender) {
+        if (!foreground && (sender == Sender.TIMER || sender == Sender.LOCATION_ON)) return
         if (retryShown.value || positionConfirm.value != null) return
         val s = state.current() ?: return
         val place = s.places.getOrNull(s.placeIndex) ?: return
@@ -296,11 +316,18 @@ class WeatherSession(
             }
             outcome?.let { telemetry.track("weather_load", mapOf("outcome" to it, "duration_ms" to clock() - started)) }
             when (result) {
-                is LoadResult.Loaded -> save(result)
+                is LoadResult.Loaded -> {
+                    save(result)
+                    onWeatherLoadSettled(true)
+                }
                 is LoadResult.Failed -> {
+                    onWeatherLoadSettled(false)
                     // One confirmation at a time: a new one closes the open one (`showRetryConfirm`).
-                    positionConfirm.value = null
-                    retryShown.value = true
+                    // Skip tripping `retry` if the app moved to the background before the failure settled (#3403).
+                    if (foreground) {
+                        positionConfirm.value = null
+                        retryShown.value = true
+                    }
                 }
                 LoadResult.Skipped, LoadResult.Superseded -> {}
             }
@@ -373,12 +400,21 @@ class WeatherSession(
         if (now.placeIndex != 0) return
         // `updateWeatherData({location})`: failures are silent.
         val result = repository.load(now.places[0].copy(location = fix), now.units, languages(), force = true)
-        if (result is LoadResult.Loaded) save(result)
+        when (result) {
+            is LoadResult.Loaded -> {
+                save(result)
+                onWeatherLoadSettled(true)
+            }
+            is LoadResult.Failed -> onWeatherLoadSettled(false)
+            LoadResult.Skipped, LoadResult.Superseded -> {}
+        }
     }
 
-    /** `setRefreshTimer`: a reload after the interval in minutes, none for "0" (manual). */
+    /** `setRefreshTimer`: a reload after the interval in minutes, none for "0" (manual) or while backgrounded (#3403). */
     private fun restartTimer(s: AppState) {
         timer?.cancel()
+        timer = null
+        if (!foreground) return
         val minutes = s.settings.refreshInterval.toLongOrNull() ?: 0
         if (minutes <= 0) return
         timer = scope.launch {
