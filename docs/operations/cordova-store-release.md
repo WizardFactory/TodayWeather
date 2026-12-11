@@ -119,7 +119,7 @@ Do not advertise push delivery before #2626 passes on physical devices. For the 
 ## Provider and privacy review
 
 Use the [policy/disclosure evidence map](store-policy-evidence.md) to reconcile the
-nine draft documents with the exact release candidate, notification storage choice,
+21 draft documents (seven `#2613` languages) with the exact release candidate, notification storage choice,
 native SDK checks and store answers. Its source review does not clear deployment,
 retention, deletion or final-document approval gates.
 
