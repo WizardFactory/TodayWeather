@@ -15,9 +15,17 @@ import UIKit
 struct PrivacyRowsTests {
     final class Sdk: AnalyticsSdk {
         var calls: [String] = []
+        var consents: [AnalyticsConsent] = []
         var events: [String] = []
         func setCollectionEnabled(_ enabled: Bool) { calls.append("collection \(enabled)") }
-        func setConsent(analytics: Bool) { calls.append("consent \(analytics)") }
+        func setConsent(_ consent: AnalyticsConsent) {
+            consents.append(consent)
+            if !consent.adStorage && !consent.adUserData {
+                calls.append("consent \(consent.analyticsStorage)")
+            } else {
+                calls.append("consent \(consent.analyticsStorage) ad_storage=\(consent.adStorage) ad_user_data=\(consent.adUserData)")
+            }
+        }
         func logEvent(_ name: String, _ parameters: [(String, AnalyticsParameter)]) {
             events.append(([name] + parameters.compactMap { if case .text(let t) = $0.1, $0.0 == "screen_name" { t } else { nil } })
                 .joined(separator: " "))
@@ -232,6 +240,84 @@ struct PrivacyRowsTests {
     }
 
     @MainActor @Observable final class PageStack { var top: SettingsPage? }
+
+    @MainActor final class FixturePlatform: AdsPlatform {
+        var canRequestAds = true
+        var consentStatus: AdsConsentStatus = .obtained
+        var privacyOptionsRequired = true
+        var tracking: TrackingStatus = .notDetermined
+        var record = AdConsentRecord(gdprApplies: 0, purposeConsents: nil)
+        var onPrivacyOptionsDismiss: (() -> Void)?
+
+        func requestConsentUpdate(_ done: @escaping @MainActor (String?) -> Void) { done(nil) }
+        func loadConsentForm(_ done: @escaping @MainActor ((any AdsConsentForm)?, String?) -> Void) { done(nil, nil) }
+        func startSdk(_ ready: @escaping @MainActor () -> Void) { ready() }
+        func presentPrivacyOptions(_ done: @escaping @MainActor (String?) -> Void) {
+            onPrivacyOptionsDismiss?()
+            done(nil)
+        }
+        func privacyState() -> (TrackingStatus, AdConsentRecord) { (tracking, record) }
+    }
+
+    @MainActor final class NoOpBanner: BannerAdapter {
+        func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {}
+        func destroy() {}
+    }
+
+    /// #3409 end-to-end wiring through Monetization: ATT + UMP TCF propagate into Firebase Analytics consent only while
+    /// usage analytics is collecting, and live revocations (Settings ATT or UMP privacy options) take effect immediately.
+    @Test func monetizationWiresAdMeasurementConsentForNonEeaAndEea() {
+        let settings = AdsSettings(bannerUnit: AdsSettings.testBannerUnit, appOpenUnit: AdsSettings.testAppOpenUnit,
+                                   releaseAds: true)
+        let vendor755 = String(repeating: "0", count: 754) + "1"
+
+        // 1. Non-EEA (KR): ATT authorized grants ad_storage & ad_user_data; Settings revocation denies both.
+        let krSdk = Sdk()
+        let krPlatform = FixturePlatform()
+        krPlatform.tracking = .authorized
+        let krMonetization = Monetization(
+            analytics: UsageAnalytics(sdk: krSdk, records: Records(), trafficType: "development", region: "KR"),
+            settings: settings, openURL: { _ in },
+            platform: { krPlatform },
+            bannerAdapter: { NoOpBanner() })
+        krMonetization.readTracking = { krPlatform.tracking }
+        krMonetization.configSource = { nil }
+        let krShell = ShellFixture.shell(languages: ["ko-KR"])
+        krMonetization.attach(krShell)
+        krMonetization.uiStarted()
+        #expect(krSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: true, adUserData: true))
+
+        krPlatform.tracking = .denied
+        krMonetization.refreshTrackingStatus()
+        #expect(krSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: false, adUserData: false))
+
+        // 2. EEA (DE): ATT + full TCF do NOT grant while usage analytics is off; opting in applies both; withdrawing
+        // Purpose 7 in UMP revokes ad_user_data while retaining ad_storage.
+        let deSdk = Sdk()
+        let dePlatform = FixturePlatform()
+        dePlatform.tracking = .authorized
+        dePlatform.record = AdConsentRecord(gdprApplies: 1, purposeConsents: "1000001", vendorConsents: vendor755)
+        let deMonetization = Monetization(
+            analytics: UsageAnalytics(sdk: deSdk, records: Records(), trafficType: "development", region: "DE"),
+            settings: settings, openURL: { _ in },
+            platform: { dePlatform },
+            bannerAdapter: { NoOpBanner() })
+        deMonetization.readTracking = { dePlatform.tracking }
+        deMonetization.configSource = { nil }
+        let deShell = ShellFixture.shell(languages: ["de-DE"])
+        deMonetization.attach(deShell)
+        deMonetization.uiStarted()
+        #expect(deSdk.consents.last == .denied, "EEA before analytics opt-in keeps every signal denied")
+
+        #expect(deMonetization.analytics.setCollectionEnabled(true))
+        #expect(deSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: true, adUserData: true))
+
+        dePlatform.onPrivacyOptionsDismiss = {
+            dePlatform.record = AdConsentRecord(gdprApplies: 1, purposeConsents: "1000000", vendorConsents: vendor755)
+        }
+        deShell.chooseMenuRow(.adPrivacy)
+        #expect(deSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: true, adUserData: false))
+    }
 }
 
 extension HostedShellTests {

@@ -115,6 +115,29 @@ gating and incentives (App Review Guidelines 5.1.1(iv) and 5.1.2(i)).
   [release runbook](cordova-store-release.md#ios-tracking-settings-shortcut-2990)).
 - Device evidence: [#2990 record](../evidence/tasks/issue-2990/README.md).
 
+### iOS SKAdNetwork registration and ad-measurement consent (#3409)
+
+AK decided on 2026-12-11 (`#3409`) to collect necessary measurement data actively while asking only the minimum
+consent legally or platform-mandated by applicable law (EEA/UK/CH), Apple ATT and Google Play:
+
+- **SKAdNetwork registration:** `ios/Support/Info.plist` sets `GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED`
+  to `true` for Apple SKAdNetwork anonymous, aggregated install attribution. `FirebaseAnalyticsCore` (no
+  `IdentitySupport` / IDFA) and `GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED = false` remain unchanged. Apple states
+  that SKAdNetwork does not require ATT and does not constitute tracking.
+- **Separate ad-measurement consent (`ad_storage`, `ad_user_data`):** `ad_personalization` stays `.denied` in every
+  case, `GOOGLE_ANALYTICS_TCF_DATA_ENABLED` stays `false`, and all four `GOOGLE_ANALYTICS_DEFAULT_ALLOW_*` plist
+  defaults stay `false`. At runtime, `ad_storage` and `ad_user_data` are granted only while `UsageAnalytics` is
+  collecting, iOS ATT is `authorized`, and UMP consent has resolved (`AdsConsent.hasResolvedUmpConsent`, excluding
+  debug fallback): outside EEA/UK/CH when `IABTCF_gdprApplies != 1`, both are granted; where GDPR applies
+  (`IABTCF_gdprApplies == 1`) or in opt-in/unknown regions, explicit TCF v2.2 consent for Google Advertising Products
+  (vendor 755) + Purpose 1 (`ad_storage`) and Purpose 1 & 7 (`ad_user_data`) is required. Revoking ATT, withdrawing
+  TCF consent or turning usage analytics off denies the affected signals immediately.
+- **Android:** unchanged by `#3409` (keeps all three advertising consent signals denied).
+- **Remaining release gates before shipping the next iOS build:** upload the updated `privacy{,.en,.ja}.html` to
+  `https://todayweather.ai/mobile/`, inspect the archived Xcode Privacy Report (including `GoogleAppMeasurement`
+  13.0.1's embedded `PrivacyInfo.xcprivacy`) against App Store Connect Privacy answers, and configure the GA4 iOS
+  SKAdNetwork conversion value schema.
+
 ## Decisions and remaining publication gates
 
 AK answered all operator/contact/consent/scope questions on2026-10-01. The app changes and KO/EN/JA privacy/terms/support documents implement those directions; review banners remain because operating retention, recipient/country details, secure deletion verification and physical-device evidence are incomplete. The [retention runbook](store-data-retention.md) contains the operating limits, evidence gates and mailbox procedure. These choices do not approve guessed store declarations.

@@ -67,7 +67,7 @@ struct HandBackConsentTests {
     final class Sdk: AnalyticsSdk {
         var collection: [Bool] = []
         func setCollectionEnabled(_ enabled: Bool) { collection.append(enabled) }
-        func setConsent(analytics: Bool) {}
+        func setConsent(_ consent: AnalyticsConsent) {}
         func logEvent(_ name: String, _ parameters: [(String, AnalyticsParameter)]) {}
         func setUserProperty(_ value: String, forName name: String) {}
     }

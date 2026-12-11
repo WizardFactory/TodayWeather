@@ -310,7 +310,14 @@ final class Monetization {
     var pageScreen: @MainActor () -> String? = { nil }
 
     func refreshTrackingStatus() {
-        shell?.trackingStatus = readTracking()
+        let previous = shell?.trackingStatus
+        let status = readTracking()
+        shell?.trackingStatus = status
+        if previous != nil, previous != status, platform != nil, config != nil, consent != nil {
+            refreshEligibility()
+        } else if status != .authorized {
+            analytics.setAdMeasurementConsent(.denied)
+        }
     }
 
     /// A new shell: the stored analytics choice applies, and the privacy rows and the screens connect.
@@ -419,10 +426,18 @@ final class Monetization {
         consent.start()
     }
 
-    /// A changed ATT/TCF choice invalidates previously loaded creatives even when ads remain permitted.
+    /// A changed ATT/TCF choice invalidates previously loaded creatives even when ads remain permitted,
+    /// and keeps Firebase Analytics' separate ad-measurement consent (`ad_storage`, `ad_user_data`; `#3409`) in sync.
     func refreshEligibility() {
         guard let platform, config != nil, let consent else { return }
         let (tracking, record) = platform.privacyState()
+        analytics.setAdTrackingStatus(tracking.name)
+        if !privacyFormOpen {
+            let adConsent = AdRequestRule.adMeasurementConsent(tracking: tracking, consent: record,
+                                                               umpResolved: consent.hasResolvedUmpConsent,
+                                                               collectsByDefault: analytics.collectsByDefault)
+            analytics.setAdMeasurementConsent(adConsent)
+        }
         let personalized = AdRequestRule.personalized(tracking, record)
         if previousPersonalization != personalized {
             // The banner's request carries the old choice: a new one loads with the current choice.
