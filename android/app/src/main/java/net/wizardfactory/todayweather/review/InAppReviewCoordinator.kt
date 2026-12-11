@@ -2,10 +2,12 @@ package net.wizardfactory.todayweather.review
 
 import android.app.Activity
 import android.util.Log
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +27,8 @@ interface InAppReviewHost {
     fun hasHealthyWeather(): Boolean
     /** Invoked on the main thread immediately before launching Play's review activity (e.g. to mark an app hand-off). */
     fun onBeforeLaunch() {}
+    /** Invoked on the main thread after `requestAndLaunch` settles whenever [onBeforeLaunch] was called. */
+    fun onAfterLaunch(result: InAppReviewLaunchResult) {}
 }
 
 /**
@@ -44,7 +48,7 @@ class InAppReviewCoordinator(
 ) {
     private sealed interface Event {
         data object AppLaunch : Event
-        data class WeatherLoaded(val day: Long) : Event
+        data class WeatherLoaded(val day: Long, val generation: Long) : Event
         data object WeatherLoadFailed : Event
         data object WidgetAdded : Event
         data object CheckEligibility : Event
@@ -60,15 +64,93 @@ class InAppReviewCoordinator(
 
     @Volatile private var currentHost: InAppReviewHost? = null
     @Volatile private var lastLoadFailed: Boolean = false
+    private val loadGeneration = AtomicLong(0L)
 
     private val events = Channel<Event>(Channel.UNLIMITED)
 
     init {
         scope.launch {
             var state: InAppReviewState? = null
+            var failedThisSession = false
             suspend fun ensureLoaded(): InAppReviewState {
                 state?.let { return it }
                 return store.load().also { state = it }
+            }
+
+            suspend fun maybePrompt(current: InAppReviewState): InAppReviewState {
+                if (failedThisSession) return current
+                val host = currentHost ?: return current
+                val snapshot = withContext(mainDispatcher) {
+                    if (currentHost !== host) return@withContext null
+                    HostSnapshot(
+                        host = host,
+                        usable = host.isResumedAndUsable() && !host.activity.isFinishing && !host.activity.isDestroyed,
+                        inErrorState = host.inErrorState(),
+                        overlayActive = host.isOverlayActive(),
+                        healthyWeather = host.hasHealthyWeather(),
+                    )
+                } ?: return current
+
+                if (!snapshot.usable || !snapshot.healthyWeather) return current
+
+                val now = nowMs()
+                val outcome = InAppReviewPolicy.evaluate(
+                    state = current,
+                    nowMs = now,
+                    inErrorState = snapshot.inErrorState,
+                    lastLoadFailed = lastLoadFailed,
+                    overlayActive = snapshot.overlayActive,
+                )
+                if (outcome != InAppReviewPolicy.Outcome.ELIGIBLE) return current
+
+                var beforeLaunchCalled = false
+                val result = try {
+                    withContext(mainDispatcher) {
+                        platform.requestAndLaunch(snapshot.host.activity) {
+                            val allowed = currentHost === snapshot.host &&
+                                snapshot.host.isResumedAndUsable() &&
+                                !snapshot.host.activity.isFinishing &&
+                                !snapshot.host.activity.isDestroyed &&
+                                !lastLoadFailed &&
+                                !snapshot.host.inErrorState() &&
+                                !snapshot.host.isOverlayActive() &&
+                                snapshot.host.hasHealthyWeather()
+                            if (allowed) {
+                                beforeLaunchCalled = true
+                                snapshot.host.onBeforeLaunch()
+                            }
+                            allowed
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    if (beforeLaunchCalled) {
+                        withContext(NonCancellable + mainDispatcher) {
+                            snapshot.host.onAfterLaunch(InAppReviewLaunchResult.FAILED)
+                        }
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "in-app review launch threw", e)
+                    InAppReviewLaunchResult.FAILED
+                }
+                if (beforeLaunchCalled) {
+                    withContext(mainDispatcher) {
+                        snapshot.host.onAfterLaunch(result)
+                    }
+                }
+
+                return when (result) {
+                    InAppReviewLaunchResult.LAUNCHED -> {
+                        val promptedState = InAppReviewPolicy.recordPromptAttempt(current, now)
+                        store.save(promptedState)
+                        promptedState
+                    }
+                    InAppReviewLaunchResult.FAILED -> {
+                        failedThisSession = true
+                        current
+                    }
+                    InAppReviewLaunchResult.ABORTED -> current
+                }
             }
 
             for (event in events) {
@@ -80,11 +162,14 @@ class InAppReviewCoordinator(
                             store.save(updated)
                         }
                         is Event.WeatherLoaded -> {
-                            lastLoadFailed = false
                             val updated = InAppReviewPolicy.recordWeatherLoad(ensureLoaded(), event.day)
                             state = updated
                             store.save(updated)
-                            state = maybePrompt(updated, requireHealthyWeather = false)
+                            // Only clear failure suppression and consider prompting if no newer load/failure arrived.
+                            if (event.generation == loadGeneration.get()) {
+                                lastLoadFailed = false
+                                state = maybePrompt(updated)
+                            }
                         }
                         Event.WeatherLoadFailed -> {
                             lastLoadFailed = true
@@ -99,7 +184,7 @@ class InAppReviewCoordinator(
                         }
                         Event.CheckEligibility -> {
                             val current = ensureLoaded()
-                            state = maybePrompt(current, requireHealthyWeather = true)
+                            state = maybePrompt(current)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -127,13 +212,15 @@ class InAppReviewCoordinator(
         events.trySend(Event.AppLaunch)
     }
 
-    /** Records a completed weather load, clearing any prior fetch-failure suppression, and checks eligibility. */
+    /** Records a completed weather load, clearing any prior fetch-failure suppression if latest, and checks eligibility. */
     fun onWeatherLoaded() {
-        events.trySend(Event.WeatherLoaded(localDay()))
+        val generation = loadGeneration.incrementAndGet()
+        events.trySend(Event.WeatherLoaded(localDay(), generation))
     }
 
     /** Marks the most recent weather fetch as failed, immediately suppressing any in-flight or subsequent prompt. */
     fun onWeatherLoadFailed() {
+        loadGeneration.incrementAndGet()
         lastLoadFailed = true
         events.trySend(Event.WeatherLoadFailed)
     }
@@ -141,64 +228,6 @@ class InAppReviewCoordinator(
     /** Records that the user added/enabled a TodayWeather home-screen widget. */
     fun onWidgetAdded() {
         events.trySend(Event.WidgetAdded)
-    }
-
-    /** Re-evaluates eligibility when the UI reaches a healthy, overlay-free state. */
-    fun onHealthyOpportunity() {
-        events.trySend(Event.CheckEligibility)
-    }
-
-    private suspend fun maybePrompt(state: InAppReviewState, requireHealthyWeather: Boolean): InAppReviewState {
-        val host = currentHost ?: return state
-        val snapshot = withContext(mainDispatcher) {
-            if (currentHost !== host) return@withContext null
-            HostSnapshot(
-                host = host,
-                usable = host.isResumedAndUsable() && !host.activity.isFinishing && !host.activity.isDestroyed,
-                inErrorState = host.inErrorState(),
-                overlayActive = host.isOverlayActive(),
-                healthyWeather = host.hasHealthyWeather(),
-            )
-        } ?: return state
-
-        if (!snapshot.usable) return state
-        if (requireHealthyWeather && !snapshot.healthyWeather) return state
-
-        val now = nowMs()
-        val outcome = InAppReviewPolicy.evaluate(
-            state = state,
-            nowMs = now,
-            inErrorState = snapshot.inErrorState,
-            lastLoadFailed = lastLoadFailed,
-            overlayActive = snapshot.overlayActive,
-        )
-        if (outcome != InAppReviewPolicy.Outcome.ELIGIBLE) return state
-
-        // Persist cooldown timestamp BEFORE launching Play's review flow so we never spam even if Play
-        // silently suppresses the dialog or returns an error.
-        val promptedState = InAppReviewPolicy.recordPromptAttempt(state, now)
-        store.save(promptedState)
-
-        try {
-            withContext(mainDispatcher) {
-                platform.requestAndLaunch(snapshot.host.activity) {
-                    val allowed = currentHost === snapshot.host &&
-                        snapshot.host.isResumedAndUsable() &&
-                        !snapshot.host.activity.isFinishing &&
-                        !snapshot.host.activity.isDestroyed &&
-                        !lastLoadFailed &&
-                        !snapshot.host.inErrorState() &&
-                        !snapshot.host.isOverlayActive()
-                    if (allowed) snapshot.host.onBeforeLaunch()
-                    allowed
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "in-app review launch threw", e)
-        }
-        return promptedState
     }
 
     companion object {

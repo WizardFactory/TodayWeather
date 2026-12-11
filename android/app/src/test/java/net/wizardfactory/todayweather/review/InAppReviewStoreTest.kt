@@ -44,7 +44,7 @@ class InAppReviewStoreTest {
             .clear()
             .putInt("launch_count", 2)
             .putInt("completed_weather_loads", 5)
-            .putString("distinct_load_days", "2026300,bad,,2026301")
+            .putString("distinct_load_days", "2026300,2026300,bad,,2026301,2026301,2026302,2026303")
             .putBoolean("widget_added", false)
             .commit()
 
@@ -53,7 +53,7 @@ class InAppReviewStoreTest {
             InAppReviewState(
                 launchCount = 2,
                 completedWeatherLoads = 5,
-                distinctLoadDays = setOf(2026300L, 2026301L),
+                distinctLoadDays = setOf(2026300L, 2026301L, 2026302L),
                 widgetAdded = false,
                 lastPromptedAtMs = null,
             ),

@@ -468,5 +468,12 @@ class WeatherSessionTest {
         session.reload(WeatherSession.Sender.TAB)
         runCurrent()
         assertEquals(listOf(true, false), outcomes)
+
+        // Multi-place list refreshes (`PlacesPage` -> `refresh(place)`) must not fire onWeatherLoadSettled.
+        fail = false
+        assertTrue(session.refresh(london, force = true))
+        fail = true
+        assertFalse(session.refresh(london, force = true))
+        assertEquals(listOf(true, false), outcomes)
     }
 }

@@ -30,6 +30,7 @@ class SharedPreferencesInAppReviewStore(
         val distinctLoadDays = prefs.getString(KEY_DISTINCT_DAYS, null)
             ?.split(',')
             ?.mapNotNull { it.trim().toLongOrNull() }
+            ?.distinct()
             ?.take(InAppReviewPolicy.MIN_DISTINCT_LOAD_DAYS)
             ?.toSet()
             ?: emptySet()

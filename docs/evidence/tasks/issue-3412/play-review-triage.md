@@ -22,21 +22,21 @@
 
 | Primary Theme | Count | Version Era | Native v2.x Status |
 | --- | ---: | --- | --- |
-| Data/display outage (extreme temps, broken charts/images, stale data) | 10 | Legacy Cordova (`< 200000`) | Resolved in native v2.x |
-| General errors / perceived abandonment | 11 | Legacy Cordova (`< 200000`) | Active maintenance resumed in native v2.x |
-| Home-screen widget failure | 2 | Legacy Cordova (`< 200000`) | Rebuilt natively (Jetpack Glance widgets) |
+| General errors / abandonment | 12 | Legacy Cordova (`< 200000`) | Active maintenance resumed in native v2.x |
+| Data/display outage (extreme temps, broken charts/images, stale data) | 10 | Legacy Cordova (`< 200000`) | Resolved in native v2.x (row #1 also mentions widgets) |
+| Non-actionable / accidental low star | 3 | Legacy Cordova (`< 200000`) | Polite acknowledgment + update notice |
+| Home-screen widget failure | 1 | Legacy Cordova (`< 200000`) | Rebuilt natively (Jetpack Glance widgets) |
 | Yesterday-vs-today UI missing | 1 | Legacy Cordova (`< 200000`) | Supported in native v2.x |
 | Forecast accuracy (precipitation) | 1 | Legacy Cordova (`< 200000`) | External KMA forecast data; clarify source |
 | Purchase / refund complaint | 1 | Legacy Cordova (`< 200000`) | Guide to Play/feedback support + v2.x renewal |
 | Regional data issue (specific district) | 1 | Legacy Cordova (`< 200000`) | Resolved; invite feedback if still observed |
-| Non-actionable / accidental low star | 3 | Legacy Cordova (`< 200000`) | Polite acknowledgment + update notice |
 | **Total** | **30** | **100% Legacy Cordova** | **0 open native v2.x regressions** |
 
 ## Triage Table & Draft Korean Replies (Latest 30 Unanswered 1–3★ Reviews with Text)
 
 | # | Date (UTC) | Rating | Version (Era) | Theme | Anonymized Summary | Native v2.x Status | Draft Korean Developer Reply (Awaiting Approval) |
 | ---: | --- | :---: | --- | --- | --- | --- | --- |
-| 1 | 2023-03-07 | 1★ | `1.0.8 (100089)` (Legacy) | Data/display outage & widget | Repeatedly saw broken temperature (61°C), time formatting (`2400시`), and broken widget across 2020–2021. | Fixed in native v2.x (temperature/time rendering & native widgets rebuilt) | 오랫동안 반복된 오류로 큰 불편을 드려 죄송합니다. 오늘날씨는 네이티브 안드로이드 v2로 전면 개편되어 온도·시각 표시와 홈 화면 위젯을 새롭게 구현했습니다. 최신 버전으로 업데이트해 다시 확인해 주시면 감사하겠습니다. |
+| 1 | 2023-03-07 | 1★ | `1.0.8 (100089)` (Legacy) | Data/display outage | Repeatedly saw broken temperature (61°C), time formatting (`2400시`), and broken widget across 2020–2021. | Fixed in native v2.x (temperature/time rendering & native widgets rebuilt) | 오랫동안 반복된 오류로 큰 불편을 드려 죄송합니다. 오늘날씨는 네이티브 안드로이드 v2로 전면 개편되어 온도·시각 표시와 홈 화면 위젯을 새롭게 구현했습니다. 최신 버전으로 업데이트해 다시 확인해 주시면 감사하겠습니다. |
 | 2 | 2022-08-18 | 1★ | `1.0.8 (100089)` (Legacy) | Forecast accuracy | Dissatisfied with reported precipitation amount vs observed rain. | External KMA data (not an app bug) | 강수량 정보로 불편을 드려 죄송합니다. 오늘날씨는 기상청에서 제공하는 공식 예보·관측 데이터를 바탕으로 표시하고 있어 실제 체감과 차이가 발생할 수 있습니다. 앱 자체도 네이티브 v2로 개편하여 안정성을 높였으니 최신 버전도 참고해 주시면 감사하겠습니다. |
 | 3 | 2021-11-19 | 3★ | Unknown (Legacy) | Non-actionable | Brief/typo text with 3★ rating. | N/A | 소중한 의견 감사합니다. 오늘날씨는 네이티브 안드로이드 v2로 새롭게 개편되어 더 빠르고 안정적으로 이용하실 수 있습니다. 사용 중 불편한 점이 있으시면 앱 내 의견 보내기로 알려주세요. |
 | 4 | 2021-11-14 | 1★ | `1.0.8 (100089)` (Legacy) | General errors / abandonment | Criticized poor app maintenance. | Active maintenance resumed in v2.x | 당시 관리가 미흡해 실망을 드린 점 진심으로 사과드립니다. 현재 오늘날씨는 네이티브 안드로이드 v2로 전면 개편되어 지속적으로 관리·개선하고 있습니다. 최신 버전으로 다시 이용해 보실 수 있다면 감사하겠습니다. |

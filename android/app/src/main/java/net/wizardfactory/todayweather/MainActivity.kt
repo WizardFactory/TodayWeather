@@ -115,6 +115,7 @@ import net.wizardfactory.todayweather.location.AndroidLocationAccess
 import net.wizardfactory.todayweather.location.LocationGlyph
 import net.wizardfactory.todayweather.location.LocationSwitch
 import net.wizardfactory.todayweather.review.InAppReviewHost
+import net.wizardfactory.todayweather.review.InAppReviewLaunchResult
 import net.wizardfactory.todayweather.ui.air.rememberAirTab
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.RetryDialog
@@ -171,6 +172,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var banner: AdMobBanner
     private var resumedBefore = false
     private var activityResumed = false
+    private var reviewOverlayBlocked = false
+    private var reviewLaunchPending = false
+    private var reviewLaunchPaused = false
     /** The dark theme shows: the navigation bar's style reads it whenever it is applied (#3270, CODEX-3271-6). */
     private var darkPage = false
 
@@ -186,7 +190,8 @@ class MainActivity : ComponentActivity() {
             return false
         }
         override fun isOverlayActive(): Boolean =
-            app.appOpen.presenting ||
+            reviewOverlayBlocked ||
+                app.appOpen.presenting ||
                 opened.consent.isOverlayActive ||
                 opened.session.startPopup.value ||
                 app.analyticsChoices.savingWithdrawal.value
@@ -199,7 +204,18 @@ class MainActivity : ComponentActivity() {
         }
         override fun onBeforeLaunch() {
             // Returning from Google Play's review sheet is not a new App Open entry.
+            reviewLaunchPending = true
+            reviewLaunchPaused = false
             app.appEntries.expectReturn()
+        }
+        override fun onAfterLaunch(result: InAppReviewLaunchResult) {
+            val paused = reviewLaunchPaused
+            reviewLaunchPending = false
+            reviewLaunchPaused = false
+            // If Play suppressed the dialog without pausing MainActivity or failed, cancel the armed hand-off.
+            if (!paused || result != InAppReviewLaunchResult.LAUNCHED) {
+                app.appEntries.cancelReturn()
+            }
         }
     }
     /** This activity as App Open's presenter while resumed (#3258); the owner is the application's. */
@@ -336,7 +352,8 @@ class MainActivity : ComponentActivity() {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
-                    share = weatherShare::share, onInteraction = ::interacted)
+                    share = weatherShare::share, onInteraction = ::interacted,
+                    onReviewOverlayChanged = { reviewOverlayBlocked = it })
             }
         }
         // An accessibility service's action makes no touch and no key event here (PR-1, E-8, CODEX-3348-5).
@@ -433,6 +450,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         activityResumed = false
+        if (reviewLaunchPending) reviewLaunchPaused = true
         app.inAppReview.detach(inAppReviewHost)
         app.appEntries.mainPaused()
         app.appOpen.detach(appOpenPresenter)
@@ -530,6 +548,8 @@ fun AppContent(
     share: ((WeatherView, String?) -> Boolean)? = null,
     /** A deliberate weather interaction: a tab selected or a scroll, by any input (App Open's PR-1 and E-8, #3258). */
     onInteraction: () -> Unit = {},
+    /** Reports whether an in-app Compose overlay, drawer, popup, or non-weather modal blocks in-app review (#3412). */
+    onReviewOverlayChanged: (Boolean) -> Unit = {},
 ) {
     val theme = Theme.of(state.settings.theme)
     val forecastCharts = remember { ForecastCharts() }
@@ -706,6 +726,26 @@ fun AppContent(
     }
     val screen = pages.lastOrNull()?.let(::screenName) ?: "tab.${navigation.selected.state}"
     LaunchedEffect(screen) { onScreen(screen) }
+    val emptyPlacesLoading = remember { MutableStateFlow(false) }
+    val emptyPlacesPopup = remember { MutableStateFlow<StartFlow.Outcome?>(null) }
+    val placesLoading by (placesPage?.loading ?: emptyPlacesLoading).collectAsState()
+    val placesPopup by (placesPage?.popup ?: emptyPlacesPopup).collectAsState()
+    val reviewOverlayBlocked = navigation.menuOpen ||
+        about ||
+        analyticsPopup ||
+        privacyAlert != null ||
+        activeSaveFailure != null ||
+        savingWithdrawal ||
+        intro ||
+        foregroundMessages.isNotEmpty() ||
+        pages.isNotEmpty() ||
+        startPopup ||
+        retry ||
+        positionRetry != null ||
+        shareSheet.value ||
+        placesLoading ||
+        placesPopup != null
+    LaunchedEffect(reviewOverlayBlocked) { onReviewOverlayChanged(reviewOverlayBlocked) }
     val texts = host.texts
     val openUnits = { open(SettingsRoutes.UNITS) }
     CompositionLocalProvider(

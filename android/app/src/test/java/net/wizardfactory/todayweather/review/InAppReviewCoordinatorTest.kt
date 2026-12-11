@@ -10,6 +10,7 @@ import net.wizardfactory.todayweather.core.domain.review.InAppReviewPolicy
 import net.wizardfactory.todayweather.core.domain.review.InAppReviewState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -38,6 +39,7 @@ class InAppReviewCoordinatorTest {
         var healthyWeather: Boolean = true,
     ) : InAppReviewHost {
         var beforeLaunchCalls = 0
+        val afterLaunchResults = mutableListOf<InAppReviewLaunchResult>()
         override val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         override fun isResumedAndUsable(): Boolean = resumed
         override fun inErrorState(): Boolean = errorState
@@ -46,19 +48,21 @@ class InAppReviewCoordinatorTest {
         override fun onBeforeLaunch() {
             beforeLaunchCalls++
         }
+        override fun onAfterLaunch(result: InAppReviewLaunchResult) {
+            afterLaunchResults += result
+        }
     }
 
     private class RecordingPlatform(
-        private val action: suspend (Activity, () -> Boolean) -> Boolean = { _, canLaunch -> canLaunch() },
+        private val action: suspend (Activity, () -> Boolean) -> InAppReviewLaunchResult = { _, canLaunch ->
+            if (canLaunch()) InAppReviewLaunchResult.LAUNCHED else InAppReviewLaunchResult.ABORTED
+        },
     ) : InAppReviewPlatform {
         var calls = 0
-        var lastCanLaunchResult: Boolean? = null
 
-        override suspend fun requestAndLaunch(activity: Activity, canLaunch: () -> Boolean): Boolean {
+        override suspend fun requestAndLaunch(activity: Activity, canLaunch: () -> Boolean): InAppReviewLaunchResult {
             calls++
-            val result = action(activity, canLaunch)
-            lastCanLaunchResult = result
-            return result
+            return action(activity, canLaunch)
         }
     }
 
@@ -101,6 +105,7 @@ class InAppReviewCoordinatorTest {
         runCurrent()
         assertEquals(1, platform.calls)
         assertEquals(1, host.beforeLaunchCalls)
+        assertEquals(listOf(InAppReviewLaunchResult.LAUNCHED), host.afterLaunchResults)
         assertEquals(now, store.state.lastPromptedAtMs)
 
         // Subsequent loads within 90 days -> suppressed
@@ -139,9 +144,9 @@ class InAppReviewCoordinatorTest {
         runCurrent()
         assertEquals("must never trigger on first launch", 0, platform.calls)
 
-        // Subsequent launch -> now eligible and triggers when healthy
+        // Subsequent launch -> now eligible and triggers when resumed & healthy
         coordinator.onAppLaunch()
-        coordinator.onHealthyOpportunity()
+        coordinator.attach(host)
         runCurrent()
         assertEquals(1, platform.calls)
     }
@@ -211,7 +216,48 @@ class InAppReviewCoordinatorTest {
     }
 
     @Test
-    fun errorStateAndOverlayAndUnavailableHostSuppressWithoutBurningCooldown() = runTest {
+    fun staleWeatherLoadedBeforeFailureDoesNotClearFailureOrPrompt() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = MemoryStore(
+            InAppReviewState(
+                launchCount = 2,
+                completedWeatherLoads = 5,
+                distinctLoadDays = setOf(2026300L, 2026301L, 2026302L),
+            ),
+        )
+        val platform = RecordingPlatform()
+        val host = FakeHost(healthyWeather = true)
+
+        val coordinator = InAppReviewCoordinator(
+            store = store,
+            platform = platform,
+            scope = backgroundScope,
+            mainDispatcher = dispatcher,
+            nowMs = { 1_760_000_000_000L },
+            localDay = { 2026303L },
+        )
+
+        // Enqueue an older success immediately followed by a newer failure before the consumer runs.
+        coordinator.attach(host)
+        coordinator.onWeatherLoaded()
+        coordinator.onWeatherLoadFailed()
+        runCurrent()
+        assertEquals("stale success must not clear newer failure or trigger prompt", 0, platform.calls)
+        assertNull(store.state.lastPromptedAtMs)
+
+        // Even a subsequent attach remains suppressed while lastLoadFailed is true.
+        coordinator.attach(host)
+        runCurrent()
+        assertEquals(0, platform.calls)
+
+        // A genuinely newer successful load clears lastLoadFailed and triggers cleanly.
+        coordinator.onWeatherLoaded()
+        runCurrent()
+        assertEquals(1, platform.calls)
+    }
+
+    @Test
+    fun errorStateOverlayUnhealthyWeatherAndUnavailableHostSuppressWithoutBurningCooldown() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val store = MemoryStore(
             InAppReviewState(
@@ -233,33 +279,44 @@ class InAppReviewCoordinatorTest {
         )
 
         // No host attached
-        coordinator.onHealthyOpportunity()
+        coordinator.onWeatherLoaded()
         runCurrent()
         assertEquals(0, platform.calls)
-        assertEquals(null, store.state.lastPromptedAtMs)
+        assertNull(store.state.lastPromptedAtMs)
 
         // Not resumed
         coordinator.attach(host)
         runCurrent()
         assertEquals(0, platform.calls)
 
-        // Resumed, but error state active
+        // Resumed, error cleared, overlay cleared, but healthyWeather is false (even on WeatherLoaded!)
         host.resumed = true
+        host.errorState = false
+        host.overlayActive = false
+        host.healthyWeather = false
+        coordinator.onWeatherLoaded()
+        runCurrent()
+        assertEquals("unhealthy weather must suppress even on WeatherLoaded", 0, platform.calls)
+        assertNull(store.state.lastPromptedAtMs)
+
+        // Healthy weather, but error state active
         host.healthyWeather = true
-        coordinator.onHealthyOpportunity()
+        host.errorState = true
+        coordinator.attach(host)
         runCurrent()
         assertEquals(0, platform.calls)
 
         // Error state cleared, but overlay still active
         host.errorState = false
-        coordinator.onHealthyOpportunity()
+        host.overlayActive = true
+        coordinator.attach(host)
         runCurrent()
         assertEquals(0, platform.calls)
-        assertEquals(null, store.state.lastPromptedAtMs)
+        assertNull(store.state.lastPromptedAtMs)
 
         // Overlay cleared -> triggers!
         host.overlayActive = false
-        coordinator.onHealthyOpportunity()
+        coordinator.attach(host)
         runCurrent()
         assertEquals(1, platform.calls)
     }
@@ -295,14 +352,14 @@ class InAppReviewCoordinatorTest {
 
         // Advance to exact 90-day boundary -> allowed
         now = t0 + InAppReviewPolicy.COOLDOWN_MS
-        coordinator.onHealthyOpportunity()
+        coordinator.attach(host)
         runCurrent()
         assertEquals(1, platform.calls)
         assertEquals(now, store.state.lastPromptedAtMs)
     }
 
     @Test
-    fun playFailureIsCaughtGracefullyAndStillRecordsCooldown() = runTest {
+    fun playFailureIsCaughtGracefullyWithoutBurningNinetyDayCooldownAndStopsSameSessionSpam() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val now = 1_760_000_000_000L
         val store = MemoryStore(
@@ -311,12 +368,15 @@ class InAppReviewCoordinatorTest {
                 widgetAdded = true,
             ),
         )
-        val platform = RecordingPlatform { _, _ -> throw IllegalStateException("Play Store missing") }
+        val failingPlatform = RecordingPlatform { _, canLaunch ->
+            canLaunch()
+            throw IllegalStateException("Play Store missing")
+        }
         val host = FakeHost()
 
         val coordinator = InAppReviewCoordinator(
             store = store,
-            platform = platform,
+            platform = failingPlatform,
             scope = backgroundScope,
             mainDispatcher = dispatcher,
             nowMs = { now },
@@ -325,17 +385,34 @@ class InAppReviewCoordinatorTest {
 
         coordinator.attach(host)
         runCurrent()
-        assertEquals(1, platform.calls)
-        assertEquals(now, store.state.lastPromptedAtMs)
+        assertEquals(1, failingPlatform.calls)
+        assertEquals(1, host.beforeLaunchCalls)
+        assertEquals(listOf(InAppReviewLaunchResult.FAILED), host.afterLaunchResults)
+        assertNull("Play failure must not burn the 90-day cooldown", store.state.lastPromptedAtMs)
 
-        // Does not retry-spam on next load
+        // Does not retry-spam within the same session
         coordinator.onWeatherLoaded()
         runCurrent()
-        assertEquals(1, platform.calls)
+        assertEquals(1, failingPlatform.calls)
+
+        // A new session (new coordinator) can try again once Play is healthy
+        val succeedingPlatform = RecordingPlatform()
+        val nextSession = InAppReviewCoordinator(
+            store = store,
+            platform = succeedingPlatform,
+            scope = backgroundScope,
+            mainDispatcher = dispatcher,
+            nowMs = { now + 60_000L },
+            localDay = { 2026300L },
+        )
+        nextSession.attach(host)
+        runCurrent()
+        assertEquals(1, succeedingPlatform.calls)
+        assertEquals(now + 60_000L, store.state.lastPromptedAtMs)
     }
 
     @Test
-    fun canLaunchReturnsFalseIfErrorArrivesWhileRequestInFlight() = runTest {
+    fun abortedInFlightLaunchDoesNotBurnNinetyDayCooldown() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val gate = CompletableDeferred<Unit>()
         val store = MemoryStore(
@@ -347,7 +424,9 @@ class InAppReviewCoordinatorTest {
         var canLaunchAfterAwait: Boolean? = null
         val platform = RecordingPlatform { _, canLaunch ->
             gate.await()
-            canLaunch().also { canLaunchAfterAwait = it }
+            val ok = canLaunch()
+            canLaunchAfterAwait = ok
+            if (ok) InAppReviewLaunchResult.LAUNCHED else InAppReviewLaunchResult.ABORTED
         }
         val host = FakeHost()
 
@@ -371,5 +450,15 @@ class InAppReviewCoordinatorTest {
 
         assertFalse("canLaunch must return false after in-flight failure", canLaunchAfterAwait!!)
         assertEquals(0, host.beforeLaunchCalls)
+        assertEquals(emptyList<InAppReviewLaunchResult>(), host.afterLaunchResults)
+        assertNull("aborted attempt must not burn the 90-day cooldown", store.state.lastPromptedAtMs)
+
+        // Once recovered on a later successful load, user is still eligible and launches cleanly!
+        coordinator.onWeatherLoaded()
+        runCurrent()
+        assertEquals(2, platform.calls)
+        assertEquals(1, host.beforeLaunchCalls)
+        assertEquals(listOf(InAppReviewLaunchResult.LAUNCHED), host.afterLaunchResults)
+        assertEquals(1_760_000_000_000L, store.state.lastPromptedAtMs)
     }
 }

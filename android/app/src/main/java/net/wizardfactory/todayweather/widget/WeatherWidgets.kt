@@ -82,15 +82,8 @@ internal suspend fun redrawWidget(context: Context, id: Int) {
 }
 
 abstract class WeatherReceiver : GlanceAppWidgetReceiver() {
-    override fun onEnabled(context: Context) {
-        super.onEnabled(context)
-        (context.applicationContext as? TodayWeatherApp)?.inAppReview?.onWidgetAdded()
-    }
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, manager, appWidgetIds)
-        if (appWidgetIds.isNotEmpty()) {
-            (context.applicationContext as? TodayWeatherApp)?.inAppReview?.onWidgetAdded()
-        }
         WidgetRefresh.enqueue(context)
     }
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {

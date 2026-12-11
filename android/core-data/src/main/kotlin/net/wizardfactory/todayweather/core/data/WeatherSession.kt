@@ -265,12 +265,8 @@ class WeatherSession(
         val s = state.current() ?: return false
         if (!force && !repository.canLoad(place)) return false
         val result = repository.load(place, s.units, languages(), force = true)
-        if (result !is LoadResult.Loaded) {
-            if (result is LoadResult.Failed) onWeatherLoadSettled(false)
-            return false
-        }
+        if (result !is LoadResult.Loaded) return false
         save(result)
-        onWeatherLoadSettled(true)
         return true
     }
 

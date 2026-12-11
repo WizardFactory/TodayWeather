@@ -471,10 +471,11 @@ class AdsConsent(
     private var privacyActivity: Activity? = null
     /** Consent permits requests and no privacy options form is open: the banner's gate (App Open reads its own). */
     internal val requestsAllowed: Boolean get() = privacyActivity == null && allowed.value
-    /** A UMP consent form or privacy options form is loading or currently covering an activity (#3412). */
-    val isOverlayActive: Boolean get() = formLoading || formActivity != null || privacyActivity != null
+    /** A UMP consent update, consent form, or privacy options form is in flight or covering an activity (#3412). */
+    val isOverlayActive: Boolean get() = updateInFlight || formLoading || formActivity != null || privacyActivity != null
     private var sdkReady = false
     private var requested = false
+    private var updateInFlight = false
     private var updated = false
     private var formDone = false
     private var formLoading = false
@@ -503,14 +504,22 @@ class AdsConsent(
         }
         if (!requested) {
             requested = true
-            platform.requestConsentUpdate(activity, onUpdated = {
-                updated = true
-                showForm()
-                startIfAllowed()
-            }, onFailed = { reason ->
-                startIfAllowed()
-                consentFailed(reason)
-            })
+            updateInFlight = true
+            try {
+                platform.requestConsentUpdate(activity, onUpdated = {
+                    updateInFlight = false
+                    updated = true
+                    showForm()
+                    startIfAllowed()
+                }, onFailed = { reason ->
+                    updateInFlight = false
+                    startIfAllowed()
+                    consentFailed(reason)
+                })
+            } catch (e: RuntimeException) {
+                updateInFlight = false
+                throw e
+            }
         } else if (updated && !formDone) {
             showForm()
         }
