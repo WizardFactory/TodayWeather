@@ -63,6 +63,15 @@ final class StripDecision {
         var covered: Bool
     }
 
+    /// The window geometry a plan belongs to (#3389): a change while an App Open ad covers the scene ends the hold so
+    /// the new window's plan applies by BA-5 / BA-7.
+    struct StripWindow: Hashable, Sendable {
+        var window: WindowSize
+        var menuBlock: Double
+        var stripWidth: Int
+        var bannerHeight: Int
+    }
+
     /// More rounds than one call needs: the reservation changes at most once for a target, and the target changes
     /// again only when the banner stops wanting the width it was just told of.
     static let rounds = 6
@@ -70,8 +79,9 @@ final class StripDecision {
     private var told: Told?
     /// The slot of the last body that had its own menu measurement.
     private var slot: Strip?
-    /// The last target given, and the reservation it was given to (none yet: the first is always given).
+    /// The last target and window given, and the reservation they were given to (none yet: the first is always given).
     private var given: Strip?
+    private var givenWindow: StripWindow?
     private weak var givenTo: StripReservation?
 
     func settle(_ inputs: Inputs, banner: ShellBanner?, reservation: StripReservation) {
@@ -79,8 +89,10 @@ final class StripDecision {
             // No banner in this window: no strip.
             told = nil
             slot = nil
-            return give(nil, to: reservation)
+            reservation.follow(nil)
+            return give(nil, window: nil, to: reservation)
         }
+        reservation.follow(banner.presentation)
         guard inputs.measured else {
             return tell(banner, slot: slot, laid: nil, covered: inputs.covered)
         }
@@ -88,11 +100,13 @@ final class StripDecision {
         let slot = BottomArea.plan(inputs.window, menuBlock: inputs.menuBlock, bannerHeight: { _ in height }, wanted: true,
                                    hidden: false, candidateWidth: inputs.stripWidth).slot
         self.slot = slot
+        let stripWindow = StripWindow(window: inputs.window, menuBlock: inputs.menuBlock, stripWidth: inputs.stripWidth,
+                                      bannerHeight: height)
         for _ in 0..<Self.rounds {
             let reserved = reservation.reserved
             // A strip this body does not lay out (reserved or released since it read the reservation) is not on screen.
             tell(banner, slot: slot, laid: inputs.reserved == reserved ? reserved : nil, covered: inputs.covered)
-            give(banner.wants() && !inputs.hidden ? slot : nil, to: reservation)
+            give(banner.wants() && !inputs.hidden ? slot : nil, window: stripWindow, to: reservation)
             if reservation.reserved == reserved { return }
         }
     }
@@ -114,10 +128,11 @@ final class StripDecision {
         banner.place(slot, laid, covered)
     }
 
-    private func give(_ target: Strip?, to reservation: StripReservation) {
-        if givenTo === reservation, given == target { return }
+    private func give(_ target: Strip?, window: StripWindow?, to reservation: StripReservation) {
+        if givenTo === reservation, given == target, givenWindow == window { return }
         givenTo = reservation
         given = target
-        reservation.target(target)
+        givenWindow = window
+        reservation.target(target, window: window)
     }
 }

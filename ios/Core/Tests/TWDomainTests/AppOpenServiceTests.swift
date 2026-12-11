@@ -1007,4 +1007,272 @@ struct AppOpenServiceTests {
         s.shown[0].dismissed()
         #expect(!f.service.presenting && s.log == ["presenting", "present", "ended failed=false"])
     }
+
+    // MARK: #3389 (per-scene presentation reporting)
+
+    @MainActor private final class PresentationSpy: FullScreenPresentationListener {
+        let name: String
+        let log: ([String]) -> Void
+        var events: [String] = []
+
+        init(_ name: String, log: @escaping ([String]) -> Void = { _ in }) {
+            self.name = name
+            self.log = log
+        }
+
+        func presentationStarted() {
+            events.append("started")
+            log(["\(name):started"])
+        }
+
+        func presentationEnded() {
+            events.append("ended")
+            log(["\(name):ended"])
+        }
+    }
+
+    @Test("PR-3, #3389: presentation(for:) reports presentedToken synchronously only to the covered scene, before the app-level banner hold")
+    func perScenePresentationReportsOnlyCoveredScene() {
+        let f = Fixture()
+        let a = Scene("scene-a"), b = Scene("scene-b")
+        var order: [String] = []
+        f.service.onPresenting = { order.append("app:presenting") }
+        f.service.onEnded = { failed in order.append("app:ended(\(failed))") }
+        let presA = f.service.presentation(for: "scene-a")
+        let presB = f.service.presentation(for: "scene-b")
+        #expect(f.service.presentation(for: "scene-a") === presA, "same live handle returned for the same scene token")
+        let spyA = PresentationSpy("A") { order.append(contentsOf: $0) }
+        let spyB = PresentationSpy("B") { order.append(contentsOf: $0) }
+        presA.addListener(spyA)
+        presB.addListener(spyB)
+        #expect(f.service.listenedTokens == 2)
+        #expect(f.service.presentedToken == nil && !presA.presenting && !presB.presenting)
+
+        f.open(cap: "5")
+        f.warm(a)
+        f.load()
+        f.background(a)
+        f.service.activated(a)
+        f.turn()
+        #expect(f.service.presentedToken == "scene-a")
+        #expect(presA.presenting && !presB.presenting)
+        #expect(spyA.events == ["started"] && spyB.events.isEmpty)
+        #expect(order == ["A:started", "app:presenting"], "covered scene hears start before the app-level hold")
+
+        a.shown[0].dismissed()
+        #expect(f.service.presentedToken == nil && !presA.presenting && !presB.presenting)
+        #expect(spyA.events == ["started", "ended"] && spyB.events.isEmpty)
+        #expect(order == ["A:started", "app:presenting", "A:ended", "app:ended(false)"])
+
+        // Presenting on scene B notifies only B; scene A hears nothing.
+        f.load()
+        f.background(a)
+        f.service.activated(b)
+        f.turn()
+        #expect(f.service.presentedToken == "scene-b")
+        #expect(!presA.presenting && presB.presenting)
+        #expect(spyA.events == ["started", "ended"] && spyB.events == ["started"])
+        b.shown[0].dismissed()
+        #expect(f.service.presentedToken == nil && !presB.presenting)
+        #expect(spyB.events == ["started", "ended"])
+
+        presA.removeListener(spyA)
+        presB.removeListener(spyB)
+        #expect(f.service.listenedTokens == 0)
+    }
+
+    @Test("PR-3, #3389: presentationEnded reaches the covered scene even after its presenter detached or when present throws")
+    func perScenePresentationEndsOnDetachAndFailure() {
+        let f = Fixture()
+        let a = Scene("scene-a")
+        let presA = f.service.presentation(for: "scene-a")
+        let spyA = PresentationSpy("A")
+        presA.addListener(spyA)
+        f.open(cap: "5")
+        f.warm(a)
+        f.load()
+
+        // Detached before dismissal: presentationEnded still reaches the scene's strip listener synchronously.
+        f.background(a)
+        f.service.activated(a)
+        f.turn()
+        f.background(a)
+        #expect(presA.presenting && f.service.presentedToken == "scene-a")
+        a.shown[0].dismissed()
+        #expect(!presA.presenting && f.service.presentedToken == nil)
+        #expect(spyA.events == ["started", "ended"])
+
+        // Synchronous present failure: started then ended in the same call.
+        f.load()
+        a.presentThrows = true
+        f.service.activated(a)
+        f.turn()
+        #expect(!presA.presenting && f.service.presentedToken == nil)
+        #expect(spyA.events == ["started", "ended", "started", "ended"])
+        presA.removeListener(spyA)
+    }
+
+    @Test("#3376, #3389: disconnecting the presenting scene notifies its presentation listener and leaves other scenes untouched")
+    func disconnectingPresentingSceneNotifiesPresentationListener() {
+        let f = Fixture()
+        let a = Scene("scene-a")
+        let presA = f.service.presentation(for: "scene-a")
+        let presB = f.service.presentation(for: "scene-b")
+        let spyA = PresentationSpy("A")
+        let spyB = PresentationSpy("B")
+        presA.addListener(spyA)
+        presB.addListener(spyB)
+        f.open(cap: "5")
+        f.warm(a)
+        f.load()
+        f.background(a)
+        f.service.activated(a)
+        f.turn()
+        #expect(presA.presenting && f.service.presentedToken == "scene-a" && spyA.events == ["started"])
+
+        f.service.sceneDisconnected(token: "scene-a")
+        #expect(!presA.presenting && !presB.presenting && f.service.presentedToken == nil)
+        #expect(spyA.events == ["started", "ended"] && spyB.events.isEmpty)
+        presA.removeListener(spyA)
+        presB.removeListener(spyB)
+        #expect(f.service.listenedTokens == 0)
+    }
+
+    // MARK: #3376 (presenting scene disconnects without SDK dismissal)
+
+    @Test("#3376: disconnecting the presenting scene ends presenting, releases the banner hold, keeps the charge, ignores late SDK callbacks, and allows a later App Open")
+    func disconnectingPresentingSceneEndsPresentationAndReleasesBanner() {
+        let w = WithBanner()
+        let other = Scene("t")
+        w.f.service.activated(other)
+        w.f.background(w.scene, other)
+        // Second scene returns first and presents an App Open ad.
+        w.f.service.activated(other)
+        w.f.turn()
+        #expect(other.shown.count == 1 && w.f.service.presenting)
+        #expect(!w.run.ads.shown && w.run.ads.heldForFullScreen)
+        #expect(w.f.disk == AllowanceDay(date: 20_261_130, count: 1))
+        // First scene is active in another iPad window while the second scene shows the ad.
+        w.f.service.activated(w.scene)
+        #expect(w.f.service.presenting && w.run.ads.heldForFullScreen)
+
+        // Second scene resigns and disconnects without the SDK reporting dismissal (neither before nor after impression).
+        let loadsBefore = w.f.loads.count
+        w.f.service.detach(other)
+        w.f.service.sceneDisconnected(token: other.token)
+        #expect(!w.f.service.presenting, "presenting cleared when the presenting scene disconnects")
+        #expect(!w.run.ads.heldForFullScreen && w.run.ads.shown, "remaining window's banner returns immediately")
+        #expect(w.f.service.pendingEndTokens.isEmpty, "no stale pending end kept for a disconnected scene")
+        #expect(w.f.disk == AllowanceDay(date: 20_261_130, count: 1), "charge kept (AL-10, AL-12)")
+        #expect(w.f.loads.count == loadsBefore + 1, "next ad preloads")
+
+        // Late SDK callbacks for the disconnected scene's ad are ignored.
+        other.shown[0].impression()
+        other.shown[0].clicked()
+        other.shown[0].failedToShow()
+        other.shown[0].dismissed()
+        #expect(w.f.disk == AllowanceDay(date: 20_261_130, count: 1))
+        #expect(w.f.service.pendingEndTokens.isEmpty)
+
+        // A later eligible return in the remaining window shows the next App Open ad.
+        w.f.load()
+        w.returnFromBackground()
+        #expect(w.scene.shown.count == 1 && w.f.service.presenting)
+        #expect(w.run.ads.heldForFullScreen && !w.run.ads.shown)
+        #expect(w.f.disk == AllowanceDay(date: 20_261_130, count: 2))
+        w.scene.shown[0].dismissed()
+        #expect(!w.f.service.presenting && !w.run.ads.heldForFullScreen && w.run.ads.shown)
+    }
+
+    @Test("#3376: disconnecting the presenting scene without a prior detach still cleans up presenter, presenting, and banner hold")
+    func disconnectingPresentingSceneWithoutPriorDetach() {
+        let w = WithBanner()
+        w.returnFromBackground()
+        #expect(w.f.service.presenting && w.run.ads.heldForFullScreen)
+        #expect(w.f.service.registeredTokens == ["s"])
+
+        w.f.service.sceneDisconnected(token: "s")
+        #expect(!w.f.service.presenting)
+        #expect(!w.run.ads.heldForFullScreen && w.run.ads.shown)
+        #expect(w.f.service.registeredTokens.isEmpty)
+        #expect(w.f.service.pendingEndTokens.isEmpty)
+        #expect(w.f.disk == AllowanceDay(date: 20_261_130, count: 1))
+    }
+
+    @Test("#3376: disconnecting a non-presenting scene does NOT end another scene's active presentation")
+    func disconnectingNonPresentingSceneKeepsOtherPresentation() {
+        let w = WithBanner()
+        let other = Scene("t")
+        w.f.service.activated(other)
+        w.f.background(w.scene, other)
+        w.f.service.activated(other)
+        w.f.turn()
+        #expect(other.shown.count == 1 && w.f.service.presenting && w.run.ads.heldForFullScreen)
+        w.f.service.activated(w.scene)
+
+        // Disconnecting the non-presenting scene ("s") must leave "t"'s presentation and banner hold intact.
+        w.f.service.detach(w.scene)
+        w.f.service.sceneDisconnected(token: w.scene.token)
+        #expect(w.f.service.presenting, "other scene's presentation continues")
+        #expect(w.run.ads.heldForFullScreen && !w.run.ads.shown, "banner hold remains until presenting scene ends")
+        #expect(w.f.service.registeredTokens == ["t"])
+
+        // When the presenting scene's SDK dismissal arrives, it ends normally.
+        other.shown[0].dismissed()
+        #expect(!w.f.service.presenting && !w.run.ads.heldForFullScreen && w.run.ads.shown)
+        #expect(other.log == ["presenting", "present", "ended failed=false"])
+    }
+
+    @Test("#3376: disconnecting a scene with a waiting entry or open cold window cancels only that scene's opportunity")
+    func disconnectingSceneCancelsWaitingEntryAndColdWindow() {
+        // Waiting entry during routeSettleMs
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        #expect(f.service.entryWaiting)
+        f.service.sceneDisconnected(token: "s")
+        #expect(!f.service.entryWaiting && f.service.registeredTokens.isEmpty)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+
+        // Open cold window waiting for an ad load
+        let g = Fixture()
+        let t = Scene("t")
+        g.open()
+        g.service.activated(t)
+        g.turn()
+        #expect(g.service.ads.coldWindowOpen)
+        g.service.sceneDisconnected(token: "t")
+        #expect(!g.service.ads.coldWindowOpen && g.service.registeredTokens.isEmpty)
+        g.load()
+        #expect(t.shown.isEmpty && g.draws == 0 && g.service.ads.hasFreshAd)
+    }
+
+    @Test("#3376: disconnecting the presenting scene with cap 1 keeps the charge before and after impression, preventing a second show today")
+    func disconnectingPresentingSceneRespectsDailyCap() {
+        for impressed in [false, true] {
+            let f = Fixture()
+            let s = Scene("s"), t = Scene("t")
+            f.open(cap: "1")
+            f.warm(s)
+            f.load()
+            f.background(s)
+            f.service.activated(t)
+            f.turn()
+            #expect(t.shown.count == 1 && f.service.presenting)
+            if impressed { t.shown[0].impression() }
+            f.service.detach(t)
+            f.service.sceneDisconnected(token: t.token)
+            #expect(!f.service.presenting && f.disk == AllowanceDay(date: 20_261_130, count: 1), "impressed=\(impressed)")
+            // Returning in the remaining scene on the same day draws nothing because cap 1 is already spent.
+            f.background(s)
+            f.service.activated(s)
+            f.turn()
+            #expect(s.shown.isEmpty && f.draws == 1, "impressed=\(impressed)")
+        }
+    }
 }

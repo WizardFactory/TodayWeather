@@ -727,7 +727,9 @@ async function withOlderWorker(
   const root = await mkdtemp(join(tmpdir(), "tw-old-worker-"));
   await cp(DIST, root, { recursive: true });
   const sw = await readFile(join(root, "sw.js"), "utf8");
-  const old = sw.replace(/\n\s*\/\/ This worker's shell resolves[^\n]*\n[^\n]*PLACE_KEYS[^\n]*/, "");
+  const old = sw
+    .replace(/\n\s*\/\/ This worker's shell resolves[^\n]*\n[^\n]*PLACE_KEYS[^\n]*/, "")
+    .replace(/\/\*\s*PLACE_KEYS_ANNOUNCE_START\s*\*\/[\s\S]*?\/\*\s*PLACE_KEYS_ANNOUNCE_END\s*\*\//, "");
   expect(old).not.toContain("PLACE_KEYS");
   await writeFile(join(root, "sw.js"), old);
   // The bridge header with this build's bootstrap hash, as the preview and update-flow.spec.ts send it (CODEX-3285-37).
@@ -1005,6 +1007,51 @@ test.describe("a fresh document with a controlling worker names saved places by 
     await page.waitForTimeout(500);
     expect(await loads(page)).toEqual(["/"]);
     expect(requests).toEqual([point]);
+  });
+
+  test("#3426 initial service worker claim never flashes p_ links or detours a click at controllerchange", async ({
+    page,
+  }) => {
+    await seed(page, [home], home.id);
+    await page.addInitScript(() => {
+      const seenHrefs: string[] = [];
+      (window as any).__seenNotifHrefs = seenHrefs;
+      const record = () => {
+        for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href*="/notifications/"]')) {
+          const href = a.getAttribute("href");
+          if (href && !seenHrefs.includes(href)) seenHrefs.push(href);
+        }
+      };
+      const observer = new MutationObserver(record);
+      const start = () => {
+        if (!document.documentElement) return;
+        observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
+        record();
+      };
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+      else start();
+      navigator.serviceWorker?.addEventListener(
+        "controllerchange",
+        () => {
+          record();
+          // Click on the next animation frame so React has had a turn to commit any controllerchange state update (#3426).
+          requestAnimationFrame(() => {
+            record();
+            document.querySelector<HTMLElement>(".location-card-main")?.click();
+          });
+        },
+        { once: true },
+      );
+    });
+    await page.goto("/locations");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const segment = await segmentFor(page, home);
+    await expect(page).toHaveURL(new RegExp(`/weather/${segment}/hourly$`));
+    expect(await loads(page)).toEqual(["/locations"]);
+    expect((await visited(page)).filter((a) => a.includes("/p_"))).toEqual([]);
+    const seen = await page.evaluate(() => (window as any).__seenNotifHrefs as string[]);
+    expect(seen.filter((h) => h.includes("/p_"))).toEqual([]);
+    expect(seen).toContain(`/notifications/${segment}`);
   });
 });
 
