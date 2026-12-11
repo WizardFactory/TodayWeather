@@ -78,6 +78,14 @@ router.get('/special', function (req, res, next) {
            return res.status(501).send(err.message);
        }
        res.setHeader('Cache-Control', 'max-age=300'); //5mins
+       // comment and situationList depend on the request language (#2612). vary() appends, so the
+       // translation middleware's Cookie entry stays.
+       if (res.vary) {
+           res.vary('Accept-Language');
+       }
+       else {
+           res.setHeader('Vary', 'Accept-Language');
+       }
        res.json(list);
    });
 });

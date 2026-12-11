@@ -1,0 +1,133 @@
+'use strict';
+
+// translation.cache (HTTP warning prose lines) and the shared translation.usage counter (#2612).
+// Separate from warning.push.translations. The usage document of a UTC day is shared with
+// warningPushStore.js, so both stores reserve from one daily limit.
+var crypto = require('crypto');
+
+var writeConcern = {w: 'majority', j: true, wtimeout: 2000};
+var DEFAULT_TIMEOUT_MS = 2000;
+
+function normalizeSegment(segment) {
+    return String(segment === undefined || segment === null ? '' : segment).normalize('NFC').trim();
+}
+
+/** Cache key: source language, target language and the normalized Korean source text. */
+function segmentId(target, segment) {
+    return crypto.createHash('sha256').update('ko|' + target + '|' + normalizeSegment(segment), 'utf8').digest('hex');
+}
+
+/**
+ * Settle with the operation or reject after ms. Mongoose and the driver can hold an operation indefinitely
+ * while disconnected, so every store call has its own timer and settles once.
+ * @param operation function returning a promise (a synchronous throw rejects)
+ */
+function withTimeout(operation, ms) {
+    return new Promise(function (resolve, reject) {
+        var settled = false;
+        var timer = setTimeout(function () {
+            if (settled) return;
+            settled = true;
+            reject(new Error('translation-store-timeout'));
+        }, ms);
+        Promise.resolve().then(operation).then(function (value) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+        }, function (error) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(error);
+        });
+    });
+}
+
+function ignoreDuplicate(error) {
+    if (error && error.code === 11000) return null;
+    throw error;
+}
+
+/**
+ * @param db native driver Db (mongoose.connection.db)
+ * @param options {{timeoutMs?: number}}
+ */
+function create(db, options) {
+    options = options || {};
+    var timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
+    var cache = db.collection('translation.cache');
+    var usage = db.collection('translation.usage');
+    var writes = Object.assign({writeConcern: writeConcern}, writeConcern);
+    var upsert = Object.assign({upsert: true}, writes);
+    function bounded(operation) { return withTimeout(operation, timeoutMs); }
+    return {
+        /** One $in read. @returns {Promise<Map<string, Object>>} id -> stored document */
+        readMany: function (ids, readTimeoutMs) {
+            var ms = readTimeoutMs || timeoutMs;
+            return withTimeout(function () {
+                return cache.find({_id: {$in: ids}}, {maxTimeMS: ms}).toArray();
+            }, ms).then(function (docs) {
+                var found = new Map();
+                docs.forEach(function (doc) { found.set(doc._id, doc); });
+                return found;
+            });
+        },
+        /** Insert-only: an existing text is never overwritten and text is never written as null. */
+        saveTranslation: function (id, fields, now) {
+            return bounded(function () {
+                return cache.updateOne({_id: id, text: {$exists: false}}, {
+                    $set: {target: fields.target, source: fields.source, text: fields.text, model: fields.model,
+                        effort: fields.effort, instructionsRev: fields.instructionsRev, updatedAt: new Date(now)},
+                    $unset: {lastError: ''},
+                    $setOnInsert: {createdAt: new Date(now), attempts: 0}
+                }, upsert);
+            }).catch(ignoreDuplicate);
+        },
+        /** A rejected line: count the attempt unless a translation already exists. */
+        recordInvalid: function (id, fields, now) {
+            return bounded(function () {
+                return cache.updateOne({_id: id, text: {$exists: false}}, {
+                    $set: {target: fields.target, source: fields.source, lastError: fields.error, updatedAt: new Date(now)},
+                    $inc: {attempts: 1},
+                    $setOnInsert: {createdAt: new Date(now)}
+                }, upsert);
+            }).catch(ignoreDuplicate);
+        },
+        /** Atomic UTC-day reservation shared with warning push. @returns {Promise<boolean>} */
+        reserve: function (day, limit) {
+            if (!(limit > 0)) return Promise.resolve(false);
+            return bounded(function () {
+                return usage.findOneAndUpdate({_id: day, calls: {$lt: limit}}, {$inc: {calls: 1},
+                    $setOnInsert: {failures: 0, inputTokens: 0, outputTokens: 0}},
+                    Object.assign({upsert: true, maxTimeMS: timeoutMs}, writes));
+            }).then(function () { return true; }, function (error) {
+                if (error && error.code === 11000) return false;
+                throw error;
+            });
+        },
+        /** Best-effort counters for an already reserved day. */
+        recordUsage: function (day, counts) {
+            var inc = {};
+            ['failures', 'inputTokens', 'outputTokens'].forEach(function (key) {
+                if (counts[key] > 0) inc[key] = counts[key];
+            });
+            if (!Object.keys(inc).length) return Promise.resolve();
+            return bounded(function () { return usage.updateOne({_id: day}, {$inc: inc}, writes); });
+        },
+        /**
+         * Last run outcome. An idle run can be the first write of a day, so the insert must start calls at 0:
+         * without it, reserve's {calls: {$lt: limit}} filter never matches that day again.
+         */
+        recordRun: function (day, outcome, now) {
+            return bounded(function () {
+                return usage.updateOne({_id: day}, {
+                    $set: {lastRunAt: new Date(now), lastRunOutcome: outcome},
+                    $setOnInsert: {calls: 0, failures: 0, inputTokens: 0, outputTokens: 0}
+                }, upsert);
+            });
+        }
+    };
+}
+
+module.exports = {create: create, segmentId: segmentId, normalizeSegment: normalizeSegment, withTimeout: withTimeout};

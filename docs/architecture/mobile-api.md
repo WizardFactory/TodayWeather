@@ -24,11 +24,21 @@ primary subtag, regional weather prose uses that language's default separator.
 The hourly and daily headers share the current response. Line one displays
 `summaryWeather` or the legacy `summary` when the split field is empty. Line two
 displays `summaryAir` when usable air data is available. The weather ranking
-and air selection retain their existing priority rules. Foreign-language KMA
-special responses can localize coded warning labels and recognized time phrases. An active warning with an unmapped provider code
-uses a neutral local label in the summary and retains the original code.
-Free-form source titles, comments, unknown time phrases and place names remain
-as supplied by KMA until persisted #2612 translations are available.
+and air selection retain their existing priority rules. Foreign-language KMA special responses localize coded warning labels and
+recognized time phrases via the seven read-only catalogs
+([kmaWarning.js](../../server/lib/i18n/kmaWarning.js)). An active warning with
+an unmapped provider code uses a neutral local label in the summary and retains
+the original code. On `GET /v000903/kma/special` (#2612), Korean requests never
+query `translation.cache` and stay byte-identical; non-Korean requests perform
+one bounded (300ms app timer + once-guard) read-only `$in` lookup against
+`translation.cache` ([warningTranslations.js](../../server/lib/translation/warningTranslations.js))
+to substitute cached translations for formatted `comment` lines (preserving
+exact Korean newline counts and HTML-escaping model output), unparsed
+`weather === -1` hazard labels, and non-template `info[].timeStr` phrases.
+Cache misses, DB errors/timeouts, disconnected Mongo, or an unset
+`OPENAI_SECRET_KEY` fall back gracefully to Korean with zero outbound LLM
+calls on the request path. `/v000903/kma/special` sets `Vary: Accept-Language`
+alongside `Cache-Control: max-age=300` ([route.kma.v000903.js](../../server/routes/v000903/route.kma.v000903.js)).
 
 ## Korean daily summary and annual solar terms
 
@@ -366,7 +376,7 @@ nationwide metadata freshness or read-time life-index expiry.
 
 The important ordering constraints are documented in the router itself: current depends on short/shortest; icons precede unit conversion; descriptions and final summary follow conversion. Reordering these functions can change meaning even when the endpoint still returns 200.
 
-KMA output includes `source: 'KMA'`, region/city/town names, publication fields, `short`, `shortest`, `current`, `midData`, `dailySummary`, `airInfoList` or `airInfo`, requested `units`, and a rounded `location` for applicable versions. Fields are conditional, not guaranteed by a formal schema. `ControllerTown24h.sendResult()` simply calls `res.json(req.result)`; it does not set a whole-weather cache TTL. `/kma/special` separately sets `Cache-Control: max-age=300`.
+KMA output includes `source: 'KMA'`, region/city/town names, publication fields, `short`, `shortest`, `current`, `midData`, `dailySummary`, `airInfoList` or `airInfo`, requested `units`, and a rounded `location` for applicable versions. Fields are conditional, not guaranteed by a formal schema. `ControllerTown24h.sendResult()` simply calls `res.json(req.result)`; it does not set a whole-weather cache TTL. `/kma/special` separately sets `Cache-Control: max-age=300` and `Vary: Accept-Language`.
 
 ### Current weather text and summary (#2576)
 

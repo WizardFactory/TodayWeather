@@ -7,7 +7,7 @@
  * Keep this file to Node 10 syntax and APIs (no Object.fromEntries, Array#flat, ?. or ??).
  */
 'use strict';
-var fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
+var fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert'), crypto = require('crypto'), events = require('events');
 var async = require('async');
 var kmaWarning = require('../../lib/i18n/kmaWarning');
 var root = path.resolve(__dirname, '../..');
@@ -20,7 +20,8 @@ function page(list) { return {response: {header: {resultCode: '00', resultMsg: '
 function load(relative, deps) {
     var module = {exports: {}};
     var sandbox = {process: {env: {}}, module: module, exports: module.exports, console: console, log: log, Date: Date,
-        setTimeout: setTimeout, clearTimeout: clearTimeout, setImmediate: setImmediate, __dirname: path.dirname(path.join(root, relative)),
+        Buffer: Buffer, setTimeout: setTimeout, clearTimeout: clearTimeout, setImmediate: setImmediate,
+        __dirname: path.dirname(path.join(root, relative)),
         require: function (name) {
             if (/(?:^|\/)dataGoKrKeys$/.test(name)) return require('../../lib/dataGoKrKeys');
             if (/(?:^|\/)dataGoKrRejection$/.test(name)) return require('../../lib/dataGoKrRejection'); if (!(name in deps)) { throw new Error('Unstubbed ' + name); } return deps[name]; }};
@@ -175,11 +176,236 @@ collector.gather(function (err) {
                     ['호우경보@제주도산지', '호우주의보@서귀포시남부']);
                 collector.gather(function (err) {
                     assert.equal(err, 'skip');
-                    console.log('kma warning Node ' + process.version + ' check passed');
+                    checkTranslationModules().then(function () {
+                        console.log('kma warning Node ' + process.version + ' check passed');
+                    }, function (error) {
+                        console.error(error && error.stack ? error.stack : error);
+                        process.exitCode = 1;
+                    });
                 });
             });
         });
     });
 });
 
+}
+
+// #2612 warning-translation runtime modules on Node 10.15.3 (including an in-memory async round-trip).
+function checkTranslationModules() {
+    function makeCollection() {
+        var docs = {};
+        function apply(doc, update, isInsert) {
+            if (isInsert && update.$setOnInsert) Object.assign(doc, plain(update.$setOnInsert));
+            if (update.$set) Object.assign(doc, plain(update.$set));
+            Object.keys(update.$inc || {}).forEach(function (k) { doc[k] = (doc[k] || 0) + update.$inc[k]; });
+            Object.keys(update.$unset || {}).forEach(function (k) { delete doc[k]; });
+            return doc;
+        }
+        return {
+            docs: docs,
+            find: function (filter) {
+                var ids = (filter && filter._id && filter._id.$in) || [];
+                var matched = ids.map(function (id) { return docs[id]; }).filter(Boolean).map(plain);
+                return {toArray: function () { return Promise.resolve(matched); }};
+            },
+            updateOne: function (filter, update, opts) {
+                var id = filter._id;
+                var existing = docs[id];
+                if (existing) {
+                    if (filter.text && filter.text.$exists === false && existing.text !== undefined) {
+                        var dup = new Error('duplicate');
+                        dup.code = 11000;
+                        return Promise.reject(dup);
+                    }
+                    apply(existing, update, false);
+                    return Promise.resolve({matchedCount: 1, upsertedCount: 0});
+                }
+                if (!opts || !opts.upsert) return Promise.resolve({matchedCount: 0, upsertedCount: 0});
+                var created = {_id: id};
+                apply(created, update, true);
+                docs[id] = created;
+                return Promise.resolve({matchedCount: 0, upsertedCount: 1});
+            },
+            findOneAndUpdate: function (filter, update, opts) {
+                var id = filter._id;
+                var existing = docs[id];
+                var limit = filter.calls && filter.calls.$lt;
+                if (existing) {
+                    if (limit !== undefined && !(existing.calls < limit)) {
+                        var dup = new Error('duplicate');
+                        dup.code = 11000;
+                        return Promise.reject(dup);
+                    }
+                    apply(existing, update, false);
+                    return Promise.resolve({value: plain(existing)});
+                }
+                if (!opts || !opts.upsert) return Promise.resolve({value: null});
+                var created = {_id: id};
+                apply(created, update, true);
+                docs[id] = created;
+                return Promise.resolve({value: plain(created)});
+            }
+        };
+    }
+
+    var collections = {};
+    var memoryDb = {
+        collection: function (name) {
+            if (!collections[name]) collections[name] = makeCollection();
+            return collections[name];
+        }
+    };
+
+    var mockRequest = function (endpoint, opts, onResponse) {
+        var req = new events.EventEmitter();
+        req.destroy = function () {};
+        req.end = function (rawBody) {
+            var payload = JSON.parse(rawBody);
+            var job = JSON.parse(payload.input);
+            var out = job.segments.map(function (seg, idx) {
+                var nums = (seg.replace(/(\d),(\d{3})(?!\d)/g, '$1$2').match(/-?\d+(?:\.\d+)?/g) || []).join(' ');
+                var prefix = job.target === 'fr' ? '<script>alert(1)</script> FR' : job.target.toUpperCase();
+                return prefix + ' line ' + idx + (nums ? ' ' + nums : '');
+            });
+            var responseBody = JSON.stringify({
+                status: 'completed',
+                usage: {input_tokens: 42, output_tokens: 18},
+                output: [{type: 'message', content: [{type: 'output_text', text: JSON.stringify({translations: out})}]}]
+            });
+            setImmediate(function () {
+                var res = new events.EventEmitter();
+                res.statusCode = 200;
+                res.destroy = function () {};
+                onResponse(res);
+                res.emit('data', Buffer.from(responseBody, 'utf8'));
+                res.emit('end');
+            });
+        };
+        return req;
+    };
+
+    var openai = load('lib/openaiTranslator.js', {https: {request: mockRequest}});
+    assert.deepEqual(openai.settings({}), {model: 'gpt-6-luna', effort: 'none', error: null});
+    assert.strictEqual(openai.create({}), null);
+    var client = openai.create({OPENAI_SECRET_KEY: 'node10-check-key'}, mockRequest);
+    assert.strictEqual(typeof client.translate, 'function');
+    assert.strictEqual(typeof client.translateWithUsage, 'function');
+
+    var cacheStore = load('lib/translation/warningCacheStore.js', {crypto: crypto});
+    assert.strictEqual(cacheStore.segmentId('fr', ' \u1112\u1169\u110b\u116e '), cacheStore.segmentId('fr', '호우'));
+    var store = cacheStore.create(memoryDb);
+
+    var warningTranslations = load('lib/translation/warningTranslations.js', {
+        './warningCacheStore': cacheStore,
+        '../i18n/kmaWarning': kmaWarning,
+        '../openaiTranslator': openai,
+        mongoose: {connection: {readyState: 0}}
+    });
+    assert.strictEqual(warningTranslations.validate('15시 이후 30mm', 'From 15:00, 30 mm'), null);
+    assert.strictEqual(warningTranslations.validate('해발고도 1,000m 이상', 'Above 1 m elevation'), 'number-mismatch');
+    assert.strictEqual(warningTranslations.validate('최저기온 -5℃', 'Low 5°C'), 'number-mismatch');
+    assert.strictEqual(warningTranslations.validate('호우', 'Heavy 호우'), 'hangul');
+    assert.strictEqual(warningTranslations.escapeHtml('<script>1</script>'), '&lt;script&gt;1&lt;/script&gt;');
+
+    var specialHandler = null;
+    var fakeRouter = {
+        use: function () {},
+        get: function (routePath, handler) {
+            if (routePath === '/special') specialHandler = handler;
+        }
+    };
+    load('routes/v000903/route.kma.v000903.js', {
+        express: {Router: function () { return fakeRouter; }},
+        '../../controllers/controllerTown24h': function () {
+            this.getSummary = this.getShort = this.getShortest = this.getCurrent = this.getMid =
+                this.getMidRss = this.getShortRss = this.getPast = this.getKmaStnMinuteWeather =
+                this.getKmaStnHourlyWeather = this.getKmaStnDailyWeather = this.getKmaLifeIndex =
+                this.getHealthDay = this.getRiseSet = this.getSpecialInfo = this.mergeCurrentByStnHourly =
+                this.mergeByShortest = this.mergeShortWithCurrentList = this.mergeShortWithMid =
+                this.mergeMidWithShort = this.adjustShort = this.convert0Hto24H = this.convertUnits =
+                this.insertIndex = this.insertStrForData = this.insertSkyIconLowCase = this.setYesterday =
+                this.getSummaryAfterUnitConverter = this.makeResult = this.sendResult =
+                this.checkQueryValidation = this.checkParamValidation = this.checkTownValidation =
+                function (req, res, next) { next(); };
+        },
+        '../../controllers/kma.specialweather.controller': function () {
+            this.getCurrent = function (res, cb) { cb(null, []); };
+        }
+    });
+    assert.strictEqual(typeof specialHandler, 'function', '/special handler registered');
+    var headers = {};
+    var varied = [];
+    var sentJson = null;
+    specialHandler({}, {
+        setHeader: function (k, v) { headers[k] = v; },
+        vary: function (v) { varied.push(v); },
+        json: function (body) { sentJson = body; },
+        status: function () { return {send: function () {}}; }
+    });
+    assert.strictEqual(headers['Cache-Control'], 'max-age=300');
+    assert.ok(varied.indexOf('Accept-Language') !== -1, 'Vary includes Accept-Language');
+    assert.deepEqual(sentJson, []);
+
+    // Round-trip: translateWithUsage -> cacheStore -> warningTranslations.kick -> controller.getCurrent('fr').
+    var day = '2026-12-12';
+    var nowMs = Date.parse(day + 'T00:00:00Z');
+    var rtSituations = memoryModel(situationStatics);
+    rtSituations.docs.push(
+        {type: 1, announcement: new Date(nowMs + 9 * 3600 * 1000),
+            comment: '<참고> 서울에 호우경보가 발표되었습니다.* 15시 이후 시간당 30mm 이상의 비가 내리겠습니다.',
+            situationList: [{weather: 3, weatherStr: '호우', level: 2, levelStr: '경보', info: [{location: '서울'}]}]},
+        {type: 2, announcement: new Date('2026-01-01T00:00:00Z'), comment: '', situationList: []},
+        {type: 3, announcement: new Date('2026-01-01T00:00:00Z'), comment: '', situationList: []},
+        {type: 4, announcement: new Date('2026-01-01T00:00:00Z'), comment: '', situationList: []}
+    );
+    var RtController = load('controllers/kma.specialweather.controller.js', {
+        async: async,
+        '../models/modelKmaSpecialWeatherSituation': rtSituations,
+        '../models/modelKmaSpecialWeatherZone': zoneStore,
+        '../lib/kmaWarningZones': zones,
+        '../lib/i18n/kmaWarning': kmaWarning
+    });
+
+    return client.translateWithUsage({target: 'fr', segments: ['해발고도 1,000m 이상']}, 2000).then(function (direct) {
+        assert.strictEqual(direct.translations.length, 1);
+        assert.deepEqual(direct.usage, {inputTokens: 42, outputTokens: 18});
+        return store.recordRun(day, 'idle', nowMs);
+    }).then(function () {
+        return store.reserve(day, 10);
+    }).then(function (reserved) {
+        assert.strictEqual(reserved, true);
+        var id = cacheStore.segmentId('fr', '단독 테스트');
+        return store.saveTranslation(id, {target: 'fr', source: '단독 테스트', text: 'Test isole',
+            model: 'gpt-6-luna', effort: 'none', instructionsRev: 1}, nowMs).then(function () {
+            return store.readMany([id], 300);
+        }).then(function (found) {
+            assert.strictEqual(found.get(id).text, 'Test isole');
+        });
+    }).then(function () {
+        var runner = warningTranslations.create({
+            env: {OPENAI_SECRET_KEY: 'node10-check-key'},
+            provider: client,
+            store: store,
+            model: rtSituations,
+            prepare: function (d) { return new RtController()._prepareSpecialWeatherSituation(d); },
+            now: function () { return nowMs; }
+        });
+        return runner.kick();
+    }).then(function (summary) {
+        assert.strictEqual(summary.outcome, 'completed');
+        assert.strictEqual(summary.calls, 6);
+        assert.strictEqual(summary.saved, 18); // 3 comment lines x 6 targets
+        return new Promise(function (resolve, reject) {
+            var rtCtrl = new RtController({translationReader: warningTranslations.reader({store: store})});
+            var frTrans = {localeInfo: {language: 'fr', tag: 'fr', catalog: 'fr'}, __: function (k) { return k; }};
+            rtCtrl.getCurrent(frTrans, function (err, list) {
+                if (err) return reject(err);
+                var t1 = list.filter(function (s) { return s.type === 1; })[0];
+                assert.ok(t1 && t1.comment.indexOf('&lt;script&gt;alert(1)&lt;/script&gt;') !== -1, 'HTML escaped');
+                assert.strictEqual(t1.comment.indexOf('<script>'), -1, 'no raw script tag');
+                assert.strictEqual(/[\uAC00-\uD7AF]/.test(t1.comment), false, 'no Hangul left');
+                resolve();
+            });
+        });
+    });
 }

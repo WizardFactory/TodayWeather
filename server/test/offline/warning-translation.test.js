@@ -1,0 +1,596 @@
+'use strict';
+// #2612 persisted warning translation: OpenAI Responses REST module, translation.cache/translation.usage
+// store, collector run and the read-only /v000903/kma/special request path. The OpenAI endpoint is a
+// loopback stub and Mongo is the in-memory boundary from warning-translation-harness.js.
+// Node 10 compatible: no node:test, optional chaining, nullish coalescing or replaceAll.
+var assert = require('assert');
+var express = require('express');
+var h = require('./warning-translation-harness');
+
+var SECRET = 'sk-test-2612-SECRET-value';
+var lines = [];
+global.log = h.logger(lines);
+var boundary = h.install();
+var db = boundary.db;
+var mongoose = boundary.mongoose;
+var runner = h.runner();
+
+var openai = require('../../lib/openaiTranslator');
+var cacheStore = require('../../lib/translation/warningCacheStore');
+var pushStore = require('../../lib/translation/warningPushStore');
+var translations = require('../../lib/translation/warningTranslations');
+var Situation = require('../../models/modelKmaSpecialWeatherSituation');
+var Collector = require('../../lib/kmaWarningCollector');
+
+var stub = h.openaiStub();
+var app, listener, port;
+var DAY = '2026-12-11';
+var NOW = Date.parse(DAY + 'T05:00:00Z');
+var KST = function (iso) { return new Date(Date.parse(iso) + 9 * 3600 * 1000); };
+
+function reset() {
+    stub.requests.length = 0;
+    stub.handler = null;
+    db.ops.length = 0;
+    db.gate = null;
+    db.fail = null;
+    ['translation.cache', 'translation.usage', 'warning.push.translations'].forEach(function (name) {
+        db.collection(name).docs.length = 0;
+    });
+    Situation.docs.length = 0;
+    mongoose.connection.readyState = 1;
+}
+function cache() { return db.collection('translation.cache').docs; }
+function usage(day) { return db.collection('translation.usage').docs.filter(function (d) { return d._id === (day || DAY); })[0]; }
+function env(extra) { return Object.assign({OPENAI_SECRET_KEY: SECRET}, extra || {}); }
+function provider(extra) { return openai.create(env(extra), stub.request); }
+function seed(docs) { docs.forEach(function (doc) { Situation.docs.push(h.clone(doc)); }); }
+function create(options) {
+    return translations.create(Object.assign({env: env(), provider: provider(), now: function () { return NOW; }},
+        options || {}));
+}
+function old(type) { return {type: type, announcement: KST('2026-01-01T00:00:00Z'), situationList: [], comment: ''}; }
+function single(comment, announcement) {
+    return [{type: 1, announcement: KST(announcement || '2026-12-11T04:00:00Z'), comment: comment,
+        situationList: [{weather: 3, weatherStr: '호우', level: 2, levelStr: '경보', info: [{location: '서울'}]}]},
+        old(2), old(3), old(4)];
+}
+
+// Rich document: multi-line comment, an unparsed hazard and a free-form time.
+var RICH_COMMENT = '<참고> 서울에 호우경보가 발표되었습니다.* 15시 이후 시간당 30mm 이상의 강한 비가 내리겠습니다.' +
+    '- 하천 주변 산책로 이용을 자제하기 바랍니다.';
+function rich() {
+    return [{type: 1, announcement: KST('2026-12-11T04:00:00Z'), comment: RICH_COMMENT, situationList: [
+        {weather: 3, weatherStr: '호우', level: 2, levelStr: '경보', info: [{location: '서울'}]},
+        {weather: -1, weatherStr: '산사태경보', level: -1, levelStr: '', info: [{location: '강원'}]}]},
+    {type: 2, announcement: KST('2026-12-11T03:00:00Z'), comment: '', situationList: [
+        {weather: 3, weatherStr: '호우', level: 3, levelStr: '예비특보', info: [
+            {timeStr: '12월 11일 오후', location: '제주도'}, {timeStr: '곧 해제', location: '인천'}]}]},
+    old(3), old(4)];
+}
+var FORMATTED = '<참고> 서울에 \n호우경보가 발표되었습니다.\n\n* 15시 이후 시간당 30mm 이상의 강한 비가 내리겠습니다.\n\n' +
+    '- 하천 주변 산책로 이용을 자제하기 바랍니다.';
+
+async function special(language) {
+    return h.get(port, '/v000903/kma/special', language);
+}
+function typeOf(body, type) { return JSON.parse(body).filter(function (s) { return s.type === type; })[0]; }
+function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+// ------------------------------------------------------------------------------------------------
+runner.test('translator defaults to gpt-6-luna with effort none and keeps the warning-push contract', async function () {
+    reset();
+    var push = provider();
+    assert.strictEqual(push.model, 'gpt-6-luna');
+    assert.strictEqual(push.effort, 'none');
+    var result = await push.translate({target: 'es', issuedTitle: 'Alerta: Lluvia intensa', segments: ['호우 경보', '{area}']}, 2000);
+    assert(Array.isArray(result) && result.length === 2, 'translate() still returns the string array');
+    var body = stub.requests[0].body;
+    assert.strictEqual(body.model, 'gpt-6-luna');
+    assert.deepStrictEqual(body.reasoning, {effort: 'none'});
+    assert.strictEqual(body.store, false);
+    assert.strictEqual(body.instructions, openai.DEFAULT_INSTRUCTIONS);
+    assert(/issuedTitle verbatim/.test(body.instructions), 'warning-push instructions unchanged');
+    assert.strictEqual(stub.requests[0].headers.authorization, 'Bearer ' + SECRET);
+});
+
+runner.test('model and effort come from the environment; empty effort omits reasoning; invalid model disables', async function () {
+    reset();
+    var nano = provider({TRANSLATION_LLM_MODEL: 'gpt-5-nano', TRANSLATION_LLM_REASONING_EFFORT: ''});
+    await nano.translate({target: 'fr', segments: ['호우']}, 2000);
+    assert.strictEqual(stub.requests[0].body.model, 'gpt-5-nano');
+    assert(!('reasoning' in stub.requests[0].body), 'empty effort omits reasoning');
+    var low = provider({TRANSLATION_LLM_REASONING_EFFORT: 'low'});
+    await low.translate({target: 'fr', segments: ['호우']}, 2000);
+    assert.deepStrictEqual(stub.requests[1].body.reasoning, {effort: 'low'});
+    assert.strictEqual(openai.create({}, stub.request), null, 'no key, no provider');
+    ['gpt 6', 'x'.repeat(65), 'gpt-6;rm', '../model'].forEach(function (model) {
+        assert.strictEqual(openai.settings(env({TRANSLATION_LLM_MODEL: model})).error, 'invalid-model', model);
+        assert.strictEqual(openai.create(env({TRANSLATION_LLM_MODEL: model}), stub.request), null, model);
+    });
+    assert.strictEqual(openai.settings(env({TRANSLATION_LLM_REASONING_EFFORT: 'very high'})).error, 'invalid-reasoning-effort');
+    assert.strictEqual(openai.settings(env({TRANSLATION_LLM_MODEL: ''})).model, 'gpt-6-luna');
+    assert.strictEqual(openai.settings(env({TRANSLATION_LLM_MODEL: 'x'.repeat(64)})).error, null);
+});
+
+runner.test('prose options pass custom instructions, report token usage and bound the response size', async function () {
+    reset();
+    var p = provider();
+    var result = await p.translateWithUsage({target: 'de', segments: ['호우', '강풍']}, 2000,
+        {instructions: 'custom prose', maxBytes: 262144, maxOutputTokens: 8000});
+    assert.strictEqual(result.translations.length, 2);
+    assert.deepStrictEqual(result.usage, {inputTokens: 102, outputTokens: 40});
+    assert.strictEqual(stub.requests[0].body.instructions, 'custom prose');
+    assert.strictEqual(stub.requests[0].body.max_output_tokens, 8000);
+    stub.handler = function () { return {raw: JSON.stringify({status: 'completed', pad: 'x'.repeat(70000), output: []})}; };
+    await assert.rejects(p.translate({target: 'de', segments: ['호우']}, 2000), /translation-response-size/);
+    await assert.rejects(p.translateWithUsage({target: 'de', segments: ['호우']}, 2000, {maxBytes: 1000}), /translation-response-size/);
+    stub.handler = function () { return ['eins']; };
+    await assert.rejects(p.translate({target: 'de', segments: ['호우', '강풍']}, 2000), /invalid-translation-response/);
+});
+
+runner.test('cache ids, immutable saves and per-line invalid attempts', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var decomposed = '\u1112\u1169\u110b\u116e'; // 호우 in NFD
+    assert.strictEqual(cacheStore.segmentId('fr', ' ' + decomposed + ' '), cacheStore.segmentId('fr', '호우'));
+    assert.notStrictEqual(cacheStore.segmentId('fr', '호우'), cacheStore.segmentId('es', '호우'));
+    assert(/^[0-9a-f]{64}$/.test(cacheStore.segmentId('fr', '호우')));
+    var id = cacheStore.segmentId('fr', '호우');
+    await store.recordInvalid(id, {target: 'fr', source: '호우', error: 'hangul'}, NOW);
+    await store.recordInvalid(id, {target: 'fr', source: '호우', error: 'too-long'}, NOW);
+    assert.strictEqual(cache()[0].attempts, 2);
+    assert.strictEqual(cache()[0].lastError, 'too-long');
+    assert(!('text' in cache()[0]), 'never writes text: null');
+    await store.saveTranslation(id, {target: 'fr', source: '호우', text: 'Fortes pluies', model: 'm', effort: 'none',
+        instructionsRev: 1}, NOW);
+    await store.saveTranslation(id, {target: 'fr', source: '호우', text: 'Autre', model: 'm2', effort: 'low',
+        instructionsRev: 1}, NOW + 1000);
+    await store.recordInvalid(id, {target: 'fr', source: '호우', error: 'hangul'}, NOW + 2000);
+    assert.strictEqual(cache().length, 1);
+    assert.strictEqual(cache()[0].text, 'Fortes pluies', 'existing text is never overwritten');
+    assert.strictEqual(cache()[0].model, 'm');
+    assert.strictEqual(cache()[0].attempts, 2);
+    assert(!('lastError' in cache()[0]));
+    var read = await store.readMany([id, cacheStore.segmentId('fr', 'absent')], 300);
+    assert.strictEqual(read.get(id).text, 'Fortes pluies');
+    assert.strictEqual(read.size, 1);
+    assert.strictEqual(db.collection('translation.cache').lastFindOptions.maxTimeMS, 300);
+});
+
+runner.test('usage counter is shared with warning push and an idle run keeps reservations working (M2)', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var push = pushStore.create(db);
+    await store.recordRun(DAY, 'idle', NOW);
+    assert.strictEqual(usage().calls, 0, 'idle run initializes calls');
+    assert(await push.reserve(DAY, 2), 'push reservation still matches calls < limit');
+    assert(await store.reserve(DAY, 2));
+    assert.strictEqual(await store.reserve(DAY, 2), false, 'shared limit reached');
+    assert.strictEqual(await push.reserve(DAY, 2), false);
+    await store.recordUsage(DAY, {failures: 1, inputTokens: 10, outputTokens: 5});
+    await store.recordRun(DAY, 'daily-limit', NOW + 1000);
+    var row = usage();
+    assert.strictEqual(row.calls, 2);
+    assert.strictEqual(row.failures, 1);
+    assert.strictEqual(row.inputTokens, 10);
+    assert.strictEqual(row.outputTokens, 5);
+    assert.strictEqual(row.lastRunOutcome, 'daily-limit');
+    assert.strictEqual(new Date(row.lastRunAt).getTime(), NOW + 1000);
+    assert.strictEqual(await store.reserve('2026-12-12', 0), false, 'limit 0 never reserves');
+});
+
+runner.test('store operations end at the app-level timeout even when the driver never answers', async function () {
+    reset();
+    db.gate = function () { return new Promise(function () {}); };
+    var store = cacheStore.create(db, {timeoutMs: 50});
+    var started = Date.now();
+    await assert.rejects(store.reserve(DAY, 5), /translation-store-timeout/);
+    await assert.rejects(store.readMany(['a'], 40), /translation-store-timeout/);
+    assert(Date.now() - started < 1000);
+});
+
+runner.test('line validator: newline, empty, length, Hangul, thousands, dot-dates, lists and negative signs', function () {
+    var v = translations.validate;
+    assert.strictEqual(v('15시 이후 30mm', 'From 15:00, 30 mm'), null);
+    assert.strictEqual(v('09시', '9:00'), null, '09 == 9');
+    assert.strictEqual(v('강수량 0.5mm', 'Niederschlag 0,5 mm'), null, 'decimal comma keeps the value');
+    assert.strictEqual(v('강수량 0.5mm', 'Rainfall 5.0 mm'), 'number-mismatch');
+    assert.strictEqual(v('10~20mm, 20mm', '10–20 mm'), 'number-mismatch', 'multiplicity');
+    assert.strictEqual(v('15시', 'afternoon'), 'number-mismatch');
+    // R1-1: thousands grouping, KMA dot-dates, and comma-separated Korean date lists.
+    assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1 m elevation'), 'number-mismatch', '1,000 must never match 1');
+    assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1000 m elevation'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Above 1,000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Über 1.000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1 000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1\u00A0000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1\u202F000 m'), null);
+    assert.strictEqual(v('2026.09.26. 15시 발표', 'Issued on 2026-09-26 at 15:00'), null);
+    assert.strictEqual(v('2026.09.26. 15시 발표', 'Ausgegeben am 26.09.2026 um 15:00'), null);
+    assert.strictEqual(v('9.26.~9.27. 강수량', 'Rainfall on 9/26-9/27'), null);
+    assert.strictEqual(v('9.26.~9.27. 강수량', 'Niederschlag am 26.09.–27.09.'), null);
+    assert.strictEqual(v('25,26일 전국 비', 'Rain nationwide on the 25th and 26th'), null);
+    // R1-3: negative signs preserved; bullets and hyphen ranges stay positive.
+    assert.strictEqual(v('최저기온 -5℃', 'Low temperature 5°C'), 'number-mismatch', 'dropped negative sign');
+    assert.strictEqual(v('최저기온 -5℃', 'Low temperature -5°C'), null);
+    assert.strictEqual(v('최저기온 -5℃', 'Low temperature −5°C'), null);
+    assert.strictEqual(v('기온 -5~-2℃', 'Temperatures -5 to -2°C'), null);
+    assert.strictEqual(v('기온 -5~-2℃', 'Temperatures -5 to 2°C'), 'number-mismatch');
+    assert.strictEqual(v('- 15시 이후', '- After 15:00'), null, 'bullet hyphen stays positive');
+    assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2-5 mm'), null, 'hyphen range stays positive');
+    assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2 to 5 mm'), null, 'hyphen range rewritten with "to"');
+    assert.strictEqual(v('호우', 'Heavy\nrain'), 'line-break');
+    assert.strictEqual(v('호우', 'Heavy\rrain'), 'line-break');
+    assert.strictEqual(v('호우', '   '), 'empty');
+    assert.strictEqual(v('호우', 'x'.repeat(4 * 2 + 41)), 'too-long');
+    assert.strictEqual(v('호우', 'x'.repeat(4 * 2 + 40)), null);
+    assert.strictEqual(v('호우', 'Heavy rain 호우'), 'hangul');
+    assert.strictEqual(v('호우', 'ㅎ'), 'hangul');
+    assert.strictEqual(v('호우', 17), 'not-text');
+});
+
+runner.test('one new comment sends exactly six requests and writes six entries; the same comment again sends none', async function () {
+    reset();
+    seed(single('서울에 강한 비가 내리고 있습니다.'));
+    var run = create();
+    var summary = await run.kick();
+    assert.strictEqual(stub.requests.length, 6);
+    assert.deepStrictEqual(stub.requests.map(function (r) { return r.job.target; }).sort(), ['de', 'en', 'es', 'fr', 'ja', 'pt']);
+    assert.strictEqual(cache().length, 6);
+    cache().forEach(function (doc) {
+        assert.strictEqual(doc.source, '서울에 강한 비가 내리고 있습니다.');
+        assert.strictEqual(doc.model, 'gpt-6-luna');
+        assert.strictEqual(doc.effort, 'none');
+        assert.strictEqual(doc.instructionsRev, translations.INSTRUCTIONS_REV);
+        assert.strictEqual(doc._id, cacheStore.segmentId(doc.target, doc.source));
+        assert(doc.createdAt instanceof Date && doc.attempts === 0);
+    });
+    assert.strictEqual(summary.saved, 6);
+    var body = stub.requests[0].body;
+    assert.strictEqual(body.instructions, translations.INSTRUCTIONS);
+    assert.strictEqual(stub.requests[0].job.segments.length, 1);
+    assert(stub.requests[0].job.glossary.length >= 17, 'catalog warning terms are supplied');
+    assert.strictEqual(usage().calls, 6);
+    assert.strictEqual(usage().inputTokens, 6 * 101);
+    seed([single('서울에 강한 비가 내리고 있습니다.', '2026-12-11T04:30:00Z')[0]]);
+    await run.kick();
+    assert.strictEqual(stub.requests.length, 6, 'repeated text is never translated twice');
+    assert.strictEqual(cache().length, 6);
+    assert.strictEqual(usage().calls, 6);
+    assert.strictEqual(usage().lastRunOutcome, 'idle');
+});
+
+runner.test('outbound body follows TRANSLATION_LLM_MODEL and TRANSLATION_LLM_REASONING_EFFORT', async function () {
+    reset();
+    seed(single('강풍주의보가 발표되었습니다.'));
+    var configured = env({TRANSLATION_LLM_MODEL: 'gpt-5-nano', TRANSLATION_LLM_REASONING_EFFORT: ''});
+    await create({env: configured, provider: openai.create(configured, stub.request)}).kick();
+    assert.strictEqual(stub.requests.length, 6);
+    stub.requests.forEach(function (r) {
+        assert.strictEqual(r.body.model, 'gpt-5-nano');
+        assert(!('reasoning' in r.body));
+    });
+    assert.strictEqual(cache()[0].model, 'gpt-5-nano');
+    assert.strictEqual(cache()[0].effort, '');
+});
+
+runner.test('429 stops the run without cache entries or attempts; the next cycle retries', async function () {
+    reset();
+    seed(single('서울에 강한 비가 내리고 있습니다.'));
+    stub.handler = function () { return {status: 429}; };
+    var run = create();
+    var summary = await run.kick();
+    assert.strictEqual(stub.requests.length, 1, 'quota rejection ends the run');
+    assert.strictEqual(cache().length, 0);
+    assert.strictEqual(summary.outcome, 'quota');
+    assert.strictEqual(usage().failures, 1);
+    assert.strictEqual(usage().lastRunOutcome, 'quota');
+    stub.handler = null;
+    await run.kick();
+    assert.strictEqual(stub.requests.length, 7);
+    assert.strictEqual(cache().length, 6);
+    assert(cache().every(function (doc) { return doc.attempts === 0; }), 'response failures never count as line attempts');
+});
+
+runner.test('5xx, timeout, incomplete and malformed responses write nothing and retry next cycle', async function () {
+    reset();
+    seed(single('서울에 강한 비가 내리고 있습니다.'));
+    var calls = 0;
+    stub.handler = function (job) {
+        calls++;
+        if (job.target === 'en') return {status: 503};
+        if (job.target === 'es') return {delay: 400, next: null};
+        if (job.target === 'ja') return {raw: JSON.stringify({status: 'incomplete', output: []})};
+        if (job.target === 'de') return {raw: 'not json'};
+        if (job.target === 'pt') return ['one', 'two'];
+        return {status: 500};
+    };
+    var summary = await create({timeoutMs: 150}).kick();
+    assert.strictEqual(calls, 6, 'other targets continue after a failed response');
+    assert.strictEqual(cache().length, 0);
+    assert.strictEqual(summary.failed, 6);
+    assert.strictEqual(summary.outcome, 'failed', 'all-failed run reports failed outcome (R1-4)');
+    assert.strictEqual(usage().failures, 6);
+    assert.strictEqual(usage().lastRunOutcome, 'failed');
+    stub.handler = null;
+    await create().kick();
+    assert.strictEqual(cache().length, 6);
+});
+
+runner.test('the shared daily limit stops new requests and writes no cache entry', async function () {
+    reset();
+    seed(single('서울에 강한 비가 내리고 있습니다.'));
+    await db.collection('translation.usage').insertOne({_id: DAY, calls: 298, failures: 0, inputTokens: 0, outputTokens: 0});
+    var summary = await create().kick();
+    assert.strictEqual(stub.requests.length, 2, 'default limit 300 includes earlier push reservations');
+    assert.strictEqual(summary.outcome, 'daily-limit');
+    assert.strictEqual(cache().length, 2);
+    reset();
+    seed(single('서울에 강한 비가 내리고 있습니다.'));
+    var limited = env({TRANSLATION_LLM_DAILY_LIMIT: '0'});
+    var off = create({env: limited, provider: openai.create(limited, stub.request)});
+    assert.strictEqual(off.enabled, false);
+    assert.strictEqual(await off.kick(), null);
+    ['-1', '1.5', 'abc', '100001'].forEach(function (value) {
+        var invalid = env({TRANSLATION_LLM_DAILY_LIMIT: value});
+        assert.strictEqual(create({env: invalid, provider: openai.create(invalid, stub.request)}).enabled, false, value);
+    });
+    assert(lines.some(function (l) { return /warn .*invalid-daily-limit/.test(l); }));
+    assert.strictEqual(stub.requests.length, 0);
+    assert.strictEqual(cache().length, 0);
+});
+
+runner.test('valid lines are saved, invalid lines count attempts and stop at three', async function () {
+    reset();
+    var docs = single('첫째 줄입니다.* 둘째 줄 15시입니다.* 셋째 줄입니다.* 넷째 줄 0.5mm입니다.* 다섯째 줄입니다.');
+    seed(docs);
+    stub.handler = function (job) {
+        if (job.target !== 'fr') return null;
+        return job.segments.map(function (source) {
+            if (/첫째/.test(source)) return 'Première ligne.';
+            if (/둘째/.test(source)) return '* Deuxième ligne 호우.';
+            if (/셋째/.test(source)) return 'Troisième\nligne.';
+            if (/넷째/.test(source)) return '* Quatrième ligne 5,0 mm.';
+            return 'x'.repeat(200);
+        });
+    };
+    var run = create();
+    var summary = await run.kick();
+    assert.strictEqual(stub.requests.length, 6, 'all five lines travel in one request per target');
+    assert.strictEqual(stub.requests[0].job.segments.length, 5);
+    var fr = cache().filter(function (doc) { return doc.target === 'fr'; });
+    assert.strictEqual(fr.length, 5);
+    var byError = {};
+    fr.forEach(function (doc) { byError[doc.lastError || 'saved'] = doc; });
+    assert.strictEqual(byError.saved.text, 'Première ligne.');
+    assert.deepStrictEqual(Object.keys(byError).sort(), ['hangul', 'line-break', 'number-mismatch', 'saved', 'too-long']);
+    assert.strictEqual(summary.invalid, 4);
+    await run.kick();
+    await run.kick();
+    var before = stub.requests.length;
+    fr = cache().filter(function (doc) { return doc.target === 'fr' && !doc.text; });
+    assert(fr.every(function (doc) { return doc.attempts === 3; }), 'three attempts');
+    await run.kick();
+    assert.strictEqual(stub.requests.length, before, 'lines at three attempts are not requested again');
+    assert.strictEqual(cache().filter(function (doc) { return doc.target === 'fr' && doc.text; }).length, 1);
+});
+
+runner.test('batches stop at 40 segments, 6,000 characters and 12 calls; an oversized segment is skipped', async function () {
+    reset();
+    var comment = [];
+    for (var i = 0; i < 90; i++) comment.push('* ' + i + '번째 안내 문장입니다');
+    comment.push('* ' + '가'.repeat(6001));
+    seed(single(comment.join('')));
+    var summary = await create().kick();
+    assert.strictEqual(stub.requests.length, 12, 'at most 12 calls per run');
+    stub.requests.forEach(function (r) {
+        assert(r.job.segments.length <= 40);
+        assert(r.job.segments.join('').length <= 6000);
+        assert(r.job.segments.every(function (s) { return s.length <= 6000; }));
+    });
+    assert.strictEqual(summary.outcome, 'call-limit');
+    assert(lines.some(function (l) { return /oversized/.test(l); }), 'oversized segment is logged');
+    assert.strictEqual(usage().calls, 12);
+    // R1-5: 6,000-char batch split (three 2,500-char segments = 7,500 chars -> 2 batches per target).
+    reset();
+    var longLines = [
+        '* ' + '가'.repeat(2498),
+        '* ' + '나'.repeat(2498),
+        '* ' + '다'.repeat(2498)
+    ];
+    seed(single(longLines.join('')));
+    var charSummary = await create().kick();
+    assert.strictEqual(charSummary.outcome, 'completed');
+    assert.strictEqual(stub.requests.length, 12, 'three 2,500-char segments split into 2 batches x 6 targets');
+    ['en', 'es', 'ja', 'de', 'pt', 'fr'].forEach(function (target) {
+        var forTarget = stub.requests.filter(function (r) { return r.job.target === target; });
+        assert.deepStrictEqual(forTarget.map(function (r) { return r.job.segments.length; }), [2, 1], target + ' split');
+        forTarget.forEach(function (r) { assert(r.job.segments.join('').length <= 6000); });
+    });
+});
+
+runner.test('one run at a time, a deadline before new calls and an expired run never writes', async function () {
+    reset();
+    seed(single('서울에 강한 비가 내리고 있습니다.'));
+    var release;
+    var gate = new Promise(function (resolve) { release = resolve; });
+    stub.handler = function () { return gate.then(function () { return null; }); };
+    var run = create({runMs: 200, minStartMs: 50, watchdogMs: 100, timeoutMs: 5000, now: Date.now});
+    var first = run.kick();
+    var second = run.kick();
+    assert.strictEqual(first, second, 'an overlapping kick joins the current run');
+    await wait(450);
+    assert.strictEqual(stub.requests.length, 1, 'no new call after the deadline window');
+    release();
+    var summary = await first;
+    assert.strictEqual(summary, null, 'the expired run reports nothing');
+    assert.strictEqual(cache().length, 0, 'an expired run never writes translations');
+    assert(lines.some(function (l) { return /run expired/.test(l); }));
+    var clock = NOW;
+    var late = create({runMs: 60000, now: function () { var t = clock; clock += 55000; return t; }});
+    await late.kick();
+    assert.strictEqual(stub.requests.length, 1, 'less than 10 s left: no new call');
+});
+
+runner.test('request path: French cached comment keeps every Korean line break and escapes model HTML', async function () {
+    reset();
+    seed(rich());
+    stub.handler = function (job) {
+        return job.segments.map(function (source) {
+            if (job.target !== 'fr') return h.fakeTranslation(job.target, source);
+            if (/참고/.test(source)) return '<Heavy rain> À Séoul,';
+            if (/발표/.test(source)) return '<script>alert(1)</script> une alerte "fortes pluies" a été émise.';
+            if (/15시/.test(source)) return "* Après 15:00, plus de 30 mm de pluie par heure.";
+            if (/산사태/.test(source)) return 'Alerte glissement de terrain';
+            if (/곧 해제/.test(source)) return 'Levée imminente';
+            return h.fakeTranslation(job.target, source);
+        });
+    };
+    var korean = await special('ko');
+    var readsBefore = db.count('translation.cache', 'find');
+    assert.strictEqual(readsBefore, 0, 'ko never reads the cache');
+    await create().kick();
+    var outbound = stub.requests.length;
+    var ko = await special('ko');
+    assert.strictEqual(ko.body, korean.body, 'Korean response is byte-identical');
+    assert.strictEqual(db.count('translation.cache', 'find'), 1, 'only the collector read the cache');
+    assert(/Accept-Language/.test(ko.headers.vary));
+    var fr = await special('fr-FR');
+    assert.strictEqual(fr.status, 200);
+    assert(/Accept-Language/.test(fr.headers.vary));
+    assert.strictEqual(fr.headers['cache-control'], 'max-age=300');
+    var t1 = typeOf(fr.body, 1);
+    var source = typeOf(korean.body, 1);
+    assert.strictEqual(source.comment, FORMATTED);
+    assert.strictEqual(t1.comment.split('\n').length, FORMATTED.split('\n').length, 'same line breaks');
+    assert.strictEqual(t1.comment, '&lt;Heavy rain&gt; À Séoul, \n' +
+        '&lt;script&gt;alert(1)&lt;/script&gt; une alerte &quot;fortes pluies&quot; a été émise.\n\n' +
+        '* Après 15:00, plus de 30 mm de pluie par heure.\n\n' +
+        h.fakeTranslation('fr', '- 하천 주변 산책로 이용을 자제하기 바랍니다.'));
+    assert(!/<script>/.test(fr.body));
+    assert.strictEqual(t1.situationList[1].weatherStr, 'Alerte glissement de terrain', 'unparsed hazard localized');
+    assert.strictEqual(t1.situationList[1].title, 'Alerte glissement de terrain');
+    assert.strictEqual(t1.situationList[0].title, 'Alerte : Fortes pluies');
+    var t2 = typeOf(fr.body, 2);
+    assert.strictEqual(t2.situationList[0].info[1].timeStr, 'Levée imminente', 'free-form time localized');
+    assert.strictEqual(t2.situationList[0].info[0].timeStr, typeOf((await special('fr')).body, 2).situationList[0].info[0].timeStr);
+    assert(!/[\uAC00-\uD7AF]/.test(t1.comment), 'no Hangul left in the translated comment');
+    assert.strictEqual(stub.requests.length, outbound, 'the request path never calls the provider');
+});
+
+runner.test('request path: regional tags, English fallback and partial misses keep Korean lines', async function () {
+    reset();
+    seed(rich());
+    await create().kick();
+    var outbound = stub.requests.length;
+    var es = typeOf((await special('es-MX,es;q=0.9')).body, 1);
+    assert.strictEqual(es.comment.split('\n')[1], h.fakeTranslation('es', '호우경보가 발표되었습니다.'));
+    var zh = typeOf((await special('zh-TW')).body, 1);
+    assert.strictEqual(zh.comment.split('\n')[1], h.fakeTranslation('en', '호우경보가 발표되었습니다.'), 'zh-TW falls back to en');
+    db.collection('translation.cache').docs = cache().filter(function (doc) {
+        return !(doc.target === 'de' && /15시/.test(doc.source));
+    });
+    var de = typeOf((await special('de')).body, 1);
+    var parts = de.comment.split('\n');
+    assert.strictEqual(parts.length, FORMATTED.split('\n').length);
+    assert.strictEqual(parts[3], FORMATTED.split('\n')[3], 'a missing line stays Korean');
+    assert.strictEqual(parts[1], h.fakeTranslation('de', '호우경보가 발표되었습니다.'));
+    assert.strictEqual(stub.requests.length, outbound);
+});
+
+runner.test('request path: cache miss, 300 ms DB timeout, closed connection and no key return Korean normally', async function () {
+    reset();
+    seed(rich());
+    var savedKey = process.env.OPENAI_SECRET_KEY;
+    delete process.env.OPENAI_SECRET_KEY;
+    try {
+        var miss = typeOf((await special('fr')).body, 1);
+        assert.strictEqual(miss.comment, FORMATTED, 'cache miss returns Korean');
+        db.gate = function (name) { return name === 'translation.cache' ? new Promise(function () {}) : null; };
+        var started = Date.now();
+        var slow = await special('fr');
+        var elapsed = Date.now() - started;
+        assert.strictEqual(slow.status, 200);
+        assert.strictEqual(typeOf(slow.body, 1).comment, FORMATTED);
+        assert(elapsed >= 250 && elapsed < 1500, 'bounded by the 300 ms read timer: ' + elapsed);
+        db.gate = null;
+        mongoose.connection.readyState = 0;
+        var reads = db.count('translation.cache');
+        var closed = await special('fr');
+        assert.strictEqual(typeOf(closed.body, 1).comment, FORMATTED);
+        assert.strictEqual(db.count('translation.cache'), reads, 'no read while disconnected');
+        mongoose.connection.readyState = 1;
+        db.fail = function (name) { return name === 'translation.cache'; };
+        assert.strictEqual(typeOf((await special('fr')).body, 1).comment, FORMATTED, 'read error returns Korean');
+        assert.strictEqual(stub.requests.length, 0, 'no outbound request on the request path');
+    } finally {
+        if (savedKey !== undefined) process.env.OPENAI_SECRET_KEY = savedKey;
+    }
+});
+
+runner.test('stored translations are served without OPENAI_SECRET_KEY', async function () {
+    reset();
+    seed(rich());
+    await create().kick();
+    var outbound = stub.requests.length;
+    delete process.env.OPENAI_SECRET_KEY;
+    var ja = typeOf((await special('ja')).body, 1);
+    assert.strictEqual(ja.comment.split('\n')[1], h.fakeTranslation('ja', '호우경보가 발표되었습니다.'));
+    assert.strictEqual(stub.requests.length, outbound);
+});
+
+runner.test('collector kicks the translation run after stored, skip and failed cycles without the push feed', async function () {
+    reset();
+    seed(single('서울에 강한 비가 내리고 있습니다.'));
+    delete process.env.PUSH_WARNING_FEED_ENABLED;
+    var down = function () { arguments[arguments.length - 1](new Error('provider down')); };
+    var collector = new Collector({requester: {get: down, getAll: down},
+        warningTranslations: {env: env(), provider: provider(), now: function () { return NOW; }}});
+    collector.narrative = {gather: function (callback) { callback(null, false); }};
+    var result = await new Promise(function (resolve) { collector.gather(function (err) { resolve(err); }); });
+    assert(result instanceof Error, 'the warning cycle failed');
+    assert.strictEqual(stub.requests.length, 0, 'gather does not wait for translation');
+    await new Promise(setImmediate);
+    await collector.httpTranslations.idle();
+    assert.strictEqual(stub.requests.length, 6);
+    assert.strictEqual(cache().length, 6);
+    assert(lines.some(function (l) { return /translation hook armed targets=en,es,ja,de,pt,fr model=gpt-6-luna/.test(l); }));
+    var quiet = new Collector({requester: {get: down, getAll: down}});
+    quiet.narrative = collector.narrative;
+    var savedKey = process.env.OPENAI_SECRET_KEY;
+    delete process.env.OPENAI_SECRET_KEY;
+    await new Promise(function (resolve) { quiet.gather(function () { resolve(); }); });
+    await new Promise(setImmediate);
+    assert.strictEqual(quiet.httpTranslations, undefined, 'no key: no run is created');
+    assert(lines.some(function (l) { return /translation disabled/.test(l); }));
+    if (savedKey !== undefined) process.env.OPENAI_SECRET_KEY = savedKey;
+});
+
+runner.test('the key never appears in logs, errors, responses or stored documents', async function () {
+    var everything = lines.join('\n') + JSON.stringify(db.collection('translation.cache').docs) +
+        JSON.stringify(db.collection('translation.usage').docs);
+    assert(everything.indexOf(SECRET) === -1);
+    var fr = await special('fr');
+    assert(fr.body.indexOf(SECRET) === -1);
+    stub.handler = function () { return {status: 401, raw: JSON.stringify({error: {message: 'Incorrect API key ' + SECRET}})}; };
+    await assert.rejects(provider().translate({target: 'fr', segments: ['호우']}, 2000), function (error) {
+        return error.message === 'translation-provider' && String(error.stack).indexOf(SECRET) === -1;
+    });
+});
+
+async function main() {
+    await stub.start();
+    app = express();
+    app.use(require('../../lib/i18n/translation').middleware);
+    app.use('/v000903/kma', require('../../routes/v000903/route.kma.v000903'));
+    listener = app.listen(0, '127.0.0.1');
+    await new Promise(function (resolve) { listener.on('listening', resolve); });
+    port = listener.address().port;
+    var failed = await runner.run();
+    await new Promise(function (resolve) { listener.close(resolve); });
+    await stub.close();
+    if (failed) process.exitCode = 1;
+    else console.log('warning translation checks passed');
+}
+main().catch(function (error) { console.error(error.stack); process.exitCode = 1; });

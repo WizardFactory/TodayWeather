@@ -1,5 +1,8 @@
 'use strict';
 
+// Catalog time template input: "06월 29일 저녁". Other timeStr values are free-form Korean (#2612 translates them).
+var timePattern = /^(\d{1,2})월\s*(\d{1,2})일\s*(새벽|아침|오전|낮|오후|저녁|밤)$/;
+
 function shouldLocalize(trans) {
     return trans.localeInfo && trans.localeInfo.language !== 'ko';
 }
@@ -29,7 +32,7 @@ function localizeSituation(situation, trans) {
     situation.title = title(situation, trans);
     Object.assign(situation, words(situation, trans));
     (situation.info || []).forEach(function (item) {
-        var time = /^(\d{1,2})월\s*(\d{1,2})일\s*(새벽|아침|오전|낮|오후|저녁|밤)$/.exec(item.timeStr);
+        var time = timePattern.exec(item.timeStr);
         if (!time) return;
         var values = {month: time[1], day: time[2], part: trans.__('LOC_PART_OF_DAY_' + time[3])};
         item.timeStr = trans.__('LOC_WARN_TIME').replace(/\{(month|day|part)\}/g, function (slot, name) {
@@ -38,4 +41,5 @@ function localizeSituation(situation, trans) {
     });
 }
 
-module.exports = {title: title, localizeSituation: localizeSituation};
+module.exports = {title: title, localizeSituation: localizeSituation, shouldLocalize: shouldLocalize,
+    timePattern: timePattern};
