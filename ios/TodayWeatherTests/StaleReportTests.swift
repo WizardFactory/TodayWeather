@@ -362,26 +362,37 @@ extension HostedShellTests {
         }
 
         /// #3394 (case 1, pure spacing deadline after quiet-task release): on the probe without SwiftUI, the spacing
-        /// timer was already armed when the quiet task released the strip; after `reserved` becomes `nil`, the spacing
-        /// deadline fires before any next body arrives and starts no request.
+        /// timer was already armed when the quiet task released the strip; at the quiet-task release (before any next
+        /// body or layout pass runs), the spacing deadline fires and starts no request.
         @Test("#3394: spacing deadline arriving after quiet-task release and before the next body starts no request")
         func quietTaskReleaseStopsPendingSpacingTimerBeforeNextBody() async throws {
             let probe = try Probe()
             defer { probe.close() }
             try probe.prime()
+            // Flush the new UIWindow's initial RunLoop layout pass before testing the pre-body quiet interval.
+            try await Task.sleep(for: .milliseconds(50))
             probe.run.reservation.touchDown()
             probe.run.config.publish(banner: false)
             probe.update()
             try #require(probe.state.reserved == Self.wide && !probe.state.wanted,
                          "finger holds 468 while target is nil: \(probe.state)")
+            let box = ObservationBox()
+            withObservationTracking {
+                _ = probe.run.reservation.reserved
+            } onChange: {
+                MainActor.assumeIsolated {
+                    box.fired = true
+                    probe.run.clock.advance(TwAds.spacingMs)
+                    box.requestsInGap = probe.state.requests
+                }
+            }
             probe.run.reservation.touchUp()
             // Re-enable before the quiet timer ends (without delivering a new body) so the spacing wait timer is armed.
             probe.run.config.publish(banner: true)
-            for _ in 0..<80 where probe.run.reservation.reserved != nil { try await Task.sleep(for: .milliseconds(25)) }
-            try #require(probe.run.reservation.reserved == nil, "quiet task released the strip")
-            probe.run.clock.advance(TwAds.spacingMs)
-            #expect(probe.state.requests == [Self.narrow.width],
-                    "spacing timer after quiet-task release starts no request before the next body: \(probe.state)")
+            for _ in 0..<80 where !box.fired { try await Task.sleep(for: .milliseconds(25)) }
+            #expect(box.fired, "quiet task released the strip")
+            #expect(box.requestsInGap == [Self.narrow.width],
+                    "spacing timer after quiet-task release starts no request before the next body: \(box.requestsInGap)")
             // Next bodies lay out the release, re-reserve 468, and lay out 468 before requesting it.
             probe.update()
             #expect(probe.state.reserved == Self.wide && probe.state.requests == [Self.narrow.width, Self.wide.width],
@@ -494,12 +505,14 @@ extension HostedShellTests {
             let center = NotificationCenter()
             probe.notificationCenter = center
 
-            // Cycle 1: background with an evaluation in background (hides the banner while keeping the loaded creative).
+            // Cycle 1: background with an evaluation in background (hides the banner while keeping the loaded creative,
+            // and must stay hidden when the cover clears while still backgrounded).
             center.post(name: UIScene.willDeactivateNotification, object: scene)
             center.post(name: UIScene.didEnterBackgroundNotification, object: scene)
             run.clock.advance(TwAds.spacingMs)
-            run.config.publish(banner: true)
-            #expect(!run.monetization.bannerShown, "hidden while evaluated in background: \(run.banner())")
+            run.monetization.coverBanner(true)
+            run.monetization.coverBanner(false)
+            #expect(!run.monetization.bannerShown, "stays hidden when evaluated in background: \(run.banner())")
             #expect(run.log.requests == [Self.narrow.width], "no new request in background: \(run.banner())")
 
             center.post(name: UIScene.willEnterForegroundNotification, object: scene)
