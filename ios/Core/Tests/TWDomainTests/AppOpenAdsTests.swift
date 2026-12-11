@@ -732,4 +732,96 @@ struct AppOpenAdsTests {
         f.ads.refresh()
         #expect(f.loads.count == 2, "no 60 s wait after a failure that was not this coordinator's load any more")
     }
+
+    // MARK: #3376 (scene disconnect without SDK dismissal callback)
+
+    @Test("#3376, AL-10, AL-12: ending a presentation on scene disconnect before impression keeps the charge, clears presenting, preloads, and ignores late callbacks")
+    func endPresentationBeforeImpression() {
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 100, dailyCap: 2)).warm()
+        f.ready()
+        f.enter(true)
+        #expect(f.ads.presenting && f.disk == AllowanceDay(date: a, count: 1))
+        let events = f.presented[0].events
+        let loadsBefore = f.loads.count
+        let lifecycleBefore = f.lifecycle
+
+        f.ads.endPresentation()
+        #expect(!f.ads.presenting)
+        #expect(f.disk == AllowanceDay(date: a, count: 1), "not a presentation error (AL-9): charge stays (AL-10, AL-12)")
+        #expect(f.listened == ["presenting", "ended failed=false"])
+        #expect(f.loads.count == loadsBefore + 1, "next ad preloads once presentation ends")
+        #expect(f.lifecycle == lifecycleBefore + ["request"], "no synthetic hide or show_failed emitted")
+
+        // Late SDK callbacks after disconnect must all be ignored (no refund, no midnight move, no duplicate end, no click).
+        f.today = b
+        events.showed()
+        events.impression()
+        events.clicked()
+        events.failedToShow()
+        events.dismissed()
+        #expect(f.disk == AllowanceDay(date: a, count: 1))
+        #expect(f.listened == ["presenting", "ended failed=false"])
+        #expect(f.lifecycle == lifecycleBefore + ["request"])
+
+        // A later eligible entry shows the newly preloaded ad.
+        f.today = a
+        f.loads.last?.loaded(Ad())
+        f.enter(true)
+        #expect(f.presented.count == 2 && f.ads.presenting && f.disk == AllowanceDay(date: a, count: 2))
+    }
+
+    @Test("#3376, AL-10, AL-12: ending a presentation on scene disconnect after impression (including across midnight) keeps the impression-date charge and respects cap")
+    func endPresentationAfterImpression() {
+        // Cap 1, impression crosses midnight from day A to day B: charge stays (B, 1), blocking another show on day B.
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 100, dailyCap: 1)).warm()
+        f.ready()
+        f.enter(true)
+        f.today = b
+        f.presented[0].events.showed()
+        f.presented[0].events.impression()
+        #expect(f.disk == AllowanceDay(date: b, count: 1))
+        let loadsBefore = f.loads.count
+
+        f.ads.endPresentation()
+        #expect(!f.ads.presenting)
+        #expect(f.disk == AllowanceDay(date: b, count: 1), "impression date charge stays")
+        #expect(f.listened == ["presenting", "ended failed=false"])
+        #expect(f.loads.count == loadsBefore, "cap 1 spent on day B: no preload")
+
+        // Late callbacks after disconnect change nothing.
+        f.presented[0].events.failedToShow()
+        f.presented[0].events.dismissed()
+        #expect(f.disk == AllowanceDay(date: b, count: 1))
+        #expect(f.listened == ["presenting", "ended failed=false"])
+
+        // Same day B: still capped; next day: preloads and shows.
+        f.enter(true)
+        #expect(f.presented.count == 1)
+        f.today = b + 1
+        f.ads.refresh()
+        #expect(f.loads.count == loadsBefore + 1)
+        f.loads.last?.loaded(Ad())
+        f.enter(true)
+        #expect(f.presented.count == 2 && f.disk == AllowanceDay(date: b + 1, count: 1))
+    }
+
+    @Test("#3376: ending a presentation releases the presented creative and is a no-op when not presenting")
+    func endPresentationReleasesCreativeAndIsIdempotent() {
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 100, dailyCap: 2)).warm()
+        f.ads.endPresentation()
+        #expect(!f.ads.presenting && f.listened.isEmpty)
+
+        weak var weakAd: Ad?
+        do {
+            let ad = f.ready()
+            weakAd = ad
+            f.enter(true)
+            f.presented.removeAll()
+        }
+        #expect(weakAd != nil, "Presentation retains the creative while active")
+        f.ads.endPresentation()
+        #expect(weakAd == nil, "creative is released when the presentation ends on disconnect")
+        f.ads.endPresentation()
+        #expect(f.listened == ["presenting", "ended failed=false"], "second call is a no-op")
+    }
 }

@@ -90,31 +90,41 @@ final class WarmStarts {
 /// One window of the app: the shell's root view (`RootView`) over the app's launch (`AppLaunch.shared`), as SwiftUI's
 /// `WindowGroup` hosted it. A link that opens the app waits for the migration like every entry event.
 ///
-/// App Open (#3260): the scene registers as App Open's presenter while it is foreground-active, and reports the route of
-/// a link, widget or notification that opens it (E-8) before its activation; its window reports deliberate interactions.
+/// App Open (#3260, #3376): the scene registers as App Open's presenter while it is foreground-active, ends any active
+/// presentation for its token when it disconnects (`sceneDidDisconnect`), and reports the route of a link, widget or
+/// notification that opens it (E-8) before its activation; its window reports deliberate interactions.
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    /// The app's monetization owner; hosted tests may substitute an isolated instance for a scene.
+    var monetization: Monetization = .shared
     /// This scene as App Open's presenter; it holds the scene weakly.
     private var presenter: ScenePresenter?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         show(in: scene)
-        if options.notificationResponse != nil { Monetization.shared.appOpenRouted(.notification) }
+        if options.notificationResponse != nil { monetization.appOpenRouted(.notification) }
         // E-8: any user activity (Handoff included) and a Home Screen quick action open the app on purpose.
-        if !options.userActivities.isEmpty || options.shortcutItem != nil { Monetization.shared.appOpenRouted(.deepLink) }
+        if !options.userActivities.isEmpty || options.shortcutItem != nil { monetization.appOpenRouted(.deepLink) }
         submit(options.urlContexts.map(\.url) + Self.webLinks(options.userActivities))
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
-        Monetization.shared.refreshTrackingStatus()
+        monetization.refreshTrackingStatus()
         WidgetStore.activated(at: Date())
         WidgetCenter.shared.reloadAllTimelines()
-        if let presenter { Monetization.shared.sceneActivated(presenter) }
+        if let presenter { monetization.sceneActivated(presenter) }
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
-        if let presenter { Monetization.shared.sceneResigned(presenter) }
+        if let presenter { monetization.sceneResigned(presenter) }
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        let token = presenter?.token ?? scene.session.persistentIdentifier
+        monetization.sceneDisconnected(token: token)
+        presenter = nil
+        window = nil
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -122,14 +132,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
-        Monetization.shared.appOpenRouted(.deepLink)
+        monetization.appOpenRouted(.deepLink)
         submit(Self.webLinks([userActivity]))
     }
 
     /// A Home Screen quick action on a connected scene is a route entry (E-8); the app declares no action to handle.
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
-        Monetization.shared.appOpenRouted(.deepLink)
+        monetization.appOpenRouted(.deepLink)
         completionHandler(false)
     }
 
@@ -166,7 +176,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func submit(_ links: [URL]) {
-        if let first = links.first { Monetization.shared.appOpenRouted(Self.route(first)) }
+        if let first = links.first { monetization.appOpenRouted(Self.route(first)) }
         for url in links { AppLaunch.shared.entries.submit(.link(url)) }
     }
 }

@@ -169,6 +169,16 @@ public final class AppOpenAds {
         windowOpen = false
     }
 
+    /// Ends the current presentation because its presenting scene disconnected without an SDK report (#3376): clears
+    /// `presenting`, notifies `onEnded(false)` (releasing the banner hold) and preloads the next ad when eligible.
+    /// Keeps the reserved allowance charge without refunding, matching AL-10 and AL-12 (only an explicit presentation
+    /// error before an impression refunds the charge, AL-9; an impression date already recorded stays). Any late SDK
+    /// callbacks for the ended presentation are ignored.
+    public func endPresentation() {
+        guard let current = presentation else { return }
+        current.disconnected(self)
+    }
+
     /// The cold window has closed: the first weather load settled, read from the source of truth now.
     private func coldWindowClosed() -> Bool {
         if !weatherShown, weatherSettledNow() { weatherShown = true }
@@ -191,7 +201,7 @@ public final class AppOpenAds {
         guard outcome == .show, let ad else { return preload() }
         guard let charge = allowance.reserve(date, cap: values.dailyCap) else { return }
         loaded = nil
-        let shown = Presentation(owner: self, charge: charge)
+        let shown = Presentation(owner: self, ad: ad, charge: charge)
         presentation = shown
         onPresenting()
         do {
@@ -261,11 +271,15 @@ public final class AppOpenAds {
     /// One presentation's callbacks; any after its end are ignored.
     private final class Presentation: AppOpenEvents {
         private weak var owner: AppOpenAds?
+        /// Retained while presented so the creative's delegate outlives dropping `loaded` without a self-retain cycle
+        /// that would leak if the scene disconnects without an SDK dismissal callback (#3376).
+        private let ad: any AppOpenCreative
         private let charge: AllowanceCharge
         private var impressed = false
 
-        init(owner: AppOpenAds, charge: AllowanceCharge) {
+        init(owner: AppOpenAds, ad: any AppOpenCreative, charge: AllowanceCharge) {
             self.owner = owner
+            self.ad = ad
             self.charge = charge
         }
 
@@ -296,6 +310,13 @@ public final class AppOpenAds {
             if !impressed { owner.allowance.refund(charge) }
             owner.lifecycle("show_failed")
             end(owner, failed: true)
+        }
+
+        /// The presenting scene disconnected without an SDK dismissal or error callback (#3376): keep the charge
+        /// (AL-10, AL-12) and end the presentation cleanly.
+        func disconnected(_ owner: AppOpenAds) {
+            guard owner.presentation === self else { return }
+            end(owner, failed: false)
         }
 
         private func end(_ owner: AppOpenAds, failed: Bool) {
