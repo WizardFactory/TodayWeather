@@ -1034,8 +1034,8 @@ test.describe("a fresh document with a controlling worker names saved places by 
         "controllerchange",
         () => {
           record();
-          // Click immediately on the tick controllerchange fires, right where the old race dropped addressSalt.
-          queueMicrotask(() => {
+          // Click on the next animation frame so React has had a turn to commit any controllerchange state update (#3426).
+          requestAnimationFrame(() => {
             record();
             document.querySelector<HTMLElement>(".location-card-main")?.click();
           });

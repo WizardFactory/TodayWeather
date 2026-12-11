@@ -66,8 +66,13 @@ self.addEventListener("activate", (event) => {
               includeUncontrolled: true,
               type: "window",
             });
-            for (const client of windows)
-              client.postMessage({ type: "PLACE_KEYS" });
+            for (const client of windows) {
+              try {
+                client.postMessage({ type: "PLACE_KEYS" });
+              } catch {
+                /* Skip a closing or unreachable client without blocking the rest. */
+              }
+            }
           }
         } catch {
           /* Best-effort pre-claim notice; clients still probe PLACE_KEYS on controllerchange. */

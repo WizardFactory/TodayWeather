@@ -222,10 +222,10 @@ describe("initial claim and update pre-confirmation (#3426)", () => {
     expect(await confirmWorker(silent() as unknown as ServiceWorker, 40)).toBe(false);
   });
 
-  it("watchController promotes immediately if a PLACE_KEYS announcement arrives after controllerchange", () => {
+  it("watchController promotes immediately if a PLACE_KEYS announcement arrives after controllerchange and ignores the stale timeout", async () => {
     const { container, replace } = fakeContainer(null);
     const reports: boolean[] = [];
-    const stop = watchController(container, (ok) => reports.push(ok), 1_000);
+    const stop = watchController(container, (ok) => reports.push(ok), 40);
     // Worker never answers the MessageChannel probe, but announces PLACE_KEYS on container.message.
     const worker = silent();
     replace(worker);
@@ -235,10 +235,32 @@ describe("initial claim and update pre-confirmation (#3426)", () => {
     msg.source = worker;
     container.dispatchEvent(msg);
     expect(reports).toEqual([true, false, true]);
+    // Wait past the 40ms probe timeout to prove ++generation prevented a stale false overwrite.
+    await settle(80);
+    expect(reports).toEqual([true, false, true]);
     stop();
   });
 
-  it("sw.js announces PLACE_KEYS to window clients before calling clients.claim()", async () => {
+  it("an announcement from a non-controlling newer worker does not enable s_ while a silent older worker controls, then promotes on controllerchange", async () => {
+    const { container, replace } = fakeContainer(silent());
+    const reports: boolean[] = [];
+    const stop = watchController(container, (ok) => reports.push(ok), 60);
+    expect(reports).toEqual([false]);
+    const newer = answering();
+    const msg = new Event("message") as Event & { data: unknown; source: unknown };
+    msg.data = { type: "PLACE_KEYS" };
+    msg.source = newer;
+    container.dispatchEvent(msg);
+    // Still controlled by the silent older worker (CODEX-3285-17).
+    expect(reports).toEqual([false]);
+    replace(newer);
+    expect(reports).toEqual([false, true]);
+    await settle(90);
+    expect(reports).toEqual([false, true]);
+    stop();
+  });
+
+  it("sw.js announces PLACE_KEYS to remaining window clients even if one client throws, before calling clients.claim()", async () => {
     const handlers: Record<string, Function> = {};
     const events: string[] = [];
     runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), {
@@ -252,6 +274,12 @@ describe("initial claim and update pre-confirmation (#3426)", () => {
           matchAll: async (opts?: { includeUncontrolled?: boolean; type?: string }) => {
             events.push(`matchAll:${opts?.includeUncontrolled}:${opts?.type}`);
             return [
+              {
+                postMessage() {
+                  events.push("postMessage:throw");
+                  throw new Error("closing tab");
+                },
+              },
               {
                 postMessage(data: { type?: string }) {
                   events.push(`postMessage:${data?.type}`);
@@ -269,6 +297,6 @@ describe("initial claim and update pre-confirmation (#3426)", () => {
     let done: Promise<unknown> = Promise.resolve();
     handlers.activate({ waitUntil: (p: Promise<unknown>) => (done = p) });
     await done;
-    expect(events).toEqual(["matchAll:true:window", "postMessage:PLACE_KEYS", "claim"]);
+    expect(events).toEqual(["matchAll:true:window", "postMessage:throw", "postMessage:PLACE_KEYS", "claim"]);
   });
 });

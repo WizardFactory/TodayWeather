@@ -494,6 +494,7 @@ export default function App({
           const installing = reg.installing;
           void confirmWorker(installing);
           installing?.addEventListener("statechange", () => {
+            if (disposed) return;
             if (reg.waiting && navigator.serviceWorker.controller)
               setUpdateReady(true);
           });

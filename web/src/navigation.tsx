@@ -251,6 +251,7 @@ export function workerKnowsKeys(
     try {
       worker.postMessage({ type: "PLACE_KEYS" }, [channel.port2]);
     } catch {
+      channel.port2.close();
       finish(false);
     }
   });
