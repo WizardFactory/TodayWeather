@@ -2,6 +2,7 @@ package net.wizardfactory.todayweather.ads
 
 import android.app.Activity
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -67,6 +68,7 @@ class AdMobBanner(
             override fun onAdClicked() = onClicked()
         }
         view = banner
+        banner.visibility = View.GONE
         lifecycle("request")
         banner.loadAd(AdRequest.Builder().build())
     }
@@ -74,6 +76,10 @@ class AdMobBanner(
     override fun destroy() {
         view?.destroy()
         view = null
+    }
+
+    override fun setVisible(visible: Boolean) {
+        view?.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
     fun pause() {

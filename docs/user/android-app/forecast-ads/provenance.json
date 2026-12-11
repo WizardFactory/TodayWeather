@@ -76,23 +76,25 @@
     }
   },
   "sources": {
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "7d718b24edf1e76b50ce45ba08faf155e477edb667bbb476bbb7895c0b7a0da2",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "27d10089bc64b053d342da75ca18eb32270c3e8d1f0ec46b15954f7a5b454abd",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "72dd01d404fa7d831f72132df964ebd9a962228b1b8a930009890b9652b86532",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
     "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4eab7b411c4a44f7af8f61d20ec0240ddf8685881da755ac1ba492812736bcad",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "f4538feef6c209f3fad1e63dfaee3215cfa577af71bd5ce128dfd7f43d375a8a",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "af6f2ad1f94503cbe0d9648172eb66f8b43a3575f78ddced0d0c82ae4f8d99c2",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "f956991bc4138fbb395a27b48334e12c07ea9b4d3c020f5e02522852f673ff86",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "1a0f1ae98f7a7ad992a57a849ec9550e41caa4166edb4b4d60bbb2f7d679d71a",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "3b83e186dfbec5298a0d859c3544acf8e16d37e6c9b694044d77f614d9f0a5a9",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "22d9d83fa4bc52d810f79eb516cd436ef3ce738ef366b21e9355ad0c0547d10c",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "8588e14cb6df326a702789106aa13906979186f2388e070e002f8c97c4e0050e",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
-    "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
+    "android/app/build.gradle.kts": "47d0707b016aaf2bd951472018eb79a5c4d43a014c19da7e24fb30855d37b2fc",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt": "5ae8797084c50306e183356b0a8c7603a037f310e061599e389dee67e985f6f8",
+    "android/app/src/main/res/values/tab_strings.xml": "bcb7bd11e8113766999a3ddfada00c88fbe8da7dfcc6ea76498554dc5d8b23d0"
   },
   "manual_sha256": "b154fb8e8af56433f9aff42793e656f4e6e22bdfb33823394f6ae82e4461e187",
   "pdf_sha256": "74a708931909259acd6c1e2ab63eddc6918826cb06b19692270a87f0423d05e8",
@@ -438,6 +440,106 @@
         "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt"
       ],
       "scope": "Review round 1 of PR #3393: the banner is requested at the widest whole dp the Ads SDK lays out within the strip's pixels, BA-7 counts the layout's pixels, and the tab bar's own hairline is the one line (the page's line above the banner is gone). The three captures that show the menu were taken again with run-ads-check.sh from the debug build of 05f2de71a on a new emulator, the manual's text names the bar's line and its PDF was rebuilt, every page rendered and looked at. The core-domain BottomArea.kt and Glyphs.kt are now capture sources (CODEX-3393-5)."
+    },
+    {
+      "id": "issue-3395",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "added_sources": [
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt",
+        "android/app/src/main/res/values/tab_strings.xml"
+      ],
+      "scope": "#3395 (AK, 2026-12-09): a tab label that would wrap gives way to a short label, and to icons only when a short label would wrap too, one form for the whole bar; each tab's accessible name stays its full label. These captures are English at font scale 1.0 on a 411 dp wide Pixel 8 window, where every full label fits on one line (TabLabelsFitTest picks the full form for English already at 320 dp), so the bar shows the same full labels; the Locations label now comes from the native saved_locations (values/tab_strings.xml), the same \"Locations\". The core-domain TabLabels.kt, which decides the form, and values/tab_strings.xml are now capture sources. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r1",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt"
+      ],
+      "scope": "Review round 1 of PR #3396: each tab is one accessibility node named by its full label (CODEX-3396-1); the bar's form and height are decided in the composition that plans the bottom stack, so BA-7, the page's padding and the strip move with the bar in the frame its form changes (CODEX-3396-2); each label is compared with its own tab's width as the Row divides the bar (CODEX-3396-3). On these English captures at 411 dp the bar keeps its full labels and its height, so it looks the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r2",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 2 of PR #3396 (CODEX-3396-5, -6): the tab bar's form and height follow the width each layout pass gives the bar, and the page's viewport, the strip's place and the hairline are laid out from the same width in that pass, so no frame draws labels chosen for another width. On these English captures at 411 dp the bar keeps its full labels and its height, so it looks the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r3",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 3 of PR #3396 (CODEX-3396-7, -8): the strip's own layout pass checks BA-7 and the plan and shows no banner in a pass that fails either; a page keeps the accessibility focus by the viewport's whole change. These captures show the banner in strips whose layout keeps BA-7 and the plan, so they look the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r4",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 4 of PR #3396 (CODEX-3396-9): the banner's permission to request or show comes only from the layout pass that places its strip, never from an earlier layout; a withdrawn strip is granted again only by a new placement. The captures show banners in strips placed by such passes, so they look the same. The hash is renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-selected-independent",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "TabBarMetrics computes the bar height across both regular and selected weights for every tab, independent of which tab is selected, so switching tabs never re-measures or shifts the bar height (BA-5). These captures do not change; the hash is renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-codex-r5",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 5 (CODEX-3396-11, -12; CLAUDE-3396-1, -2): BannerStripBox keeps its strip container while subcomposing and detaching its child banner subtree synchronously on BA-7/plan failure and AdMobBanner tracks visibility explicitly; PageViewport prepares focus adjustments during measure before child clipping and commits only when placed. The screenshots do not change; the hashes are renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-codex-r6",
+      "issue": 3395,
+      "date": "2026-12-10 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 6 (CODEX-3396-14, CLAUDE-3396-1): PageViewport reads live cover state at measure and placement so a CoverBanner opening on the same frame as a viewport shrink never scrolls the covered page, and stale comment names are updated. The screenshots do not change; the hash is renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-banner-gap-4dp",
+      "issue": 3395,
+      "date": "2026-12-10 (Asia/Seoul)",
+      "changed_sources": [
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt"
+      ],
+      "scope": "AK 2026-12-10 spacing adjustment: tightened BottomArea.GAP_DP between the anchored banner and the full-width tab bar from 8 dp to 4 dp (and updated AdsDeviceTest's assertion and Shell.kt KDoc). The manual's earlier screenshots were not recaptured for this 4 dp gap tweak; the hashes are renewed to record the current source revision."
+    },
+    {
+      "id": "version-2.2.1",
+      "issue": 3395,
+      "date": "2026-12-11 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/build.gradle.kts"
+      ],
+      "scope": "AK 2026-12-11 version update: bumped android/app/build.gradle.kts to versionName 2.2.1 (versionCode 202010). The earlier captures were not rerun; the hash is renewed to record the current build file."
     }
   ]
 }

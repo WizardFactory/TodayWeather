@@ -326,15 +326,16 @@ class ShellTabBarTest {
     fun at440DpiTheRequestIsTheWidestWholeDpWhoseAdFitsTheStrip() = requestAtPixels(995, 1003, 1080, 1133)
 
     /**
-     * CODEX-3393-3: BA-7 counts the viewport in the layout's pixels. At 390 dpi, with a 59 px status bar and a 64 dp banner,
-     * a navigation bar that leaves the window exactly 360 dp of viewport in exact dp omits the banner: the layout rounds
-     * the strip (72 dp, 175.5 px) to 176 px, which leaves 877 px, 359.79 dp. One pixel less of navigation bar keeps it, and
-     * then the viewport is the window's pixels less the bars', the bar's and the strip's 176, ending at the strip's top.
+     * CODEX-3393-3: BA-7 counts the viewport in the layout's pixels. At 390 dpi, with a 59 px status bar and a 68 dp banner
+     * (plus 4 dp gap = 72 dp), a navigation bar that leaves the window exactly 360 dp of viewport in exact dp omits the
+     * banner: the layout rounds the strip (72 dp, 175.5 px) to 176 px, which leaves 877 px, 359.79 dp. One pixel less of
+     * navigation bar keeps it, and then the viewport is the window's pixels less the bars', the bar's and the strip's 176,
+     * ending at the strip's top.
      */
     @Test
     @Config(qualifiers = "w443dp-h554dp-390dpi")
     fun theViewportBa7CountsIsTheLaidOutOne() {
-        val banner = TestBanner(heightDp = 64)
+        val banner = TestBanner(heightDp = 68)
         show(banner)
         insetsPx(top = 59, bottom = 117)
         val height = rule.onRoot().fetchSemanticsNode().size.height

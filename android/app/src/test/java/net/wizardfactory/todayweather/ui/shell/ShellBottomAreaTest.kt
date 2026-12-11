@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -77,7 +79,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The shell's bottom stack (#3270; #3392, the full-width tab bar; specs/issue-3246.md BA-1 to BA-11) with a [TestBanner]:
- * the page under the whole stack, the inset counted once, the banner 8 dp above the bar at its width (the window's inner
+ * the page under the whole stack, the inset counted once, the banner 4 dp above the bar at its width (the window's inner
  * width), the gap taking its touches, the page's bottom content padding equal to the stack (the strip, not
  * the fill), the strip reserved before the fill and changed only at a stable moment while the menu never moves, the
  * hides, the 360 dp omission with the measured menu, the menu's targets and semantics, a new width, the keyboard, a page
@@ -197,7 +199,7 @@ class ShellBottomAreaTest {
         near("the page runs the whole height", root().bottom, page.bottom)
         near("the inset once, under the menu block", root().bottom - 48.dp, block.bottom)
         near("the bar is the menu block, nothing under it (#3392)", block.bottom, menu.bottom)
-        near("the banner 8 dp above the bar", menu.top - BottomArea.GAP_DP.dp, ad.bottom)
+        near("the banner 4 dp above the bar", menu.top - 4.dp, ad.bottom)
         near("the strip starts at the banner's top", ad.top, strip.top)
         near("and ends at the menu's surface", menu.top, strip.bottom)
         near("the strip is the window's width", root().right - root().left, strip.right - strip.left)
@@ -282,7 +284,7 @@ class ShellBottomAreaTest {
         quiet()
         assertEquals("a strip was reported", 384, banner.reserved)
         assertEquals("the strip is on screen when the banner is requested", true, stripAtRequest)
-        near("and the pages' padding includes it", menuBlock + 58.dp, paddingAtRequest ?: 0.dp)
+        near("and the pages' padding includes it", menuBlock + (50 + BottomArea.GAP_DP).dp, paddingAtRequest ?: 0.dp)
     }
 
     /**
@@ -301,7 +303,7 @@ class ShellBottomAreaTest {
         quiet()
         assertEquals("the strip at the new adaptive height", Strip(384, 60), banner.reservedStrip)
         assertEquals(Strip(384, 60), banner.slotStrip)
-        near("the strip's area grew", (60 + 8).dp, height(bounds(ShellTags.BANNER_STRIP)))
+        near("the strip's area grew", (60 + BottomArea.GAP_DP).dp, height(bounds(ShellTags.BANNER_STRIP)))
         // BA-7 with the new height: a window that keeps 360 dp with 50 but not with 120 omits the banner.
         banner.heightDp = 300
         height = 690.dp
@@ -396,7 +398,7 @@ class ShellBottomAreaTest {
         assertFalse("inert while it loads", exists(ShellTags.BANNER))
         val menu = bounds(ShellTags.TAB_MENU)
         val padding = stackPadding()
-        near("the padding includes the reserved strip before the fill", height(bounds(ShellTags.BOTTOM_MENU)) + 58.dp, padding)
+        near("the padding includes the reserved strip before the fill", height(bounds(ShellTags.BOTTOM_MENU)) + (50 + BottomArea.GAP_DP).dp, padding)
         banner.loaded = true
         rule.waitForIdle()
         assertTrue(exists(ShellTags.BANNER))
@@ -447,7 +449,7 @@ class ShellBottomAreaTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h480dp-port", fontScale = 1f)
+    @Config(qualifiers = "w360dp-h476dp-port", fontScale = 1f)
     fun BA_7_theDefaultTextSizeKeepsTheBannerInAShortWindow() {
         val banner = TestBanner()
         show(banner)
@@ -456,7 +458,7 @@ class ShellBottomAreaTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h480dp-port", fontScale = 2f)
+    @Config(qualifiers = "w360dp-h476dp-port", fontScale = 2f)
     fun BA_7_largeFontOmitsTheBanner() {
         val banner = TestBanner()
         show(banner, longPage = true)
@@ -501,14 +503,68 @@ class ShellBottomAreaTest {
 
     @Test
     @Config(qualifiers = "de-rDE-w320dp-h694dp-port", fontScale = 2f)
-    fun BA_8_labelsWrapAndTheMenuGrowsAtTheLargestText() {
+    fun BA_8_shortLabelsOnOneLineAndTheMenuGrowsAtTheLargestText() {
+        // #3395: German's full labels do not fit a 320 dp window at font scale 2, its short labels do; they stay on one
+        // line (TabLabelsFitTest covers every catalog), and the larger text makes the bar taller than at font scale 1.
         show(null)
         val menu = bounds(ShellTags.TAB_MENU)
         assertTrue("taller than one 48 dp row", menu.bottom - menu.top > 56.dp)
-        val labels = listOf(R.string.LOC_SAVED_LOCATIONS, R.string.LOC_HOURLY_FORECAST, R.string.LOC_DAILY_FORECAST, R.string.LOC_AIR_INFORMATION)
+        val labels = listOf(R.string.tab_short_locations, R.string.tab_short_hourly, R.string.tab_short_daily, R.string.tab_short_air)
             .map { rule.activity.getString(it) }
+        for (label in labels) rule.onNode(hasText(label), useUnmergedTree = true).assertExists()
         assertEquals("no label is cut", emptyList<String>(), ShellFit.texts(rule, "menu", null).filter { problem -> labels.any { label -> "\"$label\"" in problem } })
         for (tab in Tab.entries) assertTrue(bounds(ShellTags.tab(tab)).let { it.right - it.left >= 48.dp })
+    }
+
+    /**
+     * CODEX-3396-2 (#3395): the bar's label form changes its height (full labels at 384 dp, icons only at 150 dp, and back).
+     * In every frame of the change the stack the shell plans is the bar it draws: the page's viewport ends at the strip's top
+     * or the bar's, and a reserved strip ends at the bar's top, also in the first frame after the width changes; the labels
+     * drawn in each frame lie whole on one line in their tabs (CODEX-3396-5).
+     */
+    @Test
+    fun BA_8_aLabelFormChangeMovesTheStackWithTheBarWithAStrip() = formChangeFrames(TestBanner())
+
+    @Test
+    fun BA_8_aLabelFormChangeMovesTheStackWithTheBarWithoutAStrip() = formChangeFrames(null)
+
+    private fun formChangeFrames(banner: TestBanner?) {
+        var width by mutableStateOf<Dp?>(384.dp)
+        show(banner, width = { width })
+        insets()
+        quiet()
+        assertEquals("a strip is reserved", banner != null, exists(ShellTags.BANNER_STRIP))
+        val problems = mutableListOf<String>()
+        val heights = mutableMapOf<Dp, Dp>()
+        for (next in listOf(150.dp, 384.dp)) {
+            rule.mainClock.autoAdvance = false
+            width = next
+            for (frame in 1..4) {
+                rule.mainClock.advanceTimeByFrame()
+                val menu = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot()
+                val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getUnclippedBoundsInRoot()
+                val strip = rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().firstOrNull()
+                    ?.let { rule.onNodeWithTag(ShellTags.BANNER_STRIP).getUnclippedBoundsInRoot() }
+                val where = "$next, frame $frame (bar ${menu.top}..${menu.bottom})"
+                if (strip != null) {
+                    if (kotlin.math.abs((strip.bottom - menu.top).value) > 0.6f) problems += "$where: the strip ends at ${strip.bottom}"
+                    if (kotlin.math.abs((viewport.bottom - strip.top).value) > 0.6f) problems += "$where: the viewport ends at ${viewport.bottom}, the strip starts at ${strip.top}"
+                } else if (kotlin.math.abs((viewport.bottom - menu.top).value) > 0.6f) {
+                    problems += "$where: the viewport ends at ${viewport.bottom}"
+                }
+                // The labels drawn in this frame lie whole on one line in their tabs, one form for the bar (CODEX-3396-5).
+                val labels = Tab.entries.map { tabLabel(rule, it) }
+                if (labels.any { it == null } && labels.any { it != null }) problems += "$where: labels on some tabs only"
+                for ((tab, layout) in Tab.entries.zip(labels)) if (layout != null &&
+                    (layout.lineCount != 1 || layout.isLineEllipsized(0) || layout.hasVisualOverflow)) problems += "$where: $tab \"${layout.layoutInput.text}\" is not whole on one line"
+                heights[next] = menu.bottom - menu.top
+            }
+            rule.mainClock.autoAdvance = true
+            quiet()
+        }
+        assertEquals(emptyList<String>(), problems)
+        near("icons only at 150 dp: the 48 dp target", 48.dp, heights.getValue(150.dp))
+        assertTrue("a label line at 384 dp: ${heights[384.dp]}", heights.getValue(384.dp) > 48.dp)
     }
 
     @Test
@@ -1226,6 +1282,55 @@ class ShellBottomAreaTest {
     }
 
     /**
+     * CODEX-3396-8: the window's height and the bar's change in one frame (150 dp, icons only, to 384 dp with labels, the
+     * bar about 5 dp taller). An accessibility-focused row ending 2 px above the viewport's end: when the window grows
+     * 20 dp more than the bar, the viewport grows and the page stays where it was; when it shrinks 20 dp, the viewport
+     * shrinks by both and the row is moved whole above the new end, keeping the focus.
+     */
+    @Test
+    fun aWindowThatGrowsMoreThanTheBarLeavesAFocusedRowAlone() = windowAndBarTogether(grow = true)
+
+    @Test
+    fun aWindowThatShrinksWithTheBarGrowingKeepsAFocusedRowWhole() = windowAndBarTogether(grow = false)
+
+    private fun windowAndBarTogether(grow: Boolean) {
+        var width by mutableStateOf<Dp?>(150.dp)
+        var height by mutableStateOf<Dp?>(700.dp)
+        show(TestBanner(wanted = false), width = { width }, height = { height }, longPage = true)
+        insets()
+        quiet()
+        exploration(true)
+        quiet()
+        val i = (0 until ROWS).first { node(row(it)).fullBottom() > viewportBottomPx() - 2f }
+        val by = node(row(i)).fullBottom() - (viewportBottomPx() - 2f)
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("row $i ends 2 px above the viewport's end", viewportBottomPx() - 2f, node(row(i)).fullBottom(), 0.5f)
+        val id = node(row(i)).id
+        assertTrue(accessibilityAction(id, accessibilityFocus))
+        val offset = pageOffset()
+        val barBefore = bounds(ShellTags.TAB_MENU).let { it.bottom - it.top }
+        width = 384.dp
+        height = if (grow) 720.dp else 680.dp
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        val barAfter = bounds(ShellTags.TAB_MENU).let { it.bottom - it.top }
+        assertTrue("the bar grew: $barBefore to $barAfter", barAfter > barBefore + 2.dp && barAfter < barBefore + 20.dp)
+        if (grow) {
+            assertEquals("the viewport grew: the page stays", offset, pageOffset(), 0.5f)
+        } else {
+            assertTrue("row $i ends at ${node(row(i)).fullBottom()} px, the viewport at ${viewportBottomPx()} px", node(row(i)).fullBottom() <= viewportBottomPx() + 1f)
+            assertTrue("row $i's top is on the page", node(row(i)).positionInRoot.y >= pageTopPx() - 0.5f)
+        }
+        var focused: Boolean? = null
+        rule.runOnUiThread { focused = composeView().accessibilityNodeProvider?.createAccessibilityNodeInfo(id)?.isAccessibilityFocused }
+        assertEquals("row $i keeps the accessibility focus", true, focused)
+    }
+
+    /**
      * Design E: an accessibility-focused row the reader scrolled away from (the service scrolled the page on) is left
      * alone when the banner is reserved: the page stays where it was.
      */
@@ -1587,5 +1692,136 @@ class ShellBottomAreaTest {
         }
         show(TestBanner(), theme = Theme.DARK)
         assertTrue(exists(ShellTags.TAB_MENU))
+    }
+
+    /**
+     * CODEX-3396-12 (#3395): an intermediate measure pass of the shell whose height is never placed does not run
+     * [PageViewport.commit] or apply `PageViewport`'s accessibility-focus scroll adjustment (distinct from Compose's own
+     * `ScrollNode.measure` `maxValue` clamping near the end of a page; CODEX-3396-15).
+     */
+    @Test
+    fun CODEX_3396_12_unplacedSpeculativeMeasureDoesNotMoveReadingPosition() {
+        var measureOnlyHeight by mutableStateOf<Dp?>(null)
+        val banner = TestBanner(wanted = false)
+        rule.setContent {
+            androidx.compose.ui.layout.Layout(
+                content = {
+                    Box(Modifier.fillMaxSize()) {
+                        TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {},
+                            banner = banner.host(), overlay = null) {
+                            TabContent(refreshing = false, page = {
+                                val scroll = rememberScrollState()
+                                Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                                    repeat(ROWS) { i ->
+                                        Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(row(i)))
+                                    }
+                                }
+                            })
+                        }
+                    }
+                },
+                modifier = Modifier.width(384.dp).height(600.dp),
+            ) { measurables, constraints ->
+                val spec = measureOnlyHeight?.roundToPx()
+                if (spec != null) {
+                    measurables.single().measure(constraints.copy(minHeight = spec, maxHeight = spec))
+                    layout(constraints.maxWidth, constraints.maxHeight) {}
+                } else {
+                    val placeable = measurables.single().measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        exploration(true)
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
+        assertEquals(0f, pageOffset(), 0.5f)
+
+        measureOnlyHeight = 520.dp
+        rule.waitForIdle()
+        measureOnlyHeight = null
+        rule.waitForIdle()
+        assertEquals("unplaced intermediate measure keeps scroll at 0", 0f, pageOffset(), 0.5f)
+
+        val beforeEnd = node(row(i)).fullBottom()
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        assertTrue("row $i ended at $beforeEnd px past the new stack's top ${stackTopPx()} px", beforeEnd > stackTopPx() + 1f)
+        assertTrue("placed reservation still moves row $i above ${stackTopPx()} px", wholeAboveTheStack(i))
+        assertTrue("scroll moved from 0 after placed shrink", pageOffset() > 0.5f)
+    }
+
+    /**
+     * CODEX-3396-14 (#3395): opening a [CoverBanner] dialog on the same frame the viewport shrinks keeps the covered
+     * tab page from scrolling, even though `CoverBanner` registers in a `DisposableEffect` after composition.
+     */
+    @Test
+    fun CODEX_3396_14_openingACoverInTheSameFrameAsAViewportShrinkDoesNotScrollThePage() {
+        var boxHeight by mutableStateOf(600.dp)
+        var popupOpen by mutableStateOf(false)
+        rule.setContent {
+            Box(Modifier.width(384.dp).height(boxHeight)) {
+                TodayWeatherShell(
+                    ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"),
+                    onRefresh = {},
+                    onMenuRow = {},
+                    onExit = {},
+                    banner = TestBanner(wanted = false).host(),
+                    popups = {
+                        if (popupOpen) Box(Modifier.fillMaxSize()) { CoverBanner() }
+                    },
+                ) {
+                    TabContent(refreshing = false, page = {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                            repeat(ROWS) { i ->
+                                Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(row(i)))
+                            }
+                        }
+                    })
+                }
+            }
+        }
+        rule.waitForIdle()
+        exploration(true)
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
+        assertEquals(0f, pageOffset(), 0.5f)
+
+        popupOpen = true
+        boxHeight = 480.dp
+        rule.waitForIdle()
+        assertEquals("opening a tab cover in the same frame as a shrink keeps the page un-scrolled", 0f, pageOffset(), 0.5f)
+    }
+
+    /**
+     * CODEX-3396-14 (#3395): opening an overlay's own [CoverBanner] dialog on the same frame the viewport shrinks keeps
+     * the covered overlay list from scrolling (`BannerCovers.inPage`).
+     */
+    @Test
+    fun CODEX_3396_14_openingAnInPageCoverInTheSameFrameAsAViewportShrinkDoesNotScrollTheOverlay() {
+        var boxHeight by mutableStateOf(600.dp)
+        var overPopupOpen by mutableStateOf(false)
+        show(banner = TestBanner(wanted = false), height = { boxHeight }, longPage = true, over = { true }, overList = true,
+            overDialog = { overPopupOpen })
+        insets(navigation = 0)
+        quiet()
+        exploration(true)
+        fun listOffset() = node(OVER_LIST).config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val overEnd = node(OVER_LIST).boundsInRoot.bottom
+        val j = (0 until 40).last { node(overRow(it)).fullBottom() <= overEnd - 1f }
+        assertTrue(accessibilityAction(node(overRow(j)).id, accessibilityFocus))
+        assertEquals(0f, listOffset(), 0.5f)
+
+        overPopupOpen = true
+        boxHeight = 480.dp
+        rule.waitForIdle()
+        assertEquals("opening an in-page cover in the same frame as a shrink keeps the overlay list un-scrolled",
+            0f, listOffset(), 0.5f)
     }
 }
