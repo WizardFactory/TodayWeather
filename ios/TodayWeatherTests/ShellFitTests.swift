@@ -109,7 +109,7 @@ struct ShellFitTests {
         let catalog = Catalog(code: shell.locale.catalog)
         let labelType = CordovaChromeTextSize.chrome(dynamicType)
         // The menu's one label form (#3395): each tab's label in that form, on one line.
-        let form = TabLabelsTests.laidOut(catalog, dynamicType, bold: false, hosted)
+        let form = TabLabelsTests.laidOut(catalog, dynamicType, bold: false, hosted, tabs: shell.capabilities.visibleTabs)
         var previous: CGRect?
         for tab in shell.capabilities.visibleTabs {
             let element = try #require(hosted.element("shell-tab-\(tab.rawValue)"), "\(where_) tab \(tab)")

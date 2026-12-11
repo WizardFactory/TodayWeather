@@ -268,16 +268,20 @@ struct ShellFrame: View {
         var bold: Bool
         var catalog: String
         var widths: [Double]
+        var tabs: [ShellTab]
         var labels: TabLabelForm
         var line: Double
 
         /// The basis of a menu laid out at `textSize` (its labels take the chrome's size, `CordovaChromeTextSize`) and
-        /// `legibilityWeight`, in `catalog`, at `placement`'s widths, with its labels in the form `labels` and line `line`.
+        /// `legibilityWeight`, in `catalog`, at `placement`'s widths, for `tabs`, with its labels in the form `labels`
+        /// and line `line`.
         init(textSize: DynamicTypeSize, legibilityWeight: LegibilityWeight?, catalog: String,
-             placement: FoldDivision.MenuPlacement, labels: TabLabelForm = .full, line: CGFloat = 0) {
+             placement: FoldDivision.MenuPlacement, tabs: [ShellTab] = ShellTab.allCases,
+             labels: TabLabelForm = .full, line: CGFloat = 0) {
             self.textSize = CordovaChromeTextSize.chrome(textSize)
             bold = legibilityWeight == .bold
             self.catalog = catalog
+            self.tabs = tabs
             self.labels = labels
             self.line = Double(line)
             widths = switch placement {
@@ -338,14 +342,15 @@ struct ShellFrame: View {
         // The labels' widths and heights are SwiftUI's own, measured synchronously once per text/locale/scale basis and
         // cached by `TabLabelMeasures.Texts`, so the very first layout picks the exact form without truncation or
         // feedback loops (CODEX-3397-2, -3).
+        let visibleTabs = model.capabilities.visibleTabs
         let chrome = CordovaChromeTextSize.chrome(textSize)
         let layout = TabLabelMetrics.layout(catalog: catalog, textSize: chrome, bold: legibilityWeight == .bold,
                                             locale: locale, placement: division.x.menuPlacement, scale: displayScale,
-                                            probe: labelProbe)
+                                            tabs: visibleTabs, probe: labelProbe)
         let labels = layout.form
         labelProbe?.forms.append(labels)
         let basis = MenuBasis(textSize: textSize, legibilityWeight: legibilityWeight, catalog: catalog.code,
-                              placement: division.x.menuPlacement, labels: labels, line: layout.line)
+                              placement: division.x.menuPlacement, tabs: visibleTabs, labels: labels, line: layout.line)
         let measured = menu.basis == basis
         // The menu block's height in this very layout (CODEX-3397-1): the measured one when it is this layout's, else
         // the one the labels' layout gives (every tab's height is fixed by the form and the label's line), so the page's
@@ -392,7 +397,7 @@ struct ShellFrame: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, labels: labels,
-                          line: layout.line, insets: insets, onTap: model.tapTab, tabs: model.capabilities.visibleTabs)
+                          line: layout.line, insets: insets, onTap: model.tapTab, tabs: visibleTabs)
                     .modifier(CordovaChromeTextSize())
                     // The height with the inputs of the body that laid it out.
                     .onGeometryChange(for: MenuMeasure.self) { MenuMeasure(height: $0.size.height, basis: basis) } action: { menu = $0 }
@@ -402,7 +407,7 @@ struct ShellFrame: View {
                             labelProbe.measures.form = measures.form
                             labelProbe.measures.visible = measures.visible
                             if let form = measures.form, labelProbe.firstDrawn == nil,
-                               form == .none || measures.visible.count == model.capabilities.visibleTabs.count {
+                               form == .none || measures.visible.count == visibleTabs.count {
                                 labelProbe.firstDrawn = TabLabelProbe.Drawn(form: form, visible: measures.visible)
                             }
                         }
