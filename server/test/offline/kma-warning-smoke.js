@@ -143,8 +143,9 @@ async function main() {
     const townResponse = async (place, rows) => {
         const weather = makeFixture(place, 'equal');
         weather.zoneRows = rows;
-        // Korean server texts, as for a ko client (res.__ from i18n).
-        const translate = (phrase, ...args) => i18n.__.apply(i18n, [{phrase, locale: 'ko'}].concat(args));
+        // Korean server texts, as for a ko client. The shared translator configures i18n on first use;
+        // the global i18n module is unconfigured until the first HTTP request reaches the middleware.
+        const translate = require('../../lib/i18n/translation').translator(require('../../lib/i18n/locale').resolve('ko')).__;
         return (await createHarness('2.0', weather, {translate}).request({windSpeedUnit: 'm/s', temperatureUnit: 'C'})).body;
     };
     const town = await townResponse(seogwipo, zoneRows);

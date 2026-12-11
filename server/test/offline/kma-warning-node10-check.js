@@ -7,7 +7,7 @@
  * Keep this file to Node 10 syntax and APIs (no Object.fromEntries, Array#flat, ?. or ??).
  */
 'use strict';
-var fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
+var fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert'), crypto = require('crypto');
 var async = require('async');
 var kmaWarning = require('../../lib/i18n/kmaWarning');
 var root = path.resolve(__dirname, '../..');
@@ -20,7 +20,8 @@ function page(list) { return {response: {header: {resultCode: '00', resultMsg: '
 function load(relative, deps) {
     var module = {exports: {}};
     var sandbox = {process: {env: {}}, module: module, exports: module.exports, console: console, log: log, Date: Date,
-        setTimeout: setTimeout, clearTimeout: clearTimeout, setImmediate: setImmediate, __dirname: path.dirname(path.join(root, relative)),
+        Buffer: Buffer, setTimeout: setTimeout, clearTimeout: clearTimeout, setImmediate: setImmediate,
+        __dirname: path.dirname(path.join(root, relative)),
         require: function (name) {
             if (/(?:^|\/)dataGoKrKeys$/.test(name)) return require('../../lib/dataGoKrKeys');
             if (/(?:^|\/)dataGoKrRejection$/.test(name)) return require('../../lib/dataGoKrRejection'); if (!(name in deps)) { throw new Error('Unstubbed ' + name); } return deps[name]; }};
@@ -175,11 +176,82 @@ collector.gather(function (err) {
                     ['호우경보@제주도산지', '호우주의보@서귀포시남부']);
                 collector.gather(function (err) {
                     assert.equal(err, 'skip');
-                    console.log('kma warning Node ' + process.version + ' check passed');
+                    checkTranslationModules();
                 });
             });
         });
     });
 });
 
+}
+
+// #2612 warning-translation runtime modules on Node 10.15.3.
+function checkTranslationModules() {
+    var openai = load('lib/openaiTranslator.js', {https: {request: function () {}}});
+    assert.deepEqual(openai.settings({}), {model: 'gpt-6-luna', effort: 'none', error: null});
+    assert.strictEqual(openai.create({}), null);
+    var client = openai.create({OPENAI_SECRET_KEY: 'node10-check-key'});
+    assert.strictEqual(typeof client.translate, 'function');
+    assert.strictEqual(typeof client.translateWithUsage, 'function');
+
+    var cacheStore = load('lib/translation/warningCacheStore.js', {crypto: crypto});
+    assert.strictEqual(cacheStore.segmentId('fr', ' \u1112\u1169\u110b\u116e '), cacheStore.segmentId('fr', '호우'));
+
+    var warningTranslations = load('lib/translation/warningTranslations.js', {
+        './warningCacheStore': cacheStore,
+        '../i18n/kmaWarning': kmaWarning,
+        '../openaiTranslator': openai,
+        mongoose: {connection: {readyState: 0}}
+    });
+    assert.strictEqual(warningTranslations.validate('15시 이후 30mm', 'From 15:00, 30 mm'), null);
+    assert.strictEqual(warningTranslations.validate('호우', 'Heavy 호우'), 'hangul');
+    assert.strictEqual(warningTranslations.escapeHtml('<script>1</script>'), '&lt;script&gt;1&lt;/script&gt;');
+    var doc = {comment: '<참고> 서울에\n호우경보가 발표되었습니다.', situationList: []};
+    assert.strictEqual(warningTranslations.segmentsOf(doc).length, 2);
+    var readDone = false;
+    warningTranslations.reader()([doc], 'fr', function (translated) {
+        readDone = true;
+        assert.strictEqual(translated.size, 0);
+    });
+    assert.strictEqual(readDone, true);
+
+    var specialHandler = null;
+    var fakeRouter = {
+        use: function () {},
+        get: function (routePath, handler) {
+            if (routePath === '/special') specialHandler = handler;
+        }
+    };
+    load('routes/v000903/route.kma.v000903.js', {
+        express: {Router: function () { return fakeRouter; }},
+        '../../controllers/controllerTown24h': function () {
+            this.getSummary = this.getShort = this.getShortest = this.getCurrent = this.getMid =
+                this.getMidRss = this.getShortRss = this.getPast = this.getKmaStnMinuteWeather =
+                this.getKmaStnHourlyWeather = this.getKmaStnDailyWeather = this.getKmaLifeIndex =
+                this.getHealthDay = this.getRiseSet = this.getSpecialInfo = this.mergeCurrentByStnHourly =
+                this.mergeByShortest = this.mergeShortWithCurrentList = this.mergeShortWithMid =
+                this.mergeMidWithShort = this.adjustShort = this.convert0Hto24H = this.convertUnits =
+                this.insertIndex = this.insertStrForData = this.insertSkyIconLowCase = this.setYesterday =
+                this.getSummaryAfterUnitConverter = this.makeResult = this.sendResult =
+                this.checkQueryValidation = this.checkParamValidation = this.checkTownValidation =
+                function (req, res, next) { next(); };
+        },
+        '../../controllers/kma.specialweather.controller': function () {
+            this.getCurrent = function (res, cb) { cb(null, []); };
+        }
+    });
+    assert.strictEqual(typeof specialHandler, 'function', '/special handler registered');
+    var headers = {};
+    var varied = [];
+    var sentJson = null;
+    specialHandler({}, {
+        setHeader: function (k, v) { headers[k] = v; },
+        vary: function (v) { varied.push(v); },
+        json: function (body) { sentJson = body; },
+        status: function () { return {send: function () {}}; }
+    });
+    assert.strictEqual(headers['Cache-Control'], 'max-age=300');
+    assert.ok(varied.indexOf('Accept-Language') !== -1, 'Vary includes Accept-Language');
+    assert.deepEqual(sentJson, []);
+    console.log('kma warning Node ' + process.version + ' check passed');
 }
