@@ -88,7 +88,7 @@ extension HostedShellTests {
                 #expect(monetization.bannerShown && monetization.banner?.view != nil, "a Google test banner loaded and shows")
                 let frame = try #require(slot).accessibilityFrame
                 let menu = try BannerLayoutTests.menuSurface(hosted)
-                #expect(frame.maxY <= menu.minY - BottomArea.gap + 0.5, "directly above the menu, past the 8 pt gap: \(frame) \(menu)")
+                #expect(frame.maxY <= menu.minY - BottomArea.gap + 0.5, "directly above the menu, past the 4 pt gap: \(frame) \(menu)")
                 #expect(abs(frame.midX - menu.midX) < 1, "centered on the menu: \(frame) \(menu)")
             case "banner-off":
                 #expect(!monetization.bannerShown && monetization.banner?.view == nil, "no banner request")

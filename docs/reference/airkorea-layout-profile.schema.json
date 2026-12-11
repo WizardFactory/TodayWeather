@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://todayweather.wizardfactory.net/schemas/airkorea-layout-profile.schema.json",
+  "title": "AirKoreaLayoutProfile",
+  "description": "Portable schema for characterized and Vision-LLM-calibrated NIER 09km AirKorea GIF decoding profiles, shared between server1 and future server2 (#3385).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "profileId",
+    "source",
+    "canvas",
+    "pollutant",
+    "mapArea",
+    "projection",
+    "legend",
+    "overlayFilter",
+    "verification"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "profileId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "enum": ["builtin", "llm-calibrated"]
+    },
+    "provider": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name", "model", "calibratedAt"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": ["gemini", "openai", "anthropic", "mock"]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "calibratedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 150 },
+        "height": { "type": "integer", "minimum": 150 }
+      }
+    },
+    "pollutant": {
+      "type": "string",
+      "enum": ["ANY", "PM10", "PM25"]
+    },
+    "mapArea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right", "top", "bottom"],
+      "properties": {
+        "left": { "type": "integer", "minimum": 0 },
+        "right": { "type": "integer", "minimum": 1 },
+        "top": { "type": "integer", "minimum": 0 },
+        "bottom": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "projection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "coordi"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["lcc_nier_09km", "rect"]
+        },
+        "lcc": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["lon0", "lat1", "lat2", "s", "sx", "sy", "ox", "oy", "dxNorm", "dyNorm", "coastlineScore", "jejuScore"],
+          "properties": {
+            "lon0": { "type": "number" },
+            "lat1": { "type": "number" },
+            "lat2": { "type": "number" },
+            "s": { "type": "number", "exclusiveMinimum": 0 },
+            "sx": { "type": "number", "exclusiveMinimum": 0 },
+            "sy": { "type": "number", "exclusiveMinimum": 0 },
+            "ox": { "type": "number" },
+            "oy": { "type": "number" },
+            "dxNorm": { "type": "number" },
+            "dyNorm": { "type": "number" },
+            "coastlineScore": { "type": "number", "minimum": 0, "maximum": 1 },
+            "jejuScore": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "coordi": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["top_lat", "bottom_lat", "left_lon", "right_lon"],
+          "properties": {
+            "top_lat": { "type": "number", "minimum": -90, "maximum": 90 },
+            "bottom_lat": { "type": "number", "minimum": -90, "maximum": 90 },
+            "left_lon": { "type": "number", "minimum": -180, "maximum": 180 },
+            "right_lon": { "type": "number", "minimum": -180, "maximum": 180 }
+          }
+        }
+      }
+    },
+    "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orientation", "direction", "style", "bar", "exclusionBox", "segments", "ticks", "bounds"],
+      "properties": {
+        "orientation": {
+          "type": "string",
+          "enum": ["horizontal", "vertical"]
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["low_to_high", "high_to_low"]
+        },
+        "style": {
+          "type": "string",
+          "enum": ["continuous", "discrete"]
+        },
+        "bar": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["xStart", "xEnd", "yStart", "yEnd"],
+          "properties": {
+            "xStart": { "type": "integer", "minimum": 0 },
+            "xEnd": { "type": "integer", "minimum": 0 },
+            "yStart": { "type": "integer", "minimum": 0 },
+            "yEnd": { "type": "integer", "minimum": 0 },
+            "marginOuter1": { "type": ["integer", "null"] },
+            "marginOuter2": { "type": ["integer", "null"] }
+          }
+        },
+        "exclusionBox": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["left", "right", "top", "bottom"],
+          "properties": {
+            "left": { "type": "integer", "minimum": 0 },
+            "right": { "type": "integer", "minimum": 0 },
+            "top": { "type": "integer", "minimum": 0 },
+            "bottom": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "segments": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hue", "gradeIndex", "posStart", "posEnd", "maxFlatRun"],
+            "properties": {
+              "hue": { "type": "string", "enum": ["blue", "green", "yellow", "red"] },
+              "gradeIndex": { "type": "integer", "minimum": 0, "maximum": 3 },
+              "posStart": { "type": "integer", "minimum": 0 },
+              "posEnd": { "type": "integer", "minimum": 0 },
+              "maxFlatRun": { "type": "integer", "minimum": 1 },
+              "maxFlatRunLimit": { "type": "integer", "minimum": 1 },
+              "distinctLevels": { "type": "integer", "minimum": 1 },
+              "curveTolerance": { "type": "number", "minimum": 1 }
+            }
+          }
+        },
+        "bandSampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["axis", "start", "span", "halfWindow"],
+          "properties": {
+            "axis": { "type": "string", "enum": ["vertical", "horizontal"] },
+            "start": { "type": "integer", "minimum": 0 },
+            "span": { "type": "integer", "minimum": 1 },
+            "xStart": { "type": "integer", "minimum": 0 },
+            "xEnd": { "type": "integer", "minimum": 0 },
+            "yStart": { "type": "integer", "minimum": 0 },
+            "yEnd": { "type": "integer", "minimum": 0 },
+            "halfWindow": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "ticks": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "PM10": {
+              "type": "array",
+              "minItems": 4,
+              "items": { "type": "number", "minimum": 0 }
+            },
+            "PM25": {
+              "type": "array",
+              "minItems": 4,
+              "items": { "type": "number", "minimum": 0 }
+            }
+          }
+        },
+        "bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "PM10": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number", "minimum": 0 }
+              }
+            },
+            "PM25": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number", "minimum": 0 }
+              }
+            }
+          }
+        },
+        "lut": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["gradeIndex", "u", "rgb"],
+            "properties": {
+              "gradeIndex": { "type": "integer", "minimum": 0, "maximum": 3 },
+              "u": { "type": "number", "minimum": 0, "maximum": 1 },
+              "rgb": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": { "type": "integer", "minimum": 0, "maximum": 255 }
+              }
+            }
+          }
+        },
+        "bands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rgb"],
+            "anyOf": [
+              { "required": ["val"] },
+              { "required": ["values"] }
+            ],
+            "properties": {
+              "rgb": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": { "type": "integer", "minimum": 0, "maximum": 255 }
+              },
+              "val": { "type": "number", "minimum": 0 },
+              "values": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "PM10": { "type": "number", "minimum": 0 },
+                  "PM25": { "type": "number", "minimum": 0 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verifyCoastline": { "type": "boolean" },
+        "verifyMapBorder": { "type": "boolean" },
+        "requireWhiteMargins": { "type": "boolean" },
+        "minWhiteMarginFraction": { "type": "number", "minimum": 0, "maximum": 1 },
+        "checkInterFrameDrift": { "type": "boolean" },
+        "minMapLegendCoverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "enforceStrictEndpoints": { "type": "boolean" }
+      }
+    },
+    "overlayFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "maxSearchRadius", "haloNeighborDarkMax", "curveTolerance"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "maxSearchRadius": { "type": "integer", "minimum": 0, "maximum": 8 },
+        "haloNeighborDarkMax": { "type": "integer", "minimum": 0, "maximum": 220 },
+        "curveTolerance": { "type": "number", "minimum": 1, "maximum": 25 }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frameCount", "coastlineScore", "jejuScore", "legendFramesVerified"],
+      "properties": {
+        "frameCount": { "type": "integer", "minimum": 1 },
+        "firstFrameKst": { "type": ["string", "null"] },
+        "lastFrameKst": { "type": ["string", "null"] },
+        "coastlineScore": { "type": "number", "minimum": 0, "maximum": 1 },
+        "jejuScore": { "type": "number", "minimum": 0, "maximum": 1 },
+        "mapLegendCoverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "legendFramesVerified": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

@@ -80,6 +80,8 @@ jobs:
       - run: python3 scripts/verification/test_artifact_ci.py
       - name: Check the private inputs backup tool offline
         run: python3 scripts/verification/test_private_inputs.py
+      - name: Check the mobile physical-device smoke tool offline
+        run: python3 scripts/verification/test_mobile_smoke.py
       - name: Check the release notes tool
         run: node --test scripts/verification/release-notes.test.mjs
       - name: Check committed snapshots and history

@@ -11,7 +11,7 @@
     "title": "Weather collection and persistence",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "4ba9c3bbdfbb81553c1de9bced620c9500ab8e4f",
+      "revision": "89ea6e2adf22e03b8390adc2afec89b5d3caea88",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -93,6 +93,31 @@
       "size": [
         185,
         70
+      ]
+    },
+    {
+      "id": "airkorea_img",
+      "type": "backend",
+      "label": "AirKorea image decoder",
+      "sublabel": "JSON 608/820/830 + S3/LLM",
+      "pos": [
+        895,
+        285
+      ],
+      "size": [
+        190,
+        70
+      ],
+      "sources": [
+        {
+          "path": "server/lib/airkoreaImageLayout.js"
+        },
+        {
+          "path": "server/lib/airkorea.finedust.image.parser.js"
+        },
+        {
+          "path": "server/controllers/airkorea.dust.image.controller.js"
+        }
       ]
     },
     {
@@ -205,6 +230,18 @@
       "labelDy": 80
     },
     {
+      "id": "fetch-airkorea-img",
+      "from": "fetch",
+      "to": "airkorea_img",
+      "label": "GIF frames"
+    },
+    {
+      "id": "airkorea-img-storage",
+      "from": "airkorea_img",
+      "to": "storage",
+      "label": "Hourly rows"
+    },
+    {
       "id": "scrape-station",
       "from": "scrape",
       "to": "station",
@@ -252,13 +289,13 @@
     },
     {
       "dot": "cyan",
-      "title": "AirKorea recovery (#2636, #2756 candidate)",
+      "title": "AirKorea recovery (#2636, #2756, #3384 candidate)",
       "items": [
         "All AirKorea calls (observations, station list, forecast, nearby) use supported HTTPS services; validate every page before writes.",
         "Skip keys the provider rejects as credentials; a key at its daily quota is skipped until KST midnight (#2745).",
         "Await station and province aggregate storage; emit sanitized UTC outcomes.",
         "Nation: retain fresh province averages; absent data uses shared global air at representative points.",
-        "Local #2756 candidate: 820x820; each GIF supplies its own frame count. Characterized 05/11/17/23 cycles start one hour later in KST; validate each frame palette and store UTC instants. No production recovery claim."
+        "Local #2756/#3384 candidate: unified JSON decoder (validateAndExtractDynamicProfile + stationFromProfile) validates <150px canvas before bounds checks & store lookups, rejects null/corrupt local caches fail-closed, separates profiles local overrides from per-key S3 mirrors (airkoreaLayoutStore.js: instant profiles refresh on negative hits, AES256 S3, 403 ANY probe, immediate per-key 404 mirror eviction, GET-vs-404/PUT epochs, per-key FIFO PUT queue & race-safe PUT promotion), prioritizes non-builtin overrides before canonical 608x772/820x820/820x830 seeds unless SIZE_* locked, and enforces all-frame >=0.15 coverage + KST PM2.5 era cutoff across seeds+dynamic, single-frame KST timestamps, integer haloNeighborDarkMax, coastline drift <=4 px, header ink, and per-stream INVALID_IMAGE alerts. No production claim."
       ]
     },
     {

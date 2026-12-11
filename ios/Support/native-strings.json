@@ -48,7 +48,11 @@
         "LOC_NATIVE_LOADING": "불러오는 중",
         "LOC_NATIVE_AIR_CHART": "대기질 그래프",
         "LOC_NATIVE_EXPAND_HOURLY": "시간별 상세 펼치기",
-        "LOC_NATIVE_COLLAPSE_HOURLY": "시간별 상세 접기"
+        "LOC_NATIVE_COLLAPSE_HOURLY": "시간별 상세 접기",
+        "LOC_SAVED_LOCATIONS_SHORT": "즐겨찾기",
+        "LOC_HOURLY_FORECAST_SHORT": "시간별",
+        "LOC_DAILY_FORECAST_SHORT": "일별",
+        "LOC_AIR_INFORMATION_SHORT": "대기"
     },
     "en": {
         "LOC_ANALYTICS_CHOICE": "Usage analytics",
@@ -99,7 +103,11 @@
         "LOC_NATIVE_LOADING": "Loading",
         "LOC_NATIVE_AIR_CHART": "Air quality chart",
         "LOC_NATIVE_EXPAND_HOURLY": "Expand hourly details",
-        "LOC_NATIVE_COLLAPSE_HOURLY": "Collapse hourly details"
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Collapse hourly details",
+        "LOC_SAVED_LOCATIONS_SHORT": "Places",
+        "LOC_HOURLY_FORECAST_SHORT": "Hourly",
+        "LOC_DAILY_FORECAST_SHORT": "Daily",
+        "LOC_AIR_INFORMATION_SHORT": "AQI"
     },
     "ja": {
         "LOC_ANALYTICS_CHOICE": "利用状況分析",
@@ -154,7 +162,11 @@
         "LOC_NEEDS_ACCESS_TO": "アクセス権限について",
         "LOC_STORAGE_SPACE": "ストレージ – お気に入りの場所をバックアップ・復元するために使用します。",
         "LOC_LOCATION_ACCESS": "位置情報 – 端末の現在地を使用します。",
-        "LOC_CALL_INFORMATION": "通話情報 – 不適切な広告の表示を防ぐために使用します。"
+        "LOC_CALL_INFORMATION": "通話情報 – 不適切な広告の表示を防ぐために使用します。",
+        "LOC_SAVED_LOCATIONS_SHORT": "お気に入り",
+        "LOC_HOURLY_FORECAST_SHORT": "時間別",
+        "LOC_DAILY_FORECAST_SHORT": "日別",
+        "LOC_AIR_INFORMATION_SHORT": "大気"
     },
     "de": {
         "LOC_ANALYTICS_CHOICE": "Nutzungsanalyse",
@@ -212,7 +224,12 @@
         "LOC_NEEDS_ACCESS_TO": "Benötigte Berechtigungen",
         "LOC_STORAGE_SPACE": "Speicher – Sichert Ihre Favoriten und stellt sie wieder her.",
         "LOC_LOCATION_ACCESS": "Standort – Verwendet den Standort des Geräts.",
-        "LOC_CALL_INFORMATION": "Anrufinformationen – Sollen die Anzeige ungeeigneter Werbung verhindern."
+        "LOC_CALL_INFORMATION": "Anrufinformationen – Sollen die Anzeige ungeeigneter Werbung verhindern.",
+        "LOC_SAVED_LOCATIONS_SHORT": "Orte",
+        "LOC_HOURLY_FORECAST_SHORT": "Std.",
+        "LOC_DAILY_FORECAST_SHORT": "Tage",
+        "LOC_AIR_INFORMATION_SHORT": "AQI",
+        "LOC_SAVED_LOCATIONS": "Favoriten"
     },
     "es": {
         "LOC_ANALYTICS_CHOICE": "Estadísticas de uso",
@@ -263,7 +280,11 @@
         "LOC_NATIVE_LOADING": "Cargando",
         "LOC_NATIVE_AIR_CHART": "Gráfico de calidad del aire",
         "LOC_NATIVE_EXPAND_HOURLY": "Mostrar detalles por hora",
-        "LOC_NATIVE_COLLAPSE_HOURLY": "Ocultar detalles por hora"
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Ocultar detalles por hora",
+        "LOC_SAVED_LOCATIONS_SHORT": "Lugares",
+        "LOC_HOURLY_FORECAST_SHORT": "Horas",
+        "LOC_DAILY_FORECAST_SHORT": "Días",
+        "LOC_AIR_INFORMATION_SHORT": "ICA"
     },
     "fr": {
         "LOC_ANALYTICS_CHOICE": "Statistiques d’utilisation",
@@ -314,7 +335,11 @@
         "LOC_NATIVE_LOADING": "Chargement",
         "LOC_NATIVE_AIR_CHART": "Graphique de la qualité de l’air",
         "LOC_NATIVE_EXPAND_HOURLY": "Afficher les détails horaires",
-        "LOC_NATIVE_COLLAPSE_HOURLY": "Masquer les détails horaires"
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Masquer les détails horaires",
+        "LOC_SAVED_LOCATIONS_SHORT": "Lieux",
+        "LOC_HOURLY_FORECAST_SHORT": "Heures",
+        "LOC_DAILY_FORECAST_SHORT": "Jours",
+        "LOC_AIR_INFORMATION_SHORT": "IQA"
     },
     "pt": {
         "LOC_ANALYTICS_CHOICE": "Estatísticas de uso",
@@ -365,6 +390,10 @@
         "LOC_NATIVE_LOADING": "Carregando",
         "LOC_NATIVE_AIR_CHART": "Gráfico de qualidade do ar",
         "LOC_NATIVE_EXPAND_HOURLY": "Mostrar detalhes por hora",
-        "LOC_NATIVE_COLLAPSE_HOURLY": "Ocultar detalhes por hora"
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Ocultar detalhes por hora",
+        "LOC_SAVED_LOCATIONS_SHORT": "Locais",
+        "LOC_HOURLY_FORECAST_SHORT": "Horas",
+        "LOC_DAILY_FORECAST_SHORT": "Dias",
+        "LOC_AIR_INFORMATION_SHORT": "IQA"
     }
 }

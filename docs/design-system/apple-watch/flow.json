@@ -1,0 +1,136 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "오늘날씨 · 손목에서 외출을 결정하는 흐름",
+    "quality_profile": "standard",
+    "output": "docs/design-system/apple-watch/flow.html"
+  },
+  "lanes": [
+    {
+      "id": "watch",
+      "label": "워치에서 확인"
+    },
+    {
+      "id": "fallback",
+      "label": "연결·권한 문제"
+    }
+  ],
+  "mainPath": [
+    "face",
+    "detail",
+    "check",
+    "decide"
+  ],
+  "nodes": [
+    {
+      "id": "face",
+      "lane": "watch",
+      "col": 0,
+      "type": "frontend",
+      "label": "날씨 페이스",
+      "sublabel": "기온 · 비 · 대기질",
+      "icon": "clock"
+    },
+    {
+      "id": "detail",
+      "lane": "watch",
+      "col": 1,
+      "type": "frontend",
+      "label": "탭한 정보 열기",
+      "sublabel": "현재 위치 또는 저장 장소",
+      "icon": "clock"
+    },
+    {
+      "id": "check",
+      "lane": "watch",
+      "col": 2,
+      "type": "frontend",
+      "label": "지역·시각 확인",
+      "sublabel": "관측 또는 예보 시간대",
+      "icon": "clock"
+    },
+    {
+      "id": "decide",
+      "lane": "watch",
+      "col": 3,
+      "type": "frontend",
+      "label": "외출 결정",
+      "sublabel": "옷 · 우산 · 야외운동",
+      "icon": "clock"
+    },
+    {
+      "id": "recover",
+      "lane": "fallback",
+      "col": 2,
+      "type": "external",
+      "label": "저장 자료 확인",
+      "sublabel": "만료 시 갱신 필요",
+      "icon": "clock"
+    },
+    {
+      "id": "retry",
+      "lane": "fallback",
+      "col": 3,
+      "type": "external",
+      "label": "위치 선택·재시도",
+      "sublabel": "연결 후 같은 지역 갱신",
+      "icon": "clock"
+    }
+  ],
+  "edges": [
+    {
+      "id": "face_detail",
+      "from": "face",
+      "to": "detail",
+      "label": "탭"
+    },
+    {
+      "id": "detail_check",
+      "from": "detail",
+      "to": "check",
+      "label": "자료 확인"
+    },
+    {
+      "id": "check_decide",
+      "from": "check",
+      "to": "decide",
+      "label": "판단"
+    },
+    {
+      "id": "detail_recover",
+      "from": "detail",
+      "to": "recover",
+      "label": "자료 부족"
+    },
+    {
+      "id": "recover_retry",
+      "from": "recover",
+      "to": "retry",
+      "label": "복구"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "페이스에서 끝나는 판단",
+      "items": [
+        "기온과 어제 차이, 강수 시간대, 선택한 먼지 등급을 한눈에 확인합니다."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "현재 위치와 저장 장소",
+      "items": [
+        "폰과 떨어져 있어도 워치가 선택한 지역을 기준으로 표시합니다."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "접속과 자료 유효기간",
+      "items": [
+        "iPhone 미접속 기간에는 제한이 없습니다. 만료된 관측은 갱신을 안내합니다."
+      ]
+    }
+  ]
+}

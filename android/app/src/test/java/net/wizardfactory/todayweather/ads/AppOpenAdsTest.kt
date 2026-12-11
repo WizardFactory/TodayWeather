@@ -151,6 +151,52 @@ class AppOpenAdsTest {
         }
     }
 
+    /** AO-9 (#3349): at chance 0 nothing is requested, although the allowance has room and every gate is open. */
+    @Test fun AO_9_chanceZeroMakesNoRequest() {
+        val f = Fixture(settings = AppOpenSettings(true, chance = 0, dailyCap = 5))
+        f.allow(true)
+        f.warm().enter(true)
+        f.enter(true)
+        assertTrue(f.loads.isEmpty())
+        assertTrue(f.presented.isEmpty())
+        assertTrue(f.lifecycle().isEmpty())
+    }
+
+    /** AO-9: a loaded ad, and a pending load's late answer, are discarded when the chance becomes 0, as in RC-15. */
+    @Test fun AO_9_aLoadedOrPendingAdIsDiscardedWhenTheChanceBecomesZero() {
+        val f = Fixture().warm()
+        val first = f.ready()
+        f.settings = f.settings.copy(chance = 0)
+        f.ads.refresh()
+        f.settings = f.settings.copy(chance = 100)
+        // Without a refresh the next opportunity has no loaded ad: it was discarded.
+        f.enter(true)
+        assertFalse(f.presented.any { it.ad === first }, "the discarded ad is never shown")
+
+        val pending = Fixture().warm()
+        pending.allow(true)
+        pending.settings = pending.settings.copy(chance = 0)
+        pending.ads.refresh()
+        pending.loads.single().loaded(Ad())
+        pending.settings = pending.settings.copy(chance = 100)
+        pending.enter(true)
+        assertTrue(pending.presented.isEmpty(), "a stale callback shows nothing")
+    }
+
+    /** AO-9: a chance of 100 after 0 starts a load, and the next opportunity shows its ad. */
+    @Test fun AO_9_aPositiveChanceAfterZeroLoadsAndTheNextOpportunityShows() {
+        val f = Fixture(settings = AppOpenSettings(true, chance = 0, dailyCap = 1)).warm()
+        f.allow(true)
+        assertTrue(f.loads.isEmpty())
+        f.settings = f.settings.copy(chance = 100)
+        f.ads.refresh()
+        assertEquals(1, f.loads.size)
+        val ad = Ad()
+        f.loads.single().loaded(ad)
+        f.enter(true)
+        assertSame(ad, f.presented.single().ad)
+    }
+
     @Test fun RC_11_activatedValuesApplyAtTheNextOpportunity() {
         val f = Fixture(settings = AppOpenSettings(true, chance = 30, dailyCap = 2), stored = AllowanceDay(A, 1)).warm()
         f.ready()
@@ -167,7 +213,7 @@ class AppOpenAdsTest {
     // Evaluation (AO).
 
     @Test fun AO_1_AO_2_AO_3_theDrawDecides() {
-        for ((chance, r, shown) in listOf(Triple(0, 0, false), Triple(100, 99, true), Triple(30, 29, true), Triple(30, 30, false))) {
+        for ((chance, r, shown) in listOf(Triple(100, 99, true), Triple(30, 29, true), Triple(30, 30, false))) {
             val f = Fixture(settings = AppOpenSettings(true, chance, 1)).warm()
             f.ready()
             f.r = r
@@ -175,6 +221,13 @@ class AppOpenAdsTest {
             assertEquals(shown, f.presented.size == 1, "chance $chance r $r")
             assertEquals(1, f.draws)
         }
+        // AO-1 with AO-9 (#3349): at chance 0 no ad is loaded, so the opportunity has nothing to draw for (AO-4).
+        val zero = Fixture(settings = AppOpenSettings(true, 0, 1)).warm()
+        zero.allow(true)
+        zero.r = 0
+        zero.enter(true)
+        assertTrue(zero.presented.isEmpty())
+        assertEquals(0, zero.draws)
     }
 
     @Test fun AO_4_aReturnWithoutALoadedAdKeepsWeatherAndALaterLoadWaitsForALaterOpportunity() {

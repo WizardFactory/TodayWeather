@@ -132,6 +132,30 @@ class ImportedClientAssetsTest {
 
     private val mobileValueDirectories = listOf("values", "values-ko", "values-ja", "values-de", "values-es", "values-fr", "values-pt")
 
+    /**
+     * The tab bar's native labels (#3395, AK 2026-12-09): the same names in every app locale, none an imported key, no file
+     * the import tool writes. `saved_locations` is the imported `LOC_SAVED_LOCATIONS` word for word except in German, the
+     * one recorded deviation: "Favoriten" for the imported catalog's "Orte" (#2613), which stays German's short label.
+     */
+    @Test
+    fun nativeTabLabelsStayOutsideTheImportAndDifferOnlyInGerman() {
+        val res = File(appDir, "src/main/res")
+        val names = setOf("saved_locations", "tab_short_locations", "tab_short_hourly", "tab_short_daily", "tab_short_air")
+        assertTrue(names.none { it in stringNames(File(res, "values/client_strings.xml")) })
+        val deviations = mapOf("values-de" to "Favoriten")
+        for (dir in mobileValueDirectories) {
+            val native = stringValues(File(res, "$dir/tab_strings.xml"))
+            assertEquals(dir, names, native.keys)
+            assertTrue("$dir: no empty label", native.values.none { it.isBlank() })
+            val imported = stringValues(File(res, "$dir/client_strings.xml"))["LOC_SAVED_LOCATIONS"]
+            assertEquals(dir, deviations[dir] ?: imported, native["saved_locations"])
+        }
+        assertTrue(res.listFiles().orEmpty().none { it.name.startsWith("values-zh") })
+        assertEquals("Orte", stringValues(File(res, "values-de/client_strings.xml"))["LOC_SAVED_LOCATIONS"])
+        val files = JSONObject(provenance.readText()).getJSONArray("files")
+        for (i in 0 until files.length()) assertTrue(!files.getJSONObject(i).getString("output").endsWith("tab_strings.xml"))
+    }
+
     private fun stringValues(file: File): Map<String, String> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
         val nodes = doc.getElementsByTagName("string")

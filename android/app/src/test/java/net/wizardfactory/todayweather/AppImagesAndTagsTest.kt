@@ -58,7 +58,9 @@ class AppImagesAndTagsTest {
         val banner = TestBanner()
         rule.setContent {
             val host = WeatherTabHost(forecastTexts(rule.activity), PhotoLoader(rule.activity), {}, {}, {}, {})
-            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, banner = banner.host { seen = LocalForecastChartImages.current })
+            // On Locations: with no saved place a weather tab opens the start choice (O02), which hides the banner (BA-6).
+            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, startTab = Tab.LOCATIONS,
+                banner = banner.host { seen = LocalForecastChartImages.current })
         }
         rule.waitForIdle()
         assertNotNull("the shell sees no shared image cache", seen)

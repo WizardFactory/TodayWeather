@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "profileId": "820x820",
+  "source": "builtin",
+  "provider": null,
+  "canvas": {
+    "width": 820,
+    "height": 820
+  },
+  "pollutant": "ANY",
+  "mapArea": {
+    "left": 77,
+    "right": 663,
+    "top": 75,
+    "bottom": 794
+  },
+  "projection": {
+    "kind": "rect",
+    "lcc": null,
+    "coordi": {
+      "top_lat": 39.3769,
+      "bottom_lat": 32.6942,
+      "left_lon": 123.9523,
+      "right_lon": 130.6741
+    }
+  },
+  "legend": {
+    "orientation": "vertical",
+    "direction": "high_to_low",
+    "style": "discrete",
+    "bar": {
+      "xStart": 680,
+      "xEnd": 680,
+      "yStart": 74,
+      "yEnd": 774
+    },
+    "bandSampling": {
+      "axis": "vertical",
+      "start": 74,
+      "span": 701,
+      "xStart": 680,
+      "xEnd": 680,
+      "halfWindow": 0
+    },
+    "exclusionBox": null,
+    "segments": [
+      {
+        "hue": "red",
+        "gradeIndex": 3,
+        "posStart": 83,
+        "posEnd": 278,
+        "maxFlatRun": 20,
+        "distinctLevels": 11
+      },
+      {
+        "hue": "yellow",
+        "gradeIndex": 2,
+        "posStart": 297,
+        "posEnd": 473,
+        "maxFlatRun": 20,
+        "distinctLevels": 10
+      },
+      {
+        "hue": "green",
+        "gradeIndex": 1,
+        "posStart": 492,
+        "posEnd": 667,
+        "maxFlatRun": 20,
+        "distinctLevels": 10
+      },
+      {
+        "hue": "blue",
+        "gradeIndex": 0,
+        "posStart": 687,
+        "posEnd": 765,
+        "maxFlatRun": 20,
+        "distinctLevels": 5
+      }
+    ],
+    "ticks": {
+      "PM10": [0, 30, 80, 150, 320],
+      "PM25": [0, 15, 35, 75, 200]
+    },
+    "bounds": {
+      "PM10": [[0, 30], [31, 80], [81, 150], [151, 320]],
+      "PM25": [[0, 15], [16, 35], [36, 75], [76, 200]]
+    },
+    "bands": [
+      { "rgb": [105, 0, 0], "values": { "PM10": 320, "PM25": 200 } },
+      { "rgb": [130, 0, 0], "values": { "PM10": 280, "PM25": 170 } },
+      { "rgb": [155, 0, 0], "values": { "PM10": 260, "PM25": 160 } },
+      { "rgb": [180, 0, 0], "values": { "PM10": 240, "PM25": 150 } },
+      { "rgb": [205, 0, 0], "values": { "PM10": 220, "PM25": 140 } },
+      { "rgb": [230, 0, 0], "values": { "PM10": 200, "PM25": 120 } },
+      { "rgb": [255, 0, 0], "values": { "PM10": 190, "PM25": 110 } },
+      { "rgb": [255, 60, 60], "values": { "PM10": 180, "PM25": 100 } },
+      { "rgb": [255, 90, 90], "values": { "PM10": 170, "PM25": 90 } },
+      { "rgb": [255, 120, 120], "values": { "PM10": 160, "PM25": 80 } },
+      { "rgb": [255, 150, 150], "values": { "PM10": 151, "PM25": 76 } },
+      { "rgb": [100, 100, 0], "values": { "PM10": 143, "PM25": 70 } },
+      { "rgb": [115, 115, 0], "values": { "PM10": 136, "PM25": 65 } },
+      { "rgb": [131, 131, 0], "values": { "PM10": 129, "PM25": 60 } },
+      { "rgb": [146, 146, 0], "values": { "PM10": 122, "PM25": 55 } },
+      { "rgb": [162, 162, 0], "values": { "PM10": 115, "PM25": 50 } },
+      { "rgb": [177, 177, 0], "values": { "PM10": 108, "PM25": 46 } },
+      { "rgb": [193, 193, 0], "values": { "PM10": 101, "PM25": 42 } },
+      { "rgb": [208, 208, 0], "values": { "PM10": 94, "PM25": 39 } },
+      { "rgb": [224, 224, 0], "values": { "PM10": 87, "PM25": 37 } },
+      { "rgb": [240, 240, 0], "values": { "PM10": 81, "PM25": 36 } },
+      { "rgb": [0, 118, 0], "values": { "PM10": 75, "PM25": 33 } },
+      { "rgb": [0, 138, 0], "values": { "PM10": 70, "PM25": 31 } },
+      { "rgb": [0, 157, 0], "values": { "PM10": 65, "PM25": 29 } },
+      { "rgb": [0, 177, 0], "values": { "PM10": 60, "PM25": 27 } },
+      { "rgb": [0, 195, 0], "values": { "PM10": 55, "PM25": 25 } },
+      { "rgb": [0, 216, 0], "values": { "PM10": 50, "PM25": 23 } },
+      { "rgb": [0, 234, 0], "values": { "PM10": 45, "PM25": 21 } },
+      { "rgb": [0, 254, 0], "values": { "PM10": 40, "PM25": 19 } },
+      { "rgb": [100, 254, 100], "values": { "PM10": 35, "PM25": 17 } },
+      { "rgb": [149, 254, 149], "values": { "PM10": 31, "PM25": 16 } },
+      { "rgb": [53, 150, 249], "values": { "PM10": 24, "PM25": 12 } },
+      { "rgb": [76, 162, 244], "values": { "PM10": 18, "PM25": 9 } },
+      { "rgb": [100, 175, 240], "values": { "PM10": 12, "PM25": 6 } },
+      { "rgb": [135, 192, 232], "values": { "PM10": 6, "PM25": 3 } },
+      { "rgb": [152, 201, 228], "values": { "PM10": 0, "PM25": 0 } }
+    ]
+  },
+  "overlayFilter": {
+    "enabled": false,
+    "maxSearchRadius": 3,
+    "haloNeighborDarkMax": 155,
+    "curveTolerance": 16
+  },
+  "validation": {
+    "verifyCoastline": false,
+    "verifyMapBorder": false,
+    "requireWhiteMargins": false,
+    "checkInterFrameDrift": false,
+    "minMapLegendCoverage": 0.15,
+    "enforceStrictEndpoints": false
+  },
+  "verification": {
+    "frameCount": 48,
+    "firstFrameKst": null,
+    "lastFrameKst": null,
+    "coastlineScore": 0.95,
+    "jejuScore": 1,
+    "mapLegendCoverage": 0.9,
+    "legendFramesVerified": 48
+  }
+}

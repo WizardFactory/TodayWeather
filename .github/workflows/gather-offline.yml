@@ -95,6 +95,7 @@ jobs:
           node server/test/offline/cams-europe-pollen.test.js
           node server/test/offline/gateway-callers.test.js
           node server/test/offline/airkorea-image.test.js
+          node server/test/offline/airkorea-llm-calibrator.test.js
           node server/test/offline/airkorea-rejections.test.js
 
   history-integration:
