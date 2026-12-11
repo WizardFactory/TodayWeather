@@ -3,8 +3,12 @@ package net.wizardfactory.todayweather.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -33,6 +37,15 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val MANUAL_ID = "manual_widget_id"
         private const val DISPLAYED_PLACE = "displayed_place"
         private val INTERVAL = TimeUnit.HOURS.toMillis(1)
+        private val CONNECTED_CONSTRAINTS = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        internal fun isNetworkConnected(context: Context): Boolean {
+            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+            val capabilities = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
+            return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
 
         internal suspend fun refresh(
             app: TodayWeatherApp,
@@ -41,18 +54,19 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
             manualId: Int? = null,
             displayedPlaceKey: String? = null,
             now: () -> Long = System::currentTimeMillis,
+            isOnline: () -> Boolean = { isNetworkConnected(app) },
             redraw: suspend (Context, Int) -> Unit = ::redrawWidget,
         ) {
             val ids = installed(app)
             if (ids.isEmpty()) return
             // Publish the prompt or cached weather before any potentially slow network work.
             for (id in ids) redraw(app, id)
-            if (displayOnly || !WidgetAccess.allowed(app)) return
+            if (displayOnly || !WidgetAccess.allowed(app) || !isOnline()) return
 
             app.appState.state.filterNotNull().first()
             val targets = if (manualId == null) ids else ids.filter { it == manualId }
             for (id in targets) {
-                if (!WidgetAccess.allowed(app)) break
+                if (!WidgetAccess.allowed(app) || !isOnline()) break
                 val state = app.appState.state.value ?: continue
                 val options = WidgetOptions.read(app, id)
                 if (options.manualRefresh != (manualId != null)) continue
@@ -66,7 +80,7 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
                     WidgetOptions.resolve(latestState, options.placeKey) != place) continue
                 withTimeoutOrNull(WidgetAccess.remainingMillis(app)) {
                     weather.loadFromWidget(place, latestState.units, AppLocale.systemTags()) {
-                        WidgetAccess.allowed(app) && reserveAttempt(app, place, now())
+                        WidgetAccess.allowed(app) && isOnline() && reserveAttempt(app, place, now())
                     }
                 }
             }
@@ -93,6 +107,7 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
             if (displayedPlaceKey == null || !WidgetAccess.allowed(context) || id !in installed(context)) return
             val request = OneTimeWorkRequestBuilder<WidgetRefresh>()
                 .setInputData(workDataOf(MANUAL_ID to id, DISPLAYED_PLACE to displayedPlaceKey))
+                .setConstraints(CONNECTED_CONSTRAINTS)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork("weather-widget-manual-$id", ExistingWorkPolicy.KEEP, request)
         }
@@ -106,6 +121,13 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
         fun enqueue(context: Context) {
             if (installed(context).isEmpty()) return
             val work = WorkManager.getInstance(context)
+            // Always schedule an unconstrained display-only redraw so opening the app, saving widget
+            // settings, or showing an expired prompt updates immediately even while offline.
+            val display = OneTimeWorkRequestBuilder<WidgetRefresh>()
+                .setInputData(workDataOf(DISPLAY_ONLY to true))
+                .build()
+            work.enqueueUniqueWork("weather-widget-display", ExistingWorkPolicy.REPLACE, display)
+
             val remaining = WidgetAccess.remainingMillis(context)
             if (remaining > 0) {
                 // This job must run offline too. Android may defer it during Doze.
@@ -114,9 +136,14 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
                     .setInitialDelay(remaining, TimeUnit.MILLISECONDS)
                     .build()
                 work.enqueueUniqueWork("weather-widget-expiry", ExistingWorkPolicy.REPLACE, expiry)
+                work.enqueueUniqueWork("weather-widget-refresh", ExistingWorkPolicy.APPEND_OR_REPLACE,
+                    OneTimeWorkRequestBuilder<WidgetRefresh>()
+                        .setConstraints(CONNECTED_CONSTRAINTS)
+                        .build())
+            } else {
+                work.cancelUniqueWork("weather-widget-expiry")
+                work.cancelUniqueWork("weather-widget-refresh")
             }
-            work.enqueueUniqueWork("weather-widget-refresh", ExistingWorkPolicy.APPEND_OR_REPLACE,
-                OneTimeWorkRequestBuilder<WidgetRefresh>().build())
         }
     }
 }

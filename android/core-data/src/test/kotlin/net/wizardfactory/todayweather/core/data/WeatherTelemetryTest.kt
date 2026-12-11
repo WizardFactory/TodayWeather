@@ -103,4 +103,37 @@ class WeatherTelemetryTest {
         runCurrent()
         assertEquals(3, events.size, "within ten minutes a resume loads nothing")
     }
+
+    @Test
+    fun widgetLoadsEmitNoWeatherFetchTelemetryWhileForegroundLoadsStillDo() = runTest {
+        val events = mutableListOf<Pair<String, Map<String, Any>>>()
+        val telemetry = Telemetry { name, params -> events += name to params }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val units = UnitSettings.defaults("KR")
+        val nowhere = Place(currentPosition = false, disable = false, name = "?")
+
+        fun repo(http: HttpGet) = WeatherRepository("https://server.test.invalid", null, http,
+            { testScheduler.currentTime }, dispatcher, dispatcher, telemetry)
+
+        // Widget loads must never emit weather_fetch on success, network failure, invalid JSON, or invalid input.
+        repo { _, _ -> seoulBody }.loadFromWidget(seoul, units, listOf("ko-KR")) { true }
+        repo { _, _ -> throw HttpStatusException(503) }.loadFromWidget(seoul, units, listOf("ko-KR")) { true }
+        repo { _, _ -> throw IOException("offline") }.loadFromWidget(seoul, units, listOf("ko-KR")) { true }
+        repo { _, _ -> "<html>busy</html>" }.loadFromWidget(seoul, units, listOf("ko-KR")) { true }
+        repo { _, _ -> error("no request expected") }.loadFromWidget(nowhere, units, listOf("ko-KR")) { true }
+        assertEquals(emptyList(), events, "loadFromWidget must not emit weather_fetch telemetry")
+
+        // Foreground loads on WeatherRepository keep emitting weather_fetch unchanged.
+        repo { _, _ -> seoulBody }.load(seoul, units, listOf("ko-KR"), force = true)
+        repo { _, _ -> throw IOException("offline") }.load(seoul, units, listOf("ko-KR"), force = true)
+        repo { _, _ -> error("no request expected") }.load(nowhere, units, listOf("ko-KR"), force = true)
+        assertEquals(
+            listOf(
+                event("weather_fetch", "success", 0),
+                event("weather_fetch", "network_error", 0),
+                event("weather_fetch", "invalid_input", 0),
+            ),
+            events,
+        )
+    }
 }
