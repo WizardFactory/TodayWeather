@@ -1803,8 +1803,8 @@
   },
   {
    "path": "server/routes/v000903/route.kma.v000903.js",
-   "commit": "0f0bf8a7b31b315ff4ad75ad1ee9acd5e1dfd121",
-   "sha256": "b7b7d8ea661783ad51f764a379fafa642ae5072f57e3fba14620b44ad43070eb"
+   "commit": "95ae31451fe05d37c72dca77a53981c3a5cb26ea",
+   "sha256": "4791ddc9d2cc935b951002cd1696fef402dc6b9e41c895b9eacbaa9c353987cb"
   },
   {
    "path": "server/routes/worldweather/routeRequester.js",

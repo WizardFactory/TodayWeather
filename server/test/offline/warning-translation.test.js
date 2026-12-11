@@ -190,7 +190,7 @@ runner.test('store operations end at the app-level timeout even when the driver 
     assert(Date.now() - started < 1000);
 });
 
-runner.test('line validator: newline, empty, length, Hangul and numeric values with multiplicity', function () {
+runner.test('line validator: newline, empty, length, Hangul, thousands, dot-dates, lists and negative signs', function () {
     var v = translations.validate;
     assert.strictEqual(v('15시 이후 30mm', 'From 15:00, 30 mm'), null);
     assert.strictEqual(v('09시', '9:00'), null, '09 == 9');
@@ -198,6 +198,28 @@ runner.test('line validator: newline, empty, length, Hangul and numeric values w
     assert.strictEqual(v('강수량 0.5mm', 'Rainfall 5.0 mm'), 'number-mismatch');
     assert.strictEqual(v('10~20mm, 20mm', '10–20 mm'), 'number-mismatch', 'multiplicity');
     assert.strictEqual(v('15시', 'afternoon'), 'number-mismatch');
+    // R1-1: thousands grouping, KMA dot-dates, and comma-separated Korean date lists.
+    assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1 m elevation'), 'number-mismatch', '1,000 must never match 1');
+    assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1000 m elevation'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Above 1,000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Über 1.000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1 000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1\u00A0000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1\u202F000 m'), null);
+    assert.strictEqual(v('2026.09.26. 15시 발표', 'Issued on 2026-09-26 at 15:00'), null);
+    assert.strictEqual(v('2026.09.26. 15시 발표', 'Ausgegeben am 26.09.2026 um 15:00'), null);
+    assert.strictEqual(v('9.26.~9.27. 강수량', 'Rainfall on 9/26-9/27'), null);
+    assert.strictEqual(v('9.26.~9.27. 강수량', 'Niederschlag am 26.09.–27.09.'), null);
+    assert.strictEqual(v('25,26일 전국 비', 'Rain nationwide on the 25th and 26th'), null);
+    // R1-3: negative signs preserved; bullets and hyphen ranges stay positive.
+    assert.strictEqual(v('최저기온 -5℃', 'Low temperature 5°C'), 'number-mismatch', 'dropped negative sign');
+    assert.strictEqual(v('최저기온 -5℃', 'Low temperature -5°C'), null);
+    assert.strictEqual(v('최저기온 -5℃', 'Low temperature −5°C'), null);
+    assert.strictEqual(v('기온 -5~-2℃', 'Temperatures -5 to -2°C'), null);
+    assert.strictEqual(v('기온 -5~-2℃', 'Temperatures -5 to 2°C'), 'number-mismatch');
+    assert.strictEqual(v('- 15시 이후', '- After 15:00'), null, 'bullet hyphen stays positive');
+    assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2-5 mm'), null, 'hyphen range stays positive');
+    assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2 to 5 mm'), null, 'hyphen range rewritten with "to"');
     assert.strictEqual(v('호우', 'Heavy\nrain'), 'line-break');
     assert.strictEqual(v('호우', 'Heavy\rrain'), 'line-break');
     assert.strictEqual(v('호우', '   '), 'empty');
@@ -288,7 +310,9 @@ runner.test('5xx, timeout, incomplete and malformed responses write nothing and 
     assert.strictEqual(calls, 6, 'other targets continue after a failed response');
     assert.strictEqual(cache().length, 0);
     assert.strictEqual(summary.failed, 6);
+    assert.strictEqual(summary.outcome, 'failed', 'all-failed run reports failed outcome (R1-4)');
     assert.strictEqual(usage().failures, 6);
+    assert.strictEqual(usage().lastRunOutcome, 'failed');
     stub.handler = null;
     await create().kick();
     assert.strictEqual(cache().length, 6);
@@ -368,6 +392,22 @@ runner.test('batches stop at 40 segments, 6,000 characters and 12 calls; an over
     assert.strictEqual(summary.outcome, 'call-limit');
     assert(lines.some(function (l) { return /oversized/.test(l); }), 'oversized segment is logged');
     assert.strictEqual(usage().calls, 12);
+    // R1-5: 6,000-char batch split (three 2,500-char segments = 7,500 chars -> 2 batches per target).
+    reset();
+    var longLines = [
+        '* ' + '가'.repeat(2498),
+        '* ' + '나'.repeat(2498),
+        '* ' + '다'.repeat(2498)
+    ];
+    seed(single(longLines.join('')));
+    var charSummary = await create().kick();
+    assert.strictEqual(charSummary.outcome, 'completed');
+    assert.strictEqual(stub.requests.length, 12, 'three 2,500-char segments split into 2 batches x 6 targets');
+    ['en', 'es', 'ja', 'de', 'pt', 'fr'].forEach(function (target) {
+        var forTarget = stub.requests.filter(function (r) { return r.job.target === target; });
+        assert.deepStrictEqual(forTarget.map(function (r) { return r.job.segments.length; }), [2, 1], target + ' split');
+        forTarget.forEach(function (r) { assert(r.job.segments.join('').length <= 6000); });
+    });
 });
 
 runner.test('one run at a time, a deadline before new calls and an expired run never writes', async function () {
