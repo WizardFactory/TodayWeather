@@ -1031,4 +1031,19 @@ class WeatherRepositoryTest {
         assertEquals(listOf(0L, 550L, 2_550L), startedAt)
         assertEquals(2_650L, currentTime)
     }
+
+    /** #3405 (CLAUDE-3407-1): HTTP and timeout failures must short-circuit before calling isOnline(). */
+    @Test
+    fun nonTransientFailureDoesNotQueryIsOnline() = runTest {
+        var onlineChecks = 0
+        val httpRepo = repository({ _, _ -> throw HttpStatusException(500) }, isOnline = { onlineChecks++; true })
+        val httpFailed = assertIs<LoadResult.Failed>(httpRepo.load(seoul, units, listOf("ko"), force = true))
+        assertIs<HttpStatusException>(httpFailed.error)
+        assertEquals(0, onlineChecks, "HttpStatusException must not invoke isOnline()")
+
+        val timeoutRepo = repository({ _, _ -> throw SocketTimeoutException("read timed out") }, isOnline = { onlineChecks++; true })
+        val timeoutFailed = assertIs<LoadResult.Failed>(timeoutRepo.load(seoul, units, listOf("ko"), force = true))
+        assertIs<SocketTimeoutException>(timeoutFailed.error)
+        assertEquals(0, onlineChecks, "SocketTimeoutException must not invoke isOnline()")
+    }
 }

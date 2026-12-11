@@ -220,7 +220,7 @@ class WeatherRepository(
                     gapMs = WeatherPhotoFeed.ATTEMPT_GAP_MS,
                     retryDelayMs = TRANSIENT_RETRY_DELAY_MS,
                     maxTransientRetries = MAX_TRANSIENT_RETRIES,
-                    shouldRetry = { isOnline() && isTransientIoFailure(it) },
+                    shouldRetry = { isTransientIoFailure(it) && isOnline() },
                 ) { http.get(url, headers) }
             }
         } finally {

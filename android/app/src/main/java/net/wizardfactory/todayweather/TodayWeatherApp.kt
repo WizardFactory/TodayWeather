@@ -85,11 +85,14 @@ open class TodayWeatherApp : Application() {
     /** The weather requests' transport; device tests may hold its answers. */
     open fun weatherHttp(): HttpGet = OkHttpGet(WeatherRequests.TIMEOUT_MS)
     /** Whether the active network reports internet capability (#3405); device tests may override it. */
-    open fun isOnline(): Boolean {
+    open fun isOnline(): Boolean = try {
         val connectivity = getSystemService(ConnectivityManager::class.java) ?: return false
         val network = connectivity.activeNetwork ?: return false
-        return connectivity.getNetworkCapabilities(network)
+        connectivity.getNetworkCapabilities(network)
             ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (_: SecurityException) {
+        // Android 11 platform bug (b/175055271): fall back to fail-fast rather than crashing.
+        false
     }
     open fun weatherPhotosUrl(): String = BuildConfig.WEATHER_PHOTOS_URL
     open fun tokenSource(): TokenSource = FirebaseTokenSource(this)
