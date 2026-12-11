@@ -64,10 +64,21 @@ struct CrashReportingSourceTests {
         for key in ["FIREBASE_ANALYTICS_COLLECTION_ENABLED", "GOOGLE_ANALYTICS_DEFAULT_ALLOW_ANALYTICS_STORAGE",
                     "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE", "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_USER_DATA",
                     "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS",
-                    // UMP's TCF strings must not override the app's denied ad signals (CODEX-3178-22).
+                    "GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED",
+                    // UMP's TCF strings must not override the app's consent decisions (CODEX-3178-22).
                     "GOOGLE_ANALYTICS_TCF_DATA_ENABLED"] {
             let entry = try #require(plist.range(of: "<key>\(key)</key>"), "\(key)")
             #expect(plist[entry.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<false/>"), "\(key)")
         }
+        // #3409: SKAdNetwork anonymous install attribution registration is enabled while IDFV/IDFA stay off.
+        let adNetwork = try #require(plist.range(of: "<key>GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED</key>"))
+        #expect(plist[adNetwork.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<true/>"),
+                "GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED")
+        // #3409: ad_personalization stays unconditionally denied in FirebaseBridges.swift.
+        let bridges = try #require(sources["Ads/FirebaseBridges.swift"])
+        #expect(bridges.contains(".adPersonalization: .denied"))
+        #expect(!bridges.contains(".adPersonalization: consent"))
+        #expect(bridges.contains(".adStorage: consent.adStorage ? .granted : .denied"))
+        #expect(bridges.contains(".adUserData: consent.adUserData ? .granted : .denied"))
     }
 }

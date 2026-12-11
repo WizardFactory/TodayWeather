@@ -186,6 +186,13 @@ public final class AdsConsent {
         reported && (platform.canRequestAds || (!releaseAds && fellBack))
     }
 
+    /// True once UMP has answered (or cached consent from an earlier session exists) with `canRequestAds` and
+    /// `.obtained` or `.notRequired` (`#3409`). The debug test-unit fallback (`fellBack`) is excluded so a failed UMP
+    /// update never grants ad measurement consent.
+    public var hasResolvedUmpConsent: Bool {
+        reported && platform.canRequestAds && (platform.consentStatus == .obtained || platform.consentStatus == .notRequired)
+    }
+
     /// 광고 개인정보 선택: UMP's privacy options form where one is required; otherwise, or when it cannot show,
     /// `onUnavailable` (`LOC_AD_PRIVACY_UNAVAILABLE`). A changed consent may allow the SDK to start.
     public func openPrivacyOptions(onDismiss: @escaping @MainActor () -> Void = {},

@@ -31,28 +31,50 @@ public enum TrackingStatus: Equatable, Sendable {
 }
 
 /// The TCF values UMP stores in the standard `UserDefaults`, read as the Cordova build's Objective-C reads them:
-/// `(int)[prefs integerForKey:@"IABTCF_gdprApplies"]` and `[prefs stringForKey:@"IABTCF_PurposeConsents"]`.
+/// `(int)[prefs integerForKey:@"IABTCF_gdprApplies"]`, `[prefs stringForKey:@"IABTCF_PurposeConsents"]` and
+/// `[prefs stringForKey:@"IABTCF_VendorConsents"]`.
 public struct AdConsentRecord: Equatable, Sendable {
     /// `IABTCF_gdprApplies` as a C `int` (0 when absent).
     public var gdprApplies: Int32
     /// `IABTCF_PurposeConsents` (nil when absent).
     public var purposeConsents: String?
+    /// `IABTCF_VendorConsents` (nil when absent; 1-based bitstring, Google Advertising Products is vendor ID 755).
+    public var vendorConsents: String?
 
-    public init(gdprApplies: Int32, purposeConsents: String?) {
+    public init(gdprApplies: Int32, purposeConsents: String?, vendorConsents: String? = nil) {
         self.gdprApplies = gdprApplies
         self.purposeConsents = purposeConsents
+        self.vendorConsents = vendorConsents
     }
 
     public static let gdprAppliesKey = "IABTCF_gdprApplies"
     public static let purposeConsentsKey = "IABTCF_PurposeConsents"
+    public static let vendorConsentsKey = "IABTCF_VendorConsents"
+    /// IAB TCF Global Vendor List ID for Google Advertising Products (1-based; 0-based index 754).
+    public static let googleVendorId = 755
 
     /// Reads the record from `defaults` (the standard `UserDefaults`, where UMP writes it). `integer(forKey:)` and
     /// `string(forKey:)` convert as `integerForKey:` and `stringForKey:` do (a string "1" is 1, a number becomes its
     /// text); the C `int` cast keeps the low 32 bits.
     public static func read(_ defaults: UserDefaults) -> AdConsentRecord {
         AdConsentRecord(gdprApplies: Int32(truncatingIfNeeded: defaults.integer(forKey: gdprAppliesKey)),
-                        purposeConsents: defaults.string(forKey: purposeConsentsKey))
+                        purposeConsents: defaults.string(forKey: purposeConsentsKey),
+                        vendorConsents: defaults.string(forKey: vendorConsentsKey))
     }
+}
+
+/// Separate advertising-measurement consent signals for Firebase Analytics Consent Mode v2 (`#3409`).
+/// `ad_personalization` is intentionally excluded and stays denied in every case.
+public struct AdMeasurementConsent: Equatable, Sendable {
+    public var adStorage: Bool
+    public var adUserData: Bool
+
+    public init(adStorage: Bool, adUserData: Bool) {
+        self.adStorage = adStorage
+        self.adUserData = adUserData
+    }
+
+    public static let denied = AdMeasurementConsent(adStorage: false, adUserData: false)
 }
 
 /// The #2945 request rule of the Cordova iOS build (`tw_ad_request_personalized`): a banner request is personalized
@@ -77,6 +99,33 @@ public enum AdRequestRule {
     /// `tw_ad_request_personalized`: only with the user's ATT permission and the stored consent.
     public static func personalized(_ status: TrackingStatus, _ consent: AdConsentRecord) -> Bool {
         status == .authorized && consentAllowsPersonalization(consent)
+    }
+
+    /// Advertising measurement consent (`ad_storage`, `ad_user_data`) for Firebase Analytics on iOS (`#3409`, AK
+    /// 2026-12-11): requires ATT `authorized` and a resolved UMP answer. Outside EEA/UK/CH (`collectsByDefault`) with
+    /// `gdprApplies != 1`, both signals are granted. Where GDPR applies or the device region is an opt-in/unknown
+    /// region, explicit TCF v2.2 consent is required: `gdprApplies == 1`, Google Advertising Products (vendor 755),
+    /// and Purpose 1 (`ad_storage`) plus Purpose 7 (`ad_user_data`). Fails closed otherwise.
+    public static func adMeasurementConsent(tracking: TrackingStatus, consent: AdConsentRecord,
+                                            umpResolved: Bool, collectsByDefault: Bool) -> AdMeasurementConsent {
+        guard tracking == .authorized, umpResolved else { return .denied }
+        if collectsByDefault && consent.gdprApplies != 1 {
+            return AdMeasurementConsent(adStorage: true, adUserData: true)
+        }
+        guard consent.gdprApplies == 1,
+              tcfBit(consent.vendorConsents, oneBasedId: AdConsentRecord.googleVendorId),
+              tcfBit(consent.purposeConsents, oneBasedId: 1) else {
+            return .denied
+        }
+        return AdMeasurementConsent(adStorage: true,
+                                    adUserData: tcfBit(consent.purposeConsents, oneBasedId: 7))
+    }
+
+    private static func tcfBit(_ text: String?, oneBasedId: Int) -> Bool {
+        guard oneBasedId > 0, let text else { return false }
+        let bytes = Array(text.utf8.prefix { $0 != 0 })
+        let index = oneBasedId - 1
+        return index < bytes.count && bytes[index] == UInt8(ascii: "1")
     }
 
     /// The `npa` extra of a non-personalized request (`@{ @"npa" : @"1" }`).

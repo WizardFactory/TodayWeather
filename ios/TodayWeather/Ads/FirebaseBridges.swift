@@ -13,10 +13,12 @@ final class FirebaseAnalyticsSdk: AnalyticsSdk {
         Analytics.setAnalyticsCollectionEnabled(enabled)
     }
 
-    func setConsent(analytics: Bool) {
+    func setConsent(_ consent: AnalyticsConsent) {
         Analytics.setConsent([
-            .analyticsStorage: analytics ? .granted : .denied,
-            .adStorage: .denied, .adUserData: .denied, .adPersonalization: .denied,
+            .analyticsStorage: consent.analyticsStorage ? .granted : .denied,
+            .adStorage: consent.adStorage ? .granted : .denied,
+            .adUserData: consent.adUserData ? .granted : .denied,
+            .adPersonalization: .denied,
         ])
     }
 

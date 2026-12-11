@@ -170,7 +170,7 @@ extension HostedShellTests {
         @MainActor final class RecordingSdk: AnalyticsSdk {
             var appOpen: [String] = []
             func setCollectionEnabled(_ enabled: Bool) {}
-            func setConsent(analytics: Bool) {}
+            func setConsent(_ consent: AnalyticsConsent) {}
             func logEvent(_ name: String, _ parameters: [(String, AnalyticsParameter)]) {
                 let values = Dictionary(parameters, uniquingKeysWith: { $1 })
                 guard name == "ad_lifecycle", values["ad_format"] == .text("app_open"), case .text(let action)? = values["action"] else { return }

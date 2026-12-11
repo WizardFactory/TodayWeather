@@ -261,6 +261,7 @@ final class FakeRemoteConfig: BannerConfigSource {
 @MainActor
 final class FakeAnalyticsSdk: AnalyticsSdk {
     var calls: [String] = []
+    var consents: [AnalyticsConsent] = []
     var events: [(name: String, params: [(String, AnalyticsParameter)])] = []
     var properties: [(String, String)] = []
     private(set) var collectionEnabled: Bool?
@@ -270,7 +271,14 @@ final class FakeAnalyticsSdk: AnalyticsSdk {
         calls.append("collection \(enabled)")
     }
 
-    func setConsent(analytics: Bool) { calls.append("consent \(analytics)") }
+    func setConsent(_ consent: AnalyticsConsent) {
+        consents.append(consent)
+        if !consent.adStorage && !consent.adUserData {
+            calls.append("consent \(consent.analyticsStorage)")
+        } else {
+            calls.append("consent \(consent.analyticsStorage) ad_storage=\(consent.adStorage) ad_user_data=\(consent.adUserData)")
+        }
+    }
 
     func logEvent(_ name: String, _ parameters: [(String, AnalyticsParameter)]) {
         events.append((name, parameters))
