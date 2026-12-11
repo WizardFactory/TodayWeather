@@ -442,4 +442,38 @@ class WeatherSessionTest {
         assertEquals(2, t.requests.size, "RESUME reloads on foreground return")
         assertFalse(t.session.retry.value)
     }
+
+    /** #3412: WeatherSession notifies onWeatherLoadSettled(true) on success and false on failure. */
+    @Test
+    fun weatherLoadSettledReportsSuccessAndFailure() = runTest {
+        val outcomes = mutableListOf<Boolean>()
+        var fail = false
+        val state = Memory(AppState(places = listOf(current, london), placeIndex = 1, units = UnitSettings.defaults("KR"),
+            settings = Settings(refreshInterval = "0")))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = WeatherRepository("https://server.test.invalid", null, { _, _ ->
+            if (fail) throw HttpStatusException(500)
+            londonBody
+        }, { testScheduler.currentTime }, dispatcher, dispatcher)
+        val session = WeatherSession(
+            repository, backgroundScope, state, { listOf("ko-KR") }, { null },
+            onWeatherLoadSettled = { outcomes += it },
+        )
+
+        session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertEquals(listOf(true), outcomes)
+
+        fail = true
+        session.reload(WeatherSession.Sender.TAB)
+        runCurrent()
+        assertEquals(listOf(true, false), outcomes)
+
+        // Multi-place list refreshes (`PlacesPage` -> `refresh(place)`) must not fire onWeatherLoadSettled.
+        fail = false
+        assertTrue(session.refresh(london, force = true))
+        fail = true
+        assertFalse(session.refresh(london, force = true))
+        assertEquals(listOf(true, false), outcomes)
+    }
 }

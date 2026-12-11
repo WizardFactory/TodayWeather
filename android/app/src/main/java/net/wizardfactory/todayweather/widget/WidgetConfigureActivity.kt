@@ -66,6 +66,7 @@ class WidgetConfigureActivity : ComponentActivity() {
                         WidgetSettings(it, previous, receiver == ForecastReceiver::class.java || receiver == ClockReceiver::class.java,
                             receiver == CurrentReceiver::class.java, ::finish) { selected ->
                             WidgetOptions.save(this, id, selected)
+                            app.inAppReview.onWidgetAdded()
                             WidgetRefresh.enqueue(this)
                             setResult(RESULT_OK, result)
                             finish()

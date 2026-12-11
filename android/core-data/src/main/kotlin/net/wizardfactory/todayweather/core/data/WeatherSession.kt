@@ -54,6 +54,8 @@ class WeatherSession(
     private val location: LocationAccess? = null,
     /** `window.updateCityInfo(index)`, which `updateCity` calls after each update of a place. */
     private val cityUpdated: (Int) -> Unit = {},
+    /** Notified when a foreground weather load settles with success (`true`) or failure (`false`) (#3412). */
+    private val onWeatherLoadSettled: (Boolean) -> Unit = {},
 ) {
     /** Who asks for a reload (`reloadEvent` senders). */
     enum class Sender {
@@ -313,8 +315,12 @@ class WeatherSession(
             }
             outcome?.let { telemetry.track("weather_load", mapOf("outcome" to it, "duration_ms" to clock() - started)) }
             when (result) {
-                is LoadResult.Loaded -> save(result)
+                is LoadResult.Loaded -> {
+                    save(result)
+                    onWeatherLoadSettled(true)
+                }
                 is LoadResult.Failed -> {
+                    onWeatherLoadSettled(false)
                     // One confirmation at a time: a new one closes the open one (`showRetryConfirm`).
                     // Skip tripping `retry` if the app moved to the background before the failure settled (#3403).
                     if (foreground) {
@@ -387,7 +393,14 @@ class WeatherSession(
         if (now.placeIndex != 0) return
         // `updateWeatherData({location})`: failures are silent.
         val result = repository.load(now.places[0].copy(location = fix), now.units, languages(), force = true)
-        if (result is LoadResult.Loaded) save(result)
+        when (result) {
+            is LoadResult.Loaded -> {
+                save(result)
+                onWeatherLoadSettled(true)
+            }
+            is LoadResult.Failed -> onWeatherLoadSettled(false)
+            LoadResult.Skipped, LoadResult.Superseded -> {}
+        }
     }
 
     /** `setRefreshTimer`: a reload after the interval in minutes, none for "0" (manual) or while backgrounded (#3403). */
