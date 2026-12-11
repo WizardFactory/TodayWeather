@@ -318,6 +318,11 @@ class MainActivity : ComponentActivity() {
         app.appOpen.refresh()
     }
 
+    override fun onStart() {
+        super.onStart()
+        opened.setForeground(true)
+    }
+
     override fun onResume() {
         super.onResume()
         refreshAdEligibility()
@@ -329,9 +334,8 @@ class MainActivity : ComponentActivity() {
             // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
             // from an App Open ad resumes the entry already reloaded (PR-3).
             // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
-            if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)) {
-                opened.session.reload(WeatherSession.Sender.RESUME)
-            }
+            val resumeReload = opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)
+            opened.reloadOnResume(resumeReload)
             resumedBefore = true
             app.foreground.resumed = true
             enterAppOpen()
@@ -399,6 +403,11 @@ class MainActivity : ComponentActivity() {
         banner.pause()
         app.foreground.resumed = false
         super.onPause()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) opened.setForeground(false)
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -954,6 +963,35 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
 
     /** `locationOn`: location services turned on while the app is open reload a selected current position. */
     private val locationSwitch = LocationSwitch(app) { session.reload(WeatherSession.Sender.LOCATION_ON) }
+    private var locationTurnedOnWhileStopped = false
+
+    /**
+     * Foreground lifecycle (#3403): pauses the session refresh timer and unregisters [locationSwitch] while the activity
+     * is stopped so background/Doze restrictions cannot trigger loads and trip `retry`. Returning to the foreground
+     * re-arms the timer, re-registers [locationSwitch], and remembers if location turned on while stopped so
+     * [reloadOnResume] reloads a selected current position once without duplicating `Sender.RESUME`.
+     */
+    fun setForeground(foreground: Boolean) {
+        if (foreground) {
+            session.setForeground(true)
+            if (locationSwitch.register()) locationTurnedOnWhileStopped = true
+            else if (!twApp.location.enabled()) locationTurnedOnWhileStopped = false
+        } else {
+            locationSwitch.unregister()
+            session.setForeground(false)
+        }
+    }
+
+    /** Runs the single resume reload: `LOCATION_ON` if location turned on while stopped on the current position, else gated `RESUME`. */
+    fun reloadOnResume(resumeReload: Boolean) {
+        val locationTurnedOn = locationTurnedOnWhileStopped
+        locationTurnedOnWhileStopped = false
+        if (locationTurnedOn && preview.current()?.let { s -> s.places.getOrNull(s.placeIndex)?.currentPosition } == true) {
+            session.reload(WeatherSession.Sender.LOCATION_ON)
+        } else if (resumeReload) {
+            session.reload(WeatherSession.Sender.RESUME)
+        }
+    }
 
     // Every activation this screen's configuration sees also reaches App Open's process-level reader (#3258).
     val adConfig = RemoteBannerConfig(twApp.remoteConfigSource(), viewModelScope, twApp.appOpen.config::activated).apply { load() }
@@ -1009,7 +1047,6 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         }
         loadPhotos()
         connectivity.registerDefaultNetworkCallback(online)
-        locationSwitch.register()
         viewModelScope.launch {
             twApp.migration.await()
             val state = twApp.appState.state.first { it != null && !it.startShows }!!
