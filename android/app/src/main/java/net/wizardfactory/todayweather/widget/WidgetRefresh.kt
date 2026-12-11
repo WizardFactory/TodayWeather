@@ -41,10 +41,13 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        internal fun isNetworkConnected(context: Context): Boolean {
+        internal fun isNetworkConnected(context: Context): Boolean = try {
             val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
             val capabilities = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
-            return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: SecurityException) {
+            // Android 11 platform bug (b/163342798): WorkManager already verified CONNECTED before running.
+            true
         }
 
         internal suspend fun refresh(
@@ -136,7 +139,7 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
                     .setInitialDelay(remaining, TimeUnit.MILLISECONDS)
                     .build()
                 work.enqueueUniqueWork("weather-widget-expiry", ExistingWorkPolicy.REPLACE, expiry)
-                work.enqueueUniqueWork("weather-widget-refresh", ExistingWorkPolicy.APPEND_OR_REPLACE,
+                work.enqueueUniqueWork("weather-widget-refresh", ExistingWorkPolicy.REPLACE,
                     OneTimeWorkRequestBuilder<WidgetRefresh>()
                         .setConstraints(CONNECTED_CONSTRAINTS)
                         .build())

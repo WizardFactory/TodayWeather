@@ -211,6 +211,14 @@ class WidgetRefreshTest {
         assertEquals(NetworkType.NOT_REQUIRED, expiryWork.last().constraints.requiredNetworkType)
         assertTrue("weather-widget-display must be enqueued for immediate offline redraws", displayWork.isNotEmpty())
         assertEquals(NetworkType.NOT_REQUIRED, displayWork.last().constraints.requiredNetworkType)
+
+        // Repeated offline enqueue calls must replace the single pending network refresh rather than building a BLOCKED chain (#3404, CLAUDE-3406-1).
+        setOnline(app, online = false)
+        repeat(4) { WidgetRefresh.enqueue(app) }
+        val activeAfterRepeats = work.getWorkInfosForUniqueWork("weather-widget-refresh").get()
+            .filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
+        assertEquals("offline enqueue must keep at most one active refresh job", 1, activeAfterRepeats.size)
+        assertEquals(WorkInfo.State.ENQUEUED, activeAfterRepeats.single().state)
     }
 
     @Test fun enqueueWhenExpiredSchedulesOfflineDisplayAndCancelsPendingNetworkRefresh() {
