@@ -36,7 +36,7 @@ to substitute cached translations for formatted `comment` lines (preserving
 exact Korean newline counts and HTML-escaping model output), unparsed
 `weather === -1` hazard labels, and non-template `info[].timeStr` phrases.
 Cache misses, DB errors/timeouts, disconnected Mongo, or an unset
-`OPENAI_SECRET_KEY` fall back gracefully to Korean with zero outbound LLM
+`OPENAI_API_KEY` fall back gracefully to Korean with zero outbound LLM
 calls on the request path. `/v000903/kma/special` sets `Vary: Accept-Language`
 alongside `Cache-Control: max-age=300` ([route.kma.v000903.js](../../server/routes/v000903/route.kma.v000903.js)).
 

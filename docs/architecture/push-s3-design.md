@@ -256,7 +256,7 @@ still applies releases and corrections independently. Readiness cannot create
 a campaign or extend its deadline.
 
 The collector uses `PUSH_WARNING_FEED_ENABLED`, the existing Mongo and S3
-settings, and optionally `OPENAI_SECRET_KEY` for generation. The default model
+settings, and optionally `OPENAI_API_KEY` for generation. The default model
 and effort are `gpt-6-luna` and `none`. Override them using
 `TRANSLATION_LLM_MODEL` and `TRANSLATION_LLM_REASONING_EFFORT`. The daily limit
 `TRANSLATION_LLM_DAILY_LIMIT` defaults to 300. The coordinator uses

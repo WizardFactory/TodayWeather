@@ -42,7 +42,7 @@ function reset() {
 }
 function cache() { return db.collection('translation.cache').docs; }
 function usage(day) { return db.collection('translation.usage').docs.filter(function (d) { return d._id === (day || DAY); })[0]; }
-function env(extra) { return Object.assign({OPENAI_SECRET_KEY: SECRET}, extra || {}); }
+function env(extra) { return Object.assign({OPENAI_API_KEY: SECRET}, extra || {}); }
 function provider(extra) { return openai.create(env(extra), stub.request); }
 function seed(docs) { docs.forEach(function (doc) { Situation.docs.push(h.clone(doc)); }); }
 function create(options) {
@@ -502,8 +502,8 @@ runner.test('request path: regional tags, English fallback and partial misses ke
 runner.test('request path: cache miss, 300 ms DB timeout, closed connection and no key return Korean normally', async function () {
     reset();
     seed(rich());
-    var savedKey = process.env.OPENAI_SECRET_KEY;
-    delete process.env.OPENAI_SECRET_KEY;
+    var savedKey = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
     try {
         var miss = typeOf((await special('fr')).body, 1);
         assert.strictEqual(miss.comment, FORMATTED, 'cache miss returns Korean');
@@ -525,16 +525,16 @@ runner.test('request path: cache miss, 300 ms DB timeout, closed connection and 
         assert.strictEqual(typeOf((await special('fr')).body, 1).comment, FORMATTED, 'read error returns Korean');
         assert.strictEqual(stub.requests.length, 0, 'no outbound request on the request path');
     } finally {
-        if (savedKey !== undefined) process.env.OPENAI_SECRET_KEY = savedKey;
+        if (savedKey !== undefined) process.env.OPENAI_API_KEY = savedKey;
     }
 });
 
-runner.test('stored translations are served without OPENAI_SECRET_KEY', async function () {
+runner.test('stored translations are served without OPENAI_API_KEY', async function () {
     reset();
     seed(rich());
     await create().kick();
     var outbound = stub.requests.length;
-    delete process.env.OPENAI_SECRET_KEY;
+    delete process.env.OPENAI_API_KEY;
     var ja = typeOf((await special('ja')).body, 1);
     assert.strictEqual(ja.comment.split('\n')[1], h.fakeTranslation('ja', '호우경보가 발표되었습니다.'));
     assert.strictEqual(stub.requests.length, outbound);
@@ -558,13 +558,13 @@ runner.test('collector kicks the translation run after stored, skip and failed c
     assert(lines.some(function (l) { return /translation hook armed targets=en,es,ja,de,pt,fr model=gpt-6-luna/.test(l); }));
     var quiet = new Collector({requester: {get: down, getAll: down}});
     quiet.narrative = collector.narrative;
-    var savedKey = process.env.OPENAI_SECRET_KEY;
-    delete process.env.OPENAI_SECRET_KEY;
+    var savedKey = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
     await new Promise(function (resolve) { quiet.gather(function () { resolve(); }); });
     await new Promise(setImmediate);
     assert.strictEqual(quiet.httpTranslations, undefined, 'no key: no run is created');
     assert(lines.some(function (l) { return /translation disabled/.test(l); }));
-    if (savedKey !== undefined) process.env.OPENAI_SECRET_KEY = savedKey;
+    if (savedKey !== undefined) process.env.OPENAI_API_KEY = savedKey;
 });
 
 runner.test('the key never appears in logs, errors, responses or stored documents', async function () {

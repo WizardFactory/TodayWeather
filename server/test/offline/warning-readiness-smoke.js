@@ -263,7 +263,7 @@ async function main() {
             return saved;
         }
     });
-    var provider = openai.create({OPENAI_SECRET_KEY: 'fixture'}, function (url, options, callback) {
+    var provider = openai.create({OPENAI_API_KEY: 'fixture'}, function (url, options, callback) {
         assert.strictEqual(url, 'https://api.openai.com/v1/responses');
         return http.request(endpoint + '/responses', options, callback);
     });

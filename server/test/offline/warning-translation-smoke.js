@@ -166,7 +166,7 @@ async function main() {
             }
         };
 
-        var env = {OPENAI_SECRET_KEY: SECRET};
+        var env = {OPENAI_API_KEY: SECRET};
         var collector = new Collector({
             requester: requester,
             warningTranslations: {
