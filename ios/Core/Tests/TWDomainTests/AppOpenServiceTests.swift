@@ -1008,6 +1008,136 @@ struct AppOpenServiceTests {
         #expect(!f.service.presenting && s.log == ["presenting", "present", "ended failed=false"])
     }
 
+    // MARK: #3389 (per-scene presentation reporting)
+
+    @MainActor private final class PresentationSpy: FullScreenPresentationListener {
+        let name: String
+        let log: ([String]) -> Void
+        var events: [String] = []
+
+        init(_ name: String, log: @escaping ([String]) -> Void = { _ in }) {
+            self.name = name
+            self.log = log
+        }
+
+        func presentationStarted() {
+            events.append("started")
+            log(["\(name):started"])
+        }
+
+        func presentationEnded() {
+            events.append("ended")
+            log(["\(name):ended"])
+        }
+    }
+
+    @Test("PR-3, #3389: presentation(for:) reports presentedToken synchronously only to the covered scene, before the app-level banner hold")
+    func perScenePresentationReportsOnlyCoveredScene() {
+        let f = Fixture()
+        let a = Scene("scene-a"), b = Scene("scene-b")
+        var order: [String] = []
+        f.service.onPresenting = { order.append("app:presenting") }
+        f.service.onEnded = { failed in order.append("app:ended(\(failed))") }
+        let presA = f.service.presentation(for: "scene-a")
+        let presB = f.service.presentation(for: "scene-b")
+        #expect(f.service.presentation(for: "scene-a") === presA, "same live handle returned for the same scene token")
+        let spyA = PresentationSpy("A") { order.append(contentsOf: $0) }
+        let spyB = PresentationSpy("B") { order.append(contentsOf: $0) }
+        presA.addListener(spyA)
+        presB.addListener(spyB)
+        #expect(f.service.listenedTokens == 2)
+        #expect(f.service.presentedToken == nil && !presA.presenting && !presB.presenting)
+
+        f.open(cap: "5")
+        f.warm(a)
+        f.load()
+        f.background(a)
+        f.service.activated(a)
+        f.turn()
+        #expect(f.service.presentedToken == "scene-a")
+        #expect(presA.presenting && !presB.presenting)
+        #expect(spyA.events == ["started"] && spyB.events.isEmpty)
+        #expect(order == ["A:started", "app:presenting"], "covered scene hears start before the app-level hold")
+
+        a.shown[0].dismissed()
+        #expect(f.service.presentedToken == nil && !presA.presenting && !presB.presenting)
+        #expect(spyA.events == ["started", "ended"] && spyB.events.isEmpty)
+        #expect(order == ["A:started", "app:presenting", "A:ended", "app:ended(false)"])
+
+        // Presenting on scene B notifies only B; scene A hears nothing.
+        f.load()
+        f.background(a)
+        f.service.activated(b)
+        f.turn()
+        #expect(f.service.presentedToken == "scene-b")
+        #expect(!presA.presenting && presB.presenting)
+        #expect(spyA.events == ["started", "ended"] && spyB.events == ["started"])
+        b.shown[0].dismissed()
+        #expect(f.service.presentedToken == nil && !presB.presenting)
+        #expect(spyB.events == ["started", "ended"])
+
+        presA.removeListener(spyA)
+        presB.removeListener(spyB)
+        #expect(f.service.listenedTokens == 0)
+    }
+
+    @Test("PR-3, #3389: presentationEnded reaches the covered scene even after its presenter detached or when present throws")
+    func perScenePresentationEndsOnDetachAndFailure() {
+        let f = Fixture()
+        let a = Scene("scene-a")
+        let presA = f.service.presentation(for: "scene-a")
+        let spyA = PresentationSpy("A")
+        presA.addListener(spyA)
+        f.open(cap: "5")
+        f.warm(a)
+        f.load()
+
+        // Detached before dismissal: presentationEnded still reaches the scene's strip listener synchronously.
+        f.background(a)
+        f.service.activated(a)
+        f.turn()
+        f.background(a)
+        #expect(presA.presenting && f.service.presentedToken == "scene-a")
+        a.shown[0].dismissed()
+        #expect(!presA.presenting && f.service.presentedToken == nil)
+        #expect(spyA.events == ["started", "ended"])
+
+        // Synchronous present failure: started then ended in the same call.
+        f.load()
+        a.presentThrows = true
+        f.service.activated(a)
+        f.turn()
+        #expect(!presA.presenting && f.service.presentedToken == nil)
+        #expect(spyA.events == ["started", "ended", "started", "ended"])
+        presA.removeListener(spyA)
+    }
+
+    @Test("#3376, #3389: disconnecting the presenting scene notifies its presentation listener and leaves other scenes untouched")
+    func disconnectingPresentingSceneNotifiesPresentationListener() {
+        let f = Fixture()
+        let a = Scene("scene-a")
+        let presA = f.service.presentation(for: "scene-a")
+        let presB = f.service.presentation(for: "scene-b")
+        let spyA = PresentationSpy("A")
+        let spyB = PresentationSpy("B")
+        presA.addListener(spyA)
+        presB.addListener(spyB)
+        f.open(cap: "5")
+        f.warm(a)
+        f.load()
+        f.background(a)
+        f.service.activated(a)
+        f.turn()
+        #expect(presA.presenting && f.service.presentedToken == "scene-a" && spyA.events == ["started"])
+
+        f.service.sceneDisconnected(token: "scene-a")
+        #expect(!presA.presenting && !presB.presenting && f.service.presentedToken == nil)
+        #expect(spyA.events == ["started", "ended"] && spyB.events.isEmpty)
+        presA.removeListener(spyA)
+        presB.removeListener(spyB)
+        #expect(f.service.listenedTokens == 0)
+    }
+
     // MARK: #3376 (presenting scene disconnects without SDK dismissal)
 
     @Test("#3376: disconnecting the presenting scene ends presenting, releases the banner hold, keeps the charge, ignores late SDK callbacks, and allows a later App Open")

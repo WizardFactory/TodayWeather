@@ -60,15 +60,15 @@ extension HostedShellTests {
         /// The hosted shell on the Hourly tab with its weather page; with `banner`, the app's banner in its strip, as
         /// `RootView` gives it for that window.
         private static func hostedShell(_ shell: ShellModel = ShellFixture.shell(),
-                                        banner: (Monetization, UUID)? = nil) throws -> (ShellModel, HostedView, UIScrollView) {
+                                        banner: (Monetization, UUID, String)? = nil) throws -> (ShellModel, HostedView, UIScrollView) {
             shell.select(.forecast)
             let content = try WeatherScreenshotTests.content("kma-seoul-hourly")
             let tab = TabContent(title: content.page.title, page: AnyView(WeatherPageView(content: content, theme: .light)))
             let size = CGSize(width: 393, height: 852)
             let hosted: HostedView
-            if let (monetization, window) = banner {
+            if let (monetization, window, scene) = banner {
                 hosted = try HostedView(BannerHostView(monetization: monetization, window: window, shell: shell,
-                                                                              tab: tab), size: size)
+                                                       tab: tab, scene: scene), size: size)
             } else {
                 hosted = try HostedView(ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in tab })
                                             .environment(\.locale, Locale(identifier: "ko_KR")).ignoresSafeArea(), size: size)
@@ -199,7 +199,7 @@ extension HostedShellTests {
             // The banner in its strip (#3263, #3372: the manual's App Open captures show it hidden under the ad and back
             // at its close).
             let window = UUID()
-            let (shell, hosted, scroll) = try Self.hostedShell(banner: (monetization, window))
+            let (shell, hosted, scroll) = try Self.hostedShell(banner: (monetization, window, "hosted-scene"))
             defer { hosted.close() }
             monetization.setupDone = { true }
             monetization.attach(shell)

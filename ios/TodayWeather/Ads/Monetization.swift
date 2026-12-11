@@ -272,11 +272,13 @@ final class Monetization {
     func showsBanner(in window: UUID) -> Bool { bannerWindows.first == window }
 
     /// The banner for `ShellView(banner:)` of `window` while that window owns it and a banner unit is configured; nil:
-    /// no strip in that window (#3261).
-    func shellBanner(for window: UUID) -> ShellBanner? {
+    /// no strip in that window (#3261). `scene` is the scene session's persistent identifier (App Open's presenter
+    /// token, #3389): while an App Open ad covers that scene, its strip reservation is held unchanged.
+    func shellBanner(for window: UUID, scene: String? = nil) -> ShellBanner? {
         guard showsBanner(in: window), let twAds else { return nil }
         let content: AnyView = banner.map { AnyView(BannerSlot(banner: $0)) } ?? AnyView(EmptyView())
         let generation = bannerOwnerGeneration
+        let presentation = scene.map { appOpen.presentation(for: $0) }
         return ShellBanner(wanted: bannerWanted, shown: bannerShown, covered: bannerCovers > 0, generation: generation,
                            height: bannerHeight,
                            place: { [weak self, weak twAds] slot, reserved, covered in
@@ -295,7 +297,9 @@ final class Monetization {
                                // An earlier owner's report was dropped with its owner (`TwAds.ownerChanged`).
                                guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
                                twAds?.withdrawReport()
-                           }, content: content)
+                           },
+                           presentation: presentation,
+                           content: content)
     }
 
     /// A sheet or full-screen ad the shell does not draw starts (`true`) or ends (`false`) over the app: the banner

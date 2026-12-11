@@ -285,6 +285,7 @@ extension HostedShellTests {
         struct Host: View {
             let monetization: Monetization
             let id: UUID
+            let scene: String
             let shell: ShellModel
             let stage: Stage
             let reservation: StripReservation
@@ -293,7 +294,7 @@ extension HostedShellTests {
 
             var body: some View {
                 let window = stage.window
-                var banner = monetization.shellBanner(for: id)
+                var banner = monetization.shellBanner(for: id, scene: scene)
                 if let place = banner?.place {
                     banner?.place = { [log, moment] slot, reserved, covered in
                         log.events.append(.report(slot: slot, reserved: reserved, covered: covered, at: moment()))
@@ -445,7 +446,7 @@ extension HostedShellTests {
                     default: apply(step)
                     }
                 }
-                hosted = try HostedView(Host(monetization: monetization, id: id, shell: shell, stage: stage,
+                hosted = try HostedView(Host(monetization: monetization, id: id, scene: presenter.token, shell: shell, stage: stage,
                                              reservation: reservation, log: log, moment: { [unowned self] in self.moment() }),
                                         size: Window.stage)
                 for step in first { if case .keyboard = step { apply(step) } }
@@ -561,7 +562,7 @@ extension HostedShellTests {
 
             /// The banner as the shell's body gets it for this window, every report recorded on its way (as `Host` does).
             func shellBanner() -> ShellBanner? {
-                var banner = monetization.shellBanner(for: id)
+                var banner = monetization.shellBanner(for: id, scene: presenter.token)
                 if let place = banner?.place {
                     banner?.place = { [log, unowned self] slot, reserved, covered in
                         log.events.append(.report(slot: slot, reserved: reserved, covered: covered, at: self.moment()))
@@ -679,7 +680,9 @@ extension HostedShellTests {
             /// Until no reservation waits for its quiet period, and what follows a stable transition is laid out.
             func settle() async throws {
                 try await pause(60)
-                for _ in 0..<80 where !runs.allSatisfy(\.reservation.stable) { try await pause(25) }
+                for _ in 0..<80 where !runs.allSatisfy({ !$0.reservation.quietPending && ($0.reservation.stable || $0.presenter.showing) }) {
+                    try await pause(25)
+                }
                 try await pause(70)
                 try await pause(70)
             }

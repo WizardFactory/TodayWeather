@@ -76,10 +76,45 @@ public final class AppOpenService {
     private var opportunityToken: String?
     private var waiting: Waiting?
     /// The token of the presenter a presentation started from, until its end is delivered.
-    private var presentedToken: String?
+    public private(set) var presentedToken: String?
     /// Presentation ends not yet delivered, per token: whether each failed. The token's presenter left the foreground
     /// before its presentation ended; it hears the end once when a presenter with that token registers.
     private var undeliveredEnds: [String: Bool] = [:]
+    /// Per-scene presentation listeners (#3389), held weakly so a closed shell leaves nothing behind.
+    private var presentationListeners: [String: [WeakListener]] = [:]
+    /// Cached `ScenePresentation` handles per token, held weakly so repeated body reads for the same scene share identity.
+    private var presentations: [String: WeakPresentation] = [:]
+
+    private final class WeakListener {
+        weak var value: (any FullScreenPresentationListener)?
+        init(_ value: any FullScreenPresentationListener) { self.value = value }
+    }
+
+    private final class WeakPresentation {
+        weak var value: ScenePresentation?
+        init(_ value: ScenePresentation) { self.value = value }
+    }
+
+    @MainActor
+    private final class ScenePresentation: FullScreenPresentation {
+        weak var service: AppOpenService?
+        let token: String
+
+        init(service: AppOpenService, token: String) {
+            self.service = service
+            self.token = token
+        }
+
+        var presenting: Bool { service?.presentedToken == token }
+
+        func addListener(_ listener: any FullScreenPresentationListener) {
+            service?.addPresentationListener(listener, for: token)
+        }
+
+        func removeListener(_ listener: any FullScreenPresentationListener) {
+            service?.removePresentationListener(listener, for: token)
+        }
+    }
 
     /// `scheduler` runs the evaluation `routeSettleMs` after an activation (the app: `MainClock`). `otherFullScreen`:
     /// another full-screen ad is presented (none in this build since #3263 retired the forecast interstitial). `setupDone`: first-use setup has finished (the
@@ -128,6 +163,54 @@ public final class AppOpenService {
     public var presenting: Bool { ads.presenting }
     /// An entry waits for its evaluation (within `routeSettleMs` of its activation).
     public var entryWaiting: Bool { waiting != nil }
+    /// How many scene tokens currently have presentation listeners (tests).
+    public var listenedTokens: Int {
+        presentationListeners = presentationListeners.compactMapValues { entries in
+            let live = entries.filter { $0.value != nil }
+            return live.isEmpty ? nil : live
+        }
+        return presentationListeners.count
+    }
+
+    /// The presentation as the shell of `token`'s scene sees it (#3389, port of Android `AppOpenService.presentation`):
+    /// an App Open ad covers only the scene that presented it, so `presenting` is true from the reservation of a
+    /// presentation started by `token`'s presenter to its end (dismissal or failure), and its listeners hear that start
+    /// and end synchronously before the app-level banner hold changes. For every other token no presentation exists.
+    public func presentation(for token: String) -> any FullScreenPresentation {
+        if let existing = presentations[token]?.value { return existing }
+        presentations = presentations.filter { $0.value.value != nil }
+        let created = ScenePresentation(service: self, token: token)
+        presentations[token] = WeakPresentation(created)
+        return created
+    }
+
+    private func addPresentationListener(_ listener: any FullScreenPresentationListener, for token: String) {
+        var entries = presentationListeners[token] ?? []
+        entries.removeAll { $0.value == nil || $0.value === listener }
+        entries.append(WeakListener(listener))
+        presentationListeners[token] = entries
+    }
+
+    private func removePresentationListener(_ listener: any FullScreenPresentationListener, for token: String) {
+        guard var entries = presentationListeners[token] else { return }
+        entries.removeAll { $0.value == nil || $0.value === listener }
+        if entries.isEmpty {
+            presentationListeners.removeValue(forKey: token)
+        } else {
+            presentationListeners[token] = entries
+        }
+    }
+
+    private func listeners(for token: String) -> [any FullScreenPresentationListener] {
+        guard var entries = presentationListeners[token] else { return [] }
+        entries.removeAll { $0.value == nil }
+        if entries.isEmpty {
+            presentationListeners.removeValue(forKey: token)
+            return []
+        }
+        presentationListeners[token] = entries
+        return entries.compactMap(\.value)
+    }
 
     /// The gates now, in order; nil when one is closed.
     public func gate() -> AppOpenSettings? {
@@ -270,14 +353,23 @@ public final class AppOpenService {
 
     private func presentationStarted() {
         presentedToken = opportunityToken
+        // Notify the covered scene's strip listeners before the app-level banner hold turns `wanted` off (#3389).
+        if let token = presentedToken {
+            listeners(for: token).forEach { $0.presentationStarted() }
+        }
         onPresenting()
         presenters.first { $0.token == opportunityToken }?.presenting()
     }
 
     private func presentationEnded(failed: Bool) {
-        onEnded(failed)
-        guard let token = presentedToken else { return }
+        let token = presentedToken
         presentedToken = nil
+        // Notify the covered scene's strip listeners synchronously at the SDK's end, whether or not the scene is active.
+        if let token {
+            listeners(for: token).forEach { $0.presentationEnded() }
+        }
+        onEnded(failed)
+        guard let token else { return }
         if let presenter = presenters.first(where: { $0.token == token }) {
             presenter.ended(failed: failed)
         } else {

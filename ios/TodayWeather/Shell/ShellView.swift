@@ -101,11 +101,16 @@ struct WindowSceneReader: UIViewRepresentable {
 /// `startVersion` asks for it, otherwise the shell.
 struct RootView: View {
     let launch: AppLaunch
+    /// This scene session's persistent identifier (App Open's presenter token, #3389): `SceneDelegate` supplies it
+    /// immediately; `WindowSceneReader` falls back when hosted without it.
+    var sceneToken: String? = nil
     @Environment(\.scenePhase) private var phase
     /// This window, for the one anchored banner (#3211): only the first open window shows it.
     @State private var window = UUID()
+    @State private var scene: UIWindowScene?
 
     var body: some View {
+        let token = sceneToken ?? scene?.session.persistentIdentifier
         Group {
             if let shell = launch.shell {
                 switch shell.screen {
@@ -113,12 +118,15 @@ struct RootView: View {
                     // S01 (IN-10), created with the shell while the start gate holds.
                     if let start = launch.startPage { StartView(page: start) } else { SplashView() }
                 case .tab: ShellView(model: shell, content: { launch.tabContent($0) },
-                                     banner: Monetization.shared.shellBanner(for: window),
+                                     banner: Monetization.shared.shellBanner(for: window, scene: token),
                                      page: launch.pageView)
                 }
             } else {
                 SplashView()
             }
+        }
+        .background {
+            if sceneToken == nil { WindowSceneReader { if let resolved = $0 { scene = resolved } } }
         }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Monetization.shared.refreshEligibility() }

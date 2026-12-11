@@ -147,7 +147,7 @@ extension HostedShellTests {
 
             /// The quiet period of a touch passes in real time, and the reservation's change gives a body.
             func settle() async throws {
-                for _ in 0..<80 where !benches.allSatisfy(\.run.reservation.stable) {
+                for _ in 0..<80 where !benches.allSatisfy({ !$0.run.reservation.quietPending && ($0.run.reservation.stable || $0.run.presenter.showing) }) {
                     try await Task.sleep(for: .milliseconds(25))
                 }
                 try await Task.sleep(for: .milliseconds(20))

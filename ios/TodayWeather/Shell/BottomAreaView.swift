@@ -24,38 +24,107 @@ struct ShellBanner {
     /// The last `place` no longer stands: nothing is requested or shown on it until the next (CODEX-3387-8). It decides
     /// nothing in the call and changes nothing a view observes, so SwiftUI's update can make it.
     var withdraw: @MainActor () -> Void
+    /// The presentation of a full-screen ad (App Open) over this shell's scene (#3389): while it covers this scene's
+    /// window, `StripReservation` neither reserves nor releases its strip; nil: none.
+    var presentation: (any FullScreenPresentation)? = nil
     var content: AnyView
 }
 
 /// The strip the shell has reserved (BA-3 to BA-6): it follows the layout's target only at a stable transition, with
-/// no finger down and no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling or of a
-/// trackpad or mouse-wheel scroll), through `BannerStrip`. Touches and scroll events come from `ShellWindowProbe`; a
-/// scroll view still dragging or decelerating when the target changes or the quiet period ends counts as a scroll too
-/// (CODEX-3269-1: a pointer scroll has no touch).
+/// no finger down, no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling or of a
+/// trackpad or mouse-wheel scroll), and no full-screen ad presented over this scene's window (#3389), through
+/// `BannerStrip`. Touches and scroll events come from `ShellWindowProbe`; a scroll view still dragging or decelerating
+/// when the target changes or the quiet period ends counts as a scroll too (CODEX-3269-1: a pointer scroll has no
+/// touch).
 @MainActor
 @Observable
-final class StripReservation {
+final class StripReservation: FullScreenPresentationListener {
     /// How long nothing may move before the strip is reserved or released.
     static let quietMs = 300
 
+    /// What a full-screen ad's presentation covers (#3389, port of Android `StripReservation`): the window of the last
+    /// plan, another window (`elsewhere`: the window changed during the ad, or this reservation attached while the ad
+    /// was already presented), or none.
+    private enum PresentedOver: Equatable {
+        case window(AnyHashable)
+        case elsewhere
+    }
+
     /// The reserved strip; nil: none, the page viewport extends to the menu (BA-10).
     private(set) var reserved: Strip?
-    @ObservationIgnored private let machine = BannerStrip()
-    @ObservationIgnored private var quietTask: Task<Void, Never>?
+    @ObservationIgnored private var window: AnyHashable?
+    @ObservationIgnored private var presentedOver: PresentedOver?
+    @ObservationIgnored private var machine: BannerStrip!
+    @ObservationIgnored private var quietTimer: (any AdsTimer)?
+    @ObservationIgnored private let clock: any AdsClock
+    @ObservationIgnored private var presentation: (any FullScreenPresentation)?
     /// Whether a scroll view of the window is dragging or decelerating now (a fling outlives its finger; a trackpad
     /// scroll has none).
     @ObservationIgnored var scrolling: @MainActor () -> Bool = { false }
 
+    init(initial: Strip? = nil, clock: any AdsClock = MainClock()) {
+        self.reserved = initial
+        self.clock = clock
+        self.machine = BannerStrip(initial: initial) { [weak self] in
+            MainActor.assumeIsolated { self?.isHeldForPresentation ?? false }
+        }
+    }
+
+    private var isHeldForPresentation: Bool {
+        guard case .window(let over) = presentedOver, let window else { return false }
+        return over == window
+    }
+
     var stable: Bool { machine.stable }
 
-    func target(_ strip: Strip?) {
+    /// A quiet period timer is currently running (tests).
+    var quietPending: Bool { quietTimer != nil }
+
+    /// Listens to `next` (App Open over this shell's scene, #3389); nil stops listening.
+    func follow(_ next: (any FullScreenPresentation)?) {
+        guard presentation !== next else { return }
+        presentation?.removeListener(self)
+        presentation = next
+        presentedOver = nil
+        guard let next else { return }
+        next.addListener(self)
+        if next.presenting { presentationOngoing() }
+    }
+
+    /// A full-screen ad presentation started over this scene: covers the window of the last plan until its end.
+    func presentationStarted() {
+        presentedOver = window.map(PresentedOver.window) ?? .elsewhere
+    }
+
+    /// The presentation ended (dismissed or failed): start a fresh quiet period so any pending plan applies `quietMs`
+    /// after the end, never sooner (#3389, port of Android `StripReservation`).
+    func presentationEnded() {
+        presentedOver = nil
+        scrolled()
+    }
+
+    /// A presentation began before this reservation attached or planned: the viewport follows the ordinary rules.
+    func presentationOngoing() {
+        presentedOver = .elsewhere
+    }
+
+    /// The layout's plan: `strip` (nil: none) for `window` (when given). A plan for another window than the one an ad
+    /// is presented over ends the hold and follows the normal rules until the presentation ends.
+    func target(_ strip: Strip?, window: AnyHashable? = nil) {
+        if let window {
+            if case .window(let over) = presentedOver, over != window {
+                presentedOver = .elsewhere
+            }
+            self.window = window
+        }
         if strip != reserved && scrolling() { scrolled() }
         let next = machine.target(strip)
         if next != reserved { reserved = next }
     }
 
     func touchDown() {
-        quietTask?.cancel()
+        quietTimer?.cancel()
+        quietTimer = nil
         machine.touchDown()
     }
 
@@ -71,10 +140,10 @@ final class StripReservation {
     }
 
     private func restartQuiet() {
-        quietTask?.cancel()
-        quietTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(Self.quietMs))
-            guard let self, !Task.isCancelled else { return }
+        quietTimer?.cancel()
+        quietTimer = clock.after(Int64(Self.quietMs)) { [weak self] in
+            guard let self else { return }
+            self.quietTimer = nil
             // A fling or a pointer scroll goes on: the strip waits for its end.
             if self.scrolling() { return self.scrolled() }
             let next = self.machine.quiet()
@@ -114,6 +183,10 @@ struct ShellWindowProbe: UIViewRepresentable {
         view.deliver(inputs, banner: banner, to: decision)
     }
 
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.dismantle()
+    }
+
     final class ProbeView: UIView {
         private var reservation: StripReservation?
         private var keyboard: (CGFloat) -> Void = { _ in }
@@ -126,6 +199,7 @@ struct ShellWindowProbe: UIViewRepresentable {
         func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
             self.keyboard = keyboard
             guard self.reservation !== reservation else { return }
+            self.reservation?.follow(nil)
             self.reservation = reservation
             watcher.down = { [weak reservation] in reservation?.touchDown() }
             watcher.up = { [weak reservation] in reservation?.touchUp() }
@@ -142,7 +216,12 @@ struct ShellWindowProbe: UIViewRepresentable {
                 latest.decision.withdraw(latest.banner)
             }
             latest = (inputs, banner, decision)
+            if window != nil { reservation?.follow(banner?.presentation) }
             setNeedsLayout()
+        }
+
+        func dismantle() {
+            reservation?.follow(nil)
         }
 
         /// After SwiftUI's update, outside it: the decision settles with the latest body's inputs. A layout with no
@@ -155,8 +234,15 @@ struct ShellWindowProbe: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            // Out of the window there is no layout to stand behind the last report (CODEX-3387-8).
-            if window == nil, let latest { latest.decision.withdraw(latest.banner) }
+            // Out of the window there is no layout to stand behind the last report (CODEX-3387-8). Keep the
+            // presentation listener attached here: UIKit removes the presenting view from its window while a
+            // `.fullScreen` App Open modal covers the scene, which is the exact window the hold protects (#3389);
+            // `dismantle()` detaches when the shell itself leaves the view tree.
+            if window == nil {
+                if let latest { latest.decision.withdraw(latest.banner) }
+            } else {
+                reservation?.follow(latest?.banner?.presentation)
+            }
             setNeedsLayout()
             watcher.view?.removeGestureRecognizer(watcher)
             scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
