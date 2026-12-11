@@ -378,23 +378,21 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
-        refreshAdEligibility()
-        banner.resume()
-        WidgetAccess.mainAppOpened(this)
-        // CODEX-3375-1, -5: a new banner is requested only by a resumed activity, after its view resumed and after App
-        // Open's entry, so an ad presented from this resume holds the banner first.
-        opened.ads.resumeAfter {
-            // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
-            // from an App Open ad resumes the entry already reloaded (PR-3).
-            // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
-            val localeChanged = opened.applyDeviceLocale()
-            val resumeReload = opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)
-            opened.reloadOnResume(resumeReload, localeChanged = localeChanged)
-            resumedBefore = true
-            app.foreground.resumed = true
-            enterAppOpen()
-            app.inAppReview.attach(inAppReviewHost)
-        }
+        resumeMainOrder(
+            refreshAdEligibility = ::refreshAdEligibility,
+            resumeBannerAdsAfter = opened.ads::resumeAfter,
+            applyDeviceLocale = opened::applyDeviceLocale,
+            resumeAppOpenReload = { opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore) },
+            reloadOnResume = { reload, localeChanged -> opened.reloadOnResume(reload, localeChanged = localeChanged) },
+            markResumed = {
+                resumedBefore = true
+                app.foreground.resumed = true
+            },
+            enterAppOpen = ::enterAppOpen,
+            attachInAppReview = { app.inAppReview.attach(inAppReviewHost) },
+            resumeBannerView = banner::resume,
+            recordWidgetVisit = { WidgetAccess.mainAppOpened(this) },
+        )
     }
 
     /**
@@ -1245,6 +1243,45 @@ private fun screenName(route: String): String = when {
 internal fun localDate(): Long {
     val calendar = GregorianCalendar()
     return calendar.get(Calendar.YEAR) * 1000L + calendar.get(Calendar.DAY_OF_YEAR)
+}
+
+/**
+ * Runs [MainActivity.onResume]'s steps in invariant order:
+ * 1. [refreshAdEligibility] updates consent/policy gates before any App Open decision.
+ * 2. Inside [resumeBannerAdsAfter] (`TwAds.resumeAfter`, CODEX-3375-1, -5):
+ *    - [applyDeviceLocale], [resumeAppOpenReload] (attaching the presenter and applying any missed presentation end,
+ *      PR-3), [reloadOnResume] and [markResumed] run before [enterAppOpen].
+ *    - [enterAppOpen] presents a ready App Open ad synchronously (PR-2) BEFORE [resumeBannerView] (`AdView.resume()`
+ *      WebView/GMS IPC) and BEFORE [recordWidgetVisit] (`WidgetAccess.mainAppOpened` SharedPreferences + 4×
+ *      `AppWidgetManager` Binder IPCs), while holding the banner before `TwAds.setResumed(true)` evaluates.
+ *    - [attachInAppReview] runs after [enterAppOpen] so an active App Open presentation suppresses review (#3416).
+ *    - [resumeBannerView] runs before `TwAds.setResumed(true)` so any new banner request in this resume occurs only
+ *      after the view resumed (CODEX-3375-1).
+ * 3. [recordWidgetVisit] records the foreground visit and schedules widget refresh after App Open and banner resume.
+ */
+internal fun resumeMainOrder(
+    refreshAdEligibility: () -> Unit,
+    resumeBannerAdsAfter: (() -> Unit) -> Unit,
+    applyDeviceLocale: () -> Boolean,
+    resumeAppOpenReload: () -> Boolean,
+    reloadOnResume: (Boolean, Boolean) -> Unit,
+    markResumed: () -> Unit,
+    enterAppOpen: () -> Unit,
+    attachInAppReview: () -> Unit,
+    resumeBannerView: () -> Unit,
+    recordWidgetVisit: () -> Unit,
+) {
+    refreshAdEligibility()
+    resumeBannerAdsAfter {
+        val localeChanged = applyDeviceLocale()
+        val resumeReload = resumeAppOpenReload()
+        reloadOnResume(resumeReload, localeChanged)
+        markResumed()
+        enterAppOpen()
+        attachInAppReview()
+        resumeBannerView()
+    }
+    recordWidgetVisit()
 }
 
 /** Raw device locales for weather and geocode requests. */
