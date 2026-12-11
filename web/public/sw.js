@@ -57,7 +57,24 @@ self.addEventListener("activate", (event) => {
             .map((key) => caches.delete(key)),
         );
       }),
-      self.clients.claim(),
+      (async () => {
+        /* PLACE_KEYS_ANNOUNCE_START */
+        // Announce s_<key> support before claiming clients so controllerchange does not flash p_… (#3426).
+        try {
+          if (typeof self.clients.matchAll === "function") {
+            const windows = await self.clients.matchAll({
+              includeUncontrolled: true,
+              type: "window",
+            });
+            for (const client of windows)
+              client.postMessage({ type: "PLACE_KEYS" });
+          }
+        } catch {
+          /* Best-effort pre-claim notice; clients still probe PLACE_KEYS on controllerchange. */
+        }
+        /* PLACE_KEYS_ANNOUNCE_END */
+        await self.clients.claim();
+      })(),
     ]),
   );
 });

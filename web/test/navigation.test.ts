@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   HANDOVER_MAX_AGE,
   acceptHandover,
+  confirmWorker,
   controllerKnowsKeys,
   knowsKeysAtRender,
   startController,
@@ -144,5 +146,129 @@ describe("first render (CODEX-3285-35)", () => {
     // No controller now: no older shell can answer.
     expect(knowsKeysAtRender(confirmedA, fakeContainer(null).container)).toEqual({ knowsKeys: true, confirmed: null });
     expect(knowsKeysAtRender(undefined, undefined)).toEqual({ knowsKeys: true, confirmed: null });
+  });
+});
+
+describe("initial claim and update pre-confirmation (#3426)", () => {
+  it("a worker that announces PLACE_KEYS before claiming control never transiently withdraws s_ addresses", async () => {
+    const { container, replace } = fakeContainer(null);
+    const reports: boolean[] = [];
+    const stop = watchController(container, (ok) => reports.push(ok), 60);
+    const worker = answering();
+    const msg = new Event("message") as Event & { data: unknown; source: unknown };
+    msg.data = { type: "PLACE_KEYS" };
+    msg.source = worker;
+    container.dispatchEvent(msg);
+    replace(worker);
+    expect(reports).not.toContain(false);
+    expect(reports.at(-1)).toBe(true);
+    // An unconfirmed older worker taking control still withdraws s_ addresses at once (CODEX-3285-17).
+    replace(silent());
+    expect(reports.at(-1)).toBe(false);
+    await settle(100);
+    expect(reports.at(-1)).toBe(false);
+    stop();
+  });
+
+  it("startController listens early so a worker announcing PLACE_KEYS before first render is confirmed at render", async () => {
+    const { container, replace } = fakeContainer(null);
+    const start = await startController(container);
+    const worker = answering() as unknown as ServiceWorker;
+    const msg = new Event("message") as Event & { data: unknown; source: unknown };
+    msg.data = { type: "PLACE_KEYS" };
+    msg.source = worker;
+    container.dispatchEvent(msg);
+    replace(worker);
+    expect(knowsKeysAtRender(start, container)).toEqual({ knowsKeys: true, confirmed: worker });
+  });
+
+  it("confirmWorker pre-confirms an installing/waiting worker before controllerchange and deduplicates concurrent probes", async () => {
+    let calls = 0;
+    let reply!: () => void;
+    const worker = {
+      state: "installing",
+      postMessage(data: { type?: string }, [port]: MessagePort[]) {
+        if (data?.type !== "PLACE_KEYS") return;
+        calls += 1;
+        reply = () => port.postMessage(true);
+      },
+    } as unknown as ServiceWorker;
+    const first = confirmWorker(worker, 200);
+    const second = confirmWorker(worker, 200);
+    expect(calls).toBe(1);
+    reply();
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+
+    const { container, replace } = fakeContainer(null);
+    const reports: boolean[] = [];
+    const stop = watchController(container, (ok) => reports.push(ok), 60);
+    replace(worker);
+    expect(reports).not.toContain(false);
+    expect(reports.at(-1)).toBe(true);
+    expect(calls).toBe(1);
+    stop();
+  });
+
+  it("confirmWorker ignores redundant workers and returns false for silent older workers", async () => {
+    let calls = 0;
+    const redundant = {
+      state: "redundant",
+      postMessage() {
+        calls += 1;
+      },
+    } as unknown as ServiceWorker;
+    expect(await confirmWorker(redundant, 50)).toBe(false);
+    expect(calls).toBe(0);
+    expect(await confirmWorker(silent() as unknown as ServiceWorker, 40)).toBe(false);
+  });
+
+  it("watchController promotes immediately if a PLACE_KEYS announcement arrives after controllerchange", () => {
+    const { container, replace } = fakeContainer(null);
+    const reports: boolean[] = [];
+    const stop = watchController(container, (ok) => reports.push(ok), 1_000);
+    // Worker never answers the MessageChannel probe, but announces PLACE_KEYS on container.message.
+    const worker = silent();
+    replace(worker);
+    expect(reports).toEqual([true, false]);
+    const msg = new Event("message") as Event & { data: unknown; source: unknown };
+    msg.data = { type: "PLACE_KEYS" };
+    msg.source = worker;
+    container.dispatchEvent(msg);
+    expect(reports).toEqual([true, false, true]);
+    stop();
+  });
+
+  it("sw.js announces PLACE_KEYS to window clients before calling clients.claim()", async () => {
+    const handlers: Record<string, Function> = {};
+    const events: string[] = [];
+    runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), {
+      URL,
+      Response,
+      caches: { keys: async () => [], open: async () => ({}), delete: async () => true },
+      fetch: async () => "network",
+      self: {
+        location: { origin: "https://web.example" },
+        clients: {
+          matchAll: async (opts?: { includeUncontrolled?: boolean; type?: string }) => {
+            events.push(`matchAll:${opts?.includeUncontrolled}:${opts?.type}`);
+            return [
+              {
+                postMessage(data: { type?: string }) {
+                  events.push(`postMessage:${data?.type}`);
+                },
+              },
+            ];
+          },
+          claim: async () => {
+            events.push("claim");
+          },
+        },
+        addEventListener: (name: string, fn: Function) => (handlers[name] = fn),
+      },
+    });
+    let done: Promise<unknown> = Promise.resolve();
+    handlers.activate({ waitUntil: (p: Promise<unknown>) => (done = p) });
+    await done;
+    expect(events).toEqual(["matchAll:true:window", "postMessage:PLACE_KEYS", "claim"]);
   });
 });
