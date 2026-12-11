@@ -29,6 +29,8 @@ TodayWeather separates public web responsibilities across three hostnames:
 | `/` | CloudFront `viewer-request` function resolves locale and returns `302` to `/{lang}/` | `302` | `private, no-store` |
 | `/{lang}/` (`ko`, `en`, `ja`, `de`, `fr`, `pt`, `es`) | Rewritten in `viewer-request` to `/{lang}/index.html` | `200` | `public, max-age=0, must-revalidate` |
 | `/{lang}` (no trailing slash) | `301` redirect to `/{lang}/` (preserves query string such as UTM parameters) | `301` | `public, max-age=3600` |
+| `/ko/compare/`, `/ko/widget/` | Explicit Korean landing sub-page list in `infra/landing/route-request.js`, rewritten in `viewer-request` to `/ko/compare/index.html` and `/ko/widget/index.html` (valid before and after locale routes ship) | `200` | `public, max-age=0, must-revalidate` |
+| `/ko/compare`, `/ko/widget` (no trailing slash) | `301` redirect to `/ko/compare/` or `/ko/widget/` (preserves query string such as UTM parameters) | `301` | `public, max-age=3600` |
 | `/landing-assets/*` (hashed CSS/JS/fonts/images) | Served directly from S3 | `200` | `public, max-age=31536000, immutable` |
 | `/og/*.png`, `/favicon.ico`, `/apple-touch-icon.png` | Served directly from S3 | `200` | `public, max-age=86400` |
 | `/robots.txt`, `/sitemap.xml` | Served directly from S3 | `200` | `public, max-age=3600` |

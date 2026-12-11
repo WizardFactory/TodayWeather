@@ -58,8 +58,8 @@
   const campaigns = {
     utm_source: ['google', 'todayweather.ai'],
     utm_medium: ['cpc', 'web'],
-    utm_campaign: ['landing', 'winter_2026_12'],
-    utm_content: ['gloves', 'daycare', 'snow'],
+    utm_campaign: ['landing', 'winter_2026_12', 'yesterday_search_2026_12', 'yesterday_dg_2026_12'],
+    utm_content: ['gloves', 'daycare', 'snow', 'compare', 'widget', 'number', 'simple'],
   };
   for (const [field, allowed] of Object.entries(campaigns)) {
     const value = incoming.get(field);

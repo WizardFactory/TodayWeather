@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Subset Pretendard Variable to the characters the landing pages render.
 
-Reads every landing/*/index.html, keeps the body text plus printable ASCII,
+Reads every landing page index.html under landing/, keeps the body text plus printable ASCII,
 and writes landing/assets/landing-sans.woff2 with a copy of the license as
 landing/assets/landing-sans-OFL.txt.
 
@@ -50,7 +50,11 @@ class BodyText(HTMLParser):
 
 def page_characters():
     wanted = {chr(code) for code in range(0x20, 0x7F)}
-    for page in sorted((ROOT / "landing").glob("*/index.html")):
+    excluded = {"assets", "root", "src", "tests"}
+    landing_dir = ROOT / "landing"
+    for page in sorted(landing_dir.rglob("index.html")):
+        if page.relative_to(landing_dir).parts[0] in excluded:
+            continue
         parser = BodyText()
         parser.feed(page.read_text(encoding="utf-8"))
         wanted |= parser.chars
