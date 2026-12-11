@@ -11,7 +11,7 @@
     "title": "KMA warnings and weather forecast narratives",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "dba20a1f8060d85738dec2cde758dce562d975df",
+      "revision": "cdbeda96b7f9bd5dc7a8844208aec88351f191f4",
       "provider": "github",
       "link_mode": "local-only"
     },
