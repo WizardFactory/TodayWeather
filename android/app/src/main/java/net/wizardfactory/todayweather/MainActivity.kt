@@ -115,6 +115,8 @@ import net.wizardfactory.todayweather.core.storage.startShows
 import net.wizardfactory.todayweather.location.AndroidLocationAccess
 import net.wizardfactory.todayweather.location.LocationGlyph
 import net.wizardfactory.todayweather.location.LocationSwitch
+import net.wizardfactory.todayweather.review.InAppReviewHost
+import net.wizardfactory.todayweather.review.InAppReviewLaunchResult
 import net.wizardfactory.todayweather.ui.air.rememberAirTab
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.RetryDialog
@@ -173,8 +175,53 @@ class MainActivity : ComponentActivity() {
     private lateinit var opened: OpenedModel
     private lateinit var banner: AdMobBanner
     private var resumedBefore = false
+    private var activityResumed = false
+    private var reviewOverlayBlocked = false
+    private var reviewLaunchPending = false
+    private var reviewLaunchPaused = false
     /** The dark theme shows: the navigation bar's style reads it whenever it is applied (#3270, CODEX-3271-6). */
     private var darkPage = false
+
+    /** Resumed host surface for Google Play In-App Review (#3412); detached in [onPause]. */
+    private val inAppReviewHost = object : InAppReviewHost {
+        override val activity: android.app.Activity get() = this@MainActivity
+        override fun isResumedAndUsable(): Boolean = activityResumed && !isFinishing && !isDestroyed
+        override fun inErrorState(): Boolean {
+            val state = app.appState.current()
+            if (state == null || state.startShows) return true
+            if (opened.session.retry.value || opened.session.positionRetry.value != null) return true
+            if (app.analyticsChoices.saveFailure.value != null) return true
+            return false
+        }
+        override fun isOverlayActive(): Boolean =
+            reviewOverlayBlocked ||
+                app.appOpen.presenting ||
+                opened.consent.isOverlayActive ||
+                opened.session.startPopup.value ||
+                app.analyticsChoices.savingWithdrawal.value
+        override fun hasHealthyWeather(): Boolean {
+            if (app.weather.loading.value.isNotEmpty()) return false
+            val shown = opened.preview.current() ?: return false
+            val place = shown.places.getOrNull(shown.placeIndex) ?: return false
+            if (place.disable) return false
+            return app.weather.weather.value.containsKey(WeatherRepository.key(place))
+        }
+        override fun onBeforeLaunch() {
+            // Returning from Google Play's review sheet is not a new App Open entry.
+            reviewLaunchPending = true
+            reviewLaunchPaused = false
+            app.appEntries.expectReturn()
+        }
+        override fun onAfterLaunch(result: InAppReviewLaunchResult) {
+            val paused = reviewLaunchPaused
+            reviewLaunchPending = false
+            reviewLaunchPaused = false
+            // If Play suppressed the dialog without pausing MainActivity or failed, cancel the armed hand-off.
+            if (!paused || result != InAppReviewLaunchResult.LAUNCHED) {
+                app.appEntries.cancelReturn()
+            }
+        }
+    }
     /** This activity as App Open's presenter while resumed (#3258); the owner is the application's. */
     private val appOpenPresenter = object : AppOpenPresenter {
         // The view model's token, not the activity: the owner keeps it after this activity is gone (CODEX-3265-26).
@@ -309,7 +356,8 @@ class MainActivity : ComponentActivity() {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
-                    share = weatherShare::share, onInteraction = ::interacted, regionalWeather = app.weather)
+                    share = weatherShare::share, onInteraction = ::interacted, regionalWeather = app.weather,
+                    onReviewOverlayChanged = { reviewOverlayBlocked = it })
             }
         }
         // An accessibility service's action makes no touch and no key event here (PR-1, E-8, CODEX-3348-5).
@@ -322,8 +370,14 @@ class MainActivity : ComponentActivity() {
         app.appOpen.refresh()
     }
 
+    override fun onStart() {
+        super.onStart()
+        opened.setForeground(true)
+    }
+
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         refreshAdEligibility()
         banner.resume()
         WidgetAccess.mainAppOpened(this)
@@ -334,12 +388,12 @@ class MainActivity : ComponentActivity() {
             // from an App Open ad resumes the entry already reloaded (PR-3).
             // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
             val localeChanged = opened.applyDeviceLocale()
-            if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore) && !localeChanged) {
-                opened.session.reload(WeatherSession.Sender.RESUME)
-            }
+            val resumeReload = opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)
+            opened.reloadOnResume(resumeReload, localeChanged = localeChanged)
             resumedBefore = true
             app.foreground.resumed = true
             enterAppOpen()
+            app.inAppReview.attach(inAppReviewHost)
         }
     }
 
@@ -354,6 +408,9 @@ class MainActivity : ComponentActivity() {
         entryIntent = null
         app.appEntries.mainResumed()
         if (entry == null) return
+        if (!entry.handoff && !entry.fromOtherActivity && !app.appOpen.presenting) {
+            app.inAppReview.onAppLaunch()
+        }
         val signal = EntrySignal(transition = true, fromAd = entry.fromOtherActivity || app.appOpen.presenting, handoff = entry.handoff,
             route = route, setupDone = app.appState.current()?.let { !it.startShows })
         app.appOpen.entry(appOpenPresenter, AppOpenEntries.isOpportunity(signal), cold = entry.cold)
@@ -397,6 +454,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        activityResumed = false
+        if (reviewLaunchPending) reviewLaunchPaused = true
+        app.inAppReview.detach(inAppReviewHost)
         app.appEntries.mainPaused()
         app.appOpen.detach(appOpenPresenter)
         app.appOpen.endColdWindow()
@@ -404,6 +464,11 @@ class MainActivity : ComponentActivity() {
         banner.pause()
         app.foreground.resumed = false
         super.onPause()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) opened.setForeground(false)
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -490,6 +555,8 @@ fun AppContent(
     onInteraction: () -> Unit = {},
     regionalWeather: WeatherRepository? = null,
     deviceRegion: String? = AppLocale.deviceRegion(),
+    /** Reports whether an in-app Compose overlay, drawer, popup, or non-weather modal blocks in-app review (#3412). */
+    onReviewOverlayChanged: (Boolean) -> Unit = {},
 ) {
     val capabilities = remember(deviceRegion) { ShellCapabilities(deviceRegion) }
     val deviceTags = AppLocale.systemTags()
@@ -699,6 +766,27 @@ fun AppContent(
     }
     val screen = pages.lastOrNull()?.let(::screenName) ?: "tab.${navigation.selected.state}"
     LaunchedEffect(screen) { onScreen(screen) }
+    val emptyPlacesLoading = remember { MutableStateFlow(false) }
+    val emptyPlacesPopup = remember { MutableStateFlow<StartFlow.Outcome?>(null) }
+    val placesLoading by (placesPage?.loading ?: emptyPlacesLoading).collectAsState()
+    val placesPopup by (placesPage?.popup ?: emptyPlacesPopup).collectAsState()
+    val reviewOverlayBlocked = navigation.menuOpen ||
+        (inlineAir != null && regional?.hasAir == true && (navigation.selected == Tab.HOURLY || navigation.selected == Tab.DAILY)) ||
+        about ||
+        analyticsPopup ||
+        privacyAlert != null ||
+        activeSaveFailure != null ||
+        savingWithdrawal ||
+        intro ||
+        foregroundMessages.isNotEmpty() ||
+        pages.isNotEmpty() ||
+        startPopup ||
+        retry ||
+        positionRetry != null ||
+        shareSheet.value ||
+        placesLoading ||
+        placesPopup != null
+    LaunchedEffect(reviewOverlayBlocked) { onReviewOverlayChanged(reviewOverlayBlocked) }
     val texts = host.texts
     val openUnits = { open(SettingsRoutes.UNITS) }
     CompositionLocalProvider(
@@ -959,7 +1047,10 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     }
 
     val session = WeatherSession(twApp.weather, viewModelScope, preview, ::languages, { twApp.photos.photos }, ::loadPhotos,
-        telemetry = telemetry, location = twApp.location, cityUpdated = cityUpdated)
+        telemetry = telemetry, location = twApp.location, cityUpdated = cityUpdated,
+        onWeatherLoadSettled = { succeeded ->
+            if (succeeded) twApp.inAppReview.onWeatherLoaded() else twApp.inAppReview.onWeatherLoadFailed()
+        })
 
     /** `link.todayweather.ai` links of this app open, applied in order (specs/deeplink.md §6.2). */
     val links = LinkOpener(twApp.appState.state, preview, openPlace = { session.openPlace(it.toDouble()) },
@@ -1014,6 +1105,36 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
 
     /** `locationOn`: location services turned on while the app is open reload a selected current position. */
     private val locationSwitch = LocationSwitch(app) { session.reload(WeatherSession.Sender.LOCATION_ON) }
+    private var locationTurnedOnWhileStopped = false
+
+    /**
+     * Foreground lifecycle (#3403): pauses the session refresh timer and unregisters [locationSwitch] while the activity
+     * is stopped so background/Doze restrictions cannot trigger loads and trip `retry`. Returning to the foreground
+     * re-arms the timer, re-registers [locationSwitch], and remembers if location turned on while stopped so
+     * [reloadOnResume] reloads a selected current position once without duplicating `Sender.RESUME`.
+     */
+    fun setForeground(foreground: Boolean) {
+        if (foreground) {
+            session.setForeground(true)
+            if (locationSwitch.register()) locationTurnedOnWhileStopped = true
+            else if (!twApp.location.enabled()) locationTurnedOnWhileStopped = false
+        } else {
+            locationSwitch.unregister()
+            session.setForeground(false)
+        }
+    }
+
+    /** Runs the single resume reload: `LOCATION_ON` if location turned on while stopped on the current position, else gated `RESUME`. */
+    fun reloadOnResume(resumeReload: Boolean, localeChanged: Boolean = false) {
+        val locationTurnedOn = locationTurnedOnWhileStopped
+        locationTurnedOnWhileStopped = false
+        if (localeChanged) return
+        if (locationTurnedOn && preview.current()?.let { s -> s.places.getOrNull(s.placeIndex)?.currentPosition } == true) {
+            session.reload(WeatherSession.Sender.LOCATION_ON)
+        } else if (resumeReload) {
+            session.reload(WeatherSession.Sender.RESUME)
+        }
+    }
 
     // Every activation this screen's configuration sees also reaches App Open's process-level reader (#3258).
     val adConfig = RemoteBannerConfig(twApp.remoteConfigSource(), viewModelScope, twApp.appOpen.config::activated).apply { load() }
@@ -1087,7 +1208,6 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         }
         loadPhotos()
         connectivity.registerDefaultNetworkCallback(online)
-        locationSwitch.register()
         viewModelScope.launch {
             openLocale.await()
             val state = twApp.appState.state.first { it != null && !it.startShows }!!

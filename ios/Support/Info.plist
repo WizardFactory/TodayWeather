@@ -57,13 +57,15 @@
 	<false/>
 	<key>GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED</key>
 	<false/>
+	<!-- #3409 (AK, 2026-12-11): enable Apple SKAdNetwork anonymous install attribution registration while keeping
+	     FirebaseAnalyticsCore (no IDFA/IdentitySupport), IDFV off, and runtime consent gating for ad_storage/ad_user_data. -->
 	<key>GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED</key>
-	<false/>
+	<true/>
 	<key>FirebaseAutomaticScreenReportingEnabled</key>
 	<false/>
 	<!-- Not in the Cordova build (2026-11-24, CODEX-3178-22): GoogleAppMeasurement reads the IABTCF_* strings UMP writes
 	     and maps them to consent mode, which could grant ad storage, ad user data and ad personalization after a user
-	     accepts ads in UMP. The app's own consent (analytics storage only) is the only source; see
+	     accepts ads in UMP regardless of UsageAnalytics or ATT. The app's own setConsent() call is the only source; see
 	     https://developers.google.com/tag-platform/security/guides/implement-TCF-strings ("Apps"). -->
 	<key>GOOGLE_ANALYTICS_TCF_DATA_ENABLED</key>
 	<false/>

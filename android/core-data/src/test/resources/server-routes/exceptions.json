@@ -33,10 +33,10 @@
   },
   {
    "id": "E4",
-   "request": "SDK traffic: Places, Firebase (Messaging, Analytics, Remote Config, Crashlytics), Google Mobile Ads with UMP, and Google Play services location",
+   "request": "SDK traffic: Places, Firebase (Messaging, Analytics, Remote Config, Crashlytics), Google Mobile Ads with UMP, Google Play services location, and Google Play In-App Review",
    "kind": "sdk",
    "reason": "The SDKs reach Google's endpoints themselves; the app builds no URL for them. Places runs only with a Places key, Firebase only with its configuration, Analytics only after the user's consent.",
-   "decision": "AN-06 (#2885) and AN-10, AN-14, AN-15 retain the providers through native SDKs. #3211 serves the anchored banner and #3258 App Open ads behind tw_app_open_enabled through the same Google Mobile Ads SDK after the consent and configuration gates; #3262 retired the native cards and capped interstitials of #3041.",
+   "decision": "AN-06 (#2885) and AN-10, AN-14, AN-15 retain the providers through native SDKs. #3211 serves the anchored banner and #3258 App Open ads behind tw_app_open_enabled through the same Google Mobile Ads SDK after the consent and configuration gates; #3262 retired the native cards and capped interstitials of #3041. #3412 adds Google Play In-App Review gated by positive engagement and a 90-day local cooldown.",
    "evidence": ["android/app/build.gradle.kts", "android/README.md"],
    "observedBy": "RequestSitesTest",
    "sites": [
@@ -50,12 +50,14 @@
     "app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt",
     "app/src/main/java/net/wizardfactory/todayweather/location/AndroidLocationAccess.kt",
     "app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt",
+    "app/src/main/java/net/wizardfactory/todayweather/review/InAppReviewPlatform.kt",
     "app/src/main/java/net/wizardfactory/todayweather/search/PlaceSearch.kt"
    ],
    "sdks": [
     "com.google.android.gms:play-services-ads",
     "com.google.android.gms:play-services-location",
     "com.google.android.libraries.places:places",
+    "com.google.android.play:review-ktx",
     "com.google.android.ump:user-messaging-platform",
     "com.google.firebase:firebase-analytics",
     "com.google.firebase:firebase-bom",

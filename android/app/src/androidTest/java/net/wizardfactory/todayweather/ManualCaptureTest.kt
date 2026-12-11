@@ -86,11 +86,17 @@ internal class ManualWalk(val rule: AndroidComposeTestRule<*, MainActivity>) {
     /** The launcher's confirmation of a pinned widget: its add button, found by label in the launcher's window. */
     fun launcherAdd() {
         automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
-        val labels = listOf("홈 화면에 추가", "추가", "Add to home screen", "Add automatically", "Add", "ホーム画面に追加", "追加")
-        val localized = listOf("Añadir a la pantalla de inicio", "Añadir automáticamente", "Añadir",
+        val labels = listOf(
+            "홈 화면에 추가", "추가",
+            "Add to home screen", "Add automatically", "Add",
+            "ホーム画面に追加", "追加",
             "Zum Startbildschirm hinzufügen", "Automatisch hinzufügen", "Hinzufügen",
+        )
+        val localized = listOf(
+            "Añadir a la pantalla de inicio", "Añadir automáticamente", "Añadir",
             "Adicionar à tela inicial", "Adicionar automaticamente", "Adicionar",
-            "Ajouter à l’écran d’accueil", "Ajouter automatiquement", "Ajouter")
+            "Ajouter à l’écran d’accueil", "Ajouter automatiquement", "Ajouter",
+        )
         val deadline = System.currentTimeMillis() + 20_000
         var seen = emptyList<String>()
         while (System.currentTimeMillis() < deadline) {

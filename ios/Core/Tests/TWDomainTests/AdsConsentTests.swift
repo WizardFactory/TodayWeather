@@ -55,6 +55,73 @@ struct AdsConsentTests {
         #expect(AdConsentRecord.read(defaults) == AdConsentRecord(gdprApplies: 1, purposeConsents: "1111"))
         defaults.set(4_294_967_297, forKey: "IABTCF_gdprApplies")
         #expect(AdConsentRecord.read(defaults).gdprApplies == 1, "the C int keeps the low 32 bits")
+        let vendor755 = String(repeating: "0", count: 754) + "1"
+        defaults.set(vendor755, forKey: "IABTCF_VendorConsents")
+        #expect(AdConsentRecord.read(defaults).vendorConsents == vendor755)
+    }
+
+    /// #3409: ad_storage / ad_user_data consent requires ATT authorized + resolved UMP, plus explicit TCF v2.2
+    /// Purpose 1 (ad_storage), Purpose 7 (ad_user_data) and Google Vendor 755 when GDPR applies or in opt-in regions.
+    @Test func adMeasurementConsentFollowsAttRegionAndTcf() {
+        let vendor755 = String(repeating: "0", count: 754) + "1"
+        let vendor755Off = String(repeating: "0", count: 755)
+        let vendorTooShort = String(repeating: "1", count: 754)
+        let fullTcf = AdConsentRecord(gdprApplies: 1, purposeConsents: "1000001", vendorConsents: vendor755)
+        let p1OnlyTcf = AdConsentRecord(gdprApplies: 1, purposeConsents: "1000000", vendorConsents: vendor755)
+        let p7OnlyTcf = AdConsentRecord(gdprApplies: 1, purposeConsents: "0000001", vendorConsents: vendor755)
+        let noVendorTcf = AdConsentRecord(gdprApplies: 1, purposeConsents: "1000001", vendorConsents: vendor755Off)
+        let shortVendorTcf = AdConsentRecord(gdprApplies: 1, purposeConsents: "1000001", vendorConsents: vendorTooShort)
+        let nulTerminatedTcf = AdConsentRecord(gdprApplies: 1, purposeConsents: "100000\0" + "1",
+                                               vendorConsents: vendor755)
+
+        // Any ATT status other than authorized stays denied everywhere.
+        for status in [TrackingStatus.notDetermined, .restricted, .denied, .unavailable] {
+            #expect(AdRequestRule.adMeasurementConsent(tracking: status, consent: Self.gdprNotApplying,
+                                                       umpResolved: true, collectsByDefault: true) == .denied)
+            #expect(AdRequestRule.adMeasurementConsent(tracking: status, consent: fullTcf,
+                                                       umpResolved: true, collectsByDefault: false) == .denied)
+        }
+        // Unresolved UMP stays denied everywhere, even with ATT authorized.
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: Self.gdprNotApplying,
+                                                   umpResolved: false, collectsByDefault: true) == .denied)
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: fullTcf,
+                                                   umpResolved: false, collectsByDefault: false) == .denied)
+
+        // Outside EEA/UK/CH with gdprApplies != 1: ATT authorized + UMP resolved grants both.
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: Self.gdprNotApplying,
+                                                   umpResolved: true, collectsByDefault: true)
+                == AdMeasurementConsent(adStorage: true, adUserData: true))
+
+        // Outside EEA/UK/CH but physically where UMP reports gdprApplies == 1: TCF still gates both signals.
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: fullTcf,
+                                                   umpResolved: true, collectsByDefault: true)
+                == AdMeasurementConsent(adStorage: true, adUserData: true))
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: p1OnlyTcf,
+                                                   umpResolved: true, collectsByDefault: true)
+                == AdMeasurementConsent(adStorage: true, adUserData: false))
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: noVendorTcf,
+                                                   umpResolved: true, collectsByDefault: true) == .denied)
+
+        // Inside EEA/UK/CH or unknown region (collectsByDefault == false): requires gdprApplies == 1 + TCF.
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: Self.gdprNotApplying,
+                                                   umpResolved: true, collectsByDefault: false) == .denied,
+                "opt-in region without gdprApplies == 1 fails closed")
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: fullTcf,
+                                                   umpResolved: true, collectsByDefault: false)
+                == AdMeasurementConsent(adStorage: true, adUserData: true))
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: p1OnlyTcf,
+                                                   umpResolved: true, collectsByDefault: false)
+                == AdMeasurementConsent(adStorage: true, adUserData: false))
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: p7OnlyTcf,
+                                                   umpResolved: true, collectsByDefault: false) == .denied)
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: noVendorTcf,
+                                                   umpResolved: true, collectsByDefault: false) == .denied)
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: shortVendorTcf,
+                                                   umpResolved: true, collectsByDefault: false) == .denied)
+        #expect(AdRequestRule.adMeasurementConsent(tracking: .authorized, consent: nulTerminatedTcf,
+                                                   umpResolved: true, collectsByDefault: false)
+                == AdMeasurementConsent(adStorage: true, adUserData: false),
+                "NUL ends the TCF bitstring before Purpose 7")
     }
 
     @Test func requestPolicyLineForEachStatus() {
@@ -204,14 +271,33 @@ struct AdsConsentTests {
         let run = Run(release: false) { $0.updateError = "no form(s) configured" }
         run.consent.start()
         #expect(run.platform.sdkStarts == 1 && run.box.readies.count == 1)
+        #expect(run.consent.permitsRequests)
+        #expect(!run.consent.hasResolvedUmpConsent, "debug UMP fallback never counts as resolved UMP consent (#3409)")
 
         let decision = Run(release: false) { $0.statusAfterUpdate = .notRequired } // canRequestAds stays false
         decision.consent.start()
         #expect(decision.platform.sdkStarts == 0 && decision.box.readies.isEmpty, "consent is required: never bypassed")
+        #expect(!decision.consent.hasResolvedUmpConsent)
 
         let unknown = Run(release: false) { $0.statusAfterUpdate = .unknown }
         unknown.consent.start()
         #expect(unknown.platform.sdkStarts == 0)
+        #expect(!unknown.consent.hasResolvedUmpConsent)
+    }
+
+    @Test func hasResolvedUmpConsentOnlyAfterActualUmpAnswer() {
+        let run = Run { $0.statusAfterUpdate = .required }
+        #expect(!run.consent.hasResolvedUmpConsent)
+        run.consent.start()
+        #expect(!run.consent.hasResolvedUmpConsent)
+        run.platform.answerForm(tracking: .authorized)
+        #expect(!run.consent.hasResolvedUmpConsent, "waits until the SDK also starts and reports ready")
+        run.clock.advance(1000)
+        #expect(run.consent.hasResolvedUmpConsent)
+
+        let notRequired = Run { $0.statusAfterUpdate = .notRequired; $0.device.canRequestAds = true }
+        notRequired.consent.start()
+        #expect(notRequired.consent.hasResolvedUmpConsent)
     }
 
     @Test func formFailures() {

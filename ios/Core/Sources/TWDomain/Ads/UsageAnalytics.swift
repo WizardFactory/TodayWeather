@@ -1,12 +1,27 @@
 import Foundation
 import TWModel
 
+/// The Google Consent Mode v2 signals the app sends to Firebase Analytics (`ad_personalization` is always denied).
+public struct AnalyticsConsent: Equatable, Sendable {
+    public var analyticsStorage: Bool
+    public var adStorage: Bool
+    public var adUserData: Bool
+
+    public init(analyticsStorage: Bool, adStorage: Bool = false, adUserData: Bool = false) {
+        self.analyticsStorage = analyticsStorage
+        self.adStorage = adStorage
+        self.adUserData = adUserData
+    }
+
+    public static let denied = AnalyticsConsent(analyticsStorage: false, adStorage: false, adUserData: false)
+}
+
 /// The Firebase Analytics calls the app makes (the Cordova plugin's bridge).
 @MainActor
 public protocol AnalyticsSdk: AnyObject {
     func setCollectionEnabled(_ enabled: Bool)
-    /// Consent mode: analytics storage as `analytics`; ad storage, ad user data and ad personalization always denied.
-    func setConsent(analytics: Bool)
+    /// Consent mode: `analytics_storage`, `ad_storage` and `ad_user_data` as given; `ad_personalization` always denied.
+    func setConsent(_ consent: AnalyticsConsent)
     func logEvent(_ name: String, _ parameters: [(String, AnalyticsParameter)])
     func setUserProperty(_ value: String, forName name: String)
 }
@@ -31,7 +46,8 @@ public protocol AnalyticsConsentRecords: AnyObject {
 /// `Monetization`'s usage analytics (service.monetization.js), port of the Android `Analytics` with `ConsentStore`
 /// and the iOS `att_status` user property of #2945. The SDK calls are synchronous here.
 ///
-/// Collection runs with analytics storage granted and advertising denied while the menu's 이용 통계 shows 켜짐: after
+/// Collection runs with analytics storage granted (plus separate ATT/UMP-gated `ad_storage` / `ad_user_data`
+/// measurement consent on iOS per `#3409`; `ad_personalization` stays denied) while the menu's 이용 통계 shows 켜짐: after
 /// the user turned it on, or, without a stored choice, by default where the device region allows it (`AnalyticsRegion`,
 /// AK 2026-11-24; `specs/analytics-default-on.md`). A stored choice wins over the region, and the default writes no
 /// choice, so a stored value always means the user chose. A grant restores at the start only when both records still
@@ -62,6 +78,8 @@ public final class UsageAnalytics {
     private var pendingScreen: String?
     private var trackingStatus: String?
     private var sentTrackingStatus: String?
+    private var adMeasurementConsent = AdMeasurementConsent.denied
+    private var appliedConsent: AnalyticsConsent?
 
     /// `trafficType` is `development` for builds with Google's test units or debug builds, `production` otherwise.
     /// `region` is the device's region (`Locale.current.region?.identifier`); nil when unknown.
@@ -94,7 +112,8 @@ public final class UsageAnalytics {
         enabled = false
         pendingScreen = nil
         sdk.setCollectionEnabled(false)
-        sdk.setConsent(analytics: false)
+        sdk.setConsent(.denied)
+        appliedConsent = .denied
         let saved = writeChoice(value)
         setChoice(saved && value)
         // A failed grant leaves both records as they were (CODEX-3187-4): off for this run, nothing rewritten.
@@ -134,6 +153,23 @@ public final class UsageAnalytics {
         guard Self.trackingStatuses.contains(where: { JSString.equal($0, status) }) else { return }
         trackingStatus = status
         applyTrackingStatus()
+    }
+
+    /// Updates the separate advertising measurement consent (`ad_storage`, `ad_user_data`; `#3409`).
+    /// Kept while collection is off without sending any grant; applied immediately while collection is enabled
+    /// (deduplicated against the last sent consent) and restored on a later opt-in.
+    public func setAdMeasurementConsent(_ consent: AdMeasurementConsent) {
+        adMeasurementConsent = consent
+        guard enabled else { return }
+        let next = activeConsent()
+        guard appliedConsent != next else { return }
+        appliedConsent = next
+        sdk.setConsent(next)
+    }
+
+    private func activeConsent() -> AnalyticsConsent {
+        AnalyticsConsent(analyticsStorage: true, adStorage: adMeasurementConsent.adStorage,
+                         adUserData: adMeasurementConsent.adUserData)
     }
 
     private func applyTrackingStatus() {
@@ -189,7 +225,8 @@ public final class UsageAnalytics {
         lastScreen = nil
         sentTrackingStatus = nil
         sdk.setCollectionEnabled(false)
-        sdk.setConsent(analytics: false)
+        sdk.setConsent(.denied)
+        appliedConsent = .denied
         guard value else {
             _ = records.writeCollection(false)
             log("collection disabled")
@@ -203,7 +240,9 @@ public final class UsageAnalytics {
             log("collection write_failed")
             return false
         }
-        sdk.setConsent(analytics: true)
+        let consent = activeConsent()
+        sdk.setConsent(consent)
+        appliedConsent = consent
         sdk.setCollectionEnabled(true)
         enabled = true
         log(stored ? "collection enabled" : "collection enabled region_default")

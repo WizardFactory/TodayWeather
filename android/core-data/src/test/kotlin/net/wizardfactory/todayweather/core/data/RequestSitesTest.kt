@@ -153,7 +153,7 @@ class RequestSitesTest {
         )
 
         /** The SDKs of E4. */
-        val SDK = Regex("""\bcom\.google\.(?:firebase|android\.gms|android\.libraries\.places|android\.ump)\.""")
+        val SDK = Regex("""\bcom\.google\.(?:firebase|android\.gms|android\.libraries\.places|android\.play|android\.ump)\.""")
 
         val STRING = Regex(""""(?:[^"\\\n]|\\.)*"""")
 

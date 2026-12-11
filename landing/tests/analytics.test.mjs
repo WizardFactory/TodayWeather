@@ -54,29 +54,39 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
     assert.equal(await page.evaluate(() => typeof window.dataLayer), 'undefined');
     assert.equal(tags.length, 1);
 
-    for (const [campaign, content, expectedQuery] of [
-      ['winter_2026_12', 'daycare', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=daycare'],
-      ['winter_2026_12', 'snow', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=snow'],
-      ['winter_2026_12', 'unlisted', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12'],
-      ['unlisted', 'gloves', 'utm_source=google&utm_medium=cpc&utm_content=gloves'],
+    for (const [pagePath, sourceFile, campaign, content, expectedQuery] of [
+      ['/', 'landing/ko/index.html', 'winter_2026_12', 'daycare', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=daycare'],
+      ['/', 'landing/ko/index.html', 'winter_2026_12', 'snow', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=snow'],
+      ['/', 'landing/ko/index.html', 'winter_2026_12', 'unlisted', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12'],
+      ['/', 'landing/ko/index.html', 'unlisted', 'gloves', 'utm_source=google&utm_medium=cpc&utm_content=gloves'],
+      ['/ko/compare/', 'landing/ko/compare/index.html', 'yesterday_search_2026_12', 'compare', 'utm_source=google&utm_medium=cpc&utm_campaign=yesterday_search_2026_12&utm_content=compare'],
+      ['/ko/compare/', 'landing/ko/compare/index.html', 'yesterday_dg_2026_12', 'number', 'utm_source=google&utm_medium=cpc&utm_campaign=yesterday_dg_2026_12&utm_content=number'],
+      ['/ko/compare/', 'landing/ko/compare/index.html', 'yesterday_dg_2026_12', 'simple', 'utm_source=google&utm_medium=cpc&utm_campaign=yesterday_dg_2026_12&utm_content=simple'],
+      ['/ko/compare/', 'landing/ko/compare/index.html', 'yesterday_search_2026_12', 'unlisted', 'utm_source=google&utm_medium=cpc&utm_campaign=yesterday_search_2026_12'],
+      ['/ko/widget/', 'landing/ko/widget/index.html', 'yesterday_search_2026_12', 'widget', 'utm_source=google&utm_medium=cpc&utm_campaign=yesterday_search_2026_12&utm_content=widget'],
+      ['/ko/widget/', 'landing/ko/widget/index.html', 'yesterday_dg_2026_12', 'widget', 'utm_source=google&utm_medium=cpc&utm_campaign=yesterday_dg_2026_12&utm_content=widget'],
+      ['/ko/widget/', 'landing/ko/widget/index.html', 'unlisted', 'widget', 'utm_source=google&utm_medium=cpc&utm_content=widget'],
     ]) {
+      const subHtml = execFileSync(process.execPath, ['landing/src/analytics/render.mjs'], {
+        input: readFileSync(sourceFile), env: {...process.env, LANDING_GA_ID: 'G-TEST123'}, encoding: 'utf8',
+      });
       const p = await browser.newPage();
       await p.route('**/*', async route => {
         const url = new URL(route.request().url());
         if (url.hostname === 'www.googletagmanager.com') {
           return route.fulfill({contentType: 'text/javascript', body: ''});
         }
-        if (url.pathname === '/assets/landing-analytics.js') {
+        if (url.pathname.endsWith('/assets/landing-analytics.js')) {
           return route.fulfill({contentType: 'text/javascript', path: 'landing/assets/landing-analytics.js'});
         }
-        if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
+        if (url.pathname === pagePath) return route.fulfill({contentType: 'text/html', body: subHtml});
         await route.abort();
       });
       await p.context().addCookies([{name: 'tw_consent', value: 'granted', domain: 'todayweather.ai', path: '/', secure: true}]);
-      await p.goto(`https://todayweather.ai/?utm_source=google&utm_medium=cpc&utm_campaign=${campaign}&utm_content=${content}&gclid=ignore`);
+      await p.goto(`https://todayweather.ai${pagePath}?utm_source=google&utm_medium=cpc&utm_campaign=${campaign}&utm_content=${content}&gclid=ignore`);
       await p.waitForFunction(() => Array.isArray(window.dataLayer) && window.dataLayer.some(a => a[0] === 'set'));
       const setArgs = await p.evaluate(() => window.dataLayer.map(a => Array.from(a)).find(a => a[0] === 'set'));
-      assert.equal(setArgs[1].page_location, `https://todayweather.ai/?${expectedQuery}`);
+      assert.equal(setArgs[1].page_location, `https://todayweather.ai${pagePath}?${expectedQuery}`);
       await p.close();
     }
 
