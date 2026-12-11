@@ -52,6 +52,15 @@ export const SCOPES = {
     artifact: [["Build", `${FILL} (master-push build run URL)`]],
     manifest: true,
   },
+  "backend/server1": {
+    paths: ["server/"],
+    artifact: [
+      ["Package", "TodayWeather (server/package.json)"],
+      ["Version", null],
+      ["Package and dependency identity", FILL],
+      ["Target hosts and configuration inventory", `${FILL} (tw-svc, tw-gather; private reference)`],
+    ],
+  },
   "backend/tw-svc": {
     paths: ["server/"],
     artifact: [
