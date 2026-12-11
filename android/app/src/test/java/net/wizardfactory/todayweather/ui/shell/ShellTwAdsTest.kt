@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +86,7 @@ class ShellTwAdsTest {
      */
     private class Adapter(val noFill: Set<Int> = emptySet()) : BannerAdapter {
         val widths = mutableListOf<Int>()
+        val visibleStates = mutableListOf<Boolean>()
         private var failed: (() -> Unit)? = null
         private var loaded: (() -> Unit)? = null
         override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
@@ -95,6 +97,9 @@ class ShellTwAdsTest {
             }
         }
         override fun destroy() {}
+        override fun setVisible(visible: Boolean) {
+            visibleStates += visible
+        }
         fun fail() = failed!!.invoke()
         fun load() = loaded!!.invoke()
     }
@@ -187,6 +192,8 @@ class ShellTwAdsTest {
         appOpen.weatherSettled()
     }
 
+    private var bannerContent: (@androidx.compose.runtime.Composable () -> Unit)? = null
+
     private fun compose() {
         val ads = shellAds
         // As the view model holds it: the presentation of its own token, created once.
@@ -194,7 +201,9 @@ class ShellTwAdsTest {
         rule.setContent {
             val wanted by ads.wanted.collectAsState()
             val shown by ads.shown.collectAsState()
-            val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presentation = presentation) { Box(Modifier.fillMaxSize()) }
+            val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presentation = presentation) {
+                bannerContent?.invoke() ?: Box(Modifier.fillMaxSize())
+            }
             val h = height
             key(activity) { Box(Modifier.width(width).then(if (h != null) Modifier.height(h) else Modifier)) {
                 // A menu row closes the menu and opens a page over the tabs, as the app's settings rows do.
@@ -255,6 +264,230 @@ class ShellTwAdsTest {
     }
 
     private fun advanceExactly(ms: Long) = rule.mainClock.advanceTimeBy(ms, ignoreFrameDuration = true)
+
+    /**
+     * CODEX-3396-7 (#3395, BA-7): a 54 dp strip in a window as high as leaves the viewport 362 dp with it while the bar
+     * shows icons only (48 dp, the widest such window); at 384 dp the bar's labels make it taller and the viewport would
+     * keep less than 360 dp. In the first frame drawn at 384 dp, and every frame until the plan omits the strip, no banner
+     * is drawn, TwAds does not show it and nothing is requested; back at the narrow width the loaded banner shows with no new
+     * request: first straight back under a finger (the strip still reserved, CODEX-3396-9), then after the strip was released.
+     */
+    @Test
+    @Config(sdk = [34])
+    // The labels' real widths decide the bar's form: native text measurement.
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun aBarThatGrowsPastBa7HidesTheBannerFromItsFirstFrameAndItReturnsWithoutARequest() {
+        height = 600.dp
+        val adapter = Adapter()
+        show(adapter)
+        fun bar() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        fun viewport() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        // The widest window whose bar shows icons only (48 dp), found on this screen.
+        while (bar() > 48.5.dp) {
+            width -= 10.dp
+            settle()
+        }
+        val narrow = width
+        // The first request, at 300 dp, fills; past the spacing the narrow window's banner is requested and fills.
+        width = 300.dp
+        settle()
+        adapter.load()
+        settle()
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        width = narrow
+        settle()
+        assertEquals("requested at $narrow", narrow.value.toInt(), adapter.widths.last())
+        adapter.load()
+        settle()
+        // The window's height that leaves the viewport 362 dp with the banner, whatever the system bars take.
+        height = 600.dp - (viewport() - 362.dp)
+        settle()
+        assertTrue("shown at $narrow", shellAds.shown.value && drawn())
+        assertEquals("the viewport keeps 362 dp with the banner", 362f, viewport().value, 0.5f)
+        val requests = adapter.widths.toList()
+        val problems = mutableListOf<String>()
+        fun across(to: Dp, release: Boolean) {
+            rule.mainClock.autoAdvance = false
+            width = to
+            var frames = 0
+            while (rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.right - it.left } != to && frames++ < 5) rule.mainClock.advanceTimeByFrame()
+            for (frame in 1..4) {
+                if (frame > 1) rule.mainClock.advanceTimeByFrame()
+                if (to == 384.dp && drawn()) problems += "$to, frame $frame: the banner is drawn"
+                if (to == 384.dp && shellAds.shown.value) problems += "$to, frame $frame: TwAds shows it"
+                if (adapter.widths != requests) problems += "$to, frame $frame: requests ${adapter.widths}"
+                // Straight back the strip stays reserved: it pads the viewport (BA-10, CODEX-3396-9).
+                if (!release && viewport() >= 362.5.dp) problems += "$to, frame $frame: the strip is released (viewport ${viewport()})"
+            }
+            rule.mainClock.autoAdvance = true
+            if (release) settle() else rule.waitForIdle()
+        }
+        // A finger stays down through the first trip, so the reservation keeps the narrow strip (BA-5).
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        rule.waitForIdle()
+        across(384.dp, release = false)
+        across(narrow, release = false)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
+        settle()
+        assertTrue("shown again straight back: $problems", shellAds.shown.value && drawn())
+        across(384.dp, release = true)
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        settle()
+        assertFalse("released at 384 dp (bar ${bar()})", exists(ShellTags.BANNER_STRIP))
+        across(narrow, release = true)
+        assertTrue("shown again after the release: $problems", shellAds.shown.value && drawn())
+        assertEquals(emptyList<String>(), problems)
+        assertEquals("no new request", requests, adapter.widths)
+    }
+
+    /**
+     * CODEX-3396-9 (#3395, BA-7): the narrow window's banner is not loaded yet (it waits for the 5 s spacing) when the
+     * window widens past BA-7 and comes straight back, within the quiet period, after the spacing has run out. The strip
+     * stays reserved in every frame of the trip; nothing is requested while the strip is withdrawn, and the narrow banner
+     * is requested once, in the first frame whose strip is laid out at the narrow width again.
+     */
+    @Test
+    @Config(sdk = [34])
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun aFastRoundTripPastBa7KeepsTheReservationAndRequestsOnlyFromTheNewLayout() {
+        height = 600.dp
+        val adapter = Adapter()
+        show(adapter)
+        fun bar() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        fun barWidth() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.right - it.left }
+        fun viewport() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        while (bar() > 48.5.dp) {
+            width -= 10.dp
+            settle()
+        }
+        val narrow = width
+        // The 300 dp banner fills; a narrower window's banner is requested past the spacing, and the narrow window's strip
+        // is reserved within the spacing after it, so its banner waits.
+        width = 300.dp
+        settle()
+        adapter.load()
+        settle()
+        width = narrow - 10.dp
+        settle()
+        width = narrow
+        settle()
+        height = 600.dp - (viewport() - 362.dp)
+        settle()
+        assertTrue("the narrow strip is reserved", exists(ShellTags.BANNER_STRIP))
+        val requests = adapter.widths.toList()
+        assertEquals("not requested at $narrow yet: $requests", (narrow - 10.dp).value.toInt(), requests.last())
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        rule.waitForIdle()
+        assertEquals("the wait is due but not yet run", requests, adapter.widths)
+
+        // The reserved strip pads the viewport (BA-10): while it is reserved the viewport keeps at most 362 dp. Its banner
+        // box is placed only by a pass that keeps BA-7 and its plan.
+        fun reserved() = viewport() < 362.5.dp
+        fun laidOut() = rule.onAllNodesWithTag(ShellTags.BANNER_BOX).fetchSemanticsNodes().any { it.layoutInfo.isPlaced }
+        assertTrue("laid out at $narrow", laidOut())
+        val problems = mutableListOf<String>()
+        // A finger stays down through the trip, so the reservation keeps the narrow strip (BA-5).
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        width = 384.dp
+        var frame = 0
+        while (barWidth() != 384.dp && frame++ < 5) rule.mainClock.advanceTimeByFrame()
+        for (at in 1..4) {
+            if (!reserved()) problems += "384 dp, frame $at: the strip is released (viewport ${viewport()})"
+            if (laidOut()) problems += "384 dp, frame $at: the strip is laid out"
+            if (adapter.widths != requests) problems += "384 dp, frame $at: requests ${adapter.widths}"
+            rule.mainClock.advanceTimeByFrame()
+        }
+        width = narrow
+        var back = 0
+        while (adapter.widths == requests && back++ < 8) {
+            rule.mainClock.advanceTimeByFrame()
+            if (!reserved()) problems += "back, frame $back: the strip is released (viewport ${viewport()})"
+        }
+        if (!laidOut() || barWidth() != narrow) problems += "requested in frame $back before the strip is laid out at $narrow (bar ${barWidth()})"
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        assertEquals(emptyList<String>(), problems)
+        assertEquals("one request, at $narrow", requests + narrow.value.toInt(), adapter.widths)
+        adapter.load()
+        settle()
+        assertTrue("shown at $narrow", shellAds.shown.value && drawn())
+    }
+
+    /**
+     * CODEX-3396-11 (#3395, BA-7): with a real platform `View` inside `AndroidView` and a loaded banner showing, moving
+     * `A -> B (BA-7 fail) -> A` detaches and hides the native view synchronously on frame B (`isAttachedToWindow`, `isShown`,
+     * `getGlobalVisibleRect`, and `BannerAdapter.setVisible(false)`) and shows it again on A without another ad request.
+     */
+    @Test
+    @Config(sdk = [34])
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun CODEX_3396_11_ba7FailureDetachesAndHidesNativeBannerViewAtOnce() {
+        height = 600.dp
+        val adapter = Adapter()
+        var nativeView: android.view.View? = null
+        bannerContent = {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    (nativeView ?: android.view.View(ctx).also { nativeView = it }).also { v ->
+                        (v.parent as? android.view.ViewGroup)?.removeView(v)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        show(adapter)
+        fun bar() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        fun barWidth() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.right - it.left }
+        fun viewport() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        while (bar() > 48.5.dp) {
+            width -= 10.dp
+            settle()
+        }
+        val narrow = width
+        width = 300.dp
+        settle()
+        adapter.load()
+        settle()
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        width = narrow
+        settle()
+        assertEquals("requested at $narrow", narrow.value.toInt(), adapter.widths.last())
+        adapter.load()
+        settle()
+        height = 600.dp - (viewport() - 362.dp)
+        settle()
+        assertTrue("shown at $narrow", shellAds.shown.value && drawn())
+        val view = nativeView!!
+        assertTrue("shown and attached at $narrow", view.isAttachedToWindow && view.isShown && view.getGlobalVisibleRect(android.graphics.Rect()))
+        assertEquals(true, adapter.visibleStates.last())
+        val requests = adapter.widths.toList()
+
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        width = 384.dp
+        var frame = 0
+        while (barWidth() != 384.dp && frame++ < 6) rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        assertTrue("detached from parent on BA-7 fail frame", view.parent == null)
+        assertFalse("detached synchronously on BA-7 fail frame", view.isAttachedToWindow)
+        assertFalse("not shown on BA-7 fail frame", view.isShown)
+        assertFalse("banner node removed on BA-7 fail frame", drawn())
+        assertEquals("adapter notified hidden", false, adapter.visibleStates.last())
+
+        width = narrow
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        settle()
+        assertTrue("re-attached and shown back at $narrow", view.isAttachedToWindow && view.isShown)
+        assertEquals("adapter notified visible again", true, adapter.visibleStates.last())
+        assertEquals("no new ad request on return", requests, adapter.widths)
+    }
+
+    /** The banner is laid out on screen: its node is placed (not only composed). */
+    private fun drawn() = rule.onAllNodesWithTag(ShellTags.BANNER).fetchSemanticsNodes().any { it.layoutInfo.isPlaced && it.layoutInfo.coordinates.isAttached }
 
     /**
      * CODEX-3348-17: the ad shows 50 ms after the lift and closes at 298 ms: the strip and the offset stay until 300 ms

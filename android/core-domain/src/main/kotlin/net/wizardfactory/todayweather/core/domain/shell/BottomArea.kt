@@ -34,10 +34,10 @@ object BottomArea {
     const val MIN_VIEWPORT_DP = 360f
 
     /**
-     * Non-interactive space between the banner and the tab bar (BA-2; AK, 2026-12-01: about 8 as in the reference),
-     * part of the strip: without a banner the bar meets the page.
+     * Non-interactive space between the banner and the tab bar (BA-2; AK, 2026-12-10: tightened from 8 dp to 4 dp to
+     * match the AdMob iOS reference screenshot), part of the strip: without a banner the bar meets the page.
      */
-    const val GAP_DP = 8f
+    const val GAP_DP = 4f
 
     /** A tab's least width and height (BA-8). */
     const val TAB_TARGET_DP = 48f
@@ -100,6 +100,13 @@ object BottomArea {
     /** BA-7: the banner stays only while the viewport keeps at least [MIN_VIEWPORT_DP] with it, in the layout's pixels. */
     fun fits(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int, density: Float = 1f): Boolean =
         viewportPx(window, menuBlockDp, bannerHeightDp, density) + EPSILON >= MIN_VIEWPORT_DP * density
+
+    /**
+     * BA-7 as a layout pass sees it (CODEX-3396-7): [areaPx] is the height under the status bar down to the window's bottom,
+     * [menuBlockPx] the bar as that pass measures it; the same pixels as [fits] for the window they come from.
+     */
+    fun fitsAbove(areaPx: Int, menuBlockPx: Int, bannerHeightDp: Int, bottomInsetDp: Float, density: Float = 1f): Boolean =
+        areaPx - heightPx(menuBlockPx / density, bannerHeightDp, bottomInsetDp, density) + EPSILON >= MIN_VIEWPORT_DP * density
 
     /** Float error tolerated when pixels are compared with a length in dp. */
     private const val EPSILON = 0.001f
