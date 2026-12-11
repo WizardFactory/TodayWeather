@@ -382,6 +382,8 @@
       "captured_on": "2026-12-11",
       "source_base_commit": "caa2ea83ac17940ce9fc0b8304b579920e8599a1",
       "capture_tooling_commit": "caa2ea83ac17940ce9fc0b8304b579920e8599a1",
+      "crop_top": 106,
+      "crop_bottom": 63,
       "device": "Disposable Android 16 AVD created by the run, display 1080x1920 at density 420, freshly booted in de-DE system language"
     }
   }

@@ -170,6 +170,8 @@ def main():
         unknown = [loc for loc in locales if loc not in TEXT]
         if not locales or unknown:
             raise SystemExit(f"unknown --android-locales: {unknown}; supported: {list(TEXT)}")
+        if not args.merge_manifest and set(locales) != set(TEXT):
+            raise SystemExit("--android-locales with a subset of locales requires --merge-manifest")
     else:
         locales = list(TEXT)
     if not args.merge_manifest and (not args.iphone or not args.ipad):
@@ -210,6 +212,8 @@ def write_manifest(args, stage, files, display, density, release, locales):
                 "captured_on": args.captured_on,
                 "source_base_commit": args.commit,
                 "capture_tooling_commit": args.capture_commit,
+                "crop_top": args.crop_top,
+                "crop_bottom": args.crop_bottom,
                 "device": f"Disposable Android {release} AVD created by the run, display {display[0]}x{display[1]} at "
                           f"density {density}, freshly booted in {loc} system language",
             }

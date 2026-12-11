@@ -1,1 +1,1 @@
-widget,hourly,daily,yesterday,compare,feels,like,rain,snow,wind,humidity,uv,pollen,radar,pm2.5,temp
+widget,hourly,daily,feels,like,temp,rain,snow,wind,humidity,uv,pollen,sunrise,sunset,ozone,pm2.5

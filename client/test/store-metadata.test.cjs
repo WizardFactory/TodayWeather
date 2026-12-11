@@ -10,7 +10,7 @@ const FASTLANE_DIR = path.join(__dirname, '../fastlane');
 const METADATA_DIR = path.join(FASTLANE_DIR, 'metadata');
 const MANIFEST_PATH = path.join(FASTLANE_DIR, 'screenshots/manifest.json');
 
-const GOV_AGENCIES_KO = ['기상청', '환경공단', '에어코리아', '천문연구원'];
+const GOV_AGENCIES_KO = ['기상청', '환경부', '환경공단', '한국환경공단', '에어코리아', '천문연구원'];
 const OFFICIAL_SOURCE_URLS = [
     'https://www.kma.go.kr',
     'https://www.airkorea.or.kr',
@@ -142,12 +142,19 @@ test('iOS ko, en-US, and ja keywords have no comma spacing and zero duplicate te
         const subtitleTokens = new Set(tokenize(subtitle));
         const titleSubtitleTokens = new Set([...nameTokens, ...subtitleTokens]);
 
-        if (locale === 'ko') {
+        for (const tok of nameTokens) {
+            assert.equal(subtitleTokens.has(tok), false, `ios/${locale} repeats "${tok}" across name and subtitle`);
+        }
+        if (locale === 'ja') {
             for (const tok of nameTokens) {
-                assert.equal(subtitleTokens.has(tok), false, `ios/ko repeats "${tok}" across name and subtitle`);
+                assert.equal(subtitle.toLowerCase().includes(tok), false, `ios/ja repeats "${tok}" from name.txt in subtitle.txt`);
             }
+        }
+        if (locale === 'ko') {
             for (const agency of GOV_AGENCIES_KO) {
                 assert.equal(name.includes(agency), false, `ios/ko/name.txt must not include government agency "${agency}"`);
+                assert.equal(subtitle.includes(agency), false, `ios/ko/subtitle.txt must not include government agency "${agency}"`);
+                assert.equal(keywords.includes(agency), false, `ios/ko/keywords.txt must not include government agency "${agency}"`);
             }
         }
 
