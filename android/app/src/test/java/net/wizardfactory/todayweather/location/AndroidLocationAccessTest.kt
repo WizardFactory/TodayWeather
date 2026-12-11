@@ -199,4 +199,35 @@ class AndroidLocationAccessTest {
         set(true)
         assertEquals(1, turnedOn)
     }
+
+    /** #3403: LocationSwitch ignores changes while unregistered, detects a missed off->on transition on re-register, and is idempotent. */
+    @Test
+    fun locationSwitchTracksBackgroundEnableAndIsIdempotent() {
+        shadowOf(manager).setLocationEnabled(false)
+        var turnedOn = 0
+        val switch = LocationSwitch(app) { turnedOn++ }
+        // Unregister before register is a safe no-op.
+        switch.unregister()
+        assertFalse(switch.register())
+        // Duplicate register is a no-op and does not double-deliver broadcasts.
+        assertFalse(switch.register())
+        shadowOf(manager).setLocationEnabled(true)
+        app.sendBroadcast(Intent(LocationManager.PROVIDERS_CHANGED_ACTION).setPackage(app.packageName))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, turnedOn)
+
+        // Turn off, unregister (background), turn on in settings while stopped, then re-register (foreground).
+        shadowOf(manager).setLocationEnabled(false)
+        switch.unregister()
+        switch.unregister()
+        shadowOf(manager).setLocationEnabled(true)
+        app.sendBroadcast(Intent(LocationManager.PROVIDERS_CHANGED_ACTION).setPackage(app.packageName))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("unregistered switch does not fire in background", 1, turnedOn)
+        assertTrue("re-register detects off->on transition that happened while stopped", switch.register())
+        assertFalse("subsequent duplicate register does not report it again", switch.register())
+        switch.unregister()
+        assertFalse("re-register with location still on reports no new transition", switch.register())
+        switch.unregister()
+    }
 }

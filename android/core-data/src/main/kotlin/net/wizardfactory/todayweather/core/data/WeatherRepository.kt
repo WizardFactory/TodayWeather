@@ -101,7 +101,7 @@ class WeatherRepository(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Where JSON responses are parsed and converted. */
     private val compute: CoroutineDispatcher = Dispatchers.Default,
-    /** `weather_fetch`, as `getWeatherByGeoInfo` reports each request. */
+    /** `weather_fetch`, as `getWeatherByGeoInfo` reports each foreground request (`loadFromWidget` does not emit it). */
     private val telemetry: Telemetry = Telemetry.NONE,
     /** Whether the device reports an active internet-capable network; avoids retrying fast I/O errors while offline (#3405). */
     private val isOnline: () -> Boolean = { true },
@@ -179,7 +179,7 @@ class WeatherRepository(
         if (place.disable || (!force && !canLoad(place))) return LoadResult.Skipped
         val started = clock()
         val url = WeatherRequests.url(baseUrl, place, units) ?: run {
-            fetched("invalid_input", started)
+            if (reserveWidgetAttempt == null) fetched("invalid_input", started)
             return LoadResult.Failed(IllegalArgumentException("no location or address"))
         }
         val key = key(place)
@@ -235,7 +235,7 @@ class WeatherRepository(
         // cannot.
         val parsed = body.mapCatching { withContext(compute) { NationSource.strictJson(it) } }
             .onFailure { if (it is CancellationException) throw it }
-        fetched(if (parsed.isFailure) "network_error" else "success", started)
+        if (reserveWidgetAttempt == null) fetched(if (parsed.isFailure) "network_error" else "success", started)
         // An answer to a request a later one replaced counts for nothing, a failure included.
         if (!latest(key, request)) return LoadResult.Superseded
         val converted = parsed.mapCatching { withContext(compute) { WeatherConverter.convert(it) } }
