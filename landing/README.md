@@ -90,8 +90,9 @@ preferences and script. The consent notice and controls render in a single
 language (`ko`, `en`, or `ja`) selected from browser preferences (falling back
 to `<html lang>` / Korean). Every region requires an explicit grant.
 
-Only the root and index document need the landing-specific response headers.
-Use a separate header policy for them and preserve the default on other paths.
+Only landing HTML routes (`/`, `/index.html`, and `/ko/*`) need the landing-specific
+consented GA4 response headers. Use a separate header policy for them and preserve the
+default policy on other paths (`/app-ads.txt`, `/ads.txt`, `/mobile/*`).
 The first rollout and its verification are tracked in [#3288](https://github.com/WizardFactory/TodayWeather/issues/3288).
 
 ### Seasonal campaign UTM parameters and reversion (#3331, #3380, #3381)

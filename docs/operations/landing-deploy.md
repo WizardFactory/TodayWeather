@@ -35,17 +35,18 @@ export LANDING_BACKUP_DIR="/tmp/tw-landing-backup-$(date -u +%Y%m%dT%H%M%SZ)"
 Before starting:
 
 1. Verify the target commit is merged on `origin/master` with green `Landing page/verify` CI.
-2. Export a clean tree from `origin/master` (never deploy from a dirty working tree):
+2. Export a clean tree from the exact `origin/master` commit (never deploy from a dirty working tree, and use a fresh per-run directory so deleted files from previous deploys cannot linger):
    ```bash
    git fetch origin master
    export FULL_SHA="$(git rev-parse origin/master)"
    export RELEASE_SHA="${FULL_SHA:0:12}"
-   mkdir -p "/tmp/tw-landing-deploy/src" "/tmp/tw-landing-deploy/dist" "$LANDING_BACKUP_DIR"
-   git archive origin/master | tar -x -C /tmp/tw-landing-deploy/src
+   export LANDING_DEPLOY_DIR="$(mktemp -d "/tmp/tw-landing-deploy-${RELEASE_SHA}-XXXXXX")"
+   mkdir -p "$LANDING_DEPLOY_DIR/src" "$LANDING_DEPLOY_DIR/dist" "$LANDING_BACKUP_DIR"
+   git archive "$FULL_SHA" | tar -x -C "$LANDING_DEPLOY_DIR/src"
    ```
 3. Run offline checks on the clean export:
    ```bash
-   cd /tmp/tw-landing-deploy/src
+   cd "$LANDING_DEPLOY_DIR/src"
    npm run test:landing
    ```
 
@@ -61,10 +62,16 @@ aws s3api get-bucket-versioning \
   --profile "$AWS_PROFILE" --bucket "$LANDING_BUCKET"
 
 # 2. Record current mutable S3 object VersionIds / ETags for rollback
+#    (include any changed landing/root/ files such as robots.txt, favicon.ico, or apple-touch-icon.png)
 for key in index.html ko/compare/index.html ko/widget/index.html sitemap.xml; do
-  aws s3api head-object \
-    --profile "$AWS_PROFILE" --bucket "$LANDING_BUCKET" --key "$key" \
-    > "$LANDING_BACKUP_DIR/head-${key//\//_}.json" 2>/dev/null || echo "ABSENT: $key"
+  if out="$(aws s3api head-object --profile "$AWS_PROFILE" --bucket "$LANDING_BUCKET" --key "$key" 2>&1)"; then
+    printf '%s\n' "$out" > "$LANDING_BACKUP_DIR/head-${key//\//_}.json"
+  elif printf '%s' "$out" | grep -qE '\(404\)|Not Found|NoSuchKey'; then
+    echo "ABSENT: $key"
+  else
+    printf 'ERROR checking %s: %s\n' "$key" "$out" >&2
+    exit 1
+  fi
 done
 
 # 3. Record live protected-path hashes
@@ -86,10 +93,10 @@ Verify in `$LANDING_BACKUP_DIR/distribution-config.json`:
 
 ## 4. Build and Package Bundle
 
-Generate design tokens and build `/tmp/tw-landing-deploy/dist/`:
+Generate design tokens and build `$LANDING_DEPLOY_DIR/dist/`:
 
 ```bash
-cd /tmp/tw-landing-deploy/src
+cd "$LANDING_DEPLOY_DIR/src"
 node packages/design-tokens/generate.mjs
 
 python3 - <<'EOF'
@@ -98,8 +105,9 @@ from pathlib import Path
 
 release = os.environ["RELEASE_SHA"]
 ga_id = os.environ["LANDING_GA_ID"]
-src = Path("/tmp/tw-landing-deploy/src")
-dist = Path("/tmp/tw-landing-deploy/dist")
+deploy_dir = Path(os.environ["LANDING_DEPLOY_DIR"])
+src = deploy_dir / "src"
+dist = deploy_dir / "dist"
 assets_dist = dist / "landing-assets" / release
 assets_dist.mkdir(parents=True, exist_ok=True)
 
@@ -191,7 +199,7 @@ Perform this step whenever [infra/landing/route-request.js](../../infra/landing/
    - An unknown path such as `/ko/no-such-page/` (must pass through unchanged, never rewritten to `200`).
 3. Publish with `aws cloudfront publish-function`.
 4. Confirm the `/ko/*` cache behavior (and any new landing sub-page prefix) is attached to:
-   - `ResponseHeadersPolicyId`: `todayweather-landing-consented-ga4-v1` (matching `/` and `/index.html`)
+   - `ResponseHeadersPolicyId`: the policy UUID for `todayweather-landing-consented-ga4-v1` (matching `/` and `/index.html` in `distribution-config.json`)
    - `FunctionAssociations`: `viewer-request` → LIVE ARN of `$LANDING_FN_NAME`
 5. Wait for CloudFront deployment completion:
    ```bash
@@ -203,7 +211,7 @@ Perform this step whenever [infra/landing/route-request.js](../../infra/landing/
 
 ## 7. Targeted CloudFront Invalidation
 
-Invalidate only changed mutable URLs and rewritten S3 index keys (never invalidate `/landing-assets/*` or untouched protected paths):
+Invalidate only changed mutable URLs and rewritten S3 index keys (include any changed root files such as `/robots.txt` or `/favicon.ico`, and never invalidate `/landing-assets/*` or untouched protected paths):
 
 ```bash
 aws cloudfront create-invalidation \
@@ -249,10 +257,22 @@ Keep prior `/landing-assets/<previous-sha>/` objects in S3 so rollback is fast a
      --key "index.html" \
      --metadata-directive COPY
    ```
-   Repeat for `sitemap.xml` (and any previously existing sub-page HTML). For newly added sub-page keys that did not exist before the rollout, delete only their new object keys (or remove their route from `route-request.js`) after restoring CloudFront config.
+   Repeat for `sitemap.xml` and any other previously existing mutable keys that were updated (including sub-page HTML or root files such as `robots.txt`). For newly added sub-page keys that did not exist before the rollout, delete only their new object keys (or remove their route from `route-request.js`) after restoring CloudFront config.
 2. **Restore CloudFront configuration (if modified)**:
-   - Fetch the current `ETag` with `aws cloudfront get-distribution-config`.
-   - Apply the backed-up `DistributionConfig` from `$LANDING_BACKUP_DIR/distribution-config.json` with `aws cloudfront update-distribution --if-match <CURRENT_ETAG>`.
+   - Fetch the current `ETag` and extract the inner `.DistributionConfig` object from the saved `get-distribution-config` wrapper before calling `update-distribution` (passing the full wrapper fails parameter validation because of the top-level `ETag` and `DistributionConfig` keys):
+     ```bash
+     CURRENT_ETAG="$(aws cloudfront get-distribution-config \
+       --profile "$AWS_PROFILE" --id "$LANDING_DISTRIBUTION" \
+       --query 'ETag' --output text)"
+     python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["DistributionConfig"]))' \
+       < "$LANDING_BACKUP_DIR/distribution-config.json" \
+       > "$LANDING_BACKUP_DIR/distribution-config-only.json"
+     aws cloudfront update-distribution \
+       --profile "$AWS_PROFILE" \
+       --id "$LANDING_DISTRIBUTION" \
+       --if-match "$CURRENT_ETAG" \
+       --distribution-config "file://$LANDING_BACKUP_DIR/distribution-config-only.json"
+     ```
    - If `route-request.js` was updated in place, restore the prior repository version and re-publish `$LANDING_FN_NAME`.
    - Wait for `aws cloudfront wait distribution-deployed`.
 3. **Invalidate** the same mutable paths (`/`, `/index.html`, `/sitemap.xml`, and affected sub-page paths) and re-verify live HTTP responses and protected-path hashes.
