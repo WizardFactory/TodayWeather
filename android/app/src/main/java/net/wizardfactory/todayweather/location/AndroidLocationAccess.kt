@@ -215,10 +215,13 @@ class AndroidLocationAccess(
 /**
  * `registerLocationStateChangeHandler` (app.js): [onEnabled] runs when location services turn on, as the plugin's
  * `PROVIDERS_CHANGED_ACTION` receiver reported them, from [register] until [unregister].
+ * [register] and [unregister] are idempotent; [register] returns whether location services turned on since the last
+ * observed state while unregistered (#3403).
  */
 class LocationSwitch(private val context: Context, private val onEnabled: () -> Unit) {
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private var enabled = LocationManagerCompat.isLocationEnabled(locationManager)
+    private var registered = false
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val now = LocationManagerCompat.isLocationEnabled(locationManager)
@@ -228,12 +231,20 @@ class LocationSwitch(private val context: Context, private val onEnabled: () -> 
         }
     }
 
-    fun register() {
-        enabled = LocationManagerCompat.isLocationEnabled(locationManager)
+    fun register(): Boolean {
+        if (registered) return false
+        val now = LocationManagerCompat.isLocationEnabled(locationManager)
+        val turnedOn = !enabled && now
         ContextCompat.registerReceiver(context, receiver, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        registered = true
+        enabled = now
+        return turnedOn
     }
 
     fun unregister() {
+        if (!registered) return
+        registered = false
+        enabled = LocationManagerCompat.isLocationEnabled(locationManager)
         runCatching { context.unregisterReceiver(receiver) }
     }
 }

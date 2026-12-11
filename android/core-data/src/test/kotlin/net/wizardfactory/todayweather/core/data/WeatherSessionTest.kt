@@ -343,4 +343,103 @@ class WeatherSessionTest {
         assertTrue(repository.weather.value.isNotEmpty())
         assertEquals(2, session.applies.value, "the applied response")
     }
+
+    /** #3403: backgrounding cancels the refresh timer and suppresses background reloads so Doze failures cannot trip `retry`. */
+    @Test
+    fun backgroundStopsTheRefreshTimerAndSuppressesBackgroundReloads() = runTest {
+        var fail = false
+        val t = setup(interval = "30", http = { url, _ ->
+            if (fail) throw HttpStatusException(500) else if ("51.51" in url) londonBody else seoulBody
+        })
+        t.session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertEquals(1, t.requests.size)
+
+        // App moves to background while network is restricted (Doze).
+        fail = true
+        t.session.setForeground(false)
+        advanceTimeBy(60 * 60_000)
+        runCurrent()
+        assertEquals(1, t.requests.size, "backgrounded timer must not fire")
+        assertFalse(t.session.retry.value, "backgrounded timer must not trip retry")
+
+        // Background-only triggers and interval changes do not fire or re-arm while backgrounded.
+        t.session.reload(WeatherSession.Sender.TIMER)
+        t.session.reload(WeatherSession.Sender.LOCATION_ON)
+        t.session.reload(WeatherSession.Sender.REFRESH_INTERVAL)
+        advanceTimeBy(60 * 60_000)
+        runCurrent()
+        assertEquals(1, t.requests.size, "TIMER and LOCATION_ON are suppressed in background")
+        assertFalse(t.session.retry.value)
+
+        // Returning to foreground with network restored allows gated RESUME because retry stayed false.
+        fail = false
+        t.session.setForeground(true)
+        t.session.reload(WeatherSession.Sender.RESUME)
+        runCurrent()
+        assertEquals(2, t.requests.size, "RESUME runs on foreground return")
+        assertFalse(t.session.retry.value)
+    }
+
+    /** #3403: returning to foreground re-arms the refresh timer even when RESUME is gated, and repeated foreground is idempotent. */
+    @Test
+    fun returningToForegroundRearmsTimerAndRepeatedForegroundIsIdempotent() = runTest {
+        val t = setup(interval = "30")
+        t.session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertEquals(1, t.requests.size)
+
+        // Calling setForeground(true) while already foreground must not reset the running 30-minute timer.
+        advanceTimeBy(10 * 60_000)
+        t.session.setForeground(true)
+        advanceTimeBy(20 * 60_000 + 1)
+        runCurrent()
+        assertEquals(2, t.requests.size, "idempotent setForeground(true) kept the existing timer deadline")
+
+        // Background and return within the 10-minute gate: RESUME is skipped, so setForeground(true) must re-arm the timer.
+        advanceTimeBy(2 * 60_000)
+        t.session.setForeground(false)
+        advanceTimeBy(3 * 60_000)
+        t.session.setForeground(true)
+        t.session.reload(WeatherSession.Sender.RESUME)
+        runCurrent()
+        assertEquals(2, t.requests.size, "within 10 minutes RESUME is gated")
+
+        advanceTimeBy(29 * 60_000)
+        runCurrent()
+        assertEquals(2, t.requests.size, "re-armed timer counts a fresh interval from foreground return")
+        advanceTimeBy(60_001)
+        runCurrent()
+        assertEquals(3, t.requests.size, "re-armed timer fires in foreground")
+    }
+
+    /** #3403 (CLAUDE-3408-1): an in-flight load that fails after moving to background must not leave a stale retry dialog. */
+    @Test
+    fun inFlightFailureAfterBackgroundingDoesNotTripRetry() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var fail = true
+        val t = setup(interval = "30", http = { _, _ ->
+            if (fail) {
+                gate.await()
+                throw HttpStatusException(500)
+            }
+            seoulBody
+        })
+        t.session.reload(WeatherSession.Sender.TAB)
+        runCurrent()
+        assertEquals(1, t.requests.size)
+
+        t.session.setForeground(false)
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(t.session.retry.value, "failure settling in background must not trip retry")
+
+        // Returning to foreground reloads cleanly via RESUME since retry stayed false and the failed load did not stamp loadTimes.
+        fail = false
+        t.session.setForeground(true)
+        t.session.reload(WeatherSession.Sender.RESUME)
+        runCurrent()
+        assertEquals(2, t.requests.size, "RESUME reloads on foreground return")
+        assertFalse(t.session.retry.value)
+    }
 }
