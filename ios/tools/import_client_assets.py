@@ -22,7 +22,8 @@ committed copy after checking it against the Android provenance record, and reco
 
 Native strings: ios/Support/native-strings.json holds texts of the native app that client/ does not have or has
 differently (2026-11-24: the usage analytics row and popup, which is on by default outside the EEA, the UK and
-Switzerland). They are applied after the client catalog and the tracking texts, so they replace a client text of the
+Switzerland; 2026-12-09, #3395: the tab menu's short labels and the German Locations label "Favoriten" in place of the
+client's "Niederlassungen", which client/ keeps). They are applied after the client catalog and the tracking texts, so they replace a client text of the
 same key, and every run applies them again: the generated catalogs never lose them. The provenance record of each
 catalog names the file, its hash and the client keys it replaces. Edit that file, never the generated catalogs.
 

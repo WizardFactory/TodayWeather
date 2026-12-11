@@ -137,13 +137,36 @@ struct ImportedClientAssetsTests {
             #expect(record.native_source == "ios/Support/native-strings.json" && record.native_sha256 == nativeHash, "\(code)")
             // The client catalogs of de, zh-CN and zh-TW carry the consent popup in English; the native texts translate it.
             let consent = ["de", "zh-CN", "zh-TW"].contains(code) ? ["LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_DETAIL"] : []
-            #expect(record.native_overrides == (consent + ["LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_DISABLED"]).sorted(),
+            // The German Locations tab is Favoriten, not the client's Niederlassungen (#3395; AK, 2026-12-09).
+            let locations = code == "de" ? ["LOC_SAVED_LOCATIONS"] : []
+            #expect(record.native_overrides == (consent + locations + ["LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_DISABLED"]).sorted(),
                     "\(code): the client keys the native texts replace")
         }
         let ko = try #require(TWResources.strings(catalog: "ko"))
         #expect(ko.localizedString(forKey: "LOC_ANALYTICS_CHOICE", value: nil, table: nil) == "이용 통계")
         #expect(ko.localizedString(forKey: "LOC_ANALYTICS_DETAIL", value: nil, table: nil).hasSuffix("별도로 처리됩니다."),
                 "the client's consent text stays for the opt-in regions")
+    }
+
+    /// The tab menu's short labels (#3395; AK, 2026-12-09, the issue's table) are in every catalog, and the German
+    /// Locations label is Favoriten: the client's Niederlassungen also means a company's branch offices.
+    @Test func everyCatalogHasTheShortTabLabelsAndGermanSaysFavoriten() throws {
+        let keys = ["LOC_SAVED_LOCATIONS_SHORT", "LOC_HOURLY_FORECAST_SHORT", "LOC_DAILY_FORECAST_SHORT", "LOC_AIR_INFORMATION_SHORT"]
+        let table: [String: [String]] = [
+            "ko": ["즐겨찾기", "시간별", "일별", "대기"],
+            "en": ["Places", "Hourly", "Daily", "AQI"],
+            "ja": ["お気に入り", "時間別", "日別", "大気"],
+            "zh-CN": ["收藏", "逐时", "每日", "空气"],
+            "zh-TW": ["收藏", "逐時", "每日", "空氣"],
+            "de": ["Orte", "Std.", "Tage", "AQI"],
+        ]
+        #expect(Set(table.keys) == Set(TWResources.catalogs.map(\.code)))
+        for (code, _) in TWResources.catalogs {
+            let strings = try #require(TWResources.strings(catalog: code))
+            #expect(keys.map { strings.localizedString(forKey: $0, value: "<missing>", table: nil) } == table[code], "\(code)")
+        }
+        let de = try #require(TWResources.strings(catalog: "de"))
+        #expect(de.localizedString(forKey: "LOC_SAVED_LOCATIONS", value: nil, table: nil) == "Favoriten")
     }
 
     /// Both analytics popups and the row are in every app language (AK, 2026-11-24): no catalog but English shows the

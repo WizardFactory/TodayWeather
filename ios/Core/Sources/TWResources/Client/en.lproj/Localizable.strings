@@ -16,6 +16,7 @@
 "LOC_AIRKOREA_DESCRIPTION" = "The Ministry of Environment of Korea is predicting the air pollution concentration to minimize the public health damage caused by air pollution.";
 "LOC_AIR_FORECAST_SOURCE" = "Forecast source";
 "LOC_AIR_INFORMATION" = "AQI";
+"LOC_AIR_INFORMATION_SHORT" = "AQI";
 "LOC_AIR_QUALITY_INDEX" = "Air Quality Index";
 "LOC_AIR_QUALITY_INDEX_CN" = "China";
 "LOC_AIR_QUALITY_INDEX_KR" = "S.Korea";
@@ -65,6 +66,7 @@
 "LOC_CURRENT" = "Current";
 "LOC_DAILY_AQI_FORECAST" = "Daily AQI forecast";
 "LOC_DAILY_FORECAST" = "Daily";
+"LOC_DAILY_FORECAST_SHORT" = "Daily";
 "LOC_DAILY_PRECIPITATION" = "Daily precipitation";
 "LOC_DAILY_SNOWFALL" = "Daily snowfall";
 "LOC_DARK_THEME" = "Dark theme";
@@ -128,6 +130,7 @@
 "LOC_HOURLY_AQI_FORECAST" = "Hourly AQI forecast";
 "LOC_HOURLY_AQI_INFORMATION" = "Hourly AQI";
 "LOC_HOURLY_FORECAST" = "Hourly";
+"LOC_HOURLY_FORECAST_SHORT" = "Hourly";
 "LOC_HOURLY_PRECIPITATION" = "Hourly precipitation";
 "LOC_HUMID" = "Humid";
 "LOC_HUMIDITY" = "Humidity";
@@ -229,6 +232,7 @@
 "LOC_SATURDAY" = "Saturday";
 "LOC_SAVE" = "Save";
 "LOC_SAVED_LOCATIONS" = "Locations";
+"LOC_SAVED_LOCATIONS_SHORT" = "Places";
 "LOC_SAVE_CHANGES" = "Save changes?";
 "LOC_SEARCH" = "Search";
 "LOC_SEND_FEEDBACK" = "Send feedback";

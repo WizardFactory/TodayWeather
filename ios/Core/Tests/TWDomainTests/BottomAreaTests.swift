@@ -16,14 +16,15 @@ struct BottomAreaTests {
     /// The anchored adaptive banner's height for a width, close to what the Ads SDK computes for a portrait phone.
     static let adaptive: @Sendable (Int) -> Int = { width in min(90, max(50, width * 50 / 320)) }
 
-    /// The menu block at the default text size (one label line) and at the largest accessibility size.
-    static let menuDefault: Double = 72
+    /// The menu block at the default text size (one label line: 56 pt surface + 4 pt top gap) and at the largest accessibility size.
+    static let menuDefault: Double = 60
     static let menuLargest: Double = 240
 
     @Test func BA_1_theViewportEndsAtTheBottomAreaAndTheInsetCountsOnce() {
         let banner = 56
         let area = BottomArea.height(menuBlock: Self.menuDefault, banner: banner, bottomInset: Self.phone.bottomInset)
-        #expect(area == Self.menuDefault + BottomArea.gap - BottomArea.menuPadding + Double(banner) + BottomArea.stripBottom + 34)
+        #expect(area == Self.menuDefault + BottomArea.gap - BottomArea.menuTopPadding + Double(banner) + BottomArea.stripBottom + BottomArea.menuBottomOffset(bottomInset: 34))
+        #expect(BottomArea.menuBottomOffset(bottomInset: 34) == 21)
         #expect(BottomArea.viewport(Self.phone, menuBlock: Self.menuDefault, banner: banner) == 852 - 59 - area)
     }
 
@@ -35,8 +36,8 @@ struct BottomAreaTests {
         var odd = Self.phone
         odd.width = 393.9
         #expect(BottomArea.stripWidth(odd) == 361, "whole points, rounded down: the banner never overflows the strip")
-        #expect(BottomArea.menuPadding + (BottomArea.stripHeight(banner: 0) - BottomArea.stripBottom) == BottomArea.gap,
-                "between the menu surface and the banner lies the 16 pt gap")
+        #expect(BottomArea.menuTopPadding + (BottomArea.stripHeight(banner: 0) - BottomArea.stripBottom) == BottomArea.gap,
+                "between the menu surface and the banner lies the 4 pt gap")
     }
 
     /// CODEX-3269-16: the banner is requested at the menu's own width, the window's inner width capped at the menu's
@@ -102,7 +103,7 @@ struct BottomAreaTests {
         #expect(!BottomArea.fits(WindowSize(width: 393, height: exact, topInset: 0, bottomInset: 34, sideInsets: 0),
                                  menuBlock: Self.menuDefault, banner: banner))
         // A wider window gets a taller banner, which a short window cannot fit.
-        let pad = WindowSize(width: 1024, height: 560, topInset: 24, bottomInset: 20, sideInsets: 0)
+        let pad = WindowSize(width: 1024, height: 550, topInset: 24, bottomInset: 20, sideInsets: 0)
         #expect(Self.adaptive(BottomArea.stripWidth(pad)) == 90)
         #expect(!BottomArea.fits(pad, menuBlock: Self.menuDefault, banner: 90))
         #expect(BottomArea.fits(pad, menuBlock: Self.menuDefault, banner: 50))
@@ -120,8 +121,9 @@ struct BottomAreaTests {
     }
 
     @Test func BA_10_withoutABannerTheViewportExtendsToTheMenu() {
-        #expect(BottomArea.height(menuBlock: Self.menuDefault, banner: nil, bottomInset: 34) == Self.menuDefault + 34)
-        #expect(BottomArea.viewport(Self.phone, menuBlock: Self.menuDefault, banner: nil) == 852 - 59 - Self.menuDefault - 34)
+        #expect(BottomArea.height(menuBlock: Self.menuDefault, banner: nil, bottomInset: 34) == Self.menuDefault + 21)
+        #expect(BottomArea.height(menuBlock: Self.menuDefault, banner: nil, bottomInset: 0) == Self.menuDefault + 8)
+        #expect(BottomArea.viewport(Self.phone, menuBlock: Self.menuDefault, banner: nil) == 852 - 59 - Self.menuDefault - 21)
     }
 
     @Test func BA_11_theKeyboardEndsTheViewportAtItsTop() {
@@ -134,7 +136,17 @@ struct BottomAreaTests {
     @Test func theConstantsAreTheSpecsStartingValues() {
         #expect(BottomArea.minViewport == 360)
         #expect(BottomArea.margin == 16)
-        #expect(BottomArea.gap == 8 && BottomArea.stripBottom == 0, "iOS: the banner 8 pt above the menu (AK, 2026-12-01)")
+        #expect(BottomArea.gap == 4 && BottomArea.menuTopPadding == 4 && BottomArea.stripBottom == 0,
+                "iOS: the banner 4 pt above the menu (AK, 2026-12-10)")
+        #expect(BottomArea.menuBottomOffset(bottomInset: -1) == 8, "negative inset clamps to 8 pt fallback")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 0) == 8, "home-button iPhone SE keeps 8 pt clearance")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 0.5) == 8, "sub-8 pt inset clamps to 8 pt fallback")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 20) == 20, "iPad keeps its 20 pt inset")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 21) == 21, "Face ID landscape keeps its 21 pt inset")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 21.5) == 21, "fractional Face ID inset above 21 pt compresses to 21 pt")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 34) == 21, "Face ID portrait lowers to 21 pt (AK, 2026-12-10)")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 34.5) == 34.5, "inset above 34 pt stays untouched")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 56) == 56, "larger system exclusions stay untouched")
     }
 }
 

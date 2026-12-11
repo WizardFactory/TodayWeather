@@ -9,7 +9,8 @@ import UIKit
 /// Firebase (`tw_app_banner_enabled` true), and the app's pages over the captured Seoul,
 /// Busan and London answers (`PlacesFixture`), in a window of the device's size and safe area. Each theme is captured
 /// on the four tabs with the loaded test banner and without a banner, then each tab scrolled to its end with the
-/// banner; Saved Places with the search field focused; and the tabs in landscape at an accessibility text size. At
+/// banner; Saved Places with the search field focused; the tabs in landscape at an accessibility text size; and the
+/// tab labels' forms in English and German (#3395, `captureTabLabels`). At
 /// each capture the test also prints `CAPTURE-SCREEN <name>` and, with `TEST_RUNNER_TW_CAPTURE_PAUSE=<seconds>`, holds
 /// the screen that long, so a whole-screen capture from outside (`simctl io screenshot`, `devicectl`) shows the status
 /// bar, the keyboard (drawn in another process) and the page behind the translucent menu, which a window render
@@ -28,10 +29,12 @@ struct BottomAreaCaptureTests {
         let window: UUID
         let shell: ShellModel
         let content: (ShellTab) -> TodayWeather.TabContent?
+        var probe: TabLabelProbe? = nil
 
         var body: some View {
             ShellView(model: shell, content: content, banner: monetization?.shellBanner(for: window))
                 .environment(\.locale, Locale(identifier: "ko_KR"))
+                .environment(\.tabLabelProbe, probe)
         }
     }
 
@@ -180,6 +183,48 @@ struct BottomAreaCaptureTests {
             #expect(abs(ad.minX - menu.minX) < 1 && abs(ad.maxX - menu.maxX) < 1, "\(width): the banner \(ad) at the menu \(menu)")
             print("CAPTURE-SPLIT \(width) ad \(ad) menu \(menu)")
             try Self.capture(hosted, "pad-\(landscape ? "landscape" : "portrait")-split-\(Int(width))-light-forecast-banner")
+        }
+    }
+
+    /// #3395: the tab menu's label form with Google's demo banner, Hourly selected, in English and German at the default
+    /// text size and at accessibility2, and German at accessibility5 (the glyphs only), each in a window of the screen's
+    /// size. Before each capture it prints `CAPTURE-FORM` with the form actually drawn on the captured menu
+    /// (`TabLabelProbe.measures.form`), `TabLabelMetrics.form` at every text size from large to accessibility5 for the
+    /// window, and the tabs' accessibility labels.
+    @Test(.enabled(if: enabled), arguments: ["en-US", "de-DE"])
+    func captureTabLabels(_ language: String) async throws {
+        let device = UIDevice.current.userInterfaceIdiom == .phone ? (Self.screen.height <= 700 ? "se" : "phone") : "pad"
+        var sizes: [(String, DynamicTypeSize)] = [("large", .large), ("accessibility2", .accessibility2)]
+        if language == "de-DE" { sizes.append(("accessibility5", .accessibility5)) }
+        for (name, size) in sizes {
+            let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan, PlacesFixture.london],
+                                      languages: [language])
+            let window = UUID()
+            let monetization = Self.monetization(for: f.shell, window: window)
+            let places = f.places, weather = f.weather
+            let content: (ShellTab) -> TodayWeather.TabContent? = { tab in tab == .search ? places.content(tab) : weather.content(tab) }
+            let probe = TabLabelProbe()
+            let hosted = try HostedView(Root(monetization: monetization, window: window, shell: f.shell, content: content, probe: probe),
+                                        size: Self.screen, dynamicType: size)
+            defer { hosted.close() }
+            hosted.window.makeKey()
+            for _ in 0..<900 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            #expect(monetization.bannerShown, "\(language) \(name): a Google test banner loaded and shows")
+            // Saved Places first: its visit loads the places' weather.
+            try await Self.show(.search, f, hosted)
+            try await Self.show(.forecast, f, hosted)
+            try await hosted.settle(1500)
+            let catalog = Catalog(code: f.shell.locale.catalog)
+            let forms = DynamicTypeSize.allCases.filter { $0 >= .large }.map { type in
+                let form = TabLabelMetrics.form(catalog: catalog, textSize: CordovaChromeTextSize.chrome(type), bold: false,
+                                                placement: TabLabelsTests.placement(Self.screen, hosted),
+                                                scale: hosted.window.traitCollection.displayScale)
+                return "\(type)=\(form.rawValue)"
+            }
+            let labels = ShellTab.allCases.compactMap { hosted.element("shell-tab-\($0.rawValue)")?.accessibilityLabel }
+            let drawn = probe.measures.form?.rawValue ?? "nil"
+            print("CAPTURE-FORM \(device) \(language) \(name) banner=\(hosted.element("admob-banner") != nil) drawn=\(drawn) forms=\(forms) labels=\(labels)")
+            try Self.capture(hosted, "\(device)-\(language)-\(name)-hourly")
         }
     }
 

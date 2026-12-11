@@ -42,12 +42,13 @@ public struct StripPlan: Equatable, Sendable {
 }
 
 /// The floating bottom stack of the iOS shell (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3261; AK,
-/// 2026-12-01, reference: AdMob iOS app): from the window's bottom, the home indicator's inset (counted once), the menu
-/// block (the translucent rounded menu with `menuPadding` above and below it) and, while a banner strip is reserved, the
-/// banner directly above the menu, the menu block's top padding being the `gap` between them. Page content runs the
-/// whole height underneath; each scrolling page's bottom content inset is the stack's height. Menu and banner keep
-/// `margin` from the sides of the window without its side insets. (The Android shell of #3259 keeps an opaque bottom
-/// area with the banner below the menu; its constants are its own.)
+/// 2026-12-01, reference: AdMob iOS app; AK, 2026-12-10: tightened gap to 4 pt and lowered the floating menu to 21 pt
+/// on Face ID portrait windows): from the window's bottom, `menuBottomOffset(bottomInset:)`, the menu block (the
+/// translucent rounded menu with `menuTopPadding` above it) and, while a banner strip is reserved, the banner directly
+/// above the menu, the menu block's top padding being the `gap` between them. Page content runs the whole height
+/// underneath; each scrolling page's bottom content inset is the stack's height. Menu and banner keep `margin` from
+/// the sides of the window without its side insets. (The Android shell of #3259/#3392 keeps an opaque full-width bar;
+/// its constants are its own.)
 public enum BottomArea {
     /// The shortest page viewport (top system inset excluded, header included) that keeps a banner (BA-7); tunable on
     /// device.
@@ -59,15 +60,37 @@ public enum BottomArea {
     /// The rounded menu's widest surface (BA-8): on a wider window it stays centered at this width.
     public static let menuMaxWidth: Double = 600
 
-    /// Space above and below the menu's surface in the stack.
-    public static let menuPadding: Double = 8
+    /// Space above the menu's surface in `MenuBlock`: equal to `gap`, so the banner rests directly on `MenuBlock`'s top.
+    public static let menuTopPadding: Double = 4
 
-    /// Non-interactive space between the banner and the menu's surface (BA-2, AK 2026-12-01: about 8 pt as in the
-    /// reference): the menu block's top padding.
-    public static let gap: Double = 8
+    /// Bottom clearance from the window edge to the menu's surface when there is no bottom safe-area inset (iPhone SE).
+    public static let menuBottomFallback: Double = 8
+
+    /// Bottom clearance from the window edge to the menu's surface on Face ID portrait windows (`21 < bottomInset <= 34`
+    /// pt), matching iOS 26's floating `TabView` in the AdMob iOS reference (~8 pt above the home indicator).
+    public static let menuBottomPortrait: Double = 21
+
+    /// Largest Face ID portrait home-indicator bottom inset compressed to `menuBottomPortrait`; larger bottom insets
+    /// (such as foldable tabletop exclusions) are preserved unchanged.
+    private static let faceIDPortraitMaxInset: Double = 34
+
+    /// Non-interactive space between the banner and the menu's surface (BA-2, AK 2026-12-10: tightened from 8 pt to 4 pt
+    /// to match the AdMob iOS reference): the menu block's top padding.
+    public static let gap: Double = 4
 
     /// Space between the banner and what lies above it in the stack (none: content scrolls up to it).
     public static let stripBottom: Double = 0
+
+    /// Distance from the window's bottom edge to the bottom of the floating menu's surface:
+    /// - No bottom inset (iPhone SE, `bottomInset <= 0`): `menuBottomFallback` (8 pt).
+    /// - Face ID portrait home-indicator inset (`21 < bottomInset <= 34` pt): `menuBottomPortrait` (21 pt).
+    /// - Compact home indicator (landscape 21 pt, iPad 20 pt) or larger system bottom exclusions (e.g. foldable
+    ///   tabletop `bottomInset > 34`): preserves `bottomInset` (at least `menuBottomFallback`).
+    public static func menuBottomOffset(bottomInset: Double) -> Double {
+        if bottomInset <= 0 { return menuBottomFallback }
+        if bottomInset > menuBottomPortrait && bottomInset <= faceIDPortraitMaxInset { return menuBottomPortrait }
+        return max(menuBottomFallback, bottomInset)
+    }
 
     /// The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width,
     /// the window without its side insets and both margins up to `menuMaxWidth`, whole points (CODEX-3269-16).
@@ -81,12 +104,12 @@ public enum BottomArea {
 
     /// What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner.
     public static func stripHeight(banner: Int) -> Double {
-        gap - menuPadding + Double(banner) + stripBottom
+        gap - menuTopPadding + Double(banner) + stripBottom
     }
 
-    /// The stack's height: the menu block, the strip of a banner `banner` high (nil: none, BA-10) and the inset.
+    /// The stack's height: the menu block, the strip of a banner `banner` high (nil: none, BA-10) and the bottom offset.
     public static func height(menuBlock: Double, banner: Int?, bottomInset: Double) -> Double {
-        menuBlock + (banner.map(stripHeight) ?? 0) + bottomInset
+        menuBlock + (banner.map(stripHeight) ?? 0) + menuBottomOffset(bottomInset: bottomInset)
     }
 
     /// The visible page viewport (BA-7): the window under the top system inset and above the stack.

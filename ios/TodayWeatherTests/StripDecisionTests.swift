@@ -28,7 +28,7 @@ extension HostedShellTests {
             var width: Double
             var large: Bool
 
-            /// The menu block: 72 pt at the regular text size (`Window.regularMenu`); at the large one a height that
+            /// The menu block: 60 pt at the regular text size (`Window.regularMenu`); at the large one a height that
             /// leaves `Window.short` no slot, as the menu on screen does.
             var menu: Double { large ? 128 : Window.regularMenu }
         }
@@ -348,7 +348,7 @@ extension HostedShellTests {
         /// chrome shows it (sizes above the chrome's largest regular one show as it), the weight, the catalog and the
         /// menu's widths. In the hosted window SwiftUI gives the decision only the body made with the new measurement,
         /// so a basis that missed one of them would not show there.
-        @Test("BA-7, CODEX-3387-3: the menu's basis changes with the text size, the weight, the catalog and the menu's widths, and only with them")
+        @Test("BA-7, CODEX-3387-3, #3395: the menu's basis changes with the text size, the weight, the catalog, the menu's widths and the labels' form, and only with them")
         func theMenuBasisFollowsWhatTheMenuHeightFollows() {
             typealias Basis = ShellFrame.MenuBasis
             let single = FoldDivision.MenuPlacement.single(16...377)
@@ -364,6 +364,10 @@ extension HostedShellTests {
                 ("another width", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: .single(16...484))),
                 ("a divided menu", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko",
                                          placement: .split(16...200, 280...464))),
+                // #3395: the labels' form, which those inputs and the screen's scale decide, sets the menu's height.
+                ("the short labels", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .short)),
+                ("the glyphs only", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .none)),
+                ("another line height", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .full, line: 20)),
             ] {
                 #expect(other != base, "\(name) changes the basis: \(other)")
             }

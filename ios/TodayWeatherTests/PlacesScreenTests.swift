@@ -199,7 +199,9 @@ struct PlacesScreenTests {
         let standard = try await sizes(at: .large)
         let accessible = try await sizes(at: .accessibility3)
         #expect(accessible.summary > standard.summary)
-        #expect(accessible.tab > standard.tab)
+        // In Korean at accessibility3 not even the short tab labels fit on one line in a 402 pt window: the tabs show
+        // their glyphs only and keep the least height (#3395).
+        #expect(accessible.tab == standard.tab && standard.tab == ShellMetrics.menuTarget, "\(standard.tab) → \(accessible.tab)")
     }
 
     /// #3263: a single shown place keeps its row's identifier. A list wrapper with its own identifier took over the only

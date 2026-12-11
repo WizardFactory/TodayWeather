@@ -103,6 +103,24 @@ enum Glyphs {
         }
     }
 
+    /// A tab's glyph as a template image (the Large Content Viewer's icon, CODEX-3397-4), drawn once per tab.
+    static func image(_ tab: ShellTab) -> UIImage { tabImages[tab] ?? UIImage() }
+
+    private static let tabImages: [ShellTab: UIImage] = {
+        _ = registered
+        guard let font = UIFont(name: "Ionicons", size: ShellMetrics.menuGlyph) else { return [:] }
+        var images: [ShellTab: UIImage] = [:]
+        for tab in ShellTab.allCases {
+            let glyph = Glyphs.tab(tab) as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.black]
+            let image = UIGraphicsImageRenderer(size: glyph.size(withAttributes: attributes)).image { _ in
+                glyph.draw(at: .zero, withAttributes: attributes)
+            }
+            images[tab] = image.withRenderingMode(.alwaysTemplate)
+        }
+        return images
+    }()
+
     /// Registering a font file with CoreText is thread-safe; the lazy static runs it once per process.
     private static let registered: Bool = {
         for name in ["fonts/ionicons.ttf", "fonts/MaterialIcons-Regular.ttf"] {

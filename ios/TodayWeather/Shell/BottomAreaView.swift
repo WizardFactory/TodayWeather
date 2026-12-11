@@ -285,21 +285,27 @@ struct ShellWindowProbe: UIViewRepresentable {
     }
 }
 
-/// The menu block of the floating stack (BA-1): `BottomArea.menuPadding` above and below the `TabMenu` (the top one is
-/// the gap under a banner) and the shell's margins beside it, inside the side insets; no background and no line, so the
-/// page shows around the menu and through it (AK, 2026-12-01, reference: AdMob iOS app).
+/// The menu block of the floating stack (BA-1): `BottomArea.menuTopPadding` (4 pt, equal to the gap under a banner)
+/// above the `TabMenu` and the shell's margins beside it, inside the side insets; bottom clearance below the menu is
+/// owned by `ShellFrame` through `BottomArea.menuBottomOffset(bottomInset:)`; no background and no line, so the page
+/// shows around the menu and through it (AK, 2026-12-01, 2026-12-10, reference: AdMob iOS app).
 struct MenuBlock: View {
     let selected: ShellTab
     let colors: ShellColors
     let catalog: Catalog
     var theme: Theme = .light
+    /// The labels' one form for all four tabs, on a divided window across both menus (#3395).
+    var labels: TabLabelForm = .full
+    /// The height of the labels' line in every tab (`TabLabelLayout.line`; 0: the label's least line).
+    var line: CGFloat = 0
     let insets: ShellInsets
     let onTap: (ShellTab) -> Void
 
     @Environment(\.shellDivision) private var division
 
     private func menu(_ tabs: [ShellTab]) -> some View {
-        TabMenu(selected: selected, colors: colors, catalog: catalog, theme: theme, onTap: onTap, tabs: tabs)
+        TabMenu(selected: selected, colors: colors, catalog: catalog, theme: theme, labels: labels, line: line,
+                onTap: onTap, tabs: tabs)
     }
 
     var body: some View {
@@ -326,10 +332,44 @@ struct MenuBlock: View {
                     .padding(.trailing, insets.trailing)
             }
         }
-            .padding(.vertical, BottomArea.menuPadding)
+            .padding(.top, BottomArea.menuTopPadding)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("shell-bottom-menu")
+    }
+}
+
+/// Lays out equal-width slots in one row regardless of each child's text or selection state, so the tabs always share
+/// the menu's width equally and changing `labels` cannot shrink or widen any tab (#3395).
+private struct EqualWidthRow: Layout {
+    var spacing: CGFloat = 0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let count = subviews.count
+        let totalSpacing = spacing * CGFloat(count - 1)
+        let slotWidth: CGFloat
+        if let total = proposal.width, total.isFinite {
+            slotWidth = max(0, (total - totalSpacing) / CGFloat(count))
+        } else {
+            slotWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        }
+        let childProposal = ProposedViewSize(width: slotWidth, height: proposal.height)
+        let maxHeight = subviews.map { $0.sizeThatFits(childProposal).height }.max() ?? 0
+        let width = (proposal.width?.isFinite == true ? proposal.width : nil) ?? (slotWidth * CGFloat(count) + totalSpacing)
+        return CGSize(width: width, height: maxHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let count = subviews.count
+        let totalSpacing = spacing * CGFloat(count - 1)
+        let slotWidth = max(0, (bounds.width - totalSpacing) / CGFloat(count))
+        let childProposal = ProposedViewSize(width: slotWidth, height: bounds.height)
+        for (index, subview) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(index) * (slotWidth + spacing)
+            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: childProposal)
+        }
     }
 }
 
@@ -341,83 +381,95 @@ struct MenuBlock: View {
 /// gets a clear outline (CODEX-3269-21). The surface follows the theme: dark for the dark theme and
 /// for the old theme's colored weather tabs (white text), light otherwise. Each tab is a button of at least 48 × 48 pt
 /// with the selected trait on the current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at
-/// accessibility sizes (the shell's `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu
-/// taller. The row keeps the height of its tallest tab in either weight (an invisible sizing copy with both forms of
-/// every label), so the menu is as tall whichever tab is selected (BA-5: the menu never moves; its height is what BA-7
-/// measures); each visible tab keeps its own height, centered in the row, its glyph directly over its label.
+/// accessibility sizes (the shell's `CordovaChromeTextSize`). A label is never wrapped (#3395; AK, 2026-12-09): the
+/// shell gives the menu one form for its four labels (`TabLabelMetrics`): the full labels while each fits on one line
+/// in its tab in both weights, the short ones while those do, else the glyphs alone, which make the shortest menu.
+/// VoiceOver names each tab by its full label in every form, and the Large Content Viewer shows the full label with the
+/// glyph. Every tab's label line has the height the shell gives it (`TabLabelLayout.line`, the tallest label of the form
+/// in either weight), so every tab is as tall and the menu is as tall whichever tab is selected (BA-5: the menu never
+/// moves; its height is what BA-7 measures), and the shell knows that height in the layout that draws it.
 struct TabMenu: View {
     let selected: ShellTab
     let colors: ShellColors
     let catalog: Catalog
     var theme: Theme = .light
+    /// The labels' form (#3395); the shell decides it for the whole menu.
+    var labels: TabLabelForm = .full
+    /// The height of the label's line in every tab (0: the label's least line at the text size).
+    var line: CGFloat = 0
     let onTap: (ShellTab) -> Void
     var tabs = ShellTab.allCases
-    @ScaledMetric(relativeTo: .caption2) private var labelSize = ShellMetrics.menuLabel
-    @ScaledMetric(relativeTo: .caption2) private var labelLine = ShellMetrics.menuLabelLine
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.tabLabelProbe) private var labelProbe
 
     /// The surface's appearance: dark where the menu's text is white (the dark theme, the old theme's weather tabs).
     var scheme: ColorScheme { colors.tabText == CssColor(0xFFFFFF) ? .dark : .light }
 
-    /// A tab's label as it shows selected (semibold) or not.
-    private func label(_ tab: ShellTab, selected: Bool) -> some View {
-        Text(catalog(tab.textKey))
-            .font(.system(size: labelSize, weight: selected ? .semibold : .regular))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+    /// The label a tab shows in the menu's form; nil: the glyph only.
+    private func text(_ tab: ShellTab) -> String? {
+        switch labels {
+        case .full: catalog(tab.textKey)
+        case .short: catalog(tab.shortTextKey)
+        case .none: nil
+        }
     }
 
-    /// A tab's glyph over its label, with the tab's padding and its least size.
+    /// A tab's label as it shows selected (semibold) or not, at the size `TabLabelMetrics` measures.
+    private func label(_ text: String, selected: Bool) -> some View {
+        TabLabel(text: text, size: TabLabelMetrics.size(textSize), selected: selected)
+    }
+
+    /// A tab's glyph over its label (none in the glyph-only form), with the tab's padding and its least size.
     private func tabFace<Label: View>(_ tab: ShellTab, @ViewBuilder label: () -> Label) -> some View {
         VStack(spacing: 0) {
             Text(Glyphs.tab(tab))
                 .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
                 .frame(height: ShellMetrics.menuGlyph)
-            label().frame(minHeight: labelLine)
+            if labels != .none { label().frame(height: line > 0 ? line : TabLabelMetrics.line(textSize)) }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .padding(.horizontal, ShellMetrics.menuTabPadding)
+        .padding(.vertical, ShellMetrics.menuTabPadding)
         .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
+    }
+
+    /// The label as laid out in the visible tab when a test probe is attached.
+    @ViewBuilder private func reportVisible(_ tab: ShellTab, _ text: String, selected: Bool) -> some View {
+        if labelProbe != nil {
+            GeometryReader { geometry in
+                Color.clear.preference(key: TabLabelMeasures.Key.self, value: TabLabelMeasures(
+                    form: labels, visible: [tab: .init(text: text, selected: selected, size: geometry.size)]))
+            }
+        }
     }
 
     var body: some View {
         let surface = RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
         let pill = RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous)
-        ZStack {
-            // Sizing only, never drawn or read by VoiceOver: every tab with both forms of its label. The selected form
-            // can wrap onto more lines than the other at a large text size, so the row takes the height of its tallest
-            // tab in either weight and a tab change does not change the menu's height (BA-5); the visible tabs below
-            // keep their own heights, each glyph directly over its label.
-            HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
-                ForEach(tabs, id: \.self) { tab in
-                    tabFace(tab) {
-                        ZStack {
-                            label(tab, selected: true)
-                            label(tab, selected: false)
-                        }
-                    }
+        tabRow(pill: pill)
+            .padding(ShellMetrics.menuInset)
+            .background {
+                if labelProbe != nil {
+                    Color.clear.preference(key: TabLabelMeasures.Key.self, value: TabLabelMeasures(form: labels))
                 }
             }
-            .hidden()
-            .accessibilityHidden(true)
-            tabRow(pill: pill)
-        }
-        .padding(ShellMetrics.menuInset)
-        .frame(maxWidth: ShellMetrics.menuMaxWidth)
-        .modifier(TranslucentSurface(shape: surface))
-        .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
-        .environment(\.colorScheme, scheme)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("shell-tab-menu")
+            .frame(maxWidth: ShellMetrics.menuMaxWidth)
+            .modifier(TranslucentSurface(shape: surface))
+            .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
+            .environment(\.colorScheme, scheme)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("shell-tab-menu")
     }
 
-    /// The four tab buttons, each as tall as its own glyph and label, centered in the row.
+    /// The four tab buttons in equal-width slots, centered in the row.
     private func tabRow<Pill: InsettableShape>(pill: Pill) -> some View {
-        HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
+        EqualWidthRow(spacing: ShellMetrics.menuTabSpacing) {
             ForEach(tabs, id: \.self) { tab in
                 let on = tab == selected
                 Button { onTap(tab) } label: {
-                    tabFace(tab) { label(tab, selected: on) }
+                    tabFace(tab) {
+                        if let text = text(tab) { label(text, selected: on).background { reportVisible(tab, text, selected: on) } }
+                    }
                     .foregroundStyle(colors.tabText.color)
                     .background {
                         if on { pill.fill(Color.primary.opacity(ShellMetrics.menuPillOpacity)) }
@@ -432,10 +484,31 @@ struct TabMenu: View {
                     .contentShape(pill)
                 }
                 .buttonStyle(.plain)
+                // The full label in every form (#3395): a short label or the glyph alone is still named in full.
+                .accessibilityLabel(Text(catalog(tab.textKey)))
+                // The Large Content Viewer shows the tab's full label and glyph, also where the menu shows the short
+                // label or the glyph alone (CODEX-3397-4).
+                .accessibilityShowsLargeContentViewer {
+                    Label { Text(catalog(tab.textKey)) } icon: { Image(uiImage: Glyphs.image(tab)) }
+                }
                 .accessibilityIdentifier("shell-tab-\(tab.rawValue)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+    }
+}
+
+/// A tab's label as the menu draws it, selected (semibold) or not, at `size` points.
+struct TabLabel: View {
+    let text: String
+    let size: CGFloat
+    let selected: Bool
+
+    var body: some View {
+        // One line, never wrapped (#3395, CODEX-3397-2): the shell's form gives each label a tab it fits.
+        Text(text)
+            .font(.system(size: size, weight: selected ? .semibold : .regular))
+            .lineLimit(1)
     }
 }
 

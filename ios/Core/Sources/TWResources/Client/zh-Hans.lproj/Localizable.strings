@@ -16,6 +16,7 @@
 "LOC_AIRKOREA_DESCRIPTION" = "The Ministry of Environment of Korea is predicting the air pollution concentration to minimize the public health damage caused by air pollution.";
 "LOC_AIR_FORECAST_SOURCE" = "预测材料";
 "LOC_AIR_INFORMATION" = "空气指数";
+"LOC_AIR_INFORMATION_SHORT" = "空气";
 "LOC_AIR_QUALITY_INDEX" = "统计空气指数";
 "LOC_AIR_QUALITY_INDEX_CN" = "中国";
 "LOC_AIR_QUALITY_INDEX_KR" = "韩国";
@@ -65,6 +66,7 @@
 "LOC_CURRENT" = "现在";
 "LOC_DAILY_AQI_FORECAST" = "每日空气预报";
 "LOC_DAILY_FORECAST" = "每日天气";
+"LOC_DAILY_FORECAST_SHORT" = "每日";
 "LOC_DAILY_PRECIPITATION" = "日雨量";
 "LOC_DAILY_SNOWFALL" = "日降雪量";
 "LOC_DARK_THEME" = "Dark theme";
@@ -128,6 +130,7 @@
 "LOC_HOURLY_AQI_FORECAST" = "每时间空气预报";
 "LOC_HOURLY_AQI_INFORMATION" = "每时间空气";
 "LOC_HOURLY_FORECAST" = "每时间天气";
+"LOC_HOURLY_FORECAST_SHORT" = "逐时";
 "LOC_HOURLY_PRECIPITATION" = "1小时雨量";
 "LOC_HUMID" = "潮湿";
 "LOC_HUMIDITY" = "湿度";
@@ -229,6 +232,7 @@
 "LOC_SATURDAY" = "星期六";
 "LOC_SAVE" = "商店";
 "LOC_SAVED_LOCATIONS" = "收藏夹";
+"LOC_SAVED_LOCATIONS_SHORT" = "收藏";
 "LOC_SAVE_CHANGES" = "保存更改？";
 "LOC_SEARCH" = "搜索";
 "LOC_SEND_FEEDBACK" = "发送反馈";
