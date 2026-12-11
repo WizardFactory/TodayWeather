@@ -4,6 +4,7 @@ Issue: [#2653](https://github.com/WizardFactory/TodayWeather/issues/2653). A pub
 
 | Delivery scope | Tag and Release title | Artifact identity | Execution and approval |
 | --- | --- | --- | --- |
+| Backend server1 | `backend/server1/vMAJOR.MINOR.PATCH` | Full SHA, `server/package.json` version and lockfile digests, target host/config inventory | Unified server1 (`server/`) source Release for coordinated `tw-svc` and `tw-gather` rollouts; publishing is not deployment, and host rollouts still require separate operator approval |
 | Backend service | `backend/tw-svc/vMAJOR.MINOR.PATCH` | Full SHA, host/config inventory, package/dependency identity, PM2/env backup | Explicit operator-approved Hermes rollout; no production Actions yet |
 | Backend gather | `backend/tw-gather/vMAJOR.MINOR.PATCH` | Full SHA, gather config/grid inventory and dependency identity | Separate host approval and collector/coverage verification |
 | Backend server2 | `backend/server2/vMAJOR.MINOR.PATCH` | Full SHA, executable SHA-256 from the verified [Server2](../../.github/workflows/server2.yml) candidate, configuration inventory | Reserved: server2 has no production rollout yet; its approval and rollback are defined with the [cutover](server2-cutover.md) |
@@ -51,7 +52,7 @@ Use this template for all targets, with a scope-specific identity section. Updat
 
 ```text
 Source commit: <full 40-character SHA matching the peeled tag>
-Delivery scope: <android | ios | webapp | backend/tw-svc | backend/tw-gather | backend/server2>
+Delivery scope: <android | ios | webapp | backend/server1 | backend/tw-svc | backend/tw-gather | backend/server2>
 Tag: <scope>/v<version>
 Previous release: <previous final tag of the scope and its commit, or the starting commit>
 Changes: <user impact, fixes, compatibility/config migration>
