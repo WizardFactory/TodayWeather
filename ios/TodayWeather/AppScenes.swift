@@ -159,7 +159,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private func show(in scene: UIWindowScene) {
         guard window == nil else { return }
         let window = InteractionWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: RootView(launch: AppLaunch.shared))
+        window.rootViewController = UIHostingController(rootView: RootView(launch: AppLaunch.shared,
+                                                                           sceneToken: scene.session.persistentIdentifier))
         window.makeKeyAndVisible()
         self.window = window
         presenter = ScenePresenter(scene: scene)

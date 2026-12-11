@@ -29,21 +29,23 @@ extension HostedShellTests {
         struct Host: View {
             let monetization: Monetization
             let window: UUID
+            let scene: String
             let shell: ShellModel
             let launch: AppLaunch
             let seen: SeenInsets
+            var reservation: StripReservation? = nil
 
             var body: some View {
                 let page = launch.pageView
                 ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { launch.tabContent($0) },
-                           banner: monetization.shellBanner(for: window),
+                           banner: monetization.shellBanner(for: window, scene: scene),
                            page: page.map { page in
                                { insets in
                                    let view = page(insets)
                                    if view != nil { seen.last = insets }
                                    return view
                                }
-                           })
+                           }, reservation: reservation)
                     .environment(\.locale, Locale(identifier: "ko_KR"))
                     .ignoresSafeArea()
             }
@@ -53,11 +55,13 @@ extension HostedShellTests {
         struct Screen: View {
             let monetization: Monetization
             let window: UUID
+            let scene: String
             let shell: ShellModel
             let launch: AppLaunch
 
             var body: some View {
-                ShellView(model: shell, content: { launch.tabContent($0) }, banner: monetization.shellBanner(for: window),
+                ShellView(model: shell, content: { launch.tabContent($0) },
+                          banner: monetization.shellBanner(for: window, scene: scene),
                           page: launch.pageView)
                     .environment(\.locale, Locale(identifier: "ko_KR"))
             }
@@ -101,6 +105,7 @@ extension HostedShellTests {
             let monetization: Monetization
             let hosted: HostedView
             let presenter: ScenePresenter
+            let reservation = StripReservation()
             let folder: URL
             let banner = AppOpenWiringTests.FixtureBanner()
             let seen = SeenInsets()
@@ -149,12 +154,14 @@ extension HostedShellTests {
                 launch.migrationFinished(ShellFixture.state())
                 let shell = try #require(launch.shell)
                 let window = UUID()
+                let sceneToken = "page-over-tabs-scene"
                 hosted = googleAds
-                    ? try HostedView(Screen(monetization: monetization, window: window, shell: shell, launch: launch),
+                    ? try HostedView(Screen(monetization: monetization, window: window, scene: sceneToken, shell: shell, launch: launch),
                                      size: BottomAreaCaptureTests.screen)
-                    : try HostedView(Host(monetization: monetization, window: window, shell: shell, launch: launch, seen: seen),
+                    : try HostedView(Host(monetization: monetization, window: window, scene: sceneToken, shell: shell, launch: launch,
+                                          seen: seen, reservation: reservation),
                                      size: BannerLayoutTests.size)
-                presenter = ScenePresenter(token: "page-over-tabs-scene") { [weak host = hosted.host] in host }
+                presenter = ScenePresenter(token: sceneToken) { [weak host = hosted.host] in host }
                 monetization.bannerWindowAppeared(window)
                 monetization.uiStarted()
             }
@@ -541,14 +548,13 @@ extension HostedShellTests {
             var withAnAppOpenAd: Bool { self == .appOpen || self == .nationAppOpen }
 
             /// A loss this case still has, with the issue that tracks it; nil: the position is kept. A page over the tabs
-            /// alone changes nothing (#3383). The side menu hides the banner and releases its strip itself (BA-6, #3261),
-            /// before any page opens. An App Open ad makes the banner want no strip while it is presented (`TwAds`' hold),
-            /// so the strip is released under the ad, over the tab or over a page.
+            /// alone changes nothing (#3383), and an App Open ad holds its scene's strip reservation unchanged while
+            /// presented (#3389). The side menu hides the banner and releases its strip itself (BA-6, #3261), before any
+            /// page opens.
             var knownLoss: Comment? {
                 switch self {
-                case .bell, .nation: nil
+                case .bell, .nation, .appOpen, .nationAppOpen: nil
                 case .menu, .menuNation: "#3388: the side menu releases the strip under itself, and the tab read to its end loses the banner's height"
-                case .appOpen, .nationAppOpen: "#3389: the strip is released under an App Open ad, and the tab read to its end loses the banner's height"
                 }
             }
         }
@@ -665,8 +671,8 @@ extension HostedShellTests {
             #expect(try await app.bannerShows(), "the banner is back on the tab")
             try await app.hosted.settle(wait)
             let after = try Self.position(app.hosted, tab)
-            // A page over the tabs alone keeps the position (#3383). The side menu (#3388) and an App Open ad (#3389) still
-            // release the strip under themselves, and the tab loses the banner's height: known until those are fixed.
+            // A page over the tabs alone (#3383) and an App Open ad over the scene (#3389) keep the position. The side
+            // menu (#3388) still releases the strip under itself, and the tab loses the banner's height: known until fixed.
             withKnownIssue(cover.knownLoss) {
                 #expect(abs(after.offset - before.offset) < 0.5, "\(tab) \(cover): the offset: \(before), then \(after)")
                 #expect(abs(after.contentEnd - before.contentEnd) < 0.5 && after.stripTop == before.stripTop,
@@ -675,6 +681,111 @@ extension HostedShellTests {
                 cover.knownLoss != nil
             }
             #expect(app.banner.creates == creates, "the loaded banner: no new request")
+        }
+
+        @Test("PR-3, BA-5 (#3389): with two scenes, an App Open ad over the other scene lets the banner's scene release its strip as today; one over the banner's own scene keeps its strip and reading position")
+        func BA_5_twoScenesAppOpenHoldsOnlyItsOwnScene() async throws {
+            let app = try App(appOpen: true)
+            defer { app.close() }
+            let shell = try #require(app.launch.shell)
+            let windowB = UUID()
+            let sceneBToken = "other-scene"
+            let seenB = SeenInsets()
+            let hostedB = try HostedView(Host(monetization: app.monetization, window: windowB, scene: sceneBToken,
+                                              shell: shell, launch: app.launch, seen: seenB),
+                                         size: BannerLayoutTests.size)
+            defer {
+                app.monetization.bannerWindowDisappeared(windowB)
+                hostedB.close()
+            }
+            let presenterB = ScenePresenter(token: sceneBToken) { [weak host = hostedB.host] in host }
+            app.monetization.bannerWindowAppeared(windowB)
+            try await app.until { app.launch.weatherSettled }
+            try await app.activate()
+            #expect(!app.presented, "the settled weather ended the cold launch")
+            try #require(try await app.bannerShows(), "scene A owns the banner and shows it")
+            #expect(app.hosted.element("shell-banner-strip") != nil && hostedB.element("shell-banner-strip") == nil,
+                    "only scene A hosts the banner strip (BA-9)")
+
+            let wait = StripReservation.quietMs + 300
+            // 1. App Open presents over scene B: scene A is NOT covered by the ad, so it releases its strip as today.
+            app.monetization.sceneResigned(app.presenter)
+            app.monetization.appOpen.appEnteredBackground()
+            app.monetization.sceneActivated(presenterB)
+            try await app.hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+            try #require(hostedB.host.presentedViewController != nil && app.monetization.appOpen.presentedToken == sceneBToken,
+                         "App Open covers scene B")
+            #expect(app.hosted.host.presentedViewController == nil, "scene A is not covered")
+            try await app.hosted.settle(wait)
+            #expect(app.monetization.bannerHeldForAppOpen && !app.monetization.bannerShown)
+            #expect(app.reservation.reserved == nil && app.hosted.element("shell-banner-strip") == nil,
+                    "scene A is not covered by scene B's App Open ad, so its strip is released")
+            let adOnB = try #require(app.madeAds().last)
+            await adOnB.close()
+            try #require(try await app.bannerShows(), "scene A's banner returns once scene B's ad closes")
+            try await app.hosted.settle(wait)
+            try #require(app.reservation.reserved != nil, "scene A's strip is reserved again")
+
+            // 2. Scroll scene A (Hourly) to its end; App Open now presents over scene A itself -> strip & offset kept.
+            try await app.until(10) { Self.findTabScroll(app.hosted, .forecast) != nil }
+            let scroll = try Self.tabScroll(app.hosted, .forecast)
+            scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height),
+                                    animated: false)
+            try await app.hosted.settle(wait)
+            let before = try Self.position(app.hosted, .forecast)
+            let stripTop = try #require(before.stripTop)
+            try #require(abs(before.contentEnd - stripTop) < 0.5 && before.offset > 100, "scene A read to its end: \(before)")
+            let creates = app.banner.creates
+
+            app.monetization.sceneResigned(presenterB)
+            app.monetization.appOpen.appEnteredBackground()
+            try await app.activate()
+            try #require(app.presented && app.monetization.appOpen.presentedToken == app.presenter.token,
+                         "App Open covers scene A")
+            try await app.hosted.settle(wait)
+            #expect(app.reservation.reserved != nil,
+                    "scene A keeps its strip reservation while App Open covers it")
+            #expect(!app.monetization.bannerShown, "banner creative is hidden under App Open")
+            let adOnA = try #require(app.madeAds().last)
+            await adOnA.close()
+            #expect(try await app.bannerShows(), "scene A's banner returns at the close")
+            try await app.hosted.settle(wait)
+            let after = try Self.position(app.hosted, .forecast)
+            #expect(abs(after.offset - before.offset) < 0.5, "offset unchanged: \(before), then \(after)")
+            #expect(abs(after.contentEnd - before.contentEnd) < 0.5 && after.stripTop == before.stripTop,
+                    "last block ends above the banner as before: \(before), then \(after)")
+            #expect(app.banner.creates == creates, "no new banner request")
+        }
+
+        @Test("PR-3, BA-5 (#3389): a release queued right before a full-screen App Open modal covers the scene stays held while UIKit detaches the presenting view, and applies only after the close")
+        func BA_5_aQueuedReleaseStaysHeldUnderAFullScreenAppOpenModal() async throws {
+            let app = try App(appOpen: true)
+            defer { app.close() }
+            let shell = try #require(app.launch.shell)
+            try await app.until { app.launch.weatherSettled }
+            try await app.activate()
+            try #require(try await app.bannerShows(), "the banner shows on the tab")
+            let reserved = try #require(app.reservation.reserved)
+            // Start the return's 500 ms settle period, then queue a popup release under a finger lifted at ~350 ms so
+            // its 300 ms quiet timer falls due while the full-screen App Open modal covers the scene (and UIKit has
+            // detached the presenting view from its window).
+            app.monetization.sceneResigned(app.presenter)
+            app.monetization.appOpen.appEnteredBackground()
+            app.monetization.sceneActivated(app.presenter)
+            try await app.hosted.settle(300)
+            app.reservation.touchDown()
+            shell.show(Popup(title: "날씨", lines: ["안내"], buttons: [.init(text: "확인", style: .dark)]))
+            try await app.hosted.settle(50)
+            app.reservation.touchUp()
+            try await app.hosted.settle(300)
+            try #require(app.presented && app.monetization.appOpen.presenting, "full-screen App Open modal covers the scene")
+            try await app.hosted.settle(StripReservation.quietMs + 300)
+            #expect(app.reservation.reserved == reserved,
+                    "strip stays held under the full-screen modal even after the lift's quiet period and view detach")
+            let ad = try #require(app.madeAds().first)
+            await ad.close()
+            try await app.hosted.settle(StripReservation.quietMs + 300)
+            #expect(app.reservation.reserved == nil, "the pending popup release applies once the ad closes and its quiet period passes")
         }
 
         /// The topmost vertical scroll view at the middle of the window: the page's.

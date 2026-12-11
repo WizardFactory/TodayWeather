@@ -46,11 +46,13 @@ extension HostedShellTests {
         struct WiredShell: View {
             let monetization: Monetization
             let window: UUID
+            let scene: String
             let shell: ShellModel
             let launch: AppLaunch
 
             var body: some View {
-                ShellView(model: shell, content: { launch.tabContent($0) }, banner: monetization.shellBanner(for: window),
+                ShellView(model: shell, content: { launch.tabContent($0) },
+                          banner: monetization.shellBanner(for: window, scene: scene),
                           page: launch.pageView)
             }
         }
@@ -119,9 +121,10 @@ extension HostedShellTests {
                 let window = UUID()
                 // A fixed adaptive height: no Google SDK call (CODEX-3267-21).
                 monetization.bannerHeight = { _ in 56 }
-                hosted = try HostedView(WiredShell(monetization: monetization, window: window, shell: shell, launch: launch),
+                let sceneToken = "wiring-scene"
+                hosted = try HostedView(WiredShell(monetization: monetization, window: window, scene: sceneToken, shell: shell, launch: launch),
                                         size: CGSize(width: 393, height: 852))
-                presenter = ScenePresenter(token: "wiring-scene") { [weak host = hosted.host] in host }
+                presenter = ScenePresenter(token: sceneToken) { [weak host = hosted.host] in host }
                 monetization.bannerWindowAppeared(window)
                 monetization.uiStarted()
             }

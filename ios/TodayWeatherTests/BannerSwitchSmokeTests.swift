@@ -258,10 +258,11 @@ extension HostedShellTests {
         let window: UUID
         let shell: ShellModel
         let tab: TodayWeather.TabContent
+        var scene: String? = nil
 
         var body: some View {
             ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in tab },
-                       banner: monetization.shellBanner(for: window))
+                       banner: monetization.shellBanner(for: window, scene: scene))
                 .environment(\.locale, Locale(identifier: "ko_KR"))
                 .ignoresSafeArea()
         }

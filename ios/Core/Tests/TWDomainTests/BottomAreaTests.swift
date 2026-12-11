@@ -237,6 +237,34 @@ struct BannerStripTests {
         #expect(machine.target(nil) == nil)
         #expect(machine.quiet() == nil)
     }
+
+    @Test("BA-5, #3389: while held no strip is reserved or released, including a quiet period queued before it")
+    func BA_5_noTransitionWhileHeld() {
+        var held = false
+        let machine = BannerStrip(initial: strip) { held }
+        #expect(machine.reserved == strip && machine.stable)
+        held = true
+        #expect(!machine.stable)
+        #expect(machine.target(nil) == strip, "release held while full-screen ad covers the scene")
+        #expect(machine.quiet() == strip, "a quiet period during the hold does not release")
+        held = false
+        #expect(machine.stable)
+        machine.scrolled()
+        #expect(!machine.stable && machine.reserved == strip, "fresh quiet period at presentation end")
+        #expect(machine.quiet() == nil, "pending release applies after the quiet period")
+    }
+
+    @Test("BA-5, #3389: a strip targeted while held waits until the hold ends and its quiet period passes")
+    func BA_5_reservationQueuedWhileHeldWaitsForEndAndQuietPeriod() {
+        var held = true
+        let machine = BannerStrip { held }
+        #expect(machine.target(strip) == nil, "nothing is reserved while held")
+        #expect(machine.quiet() == nil)
+        held = false
+        machine.scrolled()
+        #expect(machine.reserved == nil)
+        #expect(machine.quiet() == strip)
+    }
 }
 
 /// The banner decision (plans/issue-3246.md "Banner decision"; specs/issue-3246.md BA-3 to BA-9; ported from the
