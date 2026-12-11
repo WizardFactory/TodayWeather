@@ -335,8 +335,15 @@ test('the Korean comparison page (/ko/compare/) meets #3380 copy, link, and revi
   ]) {
     assert.ok(html.includes(step), `missing comparison step: ${step}`);
   }
-  for (const row of ['어제와 비교', '위젯과 알림', '자료', '화면', '가격']) {
-    assert.ok(html.includes(row), `missing checklist row: ${row}`);
+  for (const [label, body] of [
+    ['어제와 비교', '시간별 예보에 어제 기온 표시.'],
+    ['위젯과 알림', '아이폰 홈 화면 위젯, 안드로이드 위젯, 요일·시간을 정한 날씨 알림과 악천후 알림.'],
+    ['자료', '국내 예보는 기상청, 대기질은 에어코리아.'],
+    ['화면', '필요한 것부터, 한 화면에.'],
+    ['가격', '무료, 광고 표시, 인앱 구매 없음.'],
+  ]) {
+    assert.ok(html.includes(`<dt>${label}</dt>`), `missing checklist label: ${label}`);
+    assert.ok(html.includes(body), `missing checklist body for ${label}: ${body}`);
   }
   const reviewHeadings = [...html.slice(html.indexOf('id="reviews"'), html.indexOf('</section>', html.indexOf('id="reviews"'))).matchAll(/<h3>([^<]+)<\/h3>/g)]
     .map((m) => m[1]);
@@ -369,10 +376,15 @@ test('the Korean widget page (/ko/widget/) and cross-links meet #3381 requiremen
     '위젯마다 지역을 따로 정할 수 있습니다.',
     'iOS 17 이상',
     '위젯 대신 알림을 받아도 됩니다. 요일과 시간을 정해 두면 날씨를 알려 드립니다.',
+    '현재 날씨, 예보, 시계와 날씨, 대기질 네 가지 위젯',
+    '시간별 기온을 어제 같은 시각과 곡선으로 겹쳐 보는 비교는 앱과 웹앱에서 볼 수 있습니다.',
+    '아이폰 위젯은 미세먼지 등급을 함께 표시하고, 안드로이드에는 대기질 위젯이 따로 있습니다.',
+    '초미세먼지·미세먼지·오존의 세부 수치와 측정소 정보',
     '내일 아침, 어제와 비교해 보세요.',
   ]) {
     assert.ok(html.includes(required), `missing widget copy: ${required}`);
   }
+  assert.doesNotMatch(html, /미세먼지는 앱과 웹앱에서 확인하세요\./, 'must not claim widgets omit air quality when ios/v2.1.0 and android/v2.1.0 display it');
   assert.match(html, /href="\/ko\/compare\/"/);
   assert.match(html, /href="\/"/);
   assert.ok(existsSync(join(landing, 'assets/ios-widget-designs.webp')), 'three designs capture exists');
