@@ -4,7 +4,7 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -68,12 +68,12 @@ class StoreCaptureTest {
         val config = android.content.res.Configuration(rule.activity.resources.configuration)
         config.setLocale(java.util.Locale.ENGLISH)
         val english = rule.activity.createConfigurationContext(config).resources
-        val tabs = mapOf(Tab.LOCATIONS to R.string.LOC_SAVED_LOCATIONS,
+        val tabs = mapOf(Tab.LOCATIONS to R.string.saved_locations,
             Tab.HOURLY to R.string.LOC_HOURLY_FORECAST, Tab.DAILY to R.string.LOC_DAILY_FORECAST)
         assertTrue("native tab labels must not all fall back to English",
             requested.language == "en" || tabs.values.any { rule.activity.getString(it) != english.getString(it) })
         tabs.forEach { (tab, id) ->
-            rule.onNodeWithTag(ShellTags.tab(tab)).assert(hasText(rule.activity.getString(id)))
+            rule.onNodeWithTag(ShellTags.tab(tab)).assert(hasContentDescription(rule.activity.getString(id)))
         }
         val air = rule.onNodeWithTag(ShellTags.tab(Tab.AIR))
         if (region == "KR") air.assertExists() else air.assertDoesNotExist()

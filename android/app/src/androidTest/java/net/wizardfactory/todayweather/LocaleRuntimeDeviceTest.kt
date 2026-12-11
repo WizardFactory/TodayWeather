@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -105,8 +105,8 @@ class LocaleRuntimeDeviceTest {
             val air = rule.onNodeWithTag(ShellTags.tab(Tab.AIR))
             if (locale == "ko-KR") air.assertExists() else air.assertDoesNotExist()
             val hourly = rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
-            hourly.assert(hasText(hourlyLabel))
-            rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assert(hasText(dailyLabel))
+            hourly.assert(hasContentDescription(hourlyLabel))
+            rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assert(hasContentDescription(dailyLabel))
             val bounds = hourly.fetchSemanticsNode().boundsInRoot
             report += "$locale: $hourlyLabel/$dailyLabel, region=${AppLanguage.detectRegion(listOf(locale))}, hourly hit bounds=${bounds.width}×${bounds.height} px"
         }

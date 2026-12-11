@@ -10,10 +10,12 @@ import android.os.ParcelFileDescriptor
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -62,6 +64,7 @@ class ManualLocaleFitDeviceTest {
                 for ((tab, label) in listOf(Tab.HOURLY to hourly, Tab.DAILY to daily)) {
                     val tagMatcher = hasTestTag(ShellTags.tab(tab))
                     val target = compose.onNode(tagMatcher).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                    target.assert(hasContentDescription(label))
                     target.performClick().assertIsSelected()
                     val hit = target.fetchSemanticsNode().boundsInRoot
                     val text = compose.onNode(hasText(label) and hasAnyAncestor(tagMatcher), useUnmergedTree = true)
