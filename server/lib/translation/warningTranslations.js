@@ -97,19 +97,53 @@ function targetNumbers(text, sourceValues) {
     return extractSignedNumbers(s, true);
 }
 
+function nonKoreanSourceNumbers(text, sourceLanguage) {
+    var s = String(text);
+    // Decompose multi-dot dates (2026.09.26, 26.09.2026) and trailing-dot dates (26.09., 9.26.).
+    s = s.replace(/(^|[^\d.])(\d{1,4})\.(\d{1,2})\.(\d{1,4})\.?(?!\d)/g, '$1 $2 $3 $4 ');
+    s = s.replace(/(^|[^\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)/g, function (all, lead, a, b) {
+        var x = Number(a), y = Number(b);
+        return (isMonthDay(x, y) || isMonthDay(y, x)) ? lead + ' ' + a + ' ' + b + ' ' : all;
+    });
+    var decimalComma = ['fr', 'es', 'de', 'pt'].indexOf(sourceLanguage) !== -1;
+    if (decimalComma) {
+        // European thousands grouping: '.' or space/NBSP/NNBSP (e.g. 1.000 m, 1 000 m); ',' is decimal.
+        s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[.\u00A0\u202F ]\d{3})+)(?!\d)/g, function (all, lead, grouped) {
+            var seps = grouped.match(/[.\u00A0\u202F ]/g);
+            if (seps && seps.every(function (sep) { return sep === seps[0]; })) {
+                return lead + grouped.replace(/[.\u00A0\u202F ]/g, '');
+            }
+            return all;
+        });
+        return extractSignedNumbers(s, true);
+    }
+    // English/Japanese thousands grouping: ',' (e.g. 1,000 m); '.' is decimal.
+    s = s.replace(/(^|[^\d,])(\d{1,3}(?:,\d{3})+)(?!\d)/g, function (_, lead, grouped) {
+        return lead + grouped.replace(/,/g, '');
+    });
+    return extractSignedNumbers(s, false);
+}
+
 /**
  * Line validator for model output.
+ * @param source
+ * @param output
+ * @param {{sourceLanguage?: string, targetLanguage?: string}} [options]
  * @returns {string|null} rejection reason, or null for a valid line
  */
-function validate(source, output) {
+function validate(source, output, options) {
+    options = options || {};
+    var sourceLanguage = options.sourceLanguage || 'ko';
+    var targetLanguage = options.targetLanguage || 'en';
     if (typeof output !== 'string') return 'not-text';
     if (/[\r\n]/.test(output)) return 'line-break';
     var text = output.trim();
     if (!text) return 'empty';
     if (text.length > 4 * source.length + 40) return 'too-long';
-    if (HANGUL.test(text)) return 'hangul';
+    // Reject leaked Hangul only when translating from Korean into a non-Korean language.
+    if (sourceLanguage === 'ko' && targetLanguage !== 'ko' && HANGUL.test(text)) return 'hangul';
     // Every source number keeps its value, sign and multiplicity; added digits such as 15:00 are allowed.
-    var expected = sourceNumbers(source);
+    var expected = sourceLanguage === 'ko' ? sourceNumbers(source) : nonKoreanSourceNumbers(source, sourceLanguage);
     var remaining = targetNumbers(text, expected);
     var missing = expected.some(function (value) {
         var index = remaining.indexOf(value);
@@ -229,9 +263,9 @@ function reader(options) {
 
 function dailyLimit(env) {
     var raw = env.TRANSLATION_LLM_DAILY_LIMIT;
-    if (raw === undefined || raw === '') return {value: 300, valid: true};
+    if (raw === undefined || raw === '') return {value: 100000, valid: true};
     var value = Number(raw);
-    var valid = /^\d+$/.test(String(raw).trim()) && Number.isInteger(value) && value >= 0 && value <= 100000;
+    var valid = /^\d+$/.test(String(raw).trim()) && Number.isInteger(value) && value >= 0 && value <= 1000000;
     return {value: valid ? value : 0, valid: valid};
 }
 
@@ -461,5 +495,5 @@ function create(options) {
 module.exports = {
     TARGETS: TARGETS, INSTRUCTIONS: INSTRUCTIONS, INSTRUCTIONS_REV: INSTRUCTIONS_REV, LIMITS: LIMITS,
     validate: validate, escapeHtml: escapeHtml, segmentsOf: segmentsOf, applyTranslations: applyTranslations,
-    reader: reader, create: create
+    reader: reader, create: create, dailyLimit: dailyLimit
 };

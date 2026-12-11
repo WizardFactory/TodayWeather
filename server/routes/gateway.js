@@ -413,6 +413,65 @@ function createGatewayRouter(deps) {
         router.get('/weather/:version(v000903)/coord/:loc/pollen-forecast', guarded('weather-pollen-forecast',
             coordinateForecast(pollenForecast.supports, pollenForecast.fetch)));
     }
+    function warningSourceLanguage(warning) {
+        var raw = (warning && warning.language) || (warning && warning.issuer === 'meteo-france' ? 'fr' : 'es');
+        return String(raw).toLowerCase().split('-')[0];
+    }
+
+    async function localizeOfficialWarnings(body, targetLanguage) {
+        if (!body || !Array.isArray(body.warnings) || !body.warnings.length || !targetLanguage) {
+            return body;
+        }
+        var demand;
+        var tReader;
+        try {
+            demand = require('../lib/translation/demandTranslations');
+            tReader = deps.warningTranslationReader !== undefined ? deps.warningTranslationReader : demand.defaultReader();
+        } catch (err) {
+            return body;
+        }
+        if (!tReader) { return body; }
+        var fields = ['headline', 'description', 'instruction'];
+        var bySource = {};
+        body.warnings.forEach(function (warning) {
+            var src = warningSourceLanguage(warning);
+            if (!src || src === targetLanguage) { return; }
+            fields.forEach(function (field) {
+                if (typeof warning[field] === 'string' && warning[field]) {
+                    if (!bySource[src]) { bySource[src] = []; }
+                    warning[field].split('\n').forEach(function (line) { bySource[src].push(line); });
+                }
+            });
+        });
+        var sourceLanguages = Object.keys(bySource);
+        if (!sourceLanguages.length) { return body; }
+        var maps = {};
+        try {
+            await Promise.all(sourceLanguages.map(function (src) {
+                return tReader.read(src, targetLanguage, bySource[src], 'official-warning').then(function (translated) {
+                    maps[src] = translated;
+                });
+            }));
+        } catch (err) {
+            return body;
+        }
+        var anyHit = sourceLanguages.some(function (src) { return maps[src] && maps[src].size > 0; });
+        if (!anyHit) { return body; }
+        var localized = body.warnings.map(function (warning) {
+            var src = warningSourceLanguage(warning);
+            var translated = maps[src];
+            if (!translated || !translated.size) { return warning; }
+            var copy = Object.assign({}, warning);
+            fields.forEach(function (field) {
+                if (typeof copy[field] === 'string' && copy[field]) {
+                    copy[field] = demand.translateLines(copy[field], translated);
+                }
+            });
+            return copy;
+        });
+        return Object.assign({}, body, {warnings: localized});
+    }
+
     if (vigilance || aemet) {
         router.get('/weather/:version(v000903)/coord/:loc/warnings', guarded('weather-warnings', async function (req, ctx) {
             var parts = req.params.loc.split(',');
@@ -425,11 +484,15 @@ function createGatewayRouter(deps) {
             }
             var point = {lat: loc[0], lon: loc[1]};
             var zone = aemet ? aemet.locate(point) : null;
+            var requestedLang = locale.resolve(req.get('Accept-Language')).language;
+            var body;
             if (zone || !vigilance) {
-                var locale = String(req.get('Accept-Language') || '').split(',')[0].split(';')[0].trim();
-                return {body: await aemet.evaluate(point, zone, locale)};
+                var aemetLocale = String(req.get('Accept-Language') || '').split(',')[0].split(';')[0].trim();
+                body = await aemet.evaluate(point, zone, aemetLocale);
+            } else {
+                body = await vigilance(point, ctx.signal);
             }
-            return {body: await vigilance(point, ctx.signal)};
+            return {body: await localizeOfficialWarnings(body, requestedLang)};
         }));
     }
     router.get('/geocode/:version(v000903)/coord/:loc', guarded('geocode-coord', geocodeCoord));

@@ -112,6 +112,7 @@ const SOURCES = [
   "server/lib/solarTerms/calendar.js",
   "server/lib/solarTerms/summary.js",
   "server/lib/sunRiseSet.js",
+  "server/lib/translation/demandTranslations.js",
   "server/lib/translation/warningCacheStore.js",
   "server/lib/translation/warningTranslations.js",
   "server/lib/unitConverter.js",

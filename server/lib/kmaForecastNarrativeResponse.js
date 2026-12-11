@@ -1,6 +1,20 @@
 /** Additive JSON only; future clients must render text literally, never as trusted HTML. */
 'use strict';
 var Narrative = require('./kmaForecastNarrative');
+function addVary(res) {
+    if (!res) { return; }
+    if (typeof res.vary === 'function') {
+        res.vary('Accept-Language');
+        return;
+    }
+    if (!res.setHeader) { return; }
+    var existing = res.getHeader ? String(res.getHeader('Vary') || '') : '';
+    if (!existing) {
+        res.setHeader('Vary', 'Accept-Language');
+    } else if (!/(?:^|,)\s*Accept-Language\s*(?:,|$)/i.test(existing)) {
+        res.setHeader('Vary', existing + ', Accept-Language');
+    }
+}
 function capCache(res, seconds) {
     if (!res || !res.setHeader) { return; }
     var current = res.getHeader ? String(res.getHeader('Cache-Control') || '') : '';
@@ -15,7 +29,7 @@ function capCache(res, seconds) {
     if (/(?:^|,)\s*s-maxage\s*=/i.test(current)) { parts.push('s-maxage='+cap); }
     res.setHeader('Cache-Control', parts.join(', '));
 }
-function attach(result, stationId, res, done, reader) {
+function attach(result, stationId, res, done, reader, translationReader) {
     if (!result || typeof result !== 'object' || Array.isArray(result)) { return done(); }
     delete result.forecastNarrative;
     if (!stationId) { return done(); }
@@ -26,11 +40,33 @@ function attach(result, stationId, res, done, reader) {
         reader.read(stationId, function (err, value) {
             if (settled) { return; }
             var remaining = value && new Date(value.expiresAt).getTime()-Date.now();
-            if (!err && remaining > 0) {
+            if (err || !(remaining > 0)) { return finish(); }
+            capCache(res, Math.floor(remaining/1000));
+            addVary(res);
+            var target = res && res.localeInfo && res.localeInfo.language;
+            // Korean (or absent localeInfo) skips translation.cache and stays byte-identical.
+            if (!target || target === 'ko' || typeof value.text !== 'string' || !value.text) {
                 result.forecastNarrative = value;
-                capCache(res, Math.floor(remaining/1000));
+                return finish();
             }
-            finish();
+            var demand;
+            var tReader;
+            try {
+                demand = require('./translation/demandTranslations');
+                tReader = translationReader !== undefined ? translationReader : demand.defaultReader();
+            } catch (loadErr) {
+                tReader = null;
+            }
+            if (!tReader) {
+                result.forecastNarrative = value;
+                return finish();
+            }
+            tReader.read('ko', target, value.text.split('\n'), 'forecast-narrative', function (translated) {
+                if (settled) { return; }
+                result.forecastNarrative = translated && translated.size ?
+                    Object.assign({}, value, {text: demand.translateLines(value.text, translated)}) : value;
+                finish();
+            });
         });
     } catch (err) { log.warn('kma narrative optional read failed'); finish(); }
 }

@@ -12,9 +12,10 @@ function normalizeSegment(segment) {
     return String(segment === undefined || segment === null ? '' : segment).normalize('NFC').trim();
 }
 
-/** Cache key: source language, target language and the normalized Korean source text. */
-function segmentId(target, segment) {
-    return crypto.createHash('sha256').update('ko|' + target + '|' + normalizeSegment(segment), 'utf8').digest('hex');
+/** Cache key: source language (default 'ko'), target language and the normalized source text. */
+function segmentId(target, segment, sourceLanguage) {
+    var src = sourceLanguage || 'ko';
+    return crypto.createHash('sha256').update(src + '|' + target + '|' + normalizeSegment(segment), 'utf8').digest('hex');
 }
 
 /**
@@ -58,6 +59,7 @@ function create(db, options) {
     var timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
     var cache = db.collection('translation.cache');
     var usage = db.collection('translation.usage');
+    var demand = db.collection('translation.demand');
     var writes = Object.assign({writeConcern: writeConcern}, writeConcern);
     var upsert = Object.assign({upsert: true}, writes);
     function bounded(operation) { return withTimeout(operation, timeoutMs); }
@@ -77,8 +79,9 @@ function create(db, options) {
         saveTranslation: function (id, fields, now) {
             return bounded(function () {
                 return cache.updateOne({_id: id, text: {$exists: false}}, {
-                    $set: {target: fields.target, source: fields.source, text: fields.text, model: fields.model,
-                        effort: fields.effort, instructionsRev: fields.instructionsRev, updatedAt: new Date(now)},
+                    $set: {sourceLanguage: fields.sourceLanguage || 'ko', target: fields.target, source: fields.source,
+                        text: fields.text, model: fields.model, effort: fields.effort,
+                        instructionsRev: fields.instructionsRev, updatedAt: new Date(now)},
                     $unset: {lastError: ''},
                     $setOnInsert: {createdAt: new Date(now), attempts: 0}
                 }, upsert);
@@ -88,7 +91,8 @@ function create(db, options) {
         recordInvalid: function (id, fields, now) {
             return bounded(function () {
                 return cache.updateOne({_id: id, text: {$exists: false}}, {
-                    $set: {target: fields.target, source: fields.source, lastError: fields.error, updatedAt: new Date(now)},
+                    $set: {sourceLanguage: fields.sourceLanguage || 'ko', target: fields.target, source: fields.source,
+                        lastError: fields.error, updatedAt: new Date(now)},
                     $inc: {attempts: 1},
                     $setOnInsert: {createdAt: new Date(now)}
                 }, upsert);
@@ -126,6 +130,41 @@ function create(db, options) {
                     $setOnInsert: {calls: 0, failures: 0, inputTokens: 0, outputTokens: 0}
                 }, upsert);
             });
+        },
+        /**
+         * Demand-driven translation queue (#2612). Fire-and-forget from service workers with a short 200ms timer.
+         * Never overwrites translation.cache; refreshes requestedAt/expiresAt on repeated demand.
+         */
+        enqueueDemand: function (items, now, enqueueTimeoutMs) {
+            if (!Array.isArray(items) || !items.length) return Promise.resolve();
+            var ms = enqueueTimeoutMs || 200;
+            var requestedAt = new Date(now);
+            var expiresAt = new Date(now + 24 * 3600 * 1000);
+            return withTimeout(function () {
+                return Promise.all(items.map(function (item) {
+                    return demand.updateOne({_id: item._id}, {
+                        $setOnInsert: {sourceLanguage: item.sourceLanguage, target: item.target,
+                            source: item.source, scope: item.scope, createdAt: requestedAt},
+                        $set: {requestedAt: requestedAt, expiresAt: expiresAt}
+                    }, upsert).catch(ignoreDuplicate);
+                }));
+            }, ms);
+        },
+        /** Pending non-expired demand rows ordered oldest-requested first. */
+        listPendingDemand: function (now, limit) {
+            return bounded(function () {
+                return demand.find({expiresAt: {$gt: new Date(now)}}, {maxTimeMS: timeoutMs})
+                    .sort({requestedAt: 1}).limit(limit || 240).toArray();
+            });
+        },
+        /** Remove fulfilled or permanently failed demand rows. */
+        removeDemand: function (ids) {
+            if (!Array.isArray(ids) || !ids.length) return Promise.resolve();
+            return bounded(function () { return demand.deleteMany({_id: {$in: ids}}, writes); });
+        },
+        /** Best-effort cleanup of expired demand rows. */
+        pruneExpiredDemand: function (now) {
+            return bounded(function () { return demand.deleteMany({expiresAt: {$lte: new Date(now)}}, writes); });
         }
     };
 }

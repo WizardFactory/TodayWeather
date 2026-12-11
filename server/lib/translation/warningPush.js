@@ -12,8 +12,10 @@ function create(feed, options) {
     var now = options.now || feed.now || Date.now;
     var env = options.env || process.env;
     var provider = options.provider === undefined ? require('../openaiTranslator').create(env) : options.provider;
-    var limit = env.TRANSLATION_LLM_DAILY_LIMIT === undefined ? 300 : Number(env.TRANSLATION_LLM_DAILY_LIMIT);
-    var invalidLimit = !Number.isInteger(limit) || limit < 0 || limit > 100000;
+    var rawLimit = env.TRANSLATION_LLM_DAILY_LIMIT;
+    var limit = rawLimit === undefined || rawLimit === '' ? 100000 : Number(rawLimit);
+    var invalidLimit = (rawLimit !== undefined && rawLimit !== '' && !/^\d+$/.test(String(rawLimit).trim())) ||
+        !Number.isInteger(limit) || limit < 0 || limit > 1000000;
     if (invalidLimit) limit = 0;
     var publish = readiness.publisher(feed.storage);
     var memory = new Map();

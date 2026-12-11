@@ -40,6 +40,22 @@ Cache misses, DB errors/timeouts, disconnected Mongo, or an unset
 calls on the request path. `/v000903/kma/special` sets `Vary: Accept-Language`
 alongside `Cache-Control: max-age=300` ([route.kma.v000903.js](../../server/routes/v000903/route.kma.v000903.js)).
 
+Overseas weather `daily[].desc` fields are also localized across all seven
+catalogs via `ControllerWeatherDesc` in
+[`_makeDailyDataFromDSF`](../../server/controllers/worldWeather/controllerWorldWeather.js)
+(falling back to the raw Visual Crossing English summary for unmapped strings).
+For KMA `result.forecastNarrative.text` ([kmaForecastNarrativeResponse.js](../../server/lib/kmaForecastNarrativeResponse.js))
+and overseas official warnings on `GET /weather/v000903/coord/:loc/warnings`
+([gateway.js](../../server/routes/gateway.js); Météo-France `fr` and AEMET CAP
+`es`/`en`), server1 uses demand-driven persisted translation
+([demandTranslations.js](../../server/lib/translation/demandTranslations.js)):
+requests matching the source language skip `translation.cache` with zero DB
+reads, while other languages perform a 300ms read-only `$in` lookup and
+enqueue misses fire-and-forget into `translation.demand` (5-minute in-process
+debounce, 200ms write timer) for the gather collector to drain into
+`translation.cache`. Both paths preserve plain text (no HTML escaping) and emit
+`Vary: Accept-Language`.
+
 ## Korean daily summary and annual solar terms
 
 For a supported Korean location, the normal v000903 forecast can return a ranked, plain-text `current.summary` and its Korean civil date in `current.summaryForDate` (`YYYY-MM-DD`). The server selects up to two messages. Distinct warnings and health risks take precedence. The bare Korean name (for example, 입춘) can occupy one slot according to the [KR grouping](../../server/config/solar-terms/kr.json). The place determines eligibility and Asia/Seoul determines the date. A Korean-language setting alone does not qualify an overseas place.
