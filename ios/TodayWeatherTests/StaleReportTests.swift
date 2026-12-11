@@ -5,13 +5,15 @@ import TWDomain
 import UIKit
 @testable import TodayWeather
 
-/// A report the shell gave the banner stands only until its layout changes (#3383, CODEX-3387-8; specs/issue-3246.md
-/// BA-3, BA-6, BA-7). A body's inputs reach the probe in SwiftUI's update and settle at the layout that follows
-/// (`ShellWindowProbe`); a probe out of its window has no layout. Between the delivery and that layout the banner's
-/// clock, Remote Config and UMP still run. Whatever takes the permission away (a page over the tabs, the keyboard, a
-/// window with no slot, another layout's menu measurement, the probe leaving its window, a new owner, App Open) takes it
-/// away at once: no request starts on the report the layout no longer stands behind. Only an attached layout gives it
-/// back.
+/// A report the shell gave the banner stands only until its layout changes (#3383, CODEX-3387-8, #3394;
+/// specs/issue-3246.md BA-3, BA-6, BA-7). A body's inputs reach the probe in SwiftUI's update and settle at the layout
+/// that follows (`ShellWindowProbe`); a probe out of its window or in a backgrounded/inactive scene has no
+/// foreground-active layout. Between the delivery (or a quiet-task change of `StripReservation.reserved` outside a
+/// body) and that layout the banner's clock, Remote Config and UMP still run. Whatever takes the permission away (a
+/// page over the tabs, the keyboard, a window with no slot, another layout's menu measurement, the quiet task changing
+/// `reserved`, the probe leaving its window, its scene leaving the foreground, a new owner, App Open) takes it away at
+/// once: no request starts on the report the layout no longer stands behind. Only an attached foreground-active layout
+/// gives it back.
 ///
 /// The cases start like a window widened in a 361 pt banner's spacing: 361 requested and still loading, 468 reserved,
 /// laid out and reported uncovered, its request waiting for the spacing deadline. Then one input reaches the probe
@@ -33,6 +35,7 @@ extension HostedShellTests {
             let bench: Bench
             let probe = ShellWindowProbe.ProbeView()
             let window: UIWindow
+            let notifications = NotificationCenter()
             var run: Shells.Run { bench.run }
             /// The menu's measurement the bodies carry: nil, their own.
             var measuredFor: Basis?
@@ -43,6 +46,7 @@ extension HostedShellTests {
                 window = UIWindow(windowScene: scene)
                 window.frame = CGRect(origin: .zero, size: Window.stage)
                 window.isHidden = false
+                probe.notificationCenter = notifications
                 window.addSubview(probe)
                 probe.update(reservation: bench.run.reservation, keyboard: { _ in })
             }
@@ -100,6 +104,10 @@ extension HostedShellTests {
             case detach
             /// The probe leaves its window, and a page's body reaches it there.
             case pageWhileDetached
+            /// The probe's scene leaves foreground-active (app switcher, Control Center, system alert).
+            case willDeactivate
+            /// The probe's scene enters the background.
+            case background
             /// Another window owns the banner.
             case owner
             /// An ordinary return presents an App Open ad.
@@ -109,6 +117,7 @@ extension HostedShellTests {
 
             @MainActor func apply(_ probe: Probe) {
                 let run = probe.run
+                let scene = probe.window.windowScene
                 switch self {
                 case .page:
                     run.apply(.open)
@@ -129,6 +138,11 @@ extension HostedShellTests {
                     probe.probe.removeFromSuperview()
                     run.apply(.open)
                     probe.deliver()
+                case .willDeactivate:
+                    probe.notifications.post(name: UIScene.willDeactivateNotification, object: scene)
+                case .background:
+                    probe.notifications.post(name: UIScene.willDeactivateNotification, object: scene)
+                    probe.notifications.post(name: UIScene.didEnterBackgroundNotification, object: scene)
                 case .owner:
                     run.monetization.bannerWindowAppeared(UUID())
                     run.monetization.bannerWindowDisappeared(run.id)
@@ -140,16 +154,26 @@ extension HostedShellTests {
                 }
             }
 
-            /// The probe back in its window, laid out: the requests by then. Only a probe that left its window, with
-            /// nothing else changed, gets the 468 request; every other input keeps it from the layout's report.
+            /// The probe back in its foreground-active window, laid out: the requests by then. Only a probe that left
+            /// its window or foreground-active scene with nothing else changed gets the 468 request; every other input
+            /// keeps it from the layout's report.
             @MainActor func then(_ probe: Probe) -> [Int] {
+                let scene = probe.window.windowScene
                 switch self {
                 case .detach, .pageWhileDetached:
                     probe.window.addSubview(probe.probe)
+                case .willDeactivate:
+                    probe.notifications.post(name: UIScene.didActivateNotification, object: scene)
+                case .background:
+                    probe.notifications.post(name: UIScene.willEnterForegroundNotification, object: scene)
+                    probe.notifications.post(name: UIScene.didActivateNotification, object: scene)
                 default: break
                 }
                 probe.layout()
-                return self == .detach ? [narrow.width, wide.width] : [narrow.width]
+                switch self {
+                case .detach, .willDeactivate, .background: return [narrow.width, wide.width]
+                default: return [narrow.width]
+                }
             }
         }
 
@@ -262,6 +286,329 @@ extension HostedShellTests {
             try await Self.settle(run)
             #expect(run.log.requests == [Self.narrow.width, Self.wide.width], "the layout in the window requests the strip: \(run.banner())")
             run.checkLog("the probe out of its window")
+        }
+
+        // MARK: #3394: quiet-task release/reserve and background/foreground
+
+        /// What can run `TwAds.evaluate()` in the interval between a quiet-task release and the next SwiftUI body.
+        enum QuietGapTrigger: String, CaseIterable, Sendable, CustomTestStringConvertible {
+            /// UMP privacy form closes after the spacing deadline has passed.
+            case consent
+            /// UMP privacy form closes (re-arming the spacing timer), then the spacing deadline fires.
+            case consentThenSpacing
+            /// Remote Config re-enables the banner after the spacing deadline has passed.
+            case remoteConfig
+            /// Remote Config re-enables the banner (re-arming the spacing timer), then the spacing deadline fires.
+            case remoteConfigThenSpacing
+
+            var testDescription: String { rawValue }
+        }
+
+        @MainActor private final class ObservationBox {
+            var fired = false
+            var requestsInGap: [Int] = []
+        }
+
+        /// #3394 (case 1): on the hosted shell, `StripReservation`'s quiet task releases the strip outside a SwiftUI
+        /// body, and consent, Remote Config or the spacing deadline runs before the next body. The report is withdrawn
+        /// synchronously at the release, so no request starts at the released strip's width; the next body lays out the
+        /// released state, re-reserves the strip once permitted again, and requests only after that strip is laid out.
+        @Test("#3394: on the hosted shell, a quiet-task release withdraws the report synchronously before consent, Remote Config or spacing runs",
+              arguments: QuietGapTrigger.allCases)
+        func quietTaskReleaseOnHostedShellStopsRequestsBeforeTheNextBody(_ trigger: QuietGapTrigger) async throws {
+            let run = try await Self.primed()
+            defer { run.close() }
+            run.reservation.touchDown()
+            switch trigger {
+            case .consent, .consentThenSpacing: run.apply(.form(true))
+            case .remoteConfig, .remoteConfigThenSpacing: run.config.publish(banner: false)
+            }
+            try await Self.pause(run, 100)
+            try #require(run.reservation.reserved == Self.wide && !run.monetization.bannerWanted
+                             && run.log.lastReport?.reserved == Self.wide && run.log.lastReport?.covered == false,
+                         "\(trigger): finger holds the 468 strip while target is nil: \(run.banner())")
+            let box = ObservationBox()
+            withObservationTracking {
+                _ = run.reservation.reserved
+            } onChange: {
+                MainActor.assumeIsolated {
+                    box.fired = true
+                    switch trigger {
+                    case .consent:
+                        run.clock.advance(TwAds.spacingMs)
+                        run.apply(.form(false))
+                    case .consentThenSpacing:
+                        run.apply(.form(false))
+                        run.clock.advance(TwAds.spacingMs)
+                    case .remoteConfig:
+                        run.clock.advance(TwAds.spacingMs)
+                        run.config.publish(banner: true)
+                    case .remoteConfigThenSpacing:
+                        run.config.publish(banner: true)
+                        run.clock.advance(TwAds.spacingMs)
+                    }
+                    box.requestsInGap = run.log.requests
+                }
+            }
+            run.reservation.touchUp()
+            for _ in 0..<80 where !box.fired { try await Task.sleep(for: .milliseconds(25)) }
+            #expect(box.fired, "\(trigger): the quiet task released the strip")
+            #expect(box.requestsInGap == [Self.narrow.width],
+                    "\(trigger): no 468 request between the quiet-task release and the next body: \(box.requestsInGap)")
+            try await Self.settle(run)
+            #expect(run.reservation.reserved == Self.wide && run.log.requests == [Self.narrow.width, Self.wide.width],
+                    "\(trigger): after the next attached layouts re-reserve 468, it requests once: \(run.banner())")
+            run.checkLog("quiet-task release (\(trigger))")
+        }
+
+        /// #3394 (case 1, pure spacing deadline after quiet-task release): on the probe without SwiftUI, the spacing
+        /// timer was already armed when the quiet task released the strip; after `reserved` becomes `nil`, the spacing
+        /// deadline fires before any next body arrives and starts no request.
+        @Test("#3394: spacing deadline arriving after quiet-task release and before the next body starts no request")
+        func quietTaskReleaseStopsPendingSpacingTimerBeforeNextBody() async throws {
+            let probe = try Probe()
+            defer { probe.close() }
+            try probe.prime()
+            probe.run.reservation.touchDown()
+            probe.run.config.publish(banner: false)
+            probe.update()
+            try #require(probe.state.reserved == Self.wide && !probe.state.wanted,
+                         "finger holds 468 while target is nil: \(probe.state)")
+            probe.run.reservation.touchUp()
+            // Re-enable before the quiet timer ends (without delivering a new body) so the spacing wait timer is armed.
+            probe.run.config.publish(banner: true)
+            for _ in 0..<80 where probe.run.reservation.reserved != nil { try await Task.sleep(for: .milliseconds(25)) }
+            try #require(probe.run.reservation.reserved == nil, "quiet task released the strip")
+            probe.run.clock.advance(TwAds.spacingMs)
+            #expect(probe.state.requests == [Self.narrow.width],
+                    "spacing timer after quiet-task release starts no request before the next body: \(probe.state)")
+            // Next bodies lay out the release, re-reserve 468, and lay out 468 before requesting it.
+            probe.update()
+            #expect(probe.state.reserved == Self.wide && probe.state.requests == [Self.narrow.width, Self.wide.width],
+                    "re-reserved and laid out, 468 is requested: \(probe.state)")
+            probe.run.checkLog("quiet-task release with pending spacing timer")
+        }
+
+        /// #3394 (case 1, quiet-task reserve outside a body): `StripReservation`'s quiet task reserves a strip from
+        /// `nil` outside a SwiftUI body; the report is withdrawn synchronously, no request starts before a body lays
+        /// out the new strip (even if a stale pre-body layout pass runs), and the next body's layout requests it.
+        @Test("#3394: a quiet-task reserve outside a body withdraws the report and waits for a layout of the reserved strip")
+        func quietTaskReserveOutsideBodyWithdrawsReportUntilNextBodyLayout() async throws {
+            let probe = try Probe()
+            defer { probe.close() }
+            probe.run.config.publish(banner: false)
+            probe.run.startAds()
+            probe.update()
+            try #require(probe.state.reserved == nil && probe.state.requests.isEmpty && !probe.state.wanted,
+                         "starts with no strip while banner is off: \(probe.state)")
+            probe.run.reservation.touchDown()
+            probe.run.config.publish(banner: true)
+            probe.update()
+            try #require(probe.state.reserved == nil && probe.state.slot == Self.narrow && probe.state.wanted
+                             && probe.state.requests.isEmpty,
+                         "finger holds nil while target is 361: \(probe.state)")
+            let eventsBeforeQuiet = probe.run.log.events.count
+            probe.run.reservation.touchUp()
+            for _ in 0..<80 where probe.run.reservation.reserved == nil { try await Task.sleep(for: .milliseconds(25)) }
+            try #require(probe.run.reservation.reserved == Self.narrow, "quiet task reserved 361 outside a body")
+            // Spacing, Remote Config and consent before the next body start no request.
+            probe.run.clock.advance(TwAds.spacingMs)
+            probe.run.config.publish(banner: true)
+            probe.run.apply(.form(true))
+            probe.run.apply(.form(false))
+            #expect(probe.state.requests.isEmpty, "no request before the next body lays out 361: \(probe.state)")
+            // A layout pass with the pre-release body still sees the withdrawn decision re-report laid: nil and starts
+            // no request (proving the quiet-task reserve withdrew the standing report in StripDecision).
+            probe.probe.setNeedsLayout()
+            probe.layout()
+            #expect(probe.run.log.events.count > eventsBeforeQuiet,
+                    "withdrawal cleared StripDecision's standing report on quiet-task reserve")
+            #expect(probe.state.requests.isEmpty, "pre-body layout does not request an unlaid strip: \(probe.state)")
+            // Once the next body lays out 361, its layout requests it.
+            probe.update()
+            #expect(probe.state.requests == [Self.narrow.width],
+                    "next body laying out 361 requests it: \(probe.state)")
+            probe.run.checkLog("quiet-task reserve outside body")
+        }
+
+        /// #3394 (case 2): on the hosted shell, the scene goes to the background with the spacing deadline pending.
+        /// Neither the spacing deadline, Remote Config, consent, a background layout pass (multitasking snapshot), nor
+        /// `willEnterForeground` starts a request. When `didActivateNotification` arrives, `ProbeView` triggers its own
+        /// layout (`setNeedsLayout()`) so the report restores and requests even when SwiftUI produces no new body.
+        @Test("#3394: on the hosted shell, background withdraws the report until the scene is active and laid out again")
+        func backgroundOnHostedShellStopsWaitingRequestUntilActiveAndLaidOut() async throws {
+            let run = try await Self.primed()
+            defer { run.close() }
+            let probe = try #require(BannerLayoutTests.probe(in: run.hosted.window))
+            let scene = try #require(run.hosted.window.windowScene)
+            let center = NotificationCenter()
+            probe.notificationCenter = center
+
+            center.post(name: UIScene.willDeactivateNotification, object: scene)
+            center.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+
+            run.clock.advance(TwAds.spacingMs)
+            #expect(run.log.requests == [Self.narrow.width], "no request on spacing deadline in background: \(run.banner())")
+            run.config.publish(banner: true)
+            run.apply(.form(true))
+            run.apply(.form(false))
+            #expect(run.log.requests == [Self.narrow.width], "no request on Remote Config or consent in background: \(run.banner())")
+
+            // A layout pass while backgrounded (e.g. multitasking snapshot) must not restore the report.
+            probe.setNeedsLayout()
+            probe.layoutIfNeeded()
+            #expect(run.log.requests == [Self.narrow.width], "background layout does not restore the report: \(run.banner())")
+
+            // Foreground-inactive (`willEnterForeground`) is not active yet.
+            center.post(name: UIScene.willEnterForegroundNotification, object: scene)
+            probe.setNeedsLayout()
+            probe.layoutIfNeeded()
+            #expect(run.log.requests == [Self.narrow.width], "willEnterForeground alone does not restore the report: \(run.banner())")
+
+            // Scene becomes foreground-active: still withdrawn until UIKit runs the layout triggered by setNeedsLayout().
+            center.post(name: UIScene.didActivateNotification, object: scene)
+            run.config.publish(banner: true)
+            #expect(run.log.requests == [Self.narrow.width], "active without layout yet starts no request: \(run.banner())")
+
+            // No SwiftUI state changed and no manual `run.layout()` call: UIKit flushes `ProbeView.setNeedsLayout()`.
+            for _ in 0..<40 where run.log.requests.count < 2 { try await Task.sleep(for: .milliseconds(25)) }
+            #expect(run.log.requests == [Self.narrow.width, Self.wide.width],
+                    "active layout triggered by didActivate restores the report and requests 468: \(run.banner())")
+            run.checkLog("background and foreground return on hosted shell")
+        }
+
+        /// #3394 (completion criterion 3): a loaded banner that still fits after a background/foreground cycle shows
+        /// again from the foreground-active layout with no new request, even when an evaluation ran in the background
+        /// and hid it while withdrawn.
+        @Test("#3394: after returning from background, a loaded banner that still fits shows without a new request")
+        func loadedBannerReturnsFromBackgroundWithoutANewRequest() async throws {
+            let run = Shells.Run(clock: Shells.Clock(), loads: true, pages: true)
+            try run.start()
+            defer { run.close() }
+            try await Self.settle(run)
+            try #require(run.log.requests == [Self.narrow.width] && run.monetization.bannerShown
+                             && run.reservation.reserved == Self.narrow,
+                         "361 loaded and shown before background: \(run.banner())")
+            let probe = try #require(BannerLayoutTests.probe(in: run.hosted.window))
+            let scene = try #require(run.hosted.window.windowScene)
+            let center = NotificationCenter()
+            probe.notificationCenter = center
+
+            // Cycle 1: background with an evaluation in background (hides the banner while keeping the loaded creative).
+            center.post(name: UIScene.willDeactivateNotification, object: scene)
+            center.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+            run.clock.advance(TwAds.spacingMs)
+            run.config.publish(banner: true)
+            #expect(!run.monetization.bannerShown, "hidden while evaluated in background: \(run.banner())")
+            #expect(run.log.requests == [Self.narrow.width], "no new request in background: \(run.banner())")
+
+            center.post(name: UIScene.willEnterForegroundNotification, object: scene)
+            center.post(name: UIScene.didActivateNotification, object: scene)
+            for _ in 0..<40 where !run.monetization.bannerShown { try await Task.sleep(for: .milliseconds(25)) }
+            #expect(run.monetization.bannerShown, "loaded banner shows again after foreground return: \(run.banner())")
+            #expect(run.log.requests == [Self.narrow.width], "no new request on foreground return: \(run.banner())")
+            #expect(run.reservation.reserved == Self.narrow, "strip stayed reserved: \(run.banner())")
+            try await Self.pause(run, 50)
+            #expect(run.hosted.element("shell-banner-strip") != nil, "strip remains on screen for the loaded banner")
+
+            // Cycle 2: plain background and foreground return with no intervening trigger.
+            center.post(name: UIScene.willDeactivateNotification, object: scene)
+            center.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+            center.post(name: UIScene.willEnterForegroundNotification, object: scene)
+            center.post(name: UIScene.didActivateNotification, object: scene)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(run.monetization.bannerShown && run.log.requests == [Self.narrow.width]
+                        && run.hosted.element("shell-banner-strip") != nil,
+                    "still shown with no new request after plain return: \(run.banner())")
+            run.checkLog("loaded banner returns from background")
+        }
+
+        /// #3394 (multi-scene iPad): scene lifecycle notifications are scoped to `window?.windowScene`. Another scene
+        /// leaving the foreground does not withdraw this scene's report, and another scene activating does not restore
+        /// a backgrounded scene's report.
+        @Test("#3394: another scene's background or activation does not affect this scene's report")
+        func multiSceneIsolation() throws {
+            let probe = try Probe()
+            defer { probe.close() }
+            try probe.prime()
+            let scene = try #require(probe.window.windowScene)
+            let otherScene = NSObject()
+
+            // Another scene deactivates and backgrounds: this scene's report still stands.
+            probe.notifications.post(name: UIScene.willDeactivateNotification, object: otherScene)
+            probe.notifications.post(name: UIScene.didEnterBackgroundNotification, object: otherScene)
+            probe.run.clock.advance(TwAds.spacingMs)
+            #expect(probe.state.requests == [Self.narrow.width, Self.wide.width],
+                    "another scene going to background must not withdraw this scene's report: \(probe.state)")
+
+            // Now prepare a new pending spacing request and background THIS scene; another scene activating must not
+            // restore this scene's report.
+            probe.run.apply(.window(.phone))
+            probe.update()
+            try #require(probe.state.reserved == Self.narrow && probe.state.requests == [Self.narrow.width, Self.wide.width],
+                         "361 reserved and waiting for spacing: \(probe.state)")
+            probe.notifications.post(name: UIScene.willDeactivateNotification, object: scene)
+            probe.notifications.post(name: UIScene.didEnterBackgroundNotification, object: scene)
+            probe.run.clock.advance(TwAds.spacingMs)
+            probe.notifications.post(name: UIScene.didActivateNotification, object: otherScene)
+            probe.probe.setNeedsLayout()
+            probe.layout()
+            #expect(probe.state.requests == [Self.narrow.width, Self.wide.width],
+                    "another scene activating must not restore this backgrounded scene: \(probe.state)")
+
+            // This scene activates and lays out: now 361 is requested.
+            probe.notifications.post(name: UIScene.didActivateNotification, object: scene)
+            probe.layout()
+            #expect(probe.state.requests == [Self.narrow.width, Self.wide.width, Self.narrow.width],
+                    "this scene activating and laying out restores its report: \(probe.state)")
+        }
+
+        /// #3394 (initial attachment while inactive or backgrounded): attaching the probe to a window whose scene is
+        /// already `.background` or `.foregroundInactive` withdraws immediately and skips layout until activation.
+        @Test("#3394: attaching to a scene that is already backgrounded or inactive withholds reports until activation",
+              arguments: [UIScene.ActivationState.background, .foregroundInactive])
+        func initialAttachmentWhileSceneNotForegroundActive(_ state: UIScene.ActivationState) throws {
+            let probe = try Probe()
+            defer { probe.close() }
+            let scene = try #require(probe.window.windowScene)
+
+            // Detach, simulate attaching while the scene is already not foreground-active.
+            probe.probe.removeFromSuperview()
+            probe.probe.sceneActivationState = { _ in state }
+            probe.window.addSubview(probe.probe)
+            probe.run.startAds()
+            probe.deliver()
+            probe.layout()
+            probe.run.clock.advance(TwAds.spacingMs)
+            probe.run.config.publish(banner: true)
+            #expect(probe.state.requests.isEmpty && probe.state.reserved == nil,
+                    "no report or request while attached to a \(state) scene: \(probe.state)")
+
+            // Once the scene becomes foreground-active and lays out, normal settlement proceeds.
+            probe.probe.sceneActivationState = { _ in .foregroundActive }
+            probe.notifications.post(name: UIScene.didActivateNotification, object: scene)
+            probe.update()
+            #expect(probe.state.reserved == Self.narrow && probe.state.requests == [Self.narrow.width],
+                    "after activation and layout, 361 is reserved and requested: \(probe.state)")
+
+            // Also verify re-attaching an already-primed probe into a non-active scene keeps the waiting request off.
+            probe.run.apply(.window(.wide))
+            probe.update()
+            try #require(probe.state.reserved == Self.wide && probe.state.requests == [Self.narrow.width],
+                         "468 reserved and waiting for spacing: \(probe.state)")
+            probe.probe.removeFromSuperview()
+            probe.probe.sceneActivationState = { _ in state }
+            probe.window.addSubview(probe.probe)
+            probe.probe.setNeedsLayout()
+            probe.layout()
+            probe.run.clock.advance(TwAds.spacingMs)
+            #expect(probe.state.requests == [Self.narrow.width],
+                    "re-attaching into a \(state) scene keeps the waiting 468 request off: \(probe.state)")
+            probe.probe.sceneActivationState = { _ in .foregroundActive }
+            probe.notifications.post(name: UIScene.didActivateNotification, object: scene)
+            probe.layout()
+            #expect(probe.state.requests == [Self.narrow.width, Self.wide.width],
+                    "activating and laying out after re-attachment starts the waiting 468 request: \(probe.state)")
         }
     }
 }
