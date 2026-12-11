@@ -218,6 +218,7 @@ dependencies {
     implementation(libs.user.messaging.platform)
     implementation(libs.play.services.location)
     implementation(libs.places)
+    implementation(libs.play.review.ktx)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.coroutines.android)

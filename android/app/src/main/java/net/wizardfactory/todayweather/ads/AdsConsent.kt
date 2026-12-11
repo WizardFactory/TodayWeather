@@ -471,6 +471,8 @@ class AdsConsent(
     private var privacyActivity: Activity? = null
     /** Consent permits requests and no privacy options form is open: the banner's gate (App Open reads its own). */
     internal val requestsAllowed: Boolean get() = privacyActivity == null && allowed.value
+    /** A UMP consent form or privacy options form is loading or currently covering an activity (#3412). */
+    val isOverlayActive: Boolean get() = formLoading || formActivity != null || privacyActivity != null
     private var sdkReady = false
     private var requested = false
     private var updated = false

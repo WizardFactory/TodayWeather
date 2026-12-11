@@ -62,6 +62,10 @@ import net.wizardfactory.todayweather.core.storage.AppStateStore
 import net.wizardfactory.todayweather.core.domain.start.TownSearch
 import net.wizardfactory.todayweather.core.storage.CordovaMigrator
 import net.wizardfactory.todayweather.location.AndroidLocationAccess
+import net.wizardfactory.todayweather.review.InAppReviewCoordinator
+import net.wizardfactory.todayweather.review.InAppReviewPlatform
+import net.wizardfactory.todayweather.review.PlayInAppReviewPlatform
+import net.wizardfactory.todayweather.review.SharedPreferencesInAppReviewStore
 import net.wizardfactory.todayweather.search.BundledTowns
 import net.wizardfactory.todayweather.search.GooglePlaceSearch
 import net.wizardfactory.todayweather.search.PlaceSearch
@@ -75,6 +79,9 @@ open class TodayWeatherApp : Application() {
 
     /** Serializes usage analytics choice writes off the main thread so commits never block UI or reorder. */
     internal val analyticsWriter = Dispatchers.IO.limitedParallelism(1)
+
+    /** Serializes installation-local in-app review preference reads and commits off the main thread (#3412). */
+    private val reviewWriter = Dispatchers.IO.limitedParallelism(1)
 
     /** Single background thread for consent hand-back commits, preserving write order off the main looper. */
     private val handBackExecutor: ExecutorService by lazy {
@@ -99,6 +106,18 @@ open class TodayWeatherApp : Application() {
     open fun pushTransport(): PushTransport = HttpPushTransport(serverUrl())
     open fun analyticsSdk(): AnalyticsSdk = FirebaseAnalyticsSdk(this)
     open fun adsPlatform(): AdsPlatform = GoogleAdsPlatform(this)
+
+    /** Google Play In-App Review client (#3412); device tests substitute [net.wizardfactory.todayweather.review.NoOpInAppReviewPlatform]. */
+    open fun inAppReviewPlatform(): InAppReviewPlatform = PlayInAppReviewPlatform(this)
+
+    /** Installation-local Google Play in-app review coordinator (#3412). */
+    val inAppReview: InAppReviewCoordinator by lazy {
+        InAppReviewCoordinator(
+            store = SharedPreferencesInAppReviewStore(this, reviewWriter),
+            platform = inAppReviewPlatform(),
+            scope = appScope,
+        )
+    }
 
     /** The App Open ad loads (#3258); device tests may replace the SDK boundary. */
     open fun appOpenRequest(): AppOpenRequest = adMobAppOpenRequest(this, BuildConfig.APP_OPEN_AD_UNIT)
