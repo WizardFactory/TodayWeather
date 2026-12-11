@@ -248,11 +248,17 @@ struct PrivacyRowsTests {
         var tracking: TrackingStatus = .notDetermined
         var record = AdConsentRecord(gdprApplies: 0, purposeConsents: nil)
         var onPrivacyOptionsDismiss: (() -> Void)?
+        var holdPrivacyOptions = false
+        var pendingPrivacyDismiss: (@MainActor (String?) -> Void)?
 
         func requestConsentUpdate(_ done: @escaping @MainActor (String?) -> Void) { done(nil) }
         func loadConsentForm(_ done: @escaping @MainActor ((any AdsConsentForm)?, String?) -> Void) { done(nil, nil) }
         func startSdk(_ ready: @escaping @MainActor () -> Void) { ready() }
         func presentPrivacyOptions(_ done: @escaping @MainActor (String?) -> Void) {
+            if holdPrivacyOptions {
+                pendingPrivacyDismiss = done
+                return
+            }
             onPrivacyOptionsDismiss?()
             done(nil)
         }
@@ -289,6 +295,25 @@ struct PrivacyRowsTests {
 
         krPlatform.tracking = .denied
         krMonetization.refreshTrackingStatus()
+        #expect(krSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: false, adUserData: false))
+
+        // AGY-GEMINI-3417-02: even if shell.trackingStatus was overwritten externally (e.g. GoogleAdsPlatform.onTrackingRead),
+        // refreshTrackingStatus detects the transition against Monetization's own lastEvaluatedTracking.
+        krPlatform.tracking = .authorized
+        krShell.trackingStatus = .authorized
+        krMonetization.refreshTrackingStatus()
+        #expect(krSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: true, adUserData: true))
+
+        // AGY-GEMINI-3417-01: revoking ATT while the UMP privacy options form is still open must deny ad_storage /
+        // ad_user_data immediately without waiting for the form to dismiss.
+        krPlatform.holdPrivacyOptions = true
+        krShell.chooseMenuRow(.adPrivacy)
+        #expect(krPlatform.pendingPrivacyDismiss != nil, "UMP privacy form is actively open")
+        krPlatform.tracking = .denied
+        krMonetization.refreshTrackingStatus()
+        #expect(krSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: false, adUserData: false))
+        krPlatform.pendingPrivacyDismiss?(nil)
+        krPlatform.pendingPrivacyDismiss = nil
         #expect(krSdk.consents.last == AnalyticsConsent(analyticsStorage: true, adStorage: false, adUserData: false))
 
         // 2. EEA (DE): ATT + full TCF do NOT grant while usage analytics is off; opting in applies both; withdrawing

@@ -46,7 +46,8 @@ public protocol AnalyticsConsentRecords: AnyObject {
 /// `Monetization`'s usage analytics (service.monetization.js), port of the Android `Analytics` with `ConsentStore`
 /// and the iOS `att_status` user property of #2945. The SDK calls are synchronous here.
 ///
-/// Collection runs with analytics storage granted and advertising denied while the menu's 이용 통계 shows 켜짐: after
+/// Collection runs with analytics storage granted (plus separate ATT/UMP-gated `ad_storage` / `ad_user_data`
+/// measurement consent on iOS per `#3409`; `ad_personalization` stays denied) while the menu's 이용 통계 shows 켜짐: after
 /// the user turned it on, or, without a stored choice, by default where the device region allows it (`AnalyticsRegion`,
 /// AK 2026-11-24; `specs/analytics-default-on.md`). A stored choice wins over the region, and the default writes no
 /// choice, so a stored value always means the user chose. A grant restores at the start only when both records still

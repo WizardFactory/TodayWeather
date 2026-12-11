@@ -85,6 +85,7 @@ final class Monetization {
     @ObservationIgnored private var windowStarted = false
     @ObservationIgnored private var privacyFormOpen = false
     @ObservationIgnored private var previousPersonalization: Bool?
+    @ObservationIgnored private var lastEvaluatedTracking: TrackingStatus?
     @ObservationIgnored private weak var shell: ShellModel?
     /// App Open's one owner in the process (#3260): its coordinator, allowance, entries and Remote Config reader.
     @ObservationIgnored private(set) var appOpen: AppOpenService!
@@ -310,10 +311,9 @@ final class Monetization {
     var pageScreen: @MainActor () -> String? = { nil }
 
     func refreshTrackingStatus() {
-        let previous = shell?.trackingStatus
         let status = readTracking()
         shell?.trackingStatus = status
-        if previous != nil, previous != status, platform != nil, config != nil, consent != nil {
+        if let last = lastEvaluatedTracking, last != status, platform != nil, config != nil, consent != nil {
             refreshEligibility()
         } else if status != .authorized {
             analytics.setAdMeasurementConsent(.denied)
@@ -431,8 +431,12 @@ final class Monetization {
     func refreshEligibility() {
         guard let platform, config != nil, let consent else { return }
         let (tracking, record) = platform.privacyState()
+        lastEvaluatedTracking = tracking
         analytics.setAdTrackingStatus(tracking.name)
-        if !privacyFormOpen {
+        if tracking != .authorized {
+            // Always revoke immediately when ATT is not authorized, even while the UMP privacy form is open (AGY-GEMINI-3417-01).
+            analytics.setAdMeasurementConsent(.denied)
+        } else if !privacyFormOpen {
             let adConsent = AdRequestRule.adMeasurementConsent(tracking: tracking, consent: record,
                                                                umpResolved: consent.hasResolvedUmpConsent,
                                                                collectsByDefault: analytics.collectsByDefault)
