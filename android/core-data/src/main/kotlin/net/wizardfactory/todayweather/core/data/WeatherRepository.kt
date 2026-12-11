@@ -103,6 +103,8 @@ class WeatherRepository(
     private val compute: CoroutineDispatcher = Dispatchers.Default,
     /** `weather_fetch`, as `getWeatherByGeoInfo` reports each foreground request (`loadFromWidget` does not emit it). */
     private val telemetry: Telemetry = Telemetry.NONE,
+    /** Whether the device reports an active internet-capable network; avoids retrying fast I/O errors while offline (#3405). */
+    private val isOnline: () -> Boolean = { true },
 ) {
     private val entries = MutableStateFlow<Map<String, WeatherEntry>>(emptyMap())
     private val running = MutableStateFlow<Set<String>>(emptySet())
@@ -213,7 +215,13 @@ class WeatherRepository(
             if (reserveWidgetAttempt != null) {
                 firstSettled(1, 0) { http.getOnce(url, headers) }
             } else {
-                firstSettled(WeatherPhotoFeed.ATTEMPTS, WeatherPhotoFeed.ATTEMPT_GAP_MS) { http.get(url, headers) }
+                firstSettled(
+                    attempts = WeatherPhotoFeed.ATTEMPTS,
+                    gapMs = WeatherPhotoFeed.ATTEMPT_GAP_MS,
+                    retryDelayMs = TRANSIENT_RETRY_DELAY_MS,
+                    maxTransientRetries = MAX_TRANSIENT_RETRIES,
+                    shouldRetry = { isTransientIoFailure(it) && isOnline() },
+                ) { http.get(url, headers) }
             }
         } finally {
             synchronized(this) {
@@ -410,6 +418,10 @@ class WeatherRepository(
 
     companion object {
         const val GATE_MS = 10 * 60 * 1000L
+        /** Backoff before retrying a fast transient non-HTTP [java.io.IOException] on foreground weather loads (#3405). */
+        const val TRANSIENT_RETRY_DELAY_MS = 500L
+        /** Maximum number of fast transient I/O retries within the foreground attempt budget (#3405). */
+        const val MAX_TRANSIENT_RETRIES = 1
 
         /** The weather fields `updateCity` replaces, each only when the response's value is truthy (A02). */
         private val WEATHER_FIELDS = listOf("currentWeather", "timeTable", "timeChart", "dayTable", "dayChart", "source", "airInfo", "airInfoList")

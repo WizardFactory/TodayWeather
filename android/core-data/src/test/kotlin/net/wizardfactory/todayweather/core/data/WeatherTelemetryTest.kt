@@ -2,6 +2,7 @@ package net.wizardfactory.todayweather.core.data
 
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
@@ -65,7 +66,14 @@ class WeatherTelemetryTest {
         assertEquals(listOf(event("weather_fetch", "network_error", 0), event("weather_load", "network_error", 0)),
             load(http = { _, _ -> throw HttpStatusException(503) }))
         assertEquals(listOf(event("weather_fetch", "network_error", 0), event("weather_load", "network_error", 0)),
-            load(http = { _, _ -> throw IOException("timeout") }))
+            load(http = { _, _ -> throw InterruptedIOException("timeout") }))
+        assertEquals(
+            listOf(
+                event("weather_fetch", "network_error", WeatherRepository.TRANSIENT_RETRY_DELAY_MS),
+                event("weather_load", "network_error", WeatherRepository.TRANSIENT_RETRY_DELAY_MS),
+            ),
+            load(http = { _, _ -> throw IOException("reset") }),
+        )
     }
 
     @Test
@@ -130,7 +138,7 @@ class WeatherTelemetryTest {
         assertEquals(
             listOf(
                 event("weather_fetch", "success", 0),
-                event("weather_fetch", "network_error", 0),
+                event("weather_fetch", "network_error", WeatherRepository.TRANSIENT_RETRY_DELAY_MS),
                 event("weather_fetch", "invalid_input", 0),
             ),
             events,

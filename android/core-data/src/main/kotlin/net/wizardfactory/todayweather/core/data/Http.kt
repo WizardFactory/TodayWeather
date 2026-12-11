@@ -1,11 +1,14 @@
 package net.wizardfactory.todayweather.core.data
 
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,32 +80,109 @@ class OkHttpGet(timeoutMs: Long) : HttpGet {
     }
 }
 
+private sealed interface AttemptEvent<out T> {
+    data class Settled<T>(val result: Result<T>) : AttemptEvent<T>
+    data class LaunchNext(val generation: Int, val retryOf: Throwable?) : AttemptEvent<Nothing>
+}
+
+/**
+ * Whether [error] is a transport failure that can clear on a short retry while the device reports a network (#3405):
+ * a non-HTTP [IOException] other than a timeout ([InterruptedIOException], which covers OkHttp's call timeout and
+ * [java.net.SocketTimeoutException]).
+ */
+internal fun isTransientIoFailure(error: Throwable): Boolean =
+    error is IOException && error !is HttpStatusException && error !is InterruptedIOException
+
 /**
  * `_retryGetHttp`: starts [attempt], and another [gapMs] later while none has settled, up to [attempts]; the first
- * attempt to settle decides, a failure included. The others are cancelled, and must end when cancelled: the result
- * returns once they have.
+ * attempt to settle decides, a failure included. When [maxTransientRetries] is positive and [shouldRetry] accepts a
+ * failure, an already-in-flight attempt is allowed to finish and, if none remains, up to [maxTransientRetries] fast
+ * failures schedule the next attempt after [retryDelayMs] within the [attempts] budget (#3405). The others are
+ * cancelled, and must end when cancelled: the result returns once they have.
  */
-internal suspend fun <T> firstSettled(attempts: Int, gapMs: Long, attempt: suspend () -> T): Result<T> = coroutineScope {
-    val first = CompletableDeferred<Result<T>>()
-    launch {
-        for (i in 0 until attempts) {
-            if (i > 0) delay(gapMs)
-            if (first.isCompleted) break
-            launch {
-                val outcome = try {
-                    Result.success(attempt())
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Result.failure(e)
-                }
-                first.complete(outcome)
-            }
+internal suspend fun <T> firstSettled(
+    attempts: Int,
+    gapMs: Long,
+    retryDelayMs: Long = 0L,
+    maxTransientRetries: Int = 0,
+    shouldRetry: (Throwable) -> Boolean = { false },
+    attempt: suspend () -> T,
+): Result<T> = coroutineScope {
+    require(attempts >= 1) { "attempts must be positive: $attempts" }
+    require(retryDelayMs >= 0L) { "retryDelayMs must be non-negative: $retryDelayMs" }
+    require(maxTransientRetries >= 0) { "maxTransientRetries must be non-negative: $maxTransientRetries" }
+    val events = Channel<AttemptEvent<T>>(Channel.UNLIMITED)
+    var launched = 0
+    var inFlight = 0
+    var transientRetriesUsed = 0
+    var nextLaunchJob: Job? = null
+    var nextLaunchGen = 0
+
+    fun scheduleNext(delayMs: Long, retryOf: Throwable?) {
+        nextLaunchJob?.cancel()
+        val gen = ++nextLaunchGen
+        nextLaunchJob = launch {
+            delay(delayMs)
+            events.trySend(AttemptEvent.LaunchNext(gen, retryOf))
         }
     }
+
+    fun startAttempt() {
+        launched++
+        inFlight++
+        launch {
+            val outcome = try {
+                Result.success(attempt())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            events.trySend(AttemptEvent.Settled(outcome))
+        }
+        if (launched < attempts) {
+            scheduleNext(gapMs, retryOf = null)
+        }
+    }
+
     try {
-        first.await()
+        startAttempt()
+        while (true) {
+            when (val event = events.receive()) {
+                is AttemptEvent.LaunchNext -> {
+                    if (event.generation != nextLaunchGen) continue
+                    if (event.retryOf != null && !shouldRetry(event.retryOf)) {
+                        return@coroutineScope Result.failure(event.retryOf)
+                    }
+                    if (launched < attempts) {
+                        startAttempt()
+                    }
+                }
+                is AttemptEvent.Settled -> {
+                    inFlight--
+                    val error = event.result.exceptionOrNull()
+                    if (error == null) {
+                        return@coroutineScope event.result
+                    }
+                    val retryable = maxTransientRetries > 0 && shouldRetry(error)
+                    if (!retryable) {
+                        return@coroutineScope event.result
+                    }
+                    if (inFlight > 0) {
+                        continue
+                    }
+                    if (transientRetriesUsed < maxTransientRetries && launched < attempts) {
+                        transientRetriesUsed++
+                        scheduleNext(retryDelayMs, retryOf = error)
+                    } else {
+                        return@coroutineScope event.result
+                    }
+                }
+            }
+        }
     } finally {
         coroutineContext.cancelChildren()
+        events.close()
     }
+    error("unreachable")
 }
