@@ -473,8 +473,18 @@ fun TodayWeatherShell(
                                 // CoverBanner() registers in DisposableEffect after composition, so reading covers live
                                 // during measure and placement prevents a cover opening on the same frame as a shrink from
                                 // scrolling its page (CODEX-3396-14).
-                                padding to viewport.prepare(view, heightPx.toFloat(), padding.toFloat(), overBottom * density.density, imePx.toFloat(),
-                                    overTabs = overTabs, dialog = { covers.any || covers.inPage || exitAsked })
+                                padding to viewport.prepare(
+                                    view,
+                                    width = widthPx.toFloat(),
+                                    height = heightPx.toFloat(),
+                                    tab = padding.toFloat(),
+                                    over = overBottom * density.density,
+                                    ime = imePx.toFloat(),
+                                    hasStrip = strip != null,
+                                    tabHidden = tabHidden,
+                                    overTabs = overTabs,
+                                    dialog = { covers.any || covers.inPage || exitAsked },
+                                )
                             },
                             onPlace = viewport::commit,
                         ).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
