@@ -486,8 +486,12 @@ function createGatewayRouter(deps) {
             });
         });
         // Fire-and-forget pre-warm enqueue for other active non-source languages of this area (#2612 Option B).
+        // For AEMET CAP, non-es/en callers always receive the es-ES variant from pickVariant and query
+        // sha256('es|<target>|...'), so only pre-warm from src === 'es' (avoid dead en -> ko/ja/de/pt/fr rows).
         if (scopeKey && typeof tReader.prewarmActive === 'function') {
+            var isAemetScope = scopeKey.indexOf('aemet-cap:') === 0;
             Object.keys(allBySource).forEach(function (src) {
+                if (isAemetScope && src !== 'es') { return; }
                 tReader.prewarmActive('official-warning', scopeKey, src, allBySource[src]);
             });
         }
@@ -534,11 +538,11 @@ function createGatewayRouter(deps) {
             }
             var point = {lat: loc[0], lon: loc[1]};
             var zone = aemet ? aemet.locate(point) : null;
-            var requestedLang = locale.resolve(req.get('Accept-Language')).language;
+            var resolved = locale.resolve(req.get('Accept-Language'));
+            var requestedLang = resolved.language;
             var body;
             if (zone || !vigilance) {
-                var aemetLocale = String(req.get('Accept-Language') || '').split(',')[0].split(';')[0].trim();
-                body = await aemet.evaluate(point, zone, aemetLocale);
+                body = await aemet.evaluate(point, zone, resolved.tag);
             } else {
                 body = await vigilance(point, ctx.signal);
             }

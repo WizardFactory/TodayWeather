@@ -85,15 +85,18 @@ function targetNumbers(text, sourceValues) {
         var x = Number(a), y = Number(b);
         return (isMonthDay(x, y) || isMonthDay(y, x)) ? lead + ' ' + a + ' ' + b + ' ' : all;
     });
-    // Collapse thousands-grouped integers (1,000 / 1.000 / 1 000 / NBSP / NNBSP) when the source has that integer.
-    s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[.,\u00A0\u202F ]\d{3})+)(?!\d)/g, function (all, lead, grouped) {
-        var seps = grouped.match(/[.,\u00A0\u202F ]/g);
-        if (seps && seps.every(function (sep) { return sep === seps[0]; })) {
-            var collapsed = Number(grouped.replace(/[.,\u00A0\u202F ]/g, ''));
-            if (sourceAbs.has(collapsed)) return lead + String(collapsed);
-        }
-        return all;
-    });
+    // Collapse thousands-grouped numbers (1,000 / 1.000 / 1 000 / 1,000.5 / 1.000,5 / 1 000,5)
+    // when the source has that exact value.
+    s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[.,\u00A0\u202F ]\d{3})+)(?:([.,])(\d+))?(?!\d)/g,
+        function (all, lead, grouped, decSep, frac) {
+            var seps = grouped.match(/[.,\u00A0\u202F ]/g);
+            if (seps && seps.every(function (sep) { return sep === seps[0]; }) && (!decSep || decSep !== seps[0])) {
+                var intPart = grouped.replace(/[.,\u00A0\u202F ]/g, '');
+                var collapsed = Number(frac ? intPart + '.' + frac : intPart);
+                if (sourceAbs.has(collapsed)) return lead + String(collapsed);
+            }
+            return all;
+        });
     return extractSignedNumbers(s, true);
 }
 

@@ -424,6 +424,7 @@ function createWorker(options) {
     var store = options.store;
     var narrativeReader = options.narrativeReader;
     var current = null;
+    var rerun = false;
 
     function database() {
         if (!store) {
@@ -681,14 +682,15 @@ function createWorker(options) {
         return summary;
     }
 
-    function kick() {
-        if (!enabled) return Promise.resolve(null);
-        if (current) return current.promise;
+    function startRun() {
         var token = {expired: false};
         current = token;
         var watchdog = setTimeout(function () {
             token.expired = true;
-            if (current === token) current = null;
+            if (current === token) {
+                current = null;
+                rerun = false;
+            }
             report('warn', 'drain run expired');
         }, limits.runMs + limits.watchdogMs);
         if (watchdog.unref) watchdog.unref();
@@ -697,10 +699,30 @@ function createWorker(options) {
             return null;
         }).then(function (summary) {
             clearTimeout(watchdog);
-            if (current === token) current = null;
+            var shouldRerun = false;
+            if (current === token) {
+                current = null;
+                if (rerun && !token.expired &&
+                    (!summary || (summary.outcome !== 'quota' && summary.outcome !== 'daily-limit'))) {
+                    rerun = false;
+                    shouldRerun = true;
+                } else {
+                    rerun = false;
+                }
+            }
+            if (shouldRerun) return startRun();
             return token.expired ? null : summary;
         });
         return token.promise;
+    }
+
+    function kick() {
+        if (!enabled) return Promise.resolve(null);
+        if (current) {
+            rerun = true;
+            return current.promise;
+        }
+        return startRun();
     }
 
     function idle() { return current ? current.promise : Promise.resolve(null); }

@@ -32,8 +32,8 @@ var gateway = require('../../routes/gateway');
 var ControllerWorldWeather = require('../../controllers/worldWeather/controllerWorldWeather');
 
 var stub = h.openaiStub();
-var DAY = '2026-12-12';
-var NOW = Date.parse(DAY + 'T05:00:00Z');
+var NOW = Date.now();
+var DAY = new Date(NOW).toISOString().slice(0, 10);
 
 function reset() {
     stub.requests.length = 0;
@@ -128,6 +128,21 @@ runner.test('validate() supports non-Korean sources, allows Hangul for target=ko
     // en -> fr: English thousands & decimal -> French space thousands & decimal comma.
     assert.strictEqual(v('Snow above 1,000 m with 0.5 in rain', 'Neige au-dessus de 1 000 m avec 0,5 po de pluie',
         {sourceLanguage: 'en', targetLanguage: 'fr'}), null);
+    // R1-2: combined thousands + decimal (1.000,5 <-> 1,000.5 <-> 1 000,5) while rejecting 1,000->1 and 0.5->5.0.
+    assert.strictEqual(v('Altitud de 1.000,5 m', '고도 1,000.5m',
+        {sourceLanguage: 'es', targetLanguage: 'ko'}), null);
+    assert.strictEqual(v('Altitude of 1,000.5 m', '고도 1,000.5m',
+        {sourceLanguage: 'en', targetLanguage: 'ko'}), null);
+    assert.strictEqual(v('Altitude of 1,000.5 m', 'Altitud de 1.000,5 m',
+        {sourceLanguage: 'en', targetLanguage: 'es'}), null);
+    assert.strictEqual(v('Altitude of 1,000.5 m', 'Altitude de 1 000,5 m',
+        {sourceLanguage: 'en', targetLanguage: 'fr'}), null);
+    assert.strictEqual(v('Altitud de 1.000,5 m', '고도 1.5m',
+        {sourceLanguage: 'es', targetLanguage: 'ko'}), 'number-mismatch');
+    assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1 m elevation',
+        {sourceLanguage: 'ko', targetLanguage: 'en'}), 'number-mismatch');
+    assert.strictEqual(v('강수량 0.5mm', 'Rainfall 5.0 mm',
+        {sourceLanguage: 'ko', targetLanguage: 'en'}), 'number-mismatch');
     // ko -> fr still rejects Hangul.
     assert.strictEqual(v('서울에 비가 내립니다.', 'Pluie à 서울.',
         {sourceLanguage: 'ko', targetLanguage: 'fr'}), 'hangul');
@@ -385,17 +400,17 @@ runner.test('Option B active-language sliding window pre-warms ONLY active (stat
     });
     var station109V1 = {
         stationId: 109, announcement: new Date(clock).toISOString(),
-        expiresAt: new Date(clock + DAY_MS).toISOString(),
+        expiresAt: new Date(Math.max(clock, Date.now()) + DAY_MS).toISOString(),
         text: '수도권 오늘 오후 비가 내리겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
     };
     var station109V2 = {
         stationId: 109, announcement: new Date(clock + 3600000).toISOString(),
-        expiresAt: new Date(clock + 2 * DAY_MS).toISOString(),
+        expiresAt: new Date(Math.max(clock, Date.now()) + 20 * DAY_MS).toISOString(),
         text: '수도권 내일 아침 눈이 내리겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
     };
     var station108 = {
         stationId: 108, announcement: new Date(clock + 3600000).toISOString(),
-        expiresAt: new Date(clock + 2 * DAY_MS).toISOString(),
+        expiresAt: new Date(Math.max(clock, Date.now()) + 20 * DAY_MS).toISOString(),
         text: '전국 대체로 맑겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
     };
 
@@ -592,6 +607,118 @@ runner.test('Option B gateway /warnings pre-warms updated warnings for active no
     } finally {
         await new Promise(function (resolve) { listener.close(resolve); });
     }
+});
+
+runner.test('R1-1 AEMET CAP: zh-TW/absent/q-weighted headers get free native en-GB; only src=es pre-warms active non-es languages', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var tReader = demandTranslations.createReader({store: store, env: {}, now: function () { return NOW; }});
+    var esWarn = {
+        id: 'aemet:2', issuer: 'AEMET', issuerLabel: 'Agencia Estatal de Meteorología', language: 'es-ES',
+        event: 'Nieve', severity: 'Severe',
+        headline: 'Aviso naranja por nieve en la sierra',
+        description: 'Cota de nieve en 1.000,5 m.'
+    };
+    var enWarn = {
+        id: 'aemet:2', issuer: 'AEMET', issuerLabel: 'Agencia Estatal de Meteorología', language: 'en-GB',
+        event: 'Snow', severity: 'Severe',
+        headline: 'Orange snow warning in the mountains',
+        description: 'Snow level at 1,000.5 m.'
+    };
+    var seenLocales = [];
+    var app = express();
+    app.use(gateway.createGatewayRouter({
+        warningTranslationReader: tReader,
+        aemet: {
+            locate: function () { return {code: '612801', name: 'Madrid'}; },
+            evaluate: async function (point, zone, loc) {
+                seenLocales.push(loc);
+                var base = String(loc || 'es').toLowerCase().split('-')[0];
+                return {
+                    location: point, checkedAt: new Date(NOW).toISOString(),
+                    sources: [{issuer: 'AEMET', area: zone, state: 'current'}],
+                    warnings: [base === 'en' ? enWarn : esWarn]
+                };
+            }
+        },
+        log: h.logger([])
+    }));
+    var listener = app.listen(0, '127.0.0.1');
+    await new Promise(function (resolve) { listener.on('listening', resolve); });
+    var port = listener.address().port;
+    try {
+        // 1. zh-TW, it-IT/en q-weighted, and absent Accept-Language all resolve to 'en' -> free native en-GB, 0 demand, 0 active writes!
+        var zhRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'zh-TW');
+        var qRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'it-IT,en;q=0.8');
+        var emptyRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings');
+        assert.strictEqual(JSON.parse(zhRes.body).warnings[0].headline, enWarn.headline);
+        assert.strictEqual(JSON.parse(qRes.body).warnings[0].headline, enWarn.headline);
+        assert.strictEqual(JSON.parse(emptyRes.body).warnings[0].headline, enWarn.headline);
+        assert.deepStrictEqual(seenLocales, ['en', 'en', 'en'], 'resolved.tag passed to aemet.evaluate');
+        await wait(30);
+        assert.strictEqual(demand().length, 0, 'native en-GB enqueues 0 demand');
+        assert.strictEqual(active().length, 0, 'native en-GB writes 0 translation.active rows');
+
+        // 2. Seed ko active on aemet-cap:612801.
+        await store.touchActiveLanguage({
+            scope: 'official-warning', scopeKey: 'aemet-cap:612801', sourceLanguage: 'es', target: 'ko'
+        }, NOW - 3600000, 28);
+
+        // 3. en-US request gets native en-GB -> MUST NOT enqueue dead en -> ko demand!
+        var enRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'en-US');
+        assert.strictEqual(JSON.parse(enRes.body).warnings[0].headline, enWarn.headline);
+        await wait(30);
+        assert.strictEqual(demand().length, 0, 'AEMET src=en skips prewarmActive so no dead en->ko rows');
+
+        // 4. es-ES request gets src=es -> DOES pre-warm es -> ko into translation.demand!
+        var esRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'es-ES');
+        assert.strictEqual(JSON.parse(esRes.body).warnings[0].headline, esWarn.headline);
+        await wait(30);
+        assert.strictEqual(demand().length, 2, 'AEMET src=es pre-warms es->ko for active ko');
+        assert(demand().every(function (d) { return d.sourceLanguage === 'es' && d.target === 'ko'; }));
+    } finally {
+        await new Promise(function (resolve) { listener.close(resolve); });
+    }
+});
+
+runner.test('R1-3 demandTranslations worker: mid-run kick() sets rerun flag and triggers one immediate follow-up pass', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var id1 = cacheStore.segmentId('fr', '오늘 전국이 맑겠습니다.', 'ko');
+    var id2 = cacheStore.segmentId('ja', '내일은 비가 내리겠습니다.', 'ko');
+    await store.enqueueDemand([{_id: id1, sourceLanguage: 'ko', target: 'fr',
+        source: '오늘 전국이 맑겠습니다.', scope: 'forecast-narrative'}], NOW);
+
+    var releaseFirst;
+    var firstStarted = new Promise(function (resolve) {
+        stub.handler = function (job) {
+            if (job.target === 'fr') {
+                resolve();
+                return new Promise(function (done) {
+                    releaseFirst = function () { done(['Ciel clair sur tout le pays aujourd’hui.']); };
+                });
+            }
+            if (job.target === 'ja') {
+                return ['明日は雨が降るでしょう。'];
+            }
+            throw new Error('unexpected target ' + job.target);
+        };
+    });
+
+    var worker = demandTranslations.createWorker({env: env(), provider: provider(), store: store, now: function () { return NOW; }});
+    var p1 = worker.kick();
+    await firstStarted;
+
+    // While run 1 is in flight, enqueue a second item and kick() again!
+    await store.enqueueDemand([{_id: id2, sourceLanguage: 'ko', target: 'ja',
+        source: '내일은 비가 내리겠습니다.', scope: 'forecast-narrative'}], NOW);
+    var p2 = worker.kick();
+    releaseFirst();
+
+    await Promise.all([p1, p2, worker.idle()]);
+    assert.strictEqual(stub.requests.length, 2, 'initial run + one automatic follow-up pass');
+    assert.strictEqual(demand().length, 0, 'both demand rows drained');
+    assert.strictEqual(cache().length, 2, 'both translations persisted');
 });
 
 async function main() {
