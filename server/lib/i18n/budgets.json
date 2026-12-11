@@ -1,0 +1,368 @@
+{
+  "description": "Per-key character budgets (Unicode code points) for server catalog keys shown in constrained slots (#2612 D). Each max is the longest reviewed natural value across the seven catalogs; a longer natural expression raises the budget and adds the slot to #2613 layout work instead of being shortened. Checked by server/test/offline/i18n-catalog.test.js.",
+  "languages": [
+    "de",
+    "en",
+    "es",
+    "fr",
+    "ja",
+    "ko",
+    "pt"
+  ],
+  "keys": {
+    "LOC_AIR_QUALITY_IS_GOOD": {
+      "max": 38,
+      "slot": "summaryAir and the daily push air line: TodayAir iOS widget label (one line at 301pt), Android w4x1_air_status msg, app header three-line budget. Natural German exceeds one widget line; that layout is #2613 work, not shortened here. Longest: de 38."
+    },
+    "LOC_AIR_QUALITY_IS_MODERATE": {
+      "max": 47,
+      "slot": "summaryAir and the daily push air line: TodayAir iOS widget label (one line at 301pt), Android w4x1_air_status msg, app header three-line budget. Natural German exceeds one widget line; that layout is #2613 work, not shortened here. Longest: de 47."
+    },
+    "LOC_GOOD": {
+      "max": 5,
+      "slot": "Air and AQI grade word (unitConverter grades) in summaryAir, airInfo rows and the Android 2x2/3x2 air widgets. Longest: es 5."
+    },
+    "LOC_MODERATE": {
+      "max": 8,
+      "slot": "Air and AQI grade word (unitConverter grades) in summaryAir, airInfo rows and the Android 2x2/3x2 air widgets. Longest: en 8."
+    },
+    "LOC_UNHEALTHY": {
+      "max": 9,
+      "slot": "Air and AQI grade word (unitConverter grades) in summaryAir, airInfo rows and the Android 2x2/3x2 air widgets. Longest: en 9."
+    },
+    "LOC_VERY_UNHEALTHY": {
+      "max": 14,
+      "slot": "Air and AQI grade word (unitConverter grades) in summaryAir, airInfo rows and the Android 2x2/3x2 air widgets. Longest: en 14."
+    },
+    "LOC_HAZARDOUS": {
+      "max": 10,
+      "slot": "Air and AQI grade word (unitConverter grades) in summaryAir, airInfo rows and the Android 2x2/3x2 air widgets. Longest: fr 10."
+    },
+    "LOC_UNHEALTHY_FOR_SENSITIVE_GROUPS": {
+      "max": 37,
+      "slot": "Air and AQI grade word. Longest natural value is French \"Mauvaise pour les personnes sensibles\" (37); German 33. PR #3370 measured at default 1.0 scale: the 2x2 current air line is omitted for de-DE (33) and fr-FR (37) and the 3x2 air widget grade word for de-DE (33); the widget layout handles the omission (#2613). Longest: fr 37."
+    },
+    "LOC_LOW": {
+      "max": 7,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: de 7."
+    },
+    "LOC_NORMAL": {
+      "max": 6,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: de 6."
+    },
+    "LOC_HIGH": {
+      "max": 5,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: fr 5."
+    },
+    "LOC_VERY_HIGH": {
+      "max": 10,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: fr 10."
+    },
+    "LOC_HAZARD": {
+      "max": 7,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: es 7."
+    },
+    "LOC_ATTENTION": {
+      "max": 9,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: de 9."
+    },
+    "LOC_CAUTION": {
+      "max": 10,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: es 10."
+    },
+    "LOC_WARNING": {
+      "max": 7,
+      "slot": "Life-index grade word (UV, discomfort, food poisoning, pollen) appended to a summary item such as \"UV <grade>\" and in detail rows. Longest: de 7."
+    },
+    "LOC_FEELS_LIKE": {
+      "max": 19,
+      "slot": "summaryWeather item \"<LOC_FEELS_LIKE> 23˚\" (one-line header and widget summary). Longest: de 19."
+    },
+    "LOC_CURRENT": {
+      "max": 12,
+      "slot": "Push title prefix \"<LOC_CURRENT>: <summary>\" for current and hourly pushes. Longest: fr 12."
+    },
+    "LOC_LOWEST": {
+      "max": 10,
+      "slot": "Push daily title \"<LOC_LOWEST> -3˚, <LOC_HIGHEST> 8˚\" and the solar-term summary line. Longest: de 10."
+    },
+    "LOC_HIGHEST": {
+      "max": 8,
+      "slot": "Push daily title \"<LOC_LOWEST> -3˚, <LOC_HIGHEST> 8˚\" and the solar-term summary line. Longest: fr 8."
+    },
+    "LOC_LIGHT_WIND": {
+      "max": 12,
+      "slot": "summaryWeather wind item (wsdStr) in the one-line header and widget summary. Longest: de 12."
+    },
+    "LOC_MODERATE_WIND": {
+      "max": 15,
+      "slot": "summaryWeather wind item (wsdStr) in the one-line header and widget summary. Longest: es 15."
+    },
+    "LOC_STRONG_WIND": {
+      "max": 13,
+      "slot": "summaryWeather wind item (wsdStr) in the one-line header and widget summary. Longest: es 13."
+    },
+    "LOC_VERY_STRONG_WIND": {
+      "max": 17,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 17."
+    },
+    "LOC_BOLT_FROM_THE_BLUE": {
+      "max": 26,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 26."
+    },
+    "LOC_BOLT_STOPPED": {
+      "max": 30,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: pt 30."
+    },
+    "LOC_BREEZY": {
+      "max": 8,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 8."
+    },
+    "LOC_CLEAR": {
+      "max": 11,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 11."
+    },
+    "LOC_CLOUDY": {
+      "max": 7,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 7."
+    },
+    "LOC_DENSE_FOG": {
+      "max": 22,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 22."
+    },
+    "LOC_DRIZZLE": {
+      "max": 10,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 10."
+    },
+    "LOC_DRIZZLE_STOPPED": {
+      "max": 20,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 20."
+    },
+    "LOC_DRY": {
+      "max": 7,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 7."
+    },
+    "LOC_FOG": {
+      "max": 10,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 10."
+    },
+    "LOC_FOG_STOPPED": {
+      "max": 25,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 25."
+    },
+    "LOC_HAIL": {
+      "max": 7,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 7."
+    },
+    "LOC_HAZE": {
+      "max": 11,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 11."
+    },
+    "LOC_HEAVY_DRIZZLE": {
+      "max": 19,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 19."
+    },
+    "LOC_HEAVY_RAIN": {
+      "max": 14,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 14."
+    },
+    "LOC_HEAVY_RAIN_AT_TIMES": {
+      "max": 27,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 27."
+    },
+    "LOC_HEAVY_SHOWERS": {
+      "max": 18,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 18."
+    },
+    "LOC_HEAVY_SLEET": {
+      "max": 20,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 20."
+    },
+    "LOC_HEAVY_SNOW": {
+      "max": 18,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 18."
+    },
+    "LOC_HEAVY_SNOW_AT_TIMES": {
+      "max": 30,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 30."
+    },
+    "LOC_HEAVY_SNOW_PELLETS": {
+      "max": 23,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 23."
+    },
+    "LOC_HEAVY_SNOW_SHOWERS": {
+      "max": 27,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 27."
+    },
+    "LOC_HEAVY_SNOW_STORM": {
+      "max": 26,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: pt 26."
+    },
+    "LOC_HUMID": {
+      "max": 8,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 8."
+    },
+    "LOC_ICE_PELLETS": {
+      "max": 17,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 17."
+    },
+    "LOC_LIGHTNING": {
+      "max": 9,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: en 9."
+    },
+    "LOC_LIGHT_DRIZZLE": {
+      "max": 20,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 20."
+    },
+    "LOC_LIGHT_RAIN": {
+      "max": 14,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 14."
+    },
+    "LOC_LIGHT_RAIN_AT_TIMES": {
+      "max": 26,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 26."
+    },
+    "LOC_LIGHT_SHOWERS": {
+      "max": 17,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 17."
+    },
+    "LOC_LIGHT_SLEET": {
+      "max": 21,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 21."
+    },
+    "LOC_LIGHT_SNOW": {
+      "max": 15,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 15."
+    },
+    "LOC_LIGHT_SNOW_AT_TIMES": {
+      "max": 29,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 29."
+    },
+    "LOC_LIGHT_SNOW_PELLETS": {
+      "max": 21,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 21."
+    },
+    "LOC_LIGHT_SNOW_SHOWERS": {
+      "max": 26,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 26."
+    },
+    "LOC_LIGHT_SNOW_STORM": {
+      "max": 23,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 23."
+    },
+    "LOC_MIST": {
+      "max": 7,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 7."
+    },
+    "LOC_MOSTLY_CLOUDY": {
+      "max": 20,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: pt 20."
+    },
+    "LOC_PARTLY_CLOUDY": {
+      "max": 21,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 21."
+    },
+    "LOC_PARTLY_FOG": {
+      "max": 19,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 19."
+    },
+    "LOC_POWDER_SNOW": {
+      "max": 16,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 16."
+    },
+    "LOC_RAIN": {
+      "max": 6,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 6."
+    },
+    "LOC_RAIN_AT_TIMES": {
+      "max": 19,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 19."
+    },
+    "LOC_RAIN_STOPPED": {
+      "max": 19,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 19."
+    },
+    "LOC_SHOWERS": {
+      "max": 17,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: pt 17."
+    },
+    "LOC_SHOWERS_STOPPED": {
+      "max": 21,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 21."
+    },
+    "LOC_SLEET": {
+      "max": 21,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 21."
+    },
+    "LOC_SLEET_STOPPED": {
+      "max": 28,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 28."
+    },
+    "LOC_SNOW": {
+      "max": 6,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 6."
+    },
+    "LOC_SNOW_AT_TIMES": {
+      "max": 21,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 21."
+    },
+    "LOC_SNOW_SHOWERS_STOPPED": {
+      "max": 30,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 30."
+    },
+    "LOC_SNOW_STOPPED": {
+      "max": 19,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 19."
+    },
+    "LOC_SNOW_STORM": {
+      "max": 18,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: pt 18."
+    },
+    "LOC_THIN_FOG": {
+      "max": 23,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 23."
+    },
+    "LOC_THUNDERSHOWERS": {
+      "max": 22,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: pt 22."
+    },
+    "LOC_THUNDERSHOWERS_HAIL": {
+      "max": 33,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: es 33."
+    },
+    "LOC_THUNDERSHOWERS_RAIN_SNOW": {
+      "max": 40,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Spanish 40 is the same width class as the PR #3370 2x2 omissions; kept natural. Longest: es 40."
+    },
+    "LOC_THUNDERSHOWERS_STOPPED_RAIN": {
+      "max": 40,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. PR #3370 measured at default 1.0 scale: the 2x2 widget omits the current condition for pt-BR (40); Spanish is also 40. Kept natural; layout is #2613 work. Longest: es 40."
+    },
+    "LOC_THUNDERSHOWERS_STOPPED_SNOW": {
+      "max": 39,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. PR #3370 measured at default 1.0 scale: the 2x2 widget omits the current condition for pt-BR (39); Spanish is also 39. Kept natural; layout is #2613 work. Longest: es 39."
+    },
+    "LOC_WATER_SPOUT": {
+      "max": 13,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 13."
+    },
+    "LOC_WINDY": {
+      "max": 8,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: de 8."
+    },
+    "LOC_YELLOW_DUST": {
+      "max": 21,
+      "slot": "summaryWeather condition (controller.weather.desc.js) shown in the one-line header, widget current condition and push summaries. Longest: fr 21."
+    }
+  },
+  "expanded": {
+    "LOC_WARN_NAME": {
+      "max": 37,
+      "hazards": 13,
+      "levels": 4,
+      "slot": "Expanded warning title (LOC_WARN_NAME with LOC_WARN_HAZARD_1..13 and LOC_WARN_LEVEL_1..4) in situationList[].title, the summary warning fragment and warning push titles. Longest: fr \"Alerte grave : Fortes chutes de neige\" and en \"Preliminary alert: Coastal inundation\" (37); de 35, es/pt 32, ja 9, ko 8."
+    }
+  },
+  "pushPayloadMaxUtf8Bytes": 3584,
+  "pushPayloadNote": "Serialized FCM message bound for a representative longest title and body: FCM 4,096-byte message payload limit minus a 512-byte margin."
+}

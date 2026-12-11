@@ -87,6 +87,7 @@ function KmaWarningCollector(options) {
     options = options || {};
     this.requester = options.requester || new KmaWarningRequester();
     this.warningPushOptions = options.warningPush;
+    this.warningTranslationOptions = options.warningTranslations;
     this.pending = null;
 }
 
@@ -417,6 +418,7 @@ KmaWarningCollector.prototype.gather = function (callback) {
         });
     }, function () {
         self._kickWarningTranslations();
+        self._kickHttpTranslations();
         // Independent background batch: never hold warning results or the shared scrape queue.
         // Also dispatch after a warning-service quota abort; the notification service is separate.
         try {
@@ -454,6 +456,33 @@ KmaWarningCollector.prototype._kickWarningTranslations = function () {
                 self.pushTranslations = require('./translation/warningPush').create(self._warningFeed(), self.warningPushOptions);
             self.pushTranslations.kick();
         } catch (error) { log.warn('warning push translation: configuration failed'); }
+    });
+};
+
+// One startup line per process when HTTP warning translation has no key (lib/translation/warningTranslations.js
+// logs the armed or other disabled states).
+var httpTranslationDisabledLogged = false;
+
+/**
+ * #2612: translate new /v000903/kma/special prose into the non-Korean catalogs after every cycle, whether it
+ * stored, skipped or failed, independent of PUSH_WARNING_FEED_ENABLED. Detached: never delays or fails gather().
+ */
+KmaWarningCollector.prototype._kickHttpTranslations = function () {
+    var self = this;
+    if (!self.warningTranslationOptions && !process.env.OPENAI_SECRET_KEY) {
+        if (!httpTranslationDisabledLogged) {
+            httpTranslationDisabledLogged = true;
+            log.info('warning translation: translation disabled reason=OPENAI_SECRET_KEY-unset');
+        }
+        return;
+    }
+    setImmediate(function () {
+        try {
+            if (!self.httpTranslations) {
+                self.httpTranslations = require('./translation/warningTranslations').create(self.warningTranslationOptions);
+            }
+            self.httpTranslations.kick().catch(function () { log.warn('warning translation: run failed'); });
+        } catch (error) { log.warn('warning translation: configuration failed'); }
     });
 };
 
