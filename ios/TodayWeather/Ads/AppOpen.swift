@@ -19,16 +19,16 @@ protocol SceneAppOpenCreative: AppOpenCreative {
 @MainActor
 final class GoogleAppOpenCreative: NSObject, SceneAppOpenCreative, FullScreenContentDelegate {
     private let ad: AppOpenAd
-    private var events: (any AppOpenEvents)?
-    /// Held while the ad is presented, so its delegate outlives the coordinator dropping the loaded ad.
-    private var presentation: GoogleAppOpenCreative?
+    /// Weak because `AppOpenAds.Presentation` retains this creative for the span of the presentation; ending the
+    /// presentation (including on scene disconnect without an SDK dismissal callback, #3376) releases both without a
+    /// retain cycle.
+    private weak var events: (any AppOpenEvents)?
 
     init(ad: AppOpenAd) { self.ad = ad }
 
     func present(from root: UIViewController, events: any AppOpenEvents) throws {
         try ad.canPresent(from: root)
         self.events = events
-        presentation = self
         ad.fullScreenContentDelegate = self
         ad.present(from: root)
     }
@@ -37,15 +37,10 @@ final class GoogleAppOpenCreative: NSObject, SceneAppOpenCreative, FullScreenCon
     func adWillPresentFullScreenContent(_ ad: any FullScreenPresentingAd) { events?.showed() }
     func adDidRecordImpression(_ ad: any FullScreenPresentingAd) { events?.impression() }
     func adDidRecordClick(_ ad: any FullScreenPresentingAd) { events?.clicked() }
-
-    func adDidDismissFullScreenContent(_ ad: any FullScreenPresentingAd) {
-        events?.dismissed()
-        presentation = nil
-    }
+    func adDidDismissFullScreenContent(_ ad: any FullScreenPresentingAd) { events?.dismissed() }
 
     func ad(_ ad: any FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: any Error) {
         events?.failedToShow()
-        presentation = nil
     }
 
     /// One load of `unitID` with the request `makeRequest` gives now (nil: no platform, no request). The SDK's request
