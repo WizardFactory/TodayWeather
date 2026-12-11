@@ -1,1 +1,1 @@
-weather,forecast,temperature,air quality,AQI,rain,wind,humidity
+widget,hourly,daily,yesterday,compare,feels,like,rain,snow,wind,humidity,uv,pollen,radar,pm2.5,temp

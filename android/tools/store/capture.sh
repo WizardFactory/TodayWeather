@@ -1,7 +1,7 @@
 #!/bin/sh
 # Ad-free Play Store screens (#3122) from the actual debug app with live read-only data: StoreCaptureTest per locale
 # (the four app screens, then its widgets pinned on the launcher's home screen).
-#   capture.sh <new out-dir> [locale:region ...]   (default ko-KR:KR en-US:US ja-JP:JP)
+#   capture.sh <new out-dir> [locale:region ...]   (default ko-KR:KR en-US:US ja-JP:JP de-DE:DE)
 # The run owns its device: it creates a disposable AVD (Pixel 8 profile, API 36 Google APIs image, 1080x1920 at 420 dpi,
 # Asia/Seoul), cold boots it with wiped data once per locale with that system language (-change-locale; the launcher
 # and the clock widget follow it), and kills the emulator and deletes the AVD on every exit. No other emulator or
@@ -15,7 +15,7 @@ IMAGE=${TW_STORE_SYSTEM_IMAGE:-system-images;android-36;google_apis;arm64-v8a}
 PKG=net.wizardfactory.todayweather
 OUT=${1:?output directory required}
 shift
-LOCALES=${*:-ko-KR:KR en-US:US ja-JP:JP}
+LOCALES=${*:-ko-KR:KR en-US:US ja-JP:JP de-DE:DE}
 # Only language-REGION:REGION pairs (ko-KR:KR), each locale once; they name the output directories.
 SEEN=
 for pair in $LOCALES; do
