@@ -546,17 +546,6 @@ extension HostedShellTests {
 
             /// An App Open ad is presented in this case.
             var withAnAppOpenAd: Bool { self == .appOpen || self == .nationAppOpen }
-
-            /// A loss this case still has, with the issue that tracks it; nil: the position is kept. A page over the tabs
-            /// alone changes nothing (#3383), and an App Open ad holds its scene's strip reservation unchanged while
-            /// presented (#3389). The side menu hides the banner and releases its strip itself (BA-6, #3261), before any
-            /// page opens.
-            var knownLoss: Comment? {
-                switch self {
-                case .bell, .nation, .appOpen, .nationAppOpen: nil
-                case .menu, .menuNation: "#3388: the side menu releases the strip under itself, and the tab read to its end loses the banner's height"
-                }
-            }
         }
 
         /// Where a tab's page stands: its vertical scroll view's offset, where its content ends in the window, and the top
@@ -592,11 +581,11 @@ extension HostedShellTests {
                             stripTop: hosted.element("shell-banner-strip")?.accessibilityFrame.minY)
         }
 
-        /// A tab read to its end keeps its place under a page over the tabs: the page is no hiding input of the tab's plan,
-        /// so the tab's strip is neither released nor reserved for it, and the tab's bottom inset, and with it the end of
-        /// its content, does not change (AK, 2026-12-08; the Android review's CODEX-3386-7). The side menu and an App Open
-        /// ad still release the strip under themselves: `Cover.knownLoss`.
-        @Test("BA-5, BA-12 (#3383): a tab scrolled to its end is where it was after a cover of the tab layer, longer than the quiet period, closes",
+        /// A tab read to its end keeps its place across every cover of the tab layer: a page over the tabs is no hiding
+        /// input of the tab's plan (#3383; AK, 2026-12-08; CODEX-3386-7), BA-6 hides (side menu, menu -> nation)
+        /// restore the clamped offset when the strip returns (#3388), and an App Open ad holds its scene's strip
+        /// reservation unchanged while presented (#3389).
+        @Test("BA-5, BA-12 (#3383, #3388, #3389): a tab scrolled to its end is where it was after a cover of the tab layer, longer than the quiet period, closes",
               arguments: [ShellTab.forecast, .dailyforecast], Cover.allCases)
         func BA_5_aCoverOfTheTabLayerKeepsTheTabsScrollPosition(_ tab: ShellTab, _ cover: Cover) async throws {
             let app = try App(appOpen: cover.withAnAppOpenAd)
@@ -671,15 +660,11 @@ extension HostedShellTests {
             #expect(try await app.bannerShows(), "the banner is back on the tab")
             try await app.hosted.settle(wait)
             let after = try Self.position(app.hosted, tab)
-            // A page over the tabs alone (#3383) and an App Open ad over the scene (#3389) keep the position. The side
-            // menu (#3388) still releases the strip under itself, and the tab loses the banner's height: known until fixed.
-            withKnownIssue(cover.knownLoss) {
-                #expect(abs(after.offset - before.offset) < 0.5, "\(tab) \(cover): the offset: \(before), then \(after)")
-                #expect(abs(after.contentEnd - before.contentEnd) < 0.5 && after.stripTop == before.stripTop,
-                        "\(tab) \(cover): the last block ends above the banner as before: \(before), then \(after)")
-            } when: {
-                cover.knownLoss != nil
-            }
+            // Every cover keeps the reading position: pages over the tabs (#3383), BA-6 hides via scroll restoration
+            // (#3388), and App Open via the per-scene strip hold (#3389).
+            #expect(abs(after.offset - before.offset) < 0.5, "\(tab) \(cover): the offset: \(before), then \(after)")
+            #expect(abs(after.contentEnd - before.contentEnd) < 0.5 && after.stripTop == before.stripTop,
+                    "\(tab) \(cover): the last block ends above the banner as before: \(before), then \(after)")
             #expect(app.banner.creates == creates, "the loaded banner: no new request")
         }
 
@@ -786,6 +771,184 @@ extension HostedShellTests {
             await ad.close()
             try await app.hosted.settle(StripReservation.quietMs + 300)
             #expect(app.reservation.reserved == nil, "the pending popup release applies once the ad closes and its quiet period passes")
+        }
+
+        /// State for #3388 BA-6 scroll-restoration hosted tests on a scrolling tab page.
+        @MainActor @Observable final class HideHostState {
+            var tabHides = false
+            var tabOverlay = false
+            var rowCount = 60
+        }
+
+        struct ScrollHideHost: View {
+            let shell: ShellModel
+            let banner: BannerLayoutTests.Banner
+            let reservation: StripReservation
+            let state: HideHostState
+
+            var body: some View {
+                let hides = state.tabHides
+                let hasOverlay = state.tabOverlay
+                let count = state.rowCount
+                ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in
+                    TodayWeather.TabContent(
+                        page: AnyView(ScrollView {
+                            VStack(spacing: 0) {
+                                ForEach(0..<count, id: \.self) { i in
+                                    Color.gray.opacity(0.2).frame(height: 44).overlay(Text("row \(i)"))
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityIdentifier("test-row-\(i)")
+                                }
+                            }
+                        }),
+                        overlay: hasOverlay ? AnyView(Color.black.opacity(0.3).accessibilityIdentifier("test-loading")) : nil,
+                        hidesBanner: hides
+                    )
+                }, banner: banner.shell, reservation: reservation)
+                    .environment(\.locale, Locale(identifier: "ko_KR"))
+                    .ignoresSafeArea()
+            }
+        }
+
+        @Test("BA-6 (#3388): popup, loading overlay, share sheet, editing and keyboard restore a tab's end scroll position on return")
+        func BA_6_scrollPositionRestoresAfterPopupOverlayShareSheetEditingAndKeyboard() async throws {
+            let banner = BannerLayoutTests.Banner()
+            banner.shown = true
+            let reservation = StripReservation()
+            let state = HideHostState()
+            let shell = ShellFixture.shell()
+            let hosted = try HostedView(ScrollHideHost(shell: shell, banner: banner, reservation: reservation, state: state),
+                                        size: BannerLayoutTests.size)
+            defer { hosted.close() }
+            try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
+            try await hosted.settle()
+
+            let scroll = try BannerLayoutTests.pageScroll(hosted)
+            let end = max(0, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+            scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+            let quiet = StripReservation.quietMs + 300
+            try await hosted.settle(quiet)
+            let stripTop = try BannerLayoutTests.frame(hosted, "shell-banner-strip").minY
+            let lastBefore = try BannerLayoutTests.frame(hosted, "test-row-59")
+            try #require(abs(lastBefore.maxY - stripTop) < 1.0 && end > 100, "starts at exact end above banner")
+
+            func verifyRestored(_ label: String) async throws {
+                try await BannerLayoutTests.until(hosted) { reservation.reserved != nil && hosted.element("shell-banner-strip") != nil }
+                try await hosted.settle(quiet)
+                let lastAfter = try BannerLayoutTests.frame(hosted, "test-row-59")
+                #expect(abs(scroll.contentOffset.y - end) < 1.0, "\(label): offset restored (\(scroll.contentOffset.y) vs \(end))")
+                #expect(abs(lastAfter.maxY - stripTop) < 1.0, "\(label): last row whole above banner (\(lastAfter.maxY) vs \(stripTop))")
+            }
+
+            // 1. Shell popup (> 300 ms).
+            shell.show(Popup(title: "알림", lines: ["테스트"], buttons: [.init(text: "확인", style: .dark)]))
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            #expect(scroll.contentOffset.y < end - 10, "popup release clamped offset")
+            try hosted.tap("popup-button-0")
+            try await verifyRestored("popup")
+
+            // 2. Loading overlay (`tab.overlay != nil`, > 300 ms).
+            state.tabOverlay = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            state.tabOverlay = false
+            try await verifyRestored("loading overlay")
+
+            // 3. Share sheet (`banner.covered`, > 300 ms).
+            banner.covered = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            banner.covered = false
+            try await verifyRestored("share sheet")
+
+            // 4. S02 editing (`tab.hidesBanner`, > 300 ms).
+            state.tabHides = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            state.tabHides = false
+            try await verifyRestored("editing")
+
+            // 5. Keyboard open (> 300 ms) and close without scrolling.
+            let probe = try #require(BannerLayoutTests.probe(in: hosted.window))
+            let kb = CGRect(x: 0, y: BannerLayoutTests.size.height - 336, width: BannerLayoutTests.size.width, height: 336)
+            probe.keyboardMoved(to: hosted.window.convert(kb, to: hosted.window.screen.coordinateSpace), source: .none)
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            probe.keyboardMoved(to: nil, source: .none)
+            try await verifyRestored("keyboard")
+        }
+
+        @Test("BA-6 (#3388): partial clamp restores exact offset, middle is unchanged, manual scroll and tab switch clear pending restore")
+        func BA_6_scrollRestoreEdgeCases() async throws {
+            let banner = BannerLayoutTests.Banner()
+            banner.shown = true
+            let reservation = StripReservation()
+            let state = HideHostState()
+            let shell = ShellFixture.shell()
+            let hosted = try HostedView(ScrollHideHost(shell: shell, banner: banner, reservation: reservation, state: state),
+                                        size: BannerLayoutTests.size)
+            defer { hosted.close() }
+            try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
+            try await hosted.settle()
+            let quiet = StripReservation.quietMs + 300
+
+            let scroll = try BannerLayoutTests.pageScroll(hosted)
+            let end = max(0, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+
+            // 1. Partially clamped (20 pt above end, less than 54 pt strip).
+            let partial = end - 20
+            scroll.setContentOffset(CGPoint(x: 0, y: partial), animated: false)
+            try await hosted.settle(quiet)
+            state.tabHides = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            #expect(scroll.contentOffset.y < partial - 10, "partially clamped on release")
+            state.tabHides = false
+            try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
+            try await hosted.settle(quiet)
+            #expect(abs(scroll.contentOffset.y - partial) < 1.0, "exact pre-release offset restored: \(scroll.contentOffset.y) vs \(partial)")
+
+            // 2. Middle of page: unchanged on return.
+            let middle: CGFloat = 300
+            scroll.setContentOffset(CGPoint(x: 0, y: middle), animated: false)
+            try await hosted.settle(quiet)
+            state.tabHides = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            state.tabHides = false
+            try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
+            try await hosted.settle(quiet)
+            #expect(abs(scroll.contentOffset.y - middle) < 1.0, "middle offset unchanged")
+
+            // 3. Manual scroll while hidden clears pending restore (no jump on return).
+            scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+            try await hosted.settle(quiet)
+            state.tabHides = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            let clamped = scroll.contentOffset.y
+            scroll.setContentOffset(CGPoint(x: 0, y: clamped - 120), animated: false)
+            try await hosted.settle()
+            scroll.setContentOffset(CGPoint(x: 0, y: clamped), animated: false)
+            try await hosted.settle()
+            state.tabHides = false
+            try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
+            try await hosted.settle(quiet)
+            #expect(abs(scroll.contentOffset.y - clamped) < 1.0, "manual scroll while hidden cleared restore: \(scroll.contentOffset.y) vs \(clamped)")
+
+            // 4. Tab switch while hidden starts the new tab at 0 with no stale restore.
+            scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+            try await hosted.settle(quiet)
+            state.tabHides = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try await hosted.settle(quiet)
+            shell.select(.dailyforecast)
+            state.tabHides = false
+            try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
+            try await hosted.settle(quiet)
+            let newScroll = try BannerLayoutTests.pageScroll(hosted)
+            #expect(abs(newScroll.contentOffset.y) < 1.0, "new tab starts at 0 with no stale restore: \(newScroll.contentOffset.y)")
         }
 
         /// The topmost vertical scroll view at the middle of the window: the page's.

@@ -144,11 +144,12 @@ public final class AppOpenService {
         ads.onClickedThrough = { [weak self] in self?.entries.clickedThrough() }
     }
 
-    /// Binds the app's banner to the presentations (PR-4, #3372): it is held from the reservation of a presentation
-    /// until that presentation ends, by the SDK's close report (after the ad's dismissal) or by a presentation error.
-    /// The end is app-level: it releases the hold whether or not the presenting scene is still registered. The release
-    /// forces nothing; the banner shows again by its ordinary rules. `banner` gives the app's one banner now, nil before
-    /// the ads started.
+    /// Binds the app's banner to the presentations (PR-4, #3372, #3376): it is held from the reservation of a
+    /// presentation until that presentation ends, by the SDK's close report (after the ad's dismissal), by a
+    /// presentation error, or when the presenting scene disconnects (`sceneDisconnected(token:)`). The end is
+    /// app-level: it releases the hold whether or not the presenting scene is still registered. The release forces
+    /// nothing; the banner shows again by its ordinary rules. `banner` gives the app's one banner now, nil before the
+    /// ads started.
     public func holdBanner(_ banner: @escaping @MainActor () -> TwAds?) {
         onPresenting = { banner()?.holdForFullScreen() }
         onEnded = { _ in banner()?.releaseFullScreenHold() }
@@ -256,6 +257,25 @@ public final class AppOpenService {
         ads.attach(nil)
         if waiting?.token == presenter.token { endWaiting() }
         ads.endColdWindow()
+    }
+
+    /// The scene for `token` disconnected (`UISceneDelegate.sceneDidDisconnect`, #3376): removes any still-registered
+    /// presenter for `token`, ends any pending opportunity or cold window bound to `token`, ends any active
+    /// presentation started from `token` so `presenting` and the banner hold do not outlive the scene, and drops any
+    /// undelivered end for `token`. Disconnecting a scene that is not presenting leaves another scene's active
+    /// presentation untouched.
+    public func sceneDisconnected(token: String) {
+        presenters.removeAll { $0.token == token }
+        if opportunityToken == token {
+            opportunityToken = nil
+            ads.attach(nil)
+            if waiting?.token == token { endWaiting() }
+            ads.endColdWindow()
+        }
+        if presentedToken == token {
+            ads.endPresentation()
+        }
+        undeliveredEnds.removeValue(forKey: token)
     }
 
     /// Every scene is in the background.

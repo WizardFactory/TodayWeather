@@ -504,6 +504,69 @@ class PagesOverTabsBannerTest {
         assertEquals(requests, adapter.widths)
     }
 
+    /**
+     * #3388 (BA-6, BA-10, BA-12): Hourly read to its end with the loaded banner keeps its end after a BA-6 hide that
+     * releases the strip (> 300 ms) and returns: the side menu, the exit dialog, and side menu -> nationwide weather ->
+     * back, with no user scroll and no new banner request.
+     */
+    @Test
+    fun BA_6_hourlyReadToEndKeepsPositionAfterSideMenuExitDialogAndMenuToNation() {
+        val requests = loadedBanner()
+        rule.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        settle()
+        val end = hourly().value()
+        assertTrue("Hourly scrolled past the top ($end)", end > 100f)
+        assertEquals("Hourly at its end", hourly().maxValue(), end, 0.5f)
+        val viewport = tabViewportBottom()
+
+        // 1. Side menu open > 300 ms, then closed.
+        tap(ShellTags.MENU_BUTTON)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertFalse("menu released the strip", exists(ShellTags.BANNER_STRIP))
+        assertTrue("expanded viewport clamped Hourly below end (${hourly().value()} < $end)", hourly().value() < end - 10f)
+        tap(ShellTags.MENU_BACK)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("banner returned after menu", bannerShown())
+        assertTrue("strip reserved after menu", exists(ShellTags.BANNER_STRIP))
+        assertEquals("viewport restored after menu", viewport, tabViewportBottom(), 0.5f)
+        assertEquals("Hourly restored to exact end after menu", end, hourly().value(), 0.5f)
+        assertEquals("at the end of the range after menu", hourly().maxValue(), hourly().value(), 0.5f)
+
+        // 2. Exit dialog open > 300 ms, then closed.
+        androidBack()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("exit dialog shows", exists(ShellTags.EXIT_DIALOG))
+        assertFalse("exit dialog released the strip", exists(ShellTags.BANNER_STRIP))
+        androidBack()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertFalse("exit dialog closed", exists(ShellTags.EXIT_DIALOG))
+        assertTrue("banner returned after exit dialog", bannerShown())
+        assertEquals("Hourly restored to exact end after exit dialog", end, hourly().value(), 0.5f)
+        assertEquals("at the end of the range after exit dialog", hourly().maxValue(), hourly().value(), 0.5f)
+
+        // 3. Side menu open > 300 ms -> Nationwide weather -> Back.
+        tap(ShellTags.MENU_BUTTON)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertFalse("menu released the strip", exists(ShellTags.BANNER_STRIP))
+        rule.onNodeWithTag(ShellTags.row(MenuRow.NATIONAL_WEATHER)).performScrollTo().performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("nationwide page shows", exists(NationTags.PAGE))
+        tap(NationTags.BACK)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertFalse("nationwide page closed", exists(NationTags.PAGE))
+        assertTrue("banner returned after menu -> nation", bannerShown())
+        assertEquals("Hourly restored to exact end after menu -> nation", end, hourly().value(), 0.5f)
+        assertEquals("at the end of the range after menu -> nation", hourly().maxValue(), hourly().value(), 0.5f)
+        assertEquals("no new banner request", requests, adapter.widths)
+    }
+
     private companion object {
         const val NAVIGATION_DP = 48
         const val QUIET_MS = 350L

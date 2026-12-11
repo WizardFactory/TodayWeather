@@ -18,9 +18,9 @@ import UIKit
 ///   requests no ads. #3263 (iOS 2.2.0) retired the native cards and the forecast interstitial: tab switches navigate
 ///   directly and no page holds an ad slot.
 /// - App Open (#3260, `tw_app_open_enabled`, off by default) has one owner here, the app's, not a scene's
-///   (`appOpen`): scenes register as presenters while foreground-active (`sceneActivated`, `sceneResigned`), the app's
-///   background and the entry routes reach its entries, and every Remote Config activation reaches its reader. A build
-///   without a usable App Open unit requests none.
+///   (`appOpen`): scenes register as presenters while foreground-active (`sceneActivated`, `sceneResigned`,
+///   `sceneDisconnected`), the app's background and the entry routes reach its entries, and every Remote Config
+///   activation reaches its reader. A build without a usable App Open unit requests none.
 /// - Events carry `traffic_type`: `development` for test units, else `internal` for builds with a provisioning profile
 ///   (Xcode, ad hoc) or TestFlight's receipt, and `production` for App Store installs (#3228, `InstallSource`).
 /// - Crashlytics collects crash reports with a configured Firebase app, independent of the analytics choice, as in
@@ -139,8 +139,8 @@ final class Monetization {
             setupDone: { [weak self] in self?.setupDone() ?? nil },
             weatherSettledNow: { [weak self] in self?.weatherSettledNow() ?? false },
             scheduler: clock)
-        // PR-4 (#3372): the banner hides with the reservation and its hold ends with the presentation, at the SDK's close
-        // report or a presentation error; no interaction is needed.
+        // PR-4 (#3372, #3376): the banner hides with the reservation and its hold ends with the presentation, at the
+        // SDK's close report, a presentation error, or when the presenting scene disconnects; no interaction is needed.
         service.holdBanner { [weak self] in self?.twAds }
         return service
     }
@@ -164,6 +164,12 @@ final class Monetization {
     /// A scene resigned active: it presents no more.
     func sceneResigned(_ presenter: any AppOpenPresenter) {
         appOpen.detach(presenter)
+    }
+
+    /// A scene disconnected (`UISceneDelegate.sceneDidDisconnect`, #3376): ends any active App Open presentation
+    /// started from that scene's token so `presenting` and the banner hold do not outlive the scene.
+    func sceneDisconnected(token: String) {
+        appOpen.sceneDisconnected(token: token)
     }
 
     /// The entry comes from a widget, a notification or a link (E-8).
