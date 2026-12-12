@@ -351,7 +351,7 @@ and every page, and then normalizes observation fields. Each attempt has a
 5-second deadline and 2 MiB body limit; transient transport/5xx failures retry
 once. A province has a 30-second fetch budget and at most 20 pages / 2,000 rows.
 Invalid payloads terminate without key rotation or outer retry
-multiplication; a key at its daily quota is skipped (see key selection below). Four provinces run concurrently; one failure does
+multiplication; a key at its daily quota is skipped for that service (see below). Four provinces run concurrently; one failure does
 not stop the other provinces. Scheduled station/sido runs cannot overlap another
 run of the same type in the same process (there is no new distributed lock).
 
@@ -402,39 +402,38 @@ repository fallback must not substitute for verifying their production recovery.
 
 **Key selection and remaining operations (#2636, 2026-10-13).** Every AirKorea
 request uses the same client and the configured `AIRKOREA_SECRET_KEYS` list.
-It starts with the key that last produced a valid response, otherwise the last
+It starts with the key that last produced a valid response for that service, otherwise the last
 list entry. When the provider rejects the credential itself (codes 20, 30, 31,
 32, or HTTP 401/403 classified from the gateway body) or the entry is a
 placeholder, the request moves to the previous entry, wrapping once. Transport,
 timeout, 5xx and payload failures never change the key. A 401/403 that carries
 the regular result envelope keeps that code, so quota returned with HTTP 401/403
 is quota, not a credential rejection. The whole key search shares the call's
-30-second budget. When every key is rejected the request
+30-second budget. When every credential is rejected the request
 fails with `NO_VALID_KEY`. Each rejection is logged as `KEY_REJECTED` with the
 operation, key position and code only.
 
-**Quota rotation (#2745, 2026-10-14).** AK decided that a key at its daily
-quota must not stop collection while other keys work. A quota answer (HTTP 429,
-or code 22 from the envelope, a gateway body or the
-`LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR` marker) marks that key
-exhausted until the end of the current KST day (the data.go.kr quota day), logs
-`KEY_QUOTA` with the operation, key position, code and the UTC end time, and
-restarts the same request with the next key in the order above. Exhausted keys
-are skipped without an HTTP call by every AirKorea operation of the process until
-their KST day ends; the next day probes them again. Each page attempt rechecks the
-key, so a request that is paging when a parallel request marks its key exhausted
-restarts with the next key instead of sending further pages. A key never receives a
-second request for the same page after a quota or credential rejection. When no
-usable key remains and at least one was exhausted, the request fails with
-`QUOTA_EXHAUSTED`; only an all-credential failure is `NO_VALID_KEY`. The memory
-is per process and is lost on restart; afterwards each exhausted key costs one
-more quota answer per request that reaches it before the first answer is recorded
-(parallel requests already in flight can each receive one). Code 23 (per-second limit) is not a daily quota and keeps
-stopping without a key change. Station metadata
+**Quota rotation (#2745, #3448).** The client groups operations by the provider
+service in [`OPERATIONS`](../../server/lib/airkoreaObservation.js). Station observations
+and dust forecasts share `ArpltnInforInqireSvc`. City statistics use `ArpltnStatsSvc`.
+Station lists and nearby lookups share `MsrstnInfoInqireSvc`.
+
+HTTP 429 or code 22 (including gateway responses and the
+`LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR` marker) excludes the key for
+that service until 00:00 KST. The client logs `KEY_QUOTA` with operation, key
+position, code and UTC expiry. Other services can still use the same key.
+Before selecting a key and before each page or retry, the client checks the
+service and key together. If another request has exhausted that pair, the
+client restarts at page one with the next eligible key. Calls already in flight
+may each receive a quota response. When no usable key remains and quota
+contributed, the result is `QUOTA_EXHAUSTED`. Code 23 (per-second limit) still
+stops the call without rotation. Restarting the process clears this memory.
+
+Station metadata
 (`MsrstnInfoInqireSvc/getMsrstnList`, gather startup), the dust forecast
 (`ArpltnInforInqireSvc/getMinuDustFrcstDspth`, `ver=1.1`, `/gather/kecoForecast`)
 and the nearby-station lookup (`MsrstnInfoInqireSvc/getNearbyMsrstnList`,
-`ver=1.1`, no current caller) now use the same supported service and complete
+`ver=1.1`, no current caller) now use the same client and complete
 page validation and reject an item that lacks a field its consumer reads
 (`INVALID_ITEM`); the retired `openapi.airkorea.or.kr` host is no longer called.
 Station metadata omits `ver`, so `dmX` stays latitude and `dmY` longitude as
