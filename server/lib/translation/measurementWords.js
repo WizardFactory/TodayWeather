@@ -48,11 +48,13 @@ function suffixPeriod(text) {
     return phrase && {text: text.slice(0, offset + phrase.text.length), unit: phrase.unit};
 }
 
-var WINDOW_HINT = new RegExp('(?:^|[^\\p{L}])(?:' + HOUR_WINDOW.source.slice(1) + '|' + DAILY_WINDOW.source.slice(1) + ')', 'iu');
-var UNRESOLVED_WINDOW = /\b(?:in|over|within|during|for|en|sur|pendant|durante|em|innerhalb|während)\s+(?:the\s+(?:(?:course|span|space) of an?|next|last|coming|past)|two|three|four|five|several|deux|trois|quatre|plusieurs|dos|tres|cuatro|varias|duas|três|quatro|várias|zwei|drei|vier|mehrere)\s+(?:hours?|days?|heures?|jours?|horas?|d[ií]as?|stunden?|tage?)\b/i;
+// The caller passes only prose outside recognized measurement, clock, duration
+// and period spans. A remaining time-unit noun cannot be bound to a fact.
+var TIME_UNIT_NOUN = /(?:^|[^\p{L}\p{M}])(?:hours?|heures?|horas?|stunden?|minutes?|minuten|minutos?|seconds?|secondes?|segundos?|sekunden?|days?|jours?|d[ií]as?|tag(?:en?)?|weeks?|fortnights?|semaines?|semanas?|wochen?)(?![\p{L}\p{M}])/iu;
+var CJK_TIME_UNIT_NOUN = /時間|分間|秒間|日間|週間|一日(?:の間|で)|(?:^|[^가-힣]|한|두|세|네|몇)(?:시간|분간|초간|일간|하루)/;
 
 function unmatchedPeriod(prose) {
-    return PERIOD_HINT.test(prose) || WINDOW_HINT.test(prose) || UNRESOLVED_WINDOW.test(prose);
+    return TIME_UNIT_NOUN.test(prose) || CJK_TIME_UNIT_NOUN.test(prose) || PERIOD_HINT.test(prose);
 }
 
 module.exports = {

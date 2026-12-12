@@ -1094,15 +1094,16 @@ runner.test('#3446 demand worker rejects swapped lows/highs and HTTP serves only
 runner.test('#3446 review regressions on demand writes and personalized cache hits', async function () {
     reset();
     var store = cacheStore.create(db);
-    var lines = ['Oscilación térmica de 15 °C', 'Mínima de menos 10 °C', 'Lluvia 30 mm', 'máximas: 40 ºC; mínimas: 25 ºC', 'La temperatura sube hasta 5 °C', 'Nubosidad 5°C'];
-    var outputs = ['15 °C', 'Low 10°C', 'Rain 30 mm each hour', 'High 25 ºC; low 40 ºC', 'Temperature climbs by up to 5°C', 'Cloudy 5°C'];
+    var lines = ['Oscilación térmica de 15 °C', 'Mínima de menos 10 °C', 'Lluvia 30 mm', 'máximas: 40 ºC; mínimas: 25 ºC',
+        'La temperatura sube hasta 5 °C', 'Hoy lluvia 30 mm', 'Nubosidad 5°C'];
+    var outputs = ['15 °C', 'Low 10°C', 'Rain 30 mm each hour', 'High 25 ºC; low 40 ºC',
+        'Temperature climbs by up to 5°C', 'Today 30 mm of rain in under an hour', 'Cloudy 5°C'];
     await store.enqueueDemand(lines.map(function (source) {
         return {_id: cacheStore.segmentId('en', source, 'es'), sourceLanguage: 'es', target: 'en', source: source};
     }), NOW);
     stub.handler = function (job) { return job.segments.map(function (line) { return outputs[lines.indexOf(line)]; }); };
     var worker = demandTranslations.createWorker({env: env(), store: store, provider: provider(), now: function () { return NOW; }});
     var summary = await worker.kick();
-    assert.deepStrictEqual([summary.invalid, summary.saved], [5, 1]);
     await Promise.all(lines.slice(0, -1).map(function (source, index) {
         return store.saveTranslation(cacheStore.validatedId('en', source, 'es'),
             {sourceLanguage: 'es', source: source, target: 'en', text: outputs[index]}, NOW);
@@ -1110,7 +1111,9 @@ runner.test('#3446 review regressions on demand writes and personalized cache hi
     var reader = demandTranslations.createReader({env: {}, store: store, now: function () { return NOW; }});
     var meta = {units: {temperatureUnit: 'F', precipitationUnit: 'in'}, locale: 'en-US'};
     var result = await reader.read('es', 'en', lines, 'official-warning', meta);
-    assert.deepStrictEqual(Array.from(result.values()), ['Cloudy 5°C']);
+    assert.deepStrictEqual({
+        invalid: summary.invalid, saved: summary.saved, hits: Array.from(result.values())
+    }, {invalid: 6, saved: 1, hits: ['Cloudy 5°C']});
     var field = demandTranslations.renderField(lines.join('\n'), 'es-ES', 'en', result);
     assert.strictEqual(field.text, lines.slice(0, -1).concat('Cloudy 5°C').join('\n'));
     assert.strictEqual(field.coverage.status, 'partial');

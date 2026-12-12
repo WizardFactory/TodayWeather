@@ -472,23 +472,55 @@ runner.test('#3446 review 03 and 04 bind rate idioms, time windows and AEMET deg
     assert(translations.validate('máximas: 40 ºC; mínimas: 25 ºC', 'High 40; low 25', degrees));
 });
 
+runner.test('R-3446-06 rejects unbound time nouns in seven languages and preserves parsed periods', function () {
+    [
+        ['ko', 'en', '강수량 30mm', '30 mm of rain within the hour'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain in under an hour'],
+        ['ko', 'fr', '강수량 30mm', "30 mm de pluie dans l’heure"],
+        ['ko', 'de', '강수량 30mm', '30 mm Regen binnen einer Stunde'],
+        ['ko', 'es', '강수량 30mm', 'Lluvia de 30 mm dentro de la hora'],
+        ['ko', 'pt', '강수량 30mm', 'Chuva de 30 mm dentro da hora'],
+        ['ko', 'ja', '강수량 30mm', '一時間以内に降水量30mm'],
+        ['es', 'ko', 'Lluvia 30 mm', '강수량 30mm 한 시간 안에'],
+        ['es', 'ko', 'Lluvia 30 mm', '강수량 30mm 한시간 안에'],
+        ['ko', 'en', '강풍 10m/s', 'Wind 10 m/s within the hour'],
+        ['ko', 'en', '기온 5°C', 'Temperature 5°C in under an hour'],
+        ['ko', 'en', '강수량 30mm 2시간 동안', 'Rain 30 mm for 2 hours within the hour']
+    ].forEach(function (item) {
+        assert(translations.validate(item[2], item[3], {sourceLanguage: item[0], targetLanguage: item[1]}), item[3]);
+    });
+    [
+        ['강수량 30mm 2시간 동안', 'Rain 30 mm for 2 hours'],
+        ['3시간 동안 기온 5°C', 'Temperature 5°C for 3 hours'],
+        ['시간당 강수량 30mm', 'Rain 30 mm/h'],
+        ['한 시간 동안 강수량 30mm', 'Rain 30 mm in one hour'],
+        ['15시 이후 강수량 30mm', 'After 15:00, rain 30 mm'],
+        ['강수량 30mm', 'Rain 30 mm in an hourglass-shaped region']
+    ].forEach(function (item) {
+        assert.strictEqual(translations.validate(item[0], item[1]), null, item[1]);
+    });
+});
+
 runner.test('#3446 review regressions on eager writes and Special cache hits', async function () {
     reset();
-    var sources = ['기온 변화폭 12℃', '최저기온 영하 10℃', '강수량 30mm', '최고 40 ºC; 최저 25 ºC', '기온이 최대 5°C 상승', '흐림 5°C'];
-    var invalid = ['12°C', 'Low 10°C', 'Rain 30 mm hourly', 'High 25 ºC; low 40 ºC', 'Temperature climbs up to 5°C', 'Cloudy 5°C'];
+    var sources = ['기온 변화폭 12℃', '최저기온 영하 10℃', '강수량 30mm', '최고 40 ºC; 최저 25 ºC',
+        '기온이 최대 5°C 상승', '오늘 강수량 30mm', '흐림 5°C'];
+    var invalid = ['12°C', 'Low 10°C', 'Rain 30 mm hourly', 'High 25 ºC; low 40 ºC',
+        'Temperature climbs up to 5°C', 'Today 30 mm of rain within the hour', 'Cloudy 5°C'];
     seed(single(sources.join('\n')));
     stub.handler = function (job) {
         return job.segments.map(function (line) { return invalid[sources.indexOf(line)]; });
     };
     var worker = create({env: env({TRANSLATION_LLM_DAILY_LIMIT: '1'})});
     var result = await worker.kick();
-    assert.deepStrictEqual([result.invalid, result.saved], [5, 1]);
     var store = cacheStore.create(db);
     await Promise.all(sources.slice(0, -1).map(function (source, index) {
         return store.saveTranslation(cacheStore.validatedId('en', source), {source: source, target: 'en', text: invalid[index]}, NOW);
     }));
     var rendered = typeOf((await special('en', '?temperatureUnit=F&precipitationUnit=in')).body, 1).comment;
-    assert.deepStrictEqual(rendered.split('\n').filter(Boolean), sources.slice(0, -1).concat('Cloudy 5°C'));
+    assert.deepStrictEqual({
+        invalid: result.invalid, saved: result.saved, comment: rendered.split('\n').filter(Boolean)
+    }, {invalid: 6, saved: 1, comment: sources.slice(0, -1).concat('Cloudy 5°C')});
     var temperatureRow = cache().find(function (row) { return row._id === cacheStore.validatedId('en', sources[1]); });
     temperatureRow.text = 'Low minus 10°C';
     rendered = typeOf((await special('en', '?temperatureUnit=F')).body, 1).comment;
