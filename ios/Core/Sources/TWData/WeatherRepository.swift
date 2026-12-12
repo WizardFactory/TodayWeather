@@ -13,11 +13,15 @@ public protocol WeatherHTTP: Sendable {
 }
 
 extension URLSessionGet: WeatherHTTP {
-    public func get(_ url: URL, headers: [String: String]) async throws -> Data {
+    static func request(for url: URL, headers: [String: String]) -> URLRequest {
         let policy: URLRequest.CachePolicy = headers["Cache-Control"] == "no-cache" ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
         var request = URLRequest(url: url, cachePolicy: policy)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let (data, response) = try await session.data(for: request)
+        return request
+    }
+
+    public func get(_ url: URL, headers: [String: String]) async throws -> Data {
+        let (data, response) = try await session.data(for: Self.request(for: url, headers: headers))
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw StatusError(status: http.statusCode)
         }
