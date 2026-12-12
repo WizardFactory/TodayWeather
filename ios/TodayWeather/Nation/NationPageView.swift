@@ -16,7 +16,7 @@ struct NationPageView: View {
                             loadingLabel: screens.catalog("LOC_NATIVE_LOADING"), onBack: { screens.back() }, onMode: { screens.choose($0) },
                             onAirType: { screens.choose(airType: $0) })
                 .onChange(of: screens.warningUnits) {
-                    if page == .warnings { screens.open(page, refresh: true) }
+                    screens.warningPreferencesChanged()
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nation-page-\(page.rawValue)")

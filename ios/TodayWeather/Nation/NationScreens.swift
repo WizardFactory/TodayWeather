@@ -28,6 +28,12 @@ enum NationPage: String, Equatable {
 @MainActor
 @Observable
 final class NationScreens {
+    private struct WarningPreferences: Equatable {
+        let language: String
+        let units: UnitSettings
+        let formattingLocale: NativeLocale
+    }
+
     /// The page shown; nil: the tabs.
     private(set) var page: NationPage?
     /// S10 and S11's answer; nil while loading and after a failure.
@@ -44,6 +50,9 @@ final class NationScreens {
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let source: NationSource
     var warningUnits: UnitSettings { shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion) }
+    private var warningPreferences: WarningPreferences {
+        WarningPreferences(language: shell.locale.acceptLanguage, units: warningUnits, formattingLocale: shell.locale.resolved)
+    }
     var catalog: Catalog { Catalog(locale: shell.locale) }
     /// The rows this does not handle: the shell's hook as it was before.
     @ObservationIgnored private let otherRows: (MenuRow) -> Void
@@ -52,6 +61,7 @@ final class NationScreens {
     /// The open page's request; cancelled when the page closes or another opens (the Android `NationLoads` cancels its
     /// job, CODEX-IN13-1).
     @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var requestedWarningPreferences: WarningPreferences?
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "nation")
 
     init(shell: ShellModel, source: NationSource) {
@@ -105,13 +115,14 @@ final class NationScreens {
                 loading = false
             }
         case .warnings:
-            let units = warningUnits
+            let preferences = warningPreferences
+            requestedWarningPreferences = preferences
             request = Task { [weak self] in
-                let load = await source.special(acceptLanguage: locale.acceptLanguage, refresh: refresh, units: units)
-                guard let self, self.visit == visit, !Task.isCancelled, self.warningUnits == units else { return }
+                let load = await source.special(acceptLanguage: preferences.language, refresh: refresh, units: preferences.units)
+                guard let self, self.visit == visit, !Task.isCancelled, self.warningPreferences == preferences else { return }
                 if case .loaded(let list) = load {
-                    cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.acceptLanguage,
-                                                              timeZoneId: "Asia/Seoul", localization: locale.resolved))
+                    cards = WarningCards.cards(Warnings.parse(list, languageTag: preferences.language,
+                                                              timeZoneId: "Asia/Seoul", localization: preferences.formattingLocale))
                 }
             }
         }
@@ -119,7 +130,19 @@ final class NationScreens {
 
     func localizationChanged() {
         guard let page else { return }
-        if shell.locale.deviceRegion == "KR" { open(page, refresh: true) } else { closePage() }
+        if shell.locale.deviceRegion != "KR" {
+            closePage()
+        } else if page == .warnings {
+            warningPreferencesChanged()
+        } else {
+            open(page, refresh: true)
+        }
+    }
+
+    /// A locale update can arrive here through both the shell and the mounted page's unit observer.
+    func warningPreferencesChanged() {
+        guard page == .warnings, requestedWarningPreferences != warningPreferences else { return }
+        open(.warnings, refresh: true)
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is
@@ -134,6 +157,7 @@ final class NationScreens {
         loading = false
         request?.cancel()
         request = nil
+        requestedWarningPreferences = nil
         visit += 1
         page = nil
     }

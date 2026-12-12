@@ -135,9 +135,42 @@ extension HostedShellTests {
             #expect(nation.cards != first)
             let changes = http.requests.filter { $0.0.path.hasSuffix("/kma/special") }
             #expect(changes.map { $0.1["Accept-Language"] } == ["en-KR", "fr-KR"])
-            #expect(changes.last?.1["Cache-Control"] == "no-cache")
+            let units = try #require(app.shell?.holder.state?.units)
+            expectPersonalizedWarningRequest(try #require(changes.first), language: "en-KR", units: units)
+            expectPersonalizedWarningRequest(try #require(changes.last), language: "fr-KR", units: units)
             app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-CA"]))
             #expect(nation.page == nil)
+        }
+
+        @Test func openNationalWarningsRefetchWhenOnlyResolvedFormattingChanges() async throws {
+            let http = WeatherTabTests.Server { _ in
+                .answer(0.01, Data(#"[{"name":"KMA","announcement":"2026-12-04T00:00:00Z","comment":"Fixture"}]"#.utf8))
+            }
+            let app = AppLaunch(store: MemoryStore(),
+                                environment: .init(preferredLanguages: ["en-KR"], photosURL: nil, version: "test",
+                                                   serverURL: "https://offline-fixture.test", deviceRegion: "KR"),
+                                weatherHTTP: http, weatherCache: nil, placeSearch: { nil })
+            app.migrationFinished(ShellFixture.state())
+            let nation = try #require(app.nation)
+            let original = app.locale
+            let updated = ShellLocale(preferredLanguages: ["it-KR"], region: "KR")
+            #expect(original.acceptLanguage == "en-KR")
+            #expect(updated.acceptLanguage == original.acceptLanguage)
+            #expect(updated.deviceRegion == original.deviceRegion)
+            #expect(!original.resolved.usesInternationalFormats && updated.resolved.usesInternationalFormats)
+            let units = try #require(app.shell?.holder.state?.units)
+            nation.menuRow(.specialWeather)
+            try #require(await AirLiveTests.wait(4) { nation.cards.count == 1 })
+            let oldHeading = try #require(nation.cards.first?.heading)
+            #expect(oldHeading != "KMA 2026-12-04 09:00")
+
+            app.setDeviceLocale(updated)
+            try #require(await AirLiveTests.wait(4) { nation.cards.first?.heading == "KMA 2026-12-04 09:00" })
+            #expect(nation.page == .warnings)
+            #expect(app.shell?.holder.state?.units == units)
+            let requests = http.requests.filter { $0.0.path == "/v000903/kma/special" }
+            #expect(requests.count == 2)
+            for request in requests { expectPersonalizedWarningRequest(request, language: "en-KR", units: units) }
         }
 
         @Test func unsupportedLanguageRetainsSwissHeaderForNativeRequests() async throws {

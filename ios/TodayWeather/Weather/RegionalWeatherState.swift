@@ -28,7 +28,6 @@ final class RegionalWeatherState {
     }
 
     private enum Supplement: Sendable {
-        case warnings(CoordinateWarnings?)
         case air(CoordinateAirForecast?)
         case pollen(CoordinatePollenForecast?)
     }
@@ -46,6 +45,8 @@ final class RegionalWeatherState {
     var sheet: Sheet?
     private(set) var preferredPollutant: String?
     @ObservationIgnored private var load: Task<Void, Never>?
+    @ObservationIgnored private var warningLoad: Task<Void, Never>?
+    @ObservationIgnored private var awaitsPreferenceWeather = false
     @ObservationIgnored private var deadline: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
 
@@ -123,26 +124,37 @@ final class RegionalWeatherState {
         }
 
         let cityChanged = request?.city != city
+        let preferencesChanged = request?.units != next.units || request?.locale != next.locale
+        let weatherChanged = request?.weatherDate != next.weatherDate
+        // The associated weather response can update air and pollen without repeating a pending or successful
+        // preference-triggered warnings request. A failed request leaves the next weather update free to retry.
+        let warningAlreadyRequested = awaitsPreferenceWeather && weatherChanged &&
+            (warningLoad?.isCancelled == false || warnings != nil)
+        if cityChanged || weatherChanged {
+            awaitsPreferenceWeather = false
+        } else if preferencesChanged {
+            awaitsPreferenceWeather = true
+        }
         if cityChanged {
             sheet = nil
             reconcilePillOnLoad = true
         }
-        if cityChanged || refresh || request?.units != next.units || request?.locale != next.locale { warnings = nil }
+        let warningContextChanged = cityChanged || preferencesChanged || refresh
+        if warningContextChanged { warnings = nil }
         if cityChanged || entry?.coordinateAirForecastAvailable != true { air = nil }
         if cityChanged || entry?.coordinatePollenForecastAvailable != true { pollen = nil }
         request = next
+        if warningContextChanged || (weatherChanged && !warningAlreadyRequested) {
+            loadWarnings(place, request: next)
+        }
         load?.cancel()
         generation += 1
         let revision = generation
         let repository = session.repository
         let language = next.locale
-        let units = next.units
         scheduleDeadline()
         load = Task { [weak self] in
             await withTaskGroup(of: Supplement.self) { group in
-                if city.country == "FR" || city.country == "ES" || city.country == nil, city.location != nil {
-                    group.addTask { .warnings(await repository.coordinateWarnings(place: place, acceptLanguage: language, includeUpcoming: true, units: units)) }
-                }
                 if let entry, entry.coordinateAirForecastAvailable {
                     group.addTask { .air(await repository.coordinateAirForecast(entry, place: place, acceptLanguage: language)) }
                 }
@@ -152,7 +164,6 @@ final class RegionalWeatherState {
                 for await result in group {
                     guard let self, self.accepts(revision) else { return }
                     switch result {
-                    case .warnings(let response): self.warnings = response
                     case .air(let response): self.air = response
                     case .pollen(let response): self.pollen = response
                     }
@@ -169,6 +180,28 @@ final class RegionalWeatherState {
             }
         }
         reconcileAvailability()
+    }
+
+    private func loadWarnings(_ place: Place, request: Request) {
+        warningLoad?.cancel()
+        warningLoad = nil
+        let city = request.city
+        guard city.country == "FR" || city.country == "ES" || city.country == nil, city.location != nil else { return }
+        let repository = session.repository
+        warningLoad = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let response = await repository.coordinateWarnings(place: place, acceptLanguage: request.locale,
+                                                               includeUpcoming: true, units: request.units)
+            guard let self, !Task.isCancelled else { return }
+            self.warningLoad = nil
+            guard let selected = self.session.selected, let state = self.session.state,
+                  self.city(selected, entry: self.session.repository.regionalEntry(selected)) == city,
+                  state.units == request.units, self.shell.locale.acceptLanguage == request.locale else { return }
+            self.warnings = response
+            self.now = Date()
+            self.reconcileAvailability()
+            self.scheduleDeadline()
+        }
     }
 
     private func accepts(_ revision: Int) -> Bool {

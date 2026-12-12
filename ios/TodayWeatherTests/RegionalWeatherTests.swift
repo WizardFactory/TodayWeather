@@ -523,7 +523,7 @@ struct RegionalWeatherTests {
             """.utf8)
     }
 
-    nonisolated private static func weather(_ now: Date, country: String, air: Bool = false, modeledAir: Bool = false,
+    nonisolated static func weather(_ now: Date, country: String, air: Bool = false, modeledAir: Bool = false,
                                              dailyTemperatures: Bool = true, reviewMetrics: Bool = false) -> Data {
         let at = iso(now.addingTimeInterval(3600))
         var row: [String: Any] = ["at": at, "time": 14, "fromToday": 0, "skyIcon": "sun", "t3h": 24, "t1h": 24,

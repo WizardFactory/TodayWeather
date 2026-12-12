@@ -57,6 +57,7 @@ public struct NationSource: Sendable {
 
     /// `getData(url)` of KmaSpecialCtrl: one GET with `$http`'s 3 s timeout and `responseType: 'json'`. A body that is
     /// not JSON reads as null, as the WebView gives it, and shows no card.
+    /// With units, every request bypasses the local URL cache. `refresh` only affects the legacy request without units.
     public func special(acceptLanguage: String, refresh: Bool = false, units: UnitSettings? = nil) async -> PageLoad<JSONValue> {
         guard let baseURL, let url = WeatherRequests.requestURL(Self.specialURL(base: baseURL, units: units)) else { return .failed }
         let http = self.http

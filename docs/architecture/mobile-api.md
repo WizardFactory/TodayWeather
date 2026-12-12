@@ -1024,7 +1024,8 @@ paths and continues to request canonical structured weather and nation values.
 Warning state and delayed results are scoped to the current request locale and
 preferences. Personalized server responses use `Cache-Control: private, no-store`
 where they could otherwise be cached, and WebApp bypasses its service worker
-cache for the warning paths. The current CDN's production behavior requires
+cache for the warning paths. iOS bypasses its local URL cache for requests
+carrying `no-store` or `no-cache`. The current CDN's production behavior requires
 verification during release. Server2 parity should consume the same five original
 unit keys and preserve this source and coverage contract.
 

@@ -50,11 +50,12 @@ struct NationSourceTests {
         return (result, at, http, clock)
     }
 
-    private func special(_ behaviors: [ScriptedWeatherHTTP.Behavior], units: UnitSettings? = nil) async -> (PageLoad<JSONValue>, Int64, ScriptedWeatherHTTP) {
+    private func special(_ behaviors: [ScriptedWeatherHTTP.Behavior], units: UnitSettings? = nil,
+                         refresh: Bool = false) async -> (PageLoad<JSONValue>, Int64, ScriptedWeatherHTTP) {
         let clock = VirtualClock()
         let http = ScriptedWeatherHTTP(clock: clock, behaviors)
         let source = NationSource(baseURL: Self.server, http: http, clock: clock)
-        let (result, at) = await run(clock) { await source.special(acceptLanguage: Self.korean, units: units) }
+        let (result, at) = await run(clock) { await source.special(acceptLanguage: Self.korean, refresh: refresh, units: units) }
         return (result, at, http)
     }
 
@@ -161,6 +162,47 @@ struct NationSourceTests {
         let coordinate = WeatherRequests.coordinateForecastURL(base: Self.server, lat: 40.4168, long: -3.7038,
             product: "warnings", warningUnits: units.warningQueryUnits)
         #expect(coordinate?.absoluteString == "\(Self.server)/weather/v000903/coord/40.4168,-3.7038/warnings?\(query)")
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func specialWarningsKeepTheCacheDirectiveMatrix(_ personalized: Bool, _ refresh: Bool) async throws {
+        let units: UnitSettings? = personalized ? koreanUnits : nil
+        let (load, _, http) = await special([.answer(10, Data("[]".utf8))], units: units, refresh: refresh)
+        #expect(loaded(load) == .array([]))
+        #expect(http.attempts.count == 1)
+        let attempt = try #require(http.attempts.first)
+        #expect(attempt.headers["Accept-Language"] == Self.korean)
+        let control = attempt.headers["Cache-Control"]
+        if personalized {
+            #expect(cacheDirectives(control) == ["no-store"])
+        } else if refresh {
+            #expect(cacheDirectives(control) == ["no-cache"])
+        } else {
+            #expect(control == nil)
+        }
+    }
+
+    @Test func coordinateWarningsSendNoStoreAndPhysicalUnits() async throws {
+        let clock = VirtualClock()
+        let http = ScriptedWeatherHTTP(clock: clock, [.answer(10, Data("{}".utf8))])
+        let repository = WeatherRepository(baseURL: Self.server, cacheDirectory: nil, http: http, clock: clock)
+        let place = Place(currentPosition: false, disable: false, country: "ES",
+                          location: .init(lat: 40.4168, long: -3.7038))
+        let units = UnitSettings(temperatureUnit: "F", windSpeedUnit: "mph", pressureUnit: "inHg",
+                                 distanceUnit: "mi", precipitationUnit: "in", airUnit: "airnow")
+        _ = await run(clock) { await repository.coordinateWarnings(place: place, acceptLanguage: "fr-FR", units: units) }
+        #expect(http.attempts.count == 1)
+        let attempt = try #require(http.attempts.first)
+        #expect(attempt.url.absoluteString == "\(Self.server)/weather/v000903/coord/40.4168,-3.7038/warnings?" +
+                "temperatureUnit=F&windSpeedUnit=mph&pressureUnit=inHg&distanceUnit=mi&precipitationUnit=in")
+        #expect(attempt.headers["Accept-Language"] == "fr-FR")
+        #expect(cacheDirectives(attempt.headers["Cache-Control"]) == ["no-store"])
+    }
+
+    private func cacheDirectives(_ value: String?) -> Set<String> {
+        Set((value ?? "").split(separator: ",").map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        })
     }
 
     /// `$http`'s 3 s timeout, no retry; an error status fails at once.
