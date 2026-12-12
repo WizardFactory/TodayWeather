@@ -49,14 +49,19 @@ final class PlacesUITests: XCTestCase {
         e.tap()
     }
 
-    /// A result tapped as a user does: with the keyboard up the first tap only closes it (`OnSelectResult`), so the
-    /// result is tapped again once the keyboard is gone.
+    /// A result tapped as a user does: with the keyboard or search focus active the first tap only dismisses it
+    /// (`OnSelectResult`), so the result is tapped again once focus/keyboard is gone.
     func tapResult(_ identifier: String) {
         let keyboard = app.keyboards.firstMatch
-        if keyboard.exists {
+        let focusedInput = [element("places-input"), element("start-input")]
+            .first { $0.exists && ($0.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+        if keyboard.exists || focusedInput != nil {
             tap(identifier, 30)
             let end = Date().addingTimeInterval(5)
-            while keyboard.exists && Date() < end { Thread.sleep(forTimeInterval: 0.2) }
+            while (keyboard.exists || (focusedInput?.exists == true && (focusedInput?.value(forKey: "hasKeyboardFocus") as? Bool) == true))
+                    && Date() < end {
+                Thread.sleep(forTimeInterval: 0.2)
+            }
         }
         tap(identifier, 30)
     }
@@ -293,9 +298,10 @@ final class PlacesUITests: XCTestCase {
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 부산광역시")
         shot("favorites-opened-busan")
 
-        // 3. S02 -> focus places-input -> leave S02 while places-input STILL holds focus (never press Return to drop
-        // focus before leaving: tap shell-tab-forecast directly if hittable, else route through `todayweather://widget`
-        // when the software keyboard covers the bottom menu under BA-11) -> return to S02 -> coordinate tap on 서울.
+        // 3. S02 -> focus places-input -> leave S02 in the SAME running app process while places-input STILL holds
+        // focus (no Return key, no app relaunch: tap shell-tab-forecast directly if hittable, else deliver
+        // `todayweather://widget` via XCUIDevice.shared.system.open when the software keyboard covers the bottom menu
+        // under BA-11) -> return to S02 -> coordinate tap on 서울.
         tap("shell-tab-search")
         let searchInput2 = element("places-input")
         focusSearchInput(searchInput2)
@@ -304,7 +310,7 @@ final class PlacesUITests: XCTestCase {
         if element("shell-tab-forecast").isHittable {
             tap("shell-tab-forecast")
         } else {
-            app.open(URL(string: "todayweather://widget")!)
+            XCUIDevice.shared.system.open(URL(string: "todayweather://widget")!)
         }
         XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "switched to Hourly for 부산광역시: \(title)")
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after leaving focused S02")
