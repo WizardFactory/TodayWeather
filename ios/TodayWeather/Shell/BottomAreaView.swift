@@ -61,6 +61,9 @@ final class StripReservation: FullScreenPresentationListener {
     /// Whether a scroll view of the window is dragging or decelerating now (a fling outlives its finger; a trackpad
     /// scroll has none).
     @ObservationIgnored var scrolling: @MainActor () -> Bool = { false }
+    /// Runs synchronously right before the quiet task changes `reserved` outside a SwiftUI body (#3394), so the shell
+    /// withdraws its standing report before any observation handler or timer can act on the superseded strip.
+    @ObservationIgnored var onQuietChange: @MainActor () -> Void = {}
 
     init(initial: Strip? = nil, clock: any AdsClock = MainClock()) {
         self.reserved = initial
@@ -147,7 +150,10 @@ final class StripReservation: FullScreenPresentationListener {
             // A fling or a pointer scroll goes on: the strip waits for its end.
             if self.scrolling() { return self.scrolled() }
             let next = self.machine.quiet()
-            if next != self.reserved { self.reserved = next }
+            if next != self.reserved {
+                self.onQuietChange()
+                self.reserved = next
+            }
         }
     }
 }
@@ -192,77 +198,156 @@ struct ShellWindowProbe: UIViewRepresentable {
         private var keyboard: (CGFloat) -> Void = { _ in }
         private lazy var watcher = TouchWatcher(target: nil, action: nil)
         private(set) lazy var scrollWatcher = ScrollWatcher()
-        private var observers: [NSObjectProtocol] = []
+        nonisolated(unsafe) private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+        /// Notification center for keyboard and scene lifecycle events (`NotificationCenter.default` in the app; tests
+        /// may substitute an isolated center so synthetic scene notifications do not disturb the test host).
+        var notificationCenter: NotificationCenter = .default {
+            didSet {
+                guard notificationCenter !== oldValue, window != nil else { return }
+                attachObservers()
+            }
+        }
+        /// Reads a scene's activation state (the scene's own in the app; tests may override to simulate attaching to a
+        /// scene that is already backgrounded or inactive).
+        var sceneActivationState: @MainActor (UIWindowScene) -> UIScene.ActivationState = { $0.activationState }
+        /// Whether this probe's window scene is foreground-active (true when attached to a window with no scene).
+        private var sceneActive = false
         /// The latest body's inputs for the strip's decision.
         private(set) var latest: (inputs: StripDecision.Inputs, banner: ShellBanner?, decision: StripDecision)?
+
+        deinit {
+            for observer in observers { observer.center.removeObserver(observer.token) }
+        }
 
         func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
             self.keyboard = keyboard
             guard self.reservation !== reservation else { return }
+            self.reservation?.scrolling = { false }
+            self.reservation?.onQuietChange = {}
             self.reservation?.follow(nil)
             self.reservation = reservation
             watcher.down = { [weak reservation] in reservation?.touchDown() }
             watcher.up = { [weak reservation] in reservation?.touchUp() }
             scrollWatcher.moved = { [weak reservation] in reservation?.scrolled() }
             reservation.scrolling = { [weak self] in self?.window.map(Self.scrolling) ?? false }
+            reservation.onQuietChange = { [weak self] in self?.withdraw() }
         }
 
         /// A body's inputs: kept, and settled at the layout that follows the update. What the last settle told the
         /// banner stands only for the inputs it settled: inputs that change the layout or the cover, or another owner,
-        /// take it back now, before the layout, which can wait (CODEX-3387-8); only an attached layout gives it back.
+        /// take it back now, before the layout, which can wait (CODEX-3387-8); only an attached foreground-active
+        /// layout gives it back (#3394).
         func deliver(_ inputs: StripDecision.Inputs, banner: ShellBanner?, to decision: StripDecision) {
             if let latest, latest.decision !== decision || latest.banner?.generation != banner?.generation
                 || !latest.inputs.reportStands(for: inputs) {
                 latest.decision.withdraw(latest.banner)
             }
             latest = (inputs, banner, decision)
+            if window == nil || !sceneActive {
+                decision.withdraw(banner)
+            }
             if window != nil { reservation?.follow(banner?.presentation) }
             setNeedsLayout()
         }
 
         func dismantle() {
             reservation?.follow(nil)
+            reservation?.scrolling = { false }
+            reservation?.onQuietChange = {}
+            watcher.view?.removeGestureRecognizer(watcher)
+            scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
+            removeObservers()
         }
 
-        /// After SwiftUI's update, outside it: the decision settles with the latest body's inputs. A layout with no
-        /// new inputs settles the same ones again, which changes nothing.
+        /// After SwiftUI's update, outside it: the decision settles with the latest body's inputs while the probe is
+        /// attached to a foreground-active window. A layout with no new inputs settles the same ones again, which
+        /// changes nothing; after a foreground return, `sceneActivated()` calls `setNeedsLayout()` so this pass
+        /// restores the withdrawn report even when SwiftUI produces no new body of its own (#3394).
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard window != nil, let latest, let reservation else { return }
+            guard window != nil, sceneActive, let latest, let reservation else { return }
             latest.decision.settle(latest.inputs, banner: latest.banner, reservation: reservation)
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            // Out of the window there is no layout to stand behind the last report (CODEX-3387-8). Keep the
-            // presentation listener attached here: UIKit removes the presenting view from its window while a
-            // `.fullScreen` App Open modal covers the scene, which is the exact window the hold protects (#3389);
-            // `dismantle()` detaches when the shell itself leaves the view tree.
-            if window == nil {
-                if let latest { latest.decision.withdraw(latest.banner) }
-            } else {
-                reservation?.follow(latest?.banner?.presentation)
-            }
-            setNeedsLayout()
             watcher.view?.removeGestureRecognizer(watcher)
             scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
-            observers.forEach(NotificationCenter.default.removeObserver)
-            observers = []
-            guard let window else { return }
+            removeObservers()
+            guard let window else {
+                sceneActive = false
+                // Out of the window there is no layout to stand behind the last report (CODEX-3387-8). Keep the
+                // presentation listener attached here: UIKit removes the presenting view from its window while a
+                // `.fullScreen` App Open modal covers the scene, which is the exact window the hold protects (#3389);
+                // `dismantle()` detaches when the shell itself leaves the view tree.
+                withdraw()
+                return
+            }
+            reservation?.follow(latest?.banner?.presentation)
+            sceneActive = window.windowScene.map { sceneActivationState($0) == .foregroundActive } ?? true
+            if !sceneActive {
+                withdraw()
+            } else {
+                setNeedsLayout()
+            }
             window.addGestureRecognizer(watcher)
             window.addGestureRecognizer(scrollWatcher)
-            let center = NotificationCenter.default
-            observers = [
-                center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+            attachObservers()
+        }
+
+        private func withdraw() {
+            guard let latest else { return }
+            latest.decision.withdraw(latest.banner)
+        }
+
+        private func sceneDeactivated() {
+            sceneActive = false
+            withdraw()
+        }
+
+        /// The probe's scene became foreground-active again (#3394): mark the probe dirty (`setNeedsLayout()`) so
+        /// UIKit runs `layoutSubviews()` on the next layout pass and restores the report even when SwiftUI produces no
+        /// new body of its own.
+        private func sceneActivated() {
+            guard window != nil else { return }
+            sceneActive = true
+            setNeedsLayout()
+        }
+
+        private func removeObservers() {
+            for observer in observers { observer.center.removeObserver(observer.token) }
+            observers = []
+        }
+
+        private func attachObservers() {
+            removeObservers()
+            guard let window else { return }
+            let center = notificationCenter
+            var added: [(NotificationCenter, NSObjectProtocol)] = [
+                (center, center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
                     let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
                     let source = Self.source(of: note)
                     MainActor.assumeIsolated { self?.keyboardMoved(to: end, source: source) }
-                },
-                center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] note in
+                }),
+                (center, center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] note in
                     let source = Self.source(of: note)
                     MainActor.assumeIsolated { self?.keyboardMoved(to: nil, source: source) }
-                },
+                }),
             ]
+            if let scene = window.windowScene {
+                // Observe only this window's scene so another scene leaving the foreground on iPad does not withdraw
+                // this window's report (#3394).
+                added.append((center, center.addObserver(forName: UIScene.willDeactivateNotification, object: scene, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.sceneDeactivated() }
+                }))
+                added.append((center, center.addObserver(forName: UIScene.didEnterBackgroundNotification, object: scene, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.sceneDeactivated() }
+                }))
+                added.append((center, center.addObserver(forName: UIScene.didActivateNotification, object: scene, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.sceneActivated() }
+                }))
+            }
+            observers = added
         }
 
         /// Where a keyboard notification comes from: none (no object), a screen (the keyboard's, iOS 16.1 and later)

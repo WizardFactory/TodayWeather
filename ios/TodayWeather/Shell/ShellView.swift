@@ -376,10 +376,6 @@ struct ShellFrame: View {
                 ZStack(alignment: .top) {
                     tab.page
                         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                        .overlay(TabScrollRestoreProbe(hasStrip: strip != nil, hidden: hidden, keyboardOpen: keyboard > 0,
-                                                       contentInset: contentInset, windowSize: size)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true))
                         .id(model.pageVisit)
                         .environment(\.shellInsets, insets)
                         // Content scrolls under the floating stack and ends above it (BA-12).
@@ -482,6 +478,13 @@ struct ShellFrame: View {
             }
         }
         .background(CssColor(0xF5F5F5).color)
+        // Behind the opaque shell background so SwiftUI's `ImageRenderer` never draws a UIViewRepresentable placeholder
+        // over the tab content; `.id(model.pageVisit)` still resets the probe on tab switches and place changes (#3388).
+        .background(TabScrollRestoreProbe(hasStrip: strip != nil, hidden: hidden, keyboardOpen: keyboard > 0,
+                                          contentInset: contentInset, windowSize: size)
+            .id(model.pageVisit)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true))
         // The probe also carries this body's inputs to the strip's decision, settled after the update. The banner hears
         // of the strip this body lays out, not of a reservation made since: a new strip is reported from the body that
         // draws it, so a request waits for a strip that is on screen (BA-3, CODEX-3269-4). `reserved` alone does not say
