@@ -210,8 +210,9 @@ final class PlacesUITests: XCTestCase {
 
     // MARK: #3435 AC3
 
-    /// #3435 with real touches: after cancelling weather-header search (`취소`) and after switching away from S02 while
-    /// the search input is focused, a real coordinate tap on a saved place row opens that place on Hourly.
+    /// #3435 with real touches: after cancelling weather-header search (`취소`), after cancelling in-tab search while
+    /// focused, and after leaving S02 while the search input still holds focus, a real coordinate tap on a saved place
+    /// row opens that place on Hourly.
     func testSavedPlaceOpensAfterHeaderSearchCancelAndTabSwitch() throws {
         try XCTSkipUnless(mode == "favorites", "run by ios/tools/places-ui/run-places-ui.sh favorites")
         continueAfterFailure = false
@@ -222,15 +223,31 @@ final class PlacesUITests: XCTestCase {
         tap("start-shortcut-0")
         XCTAssertTrue(waitForTitle { $0 == "서울" }, "Hourly for 서울: \(title)")
 
+        func hasFocus(_ field: XCUIElement) -> Bool {
+            (field.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        func waitForFocus(_ field: XCUIElement, _ seconds: TimeInterval = 10) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if field.exists && hasFocus(field) { return true }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+            return field.exists && hasFocus(field)
+        }
+        func focusSearchInput(_ field: XCUIElement) {
+            XCTAssertTrue(field.waitForExistence(timeout: 30))
+            Thread.sleep(forTimeInterval: 1.0)
+            for _ in 0..<3 where !hasFocus(field) {
+                field.tap()
+                if waitForFocus(field, 5) { break }
+            }
+            XCTAssertTrue(hasFocus(field), "places-input has keyboard focus")
+        }
+
         // Open 부산광역시 unsaved from S02 and save it via the header star so two saved places exist (1: 서울, 2: 부산광역시).
         tap("shell-tab-search")
         let input = element("places-input")
-        XCTAssertTrue(input.waitForExistence(timeout: 30))
-        Thread.sleep(forTimeInterval: 1.5)
-        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
-            input.tap()
-            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
-        }
+        focusSearchInput(input)
         input.typeText("부산")
         tapResult("places-town-0")
         XCTAssertTrue(waitForTitle { $0 == "부산광역시" }, "Hourly for 부산광역시: \(title)")
@@ -238,13 +255,13 @@ final class PlacesUITests: XCTestCase {
         tap("forecast-star")
         XCTAssertTrue(element("forecast-bell").waitForExistence(timeout: 15), "star saved 부산광역시")
 
-        // 1. Weather header search -> 취소 -> Saved Places -> real coordinate tap on 서울 opens Hourly for 서울.
+        // 1. Weather header search -> 취소 while input still holds focus -> Saved Places -> coordinate tap on 서울.
         tap("forecast-search")
-        XCTAssertTrue(element("places-input").waitForExistence(timeout: 30), "header search opened S02")
+        let headerInput = element("places-input")
+        XCTAssertTrue(headerInput.waitForExistence(timeout: 30), "header search opened S02")
         XCTAssertTrue(element("places-find").waitForExistence(timeout: 15), "S02 opened in search mode")
-        let headerFocus = app.keyboards.firstMatch.waitForExistence(timeout: 5)
-            || ((element("places-input").value(forKey: "hasKeyboardFocus") as? Bool) == true)
-        XCTAssertTrue(headerFocus, "header search focused the input")
+        XCTAssertTrue(waitForFocus(headerInput, 10), "header search focused places-input")
+        XCTAssertTrue(hasFocus(headerInput), "places-input still holds focus right before 취소")
         tap("places-mode")
         XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "취소 returns to 부산광역시: \(title)")
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "취소 returns to Hourly")
@@ -260,16 +277,12 @@ final class PlacesUITests: XCTestCase {
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 서울")
         shot("favorites-opened-seoul")
 
-        // 2. S02 -> focus places-input -> 취소 while keyboard is up -> real coordinate tap on 부산광역시.
+        // 2. S02 -> focus places-input -> 취소 while input still holds focus -> coordinate tap on 부산광역시.
         tap("shell-tab-search")
         let searchInput = element("places-input")
-        XCTAssertTrue(searchInput.waitForExistence(timeout: 30))
-        Thread.sleep(forTimeInterval: 1.0)
-        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
-            searchInput.tap()
-            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
-        }
+        focusSearchInput(searchInput)
         XCTAssertTrue(element("places-find").waitForExistence(timeout: 15), "focused input enters search mode")
+        XCTAssertTrue(hasFocus(searchInput), "places-input still holds focus right before in-tab 취소")
         tap("places-mode")
         let busan = element("places-name-2")
         XCTAssertTrue(busan.waitForExistence(timeout: 30), "취소 returns to saved places list")
@@ -280,31 +293,28 @@ final class PlacesUITests: XCTestCase {
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 부산광역시")
         shot("favorites-opened-busan")
 
-        // 3. S02 -> focus places-input -> leave S02 via bottom tab (dismissing software keyboard first if it covers
-        // the bottom menu under BA-11) -> return to S02 -> real coordinate tap on 서울.
+        // 3. S02 -> focus places-input -> leave S02 while places-input STILL holds focus (never press Return to drop
+        // focus before leaving: tap shell-tab-forecast directly if hittable, else route through `todayweather://widget`
+        // when the software keyboard covers the bottom menu under BA-11) -> return to S02 -> coordinate tap on 서울.
         tap("shell-tab-search")
         let searchInput2 = element("places-input")
-        XCTAssertTrue(searchInput2.waitForExistence(timeout: 30))
-        Thread.sleep(forTimeInterval: 1.0)
-        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
-            searchInput2.tap()
-            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
-        }
+        focusSearchInput(searchInput2)
         XCTAssertTrue(element("places-find").waitForExistence(timeout: 15), "focused input enters search mode")
-        if !element("shell-tab-forecast").isHittable {
-            searchInput2.typeText("\n")
-            let end = Date().addingTimeInterval(5)
-            while !element("shell-tab-forecast").isHittable && Date() < end { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(hasFocus(searchInput2), "places-input still holds focus right before leaving S02")
+        if element("shell-tab-forecast").isHittable {
+            tap("shell-tab-forecast")
+        } else {
+            app.open(URL(string: "todayweather://widget")!)
         }
-        tap("shell-tab-forecast")
         XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "switched to Hourly for 부산광역시: \(title)")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after leaving focused S02")
         tap("shell-tab-search")
         let seoulAgain = element("places-name-1")
-        XCTAssertTrue(seoulAgain.waitForExistence(timeout: 30), "saved place 서울 row after tab switch")
+        XCTAssertTrue(seoulAgain.waitForExistence(timeout: 30), "saved place 서울 row after focused leave")
         shot("favorites-after-tab-switch")
         let seoulAgainCenter = CGVector(dx: seoulAgain.frame.midX, dy: seoulAgain.frame.midY)
         app.coordinate(withNormalizedOffset: .zero).withOffset(seoulAgainCenter).tap()
-        XCTAssertTrue(waitForTitle({ $0 == "서울" }, 15), "saved row tap after tab switch opens 서울: \(title)")
+        XCTAssertTrue(waitForTitle({ $0 == "서울" }, 15), "saved row tap after focused leave opens 서울: \(title)")
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 서울")
         shot("favorites-opened-seoul-after-tab-switch")
     }

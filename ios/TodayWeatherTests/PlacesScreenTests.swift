@@ -369,6 +369,36 @@ struct PlacesScreenTests {
         #expect(f.shell.selected == .forecast)
     }
 
+    /// #3435 (CODEX-3436-3): cancelling a weather-header search before `takeFocusRequest()` is consumed clears
+    /// `focusPending` so the next normal S02 visit opens the saved list without focusing the search input.
+    @Test func cancelledHeaderSearchBeforeFocusConsumedDoesNotLeakFocusPending() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan],
+                                  selected: 1, startupPage: "0")
+        f.shell.select(.forecast)
+        // Open header search and cancel immediately before PlacesHeader consumes `takeFocusRequest()`.
+        f.places.openSearch(from: .forecast)
+        #expect(f.places.searching && f.places.searchFrom == .forecast)
+        f.places.modeTapped()
+        #expect(f.shell.selected == .forecast)
+        #expect(!f.places.takeFocusRequest(), "cancelling clears unconsumed focusPending")
+        // Now host the shell and open S02 normally: saved list shows without taking focus.
+        let app = try HostedView(ShellView(model: f.shell, content: { tab in
+            tab == .search ? f.places.content(tab) : f.weather.content(tab)
+        }), size: CGSize(width: 393, height: 852))
+        defer { app.close() }
+        try await app.settle()
+        try app.tap("shell-tab-search")
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { f.places.visits == 2 && app.element("places-name-2") != nil })
+        await f.settle()
+        try await app.settle()
+        #expect(!f.places.searching, "normal S02 visit stays in saved-places list mode")
+        #expect(!f.places.takeFocusRequest(), "no leaked focusPending on normal visit")
+        try app.tap("places-name-2")
+        try await app.settle()
+        #expect(f.shell.selected == .forecast)
+        #expect(f.state.placeIndex == 2)
+    }
+
     /// The bell hands its row's index to S09 (IN-14's hook).
     @Test func theBellOpensThePlacesAlarms() async throws {
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])

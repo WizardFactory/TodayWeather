@@ -158,10 +158,11 @@ jobs:
           path: ${{ runner.temp }}/ios-full-tests.json
           if-no-files-found: ignore
           retention-days: 14
-      # #3261 BA-12 with a real touch: Saved Places' last row lies above the rounded menu and a coordinate tap on it opens
-      # its place (PlacesUITests, `bottom` mode of run-places-ui.sh). Local fixture server, ad hoc signing, no secret; the
-      # script refuses simulators not named tw*, so it gets its own one of the job's device and OS.
-      - name: Saved Places tap above the menu (UI test, local fixture server)
+      # #3261 BA-12 & #3435 AC3 with real touches: Saved Places' last row lies above the rounded menu (`bottom`), and
+      # saved-place row taps keep working after header search cancel, in-tab search cancel, and leaving focused search
+      # (`favorites`). Local fixture server, ad hoc signing, no secret; the script refuses simulators not named tw*, so
+      # it gets its own one of the job's device and OS.
+      - name: Saved Places real-touch UI tests (bottom and favorites, local fixture server)
         id: places-ui
         working-directory: ios
         run: |
@@ -171,6 +172,7 @@ jobs:
             "com.apple.CoreSimulator.SimRuntime.iOS-$(printf '%s' "$os" | tr . -)")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           sh tools/places-ui/run-places-ui.sh bottom "$RUNNER_TEMP/places-ui-bottom" "$udid"
+          sh tools/places-ui/run-places-ui.sh favorites "$RUNNER_TEMP/places-ui-favorites" "$udid"
       - name: Remove the UI test's simulator
         if: always() && steps.places-ui.outputs.udid != ''
         env:
@@ -183,6 +185,13 @@ jobs:
         with:
           name: places-ui-bottom-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/places-ui-bottom
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.places-ui.outcome != 'skipped'
+        with:
+          name: places-ui-favorites-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/places-ui-favorites
           if-no-files-found: ignore
           retention-days: 14
       # The screenshot tests write their renders and difference images to the test host's tmp/chart-compare; keep
