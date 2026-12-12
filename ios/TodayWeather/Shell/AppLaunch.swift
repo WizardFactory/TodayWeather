@@ -364,9 +364,9 @@ final class AppLaunch {
             current.updateAutomaticUnits(region: updated.unitRegion)
             if current.units != state.units { holder.change { $0.units = current.units } }
             nation?.localizationChanged()
+            // Reopening the weather screen also synchronizes its regional requests with the new preferences.
             weather?.localizationChanged()
             weather?.session.settingChanged()
-            weather?.regional.synchronize(active: shell?.selected != .search, refresh: true)
             if environment.followsSystemLocale { AppPushUnits().updateUnits(current) }
             if environment.followsSystemLocale {
                 WidgetSharing.publish(current, base: environment.serverURL)

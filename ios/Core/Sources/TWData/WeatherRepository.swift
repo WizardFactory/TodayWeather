@@ -14,7 +14,12 @@ public protocol WeatherHTTP: Sendable {
 
 extension URLSessionGet: WeatherHTTP {
     static func request(for url: URL, headers: [String: String]) -> URLRequest {
-        let policy: URLRequest.CachePolicy = headers["Cache-Control"] == "no-cache" ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+        let control = headers.first { $0.key.caseInsensitiveCompare("Cache-Control") == .orderedSame }?.value ?? ""
+        let bypass = control.split(separator: ",").contains { directive in
+            let name = directive.prefix { $0 != "=" }.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return name == "no-cache" || name == "no-store"
+        }
+        let policy: URLRequest.CachePolicy = bypass ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
         var request = URLRequest(url: url, cachePolicy: policy)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         return request

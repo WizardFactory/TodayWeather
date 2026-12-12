@@ -223,8 +223,8 @@ extension HostedShellTests {
         private struct Scope {
             let shell: ShellModel
             let path: String
-            let request: () -> Void
-            let visible: () -> [String]
+            let request: @MainActor () -> Void
+            let visible: @MainActor () -> [String]
             let body: (String) -> Data
         }
 
@@ -252,13 +252,13 @@ extension HostedShellTests {
             try #require(http.finish(call, .success(body)))
         }
 
-        private static func nationalBody(_ marker: String) -> Data {
+        nonisolated private static func nationalBody(_ marker: String) -> Data {
             Data("""
                 [{"name":"KMA","announcement":"2026-12-04T00:00:00Z","comment":"\(marker)"}]
                 """.utf8)
         }
 
-        private static func regionalBody(_ marker: String) -> Data {
+        nonisolated private static func regionalBody(_ marker: String) -> Data {
             let iso = ISO8601DateFormatter()
             let now = Date()
             let from = iso.string(from: now.addingTimeInterval(-120))

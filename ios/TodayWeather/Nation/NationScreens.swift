@@ -28,6 +28,11 @@ enum NationPage: String, Equatable {
 @MainActor
 @Observable
 final class NationScreens {
+    private struct WarningPreferences: Equatable {
+        let language: String
+        let units: UnitSettings
+    }
+
     /// The page shown; nil: the tabs.
     private(set) var page: NationPage?
     /// S10 and S11's answer; nil while loading and after a failure.
@@ -52,6 +57,7 @@ final class NationScreens {
     /// The open page's request; cancelled when the page closes or another opens (the Android `NationLoads` cancels its
     /// job, CODEX-IN13-1).
     @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var requestedWarningPreferences: WarningPreferences?
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "nation")
 
     init(shell: ShellModel, source: NationSource) {
@@ -106,6 +112,7 @@ final class NationScreens {
             }
         case .warnings:
             let units = warningUnits
+            requestedWarningPreferences = WarningPreferences(language: locale.acceptLanguage, units: units)
             request = Task { [weak self] in
                 let load = await source.special(acceptLanguage: locale.acceptLanguage, refresh: refresh, units: units)
                 guard let self, self.visit == visit, !Task.isCancelled, self.warningUnits == units else { return }
@@ -119,7 +126,21 @@ final class NationScreens {
 
     func localizationChanged() {
         guard let page else { return }
-        if shell.locale.deviceRegion == "KR" { open(page, refresh: true) } else { closePage() }
+        if shell.locale.deviceRegion != "KR" {
+            closePage()
+        } else if page == .warnings {
+            warningPreferencesChanged()
+        } else {
+            open(page, refresh: true)
+        }
+    }
+
+    /// A locale update can arrive here through both the shell and the mounted page's unit observer.
+    func warningPreferencesChanged() {
+        guard page == .warnings,
+              requestedWarningPreferences != WarningPreferences(language: shell.locale.acceptLanguage, units: warningUnits)
+        else { return }
+        open(.warnings, refresh: true)
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is
@@ -134,6 +155,7 @@ final class NationScreens {
         loading = false
         request?.cancel()
         request = nil
+        requestedWarningPreferences = nil
         visit += 1
         page = nil
     }
