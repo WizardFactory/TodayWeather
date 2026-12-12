@@ -322,9 +322,10 @@ public final class WeatherRepository {
     }
 
     /// Official warnings follow the place being viewed. The place weather cache does not own this response.
-    public func coordinateWarnings(place: Place, acceptLanguage: String, includeUpcoming: Bool = false) async -> CoordinateWarnings? {
+    public func coordinateWarnings(place: Place, acceptLanguage: String, includeUpcoming: Bool = false,
+                                   units: UnitSettings? = nil) async -> CoordinateWarnings? {
         guard let point = place.location,
-              let json = await readCoordinateForecast(place, "warnings", acceptLanguage, timeout: .seconds(8)),
+              let json = await readCoordinateForecast(place, "warnings", acceptLanguage, timeout: .seconds(8), units: units),
               !Task.isCancelled
         else { return nil }
         let response = CoordinateWarnings.decode(json, lat: point.lat, lon: point.long, parser: forecastTimeParser())
@@ -332,9 +333,10 @@ public final class WeatherRepository {
     }
 
     private func readCoordinateForecast(_ place: Place, _ product: String, _ acceptLanguage: String,
-                                        timeout: Duration = .milliseconds(2500)) async -> JSONValue? {
+                                        timeout: Duration = .milliseconds(2500), units: UnitSettings? = nil) async -> JSONValue? {
         guard let baseURL, let location = place.location,
-              let url = WeatherRequests.coordinateForecastURL(base: baseURL, lat: location.lat, long: location.long, product: product)
+              let url = WeatherRequests.coordinateForecastURL(base: baseURL, lat: location.lat, long: location.long, product: product,
+                                                              warningUnits: units?.warningQueryUnits ?? [])
         else { return nil }
         let http = self.http, clock = self.clock
         let response = await firstSettled(attempts: 1, gap: .zero, timeout: timeout, clock: clock) {

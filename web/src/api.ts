@@ -1,5 +1,6 @@
 import { type CoordinateAirForecast, type CoordinatePollenForecast, type CoordinateWarnings, type Place, type Units, type Weather } from "@todayweather/core";
 import { readLatestSnapshotVariant, readSnapshot, weatherKey, writeSnapshot } from "./state";
+import { warningUnitQuery } from "./warning-preferences";
 import { directApi } from "./direct-api";
 import { readTransportSettings } from "./transport-config";
 import { t } from "./i18n";
@@ -53,10 +54,11 @@ export function fetchCoordinateAirForecast(weather: Weather, signal: AbortSignal
 export function fetchCoordinatePollenForecast(weather: Weather, signal: AbortSignal) {
   return fetchCoordinateForecast<CoordinatePollenForecast>(weather, signal, "pollen-forecast", weather.coordinatePollenForecastAvailable);
 }
-export async function fetchCoordinateWarnings(place: Place, signal: AbortSignal): Promise<CoordinateWarnings | undefined> {
+export async function fetchCoordinateWarnings(place: Place, signal: AbortSignal, units?: Units): Promise<CoordinateWarnings | undefined> {
   const {lat, lon} = place.warningLocation ?? place;
   try {
-    return await api<CoordinateWarnings | undefined>(`/weather/warnings?lat=${lat}&lon=${lon}`, signal);
+    const query = units ? "&" + warningUnitQuery(units) : "";
+    return await api<CoordinateWarnings | undefined>(`/weather/warnings?lat=${lat}&lon=${lon}${query}`, signal);
   } catch (error) {
     if (signal.aborted) throw error;
     return undefined;

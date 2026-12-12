@@ -207,7 +207,7 @@
    "caseSensitive": true,
    "layers": [
     {
-     "line": 406,
+     "line": 413,
      "kind": "route",
      "method": "GET",
      "path": "/weather/coord/:loc",
@@ -215,7 +215,7 @@
      "ignoreCase": false
     },
     {
-     "line": 407,
+     "line": 414,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000901|v000902|v000903)/coord/:loc",
@@ -223,7 +223,7 @@
      "ignoreCase": false
     },
     {
-     "line": 409,
+     "line": 416,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/air-forecast",
@@ -231,7 +231,7 @@
      "ignoreCase": false
     },
     {
-     "line": 413,
+     "line": 420,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/pollen-forecast",
@@ -239,7 +239,7 @@
      "ignoreCase": false
     },
     {
-     "line": 528,
+     "line": 535,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/warnings",
@@ -247,7 +247,7 @@
      "ignoreCase": false
     },
     {
-     "line": 551,
+     "line": 560,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000903)/coord/:loc",
@@ -255,7 +255,7 @@
      "ignoreCase": false
     },
     {
-     "line": 552,
+     "line": 561,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000901|v000903)/addr/*",
@@ -263,7 +263,7 @@
      "ignoreCase": false
     },
     {
-     "line": 555,
+     "line": 564,
      "kind": "route",
      "method": "ALL",
      "path": "OWN_PATH",
@@ -271,7 +271,7 @@
      "ignoreCase": false
     },
     {
-     "line": 562,
+     "line": 571,
      "kind": "middleware",
      "path": "/",
      "regex": "^\\/?(?=\\/|$)",
@@ -935,7 +935,7 @@
      "arity": 3
     },
     {
-     "line": 153,
+     "line": 155,
      "kind": "route",
      "method": "GET",
      "path": "/:nation",
@@ -1689,7 +1689,7 @@
   {
    "path": "server/routes/gateway.js",
    "commit": "7f2c826846e9014da2a68fd01183d1ce1bb9671f",
-   "sha256": "993f7a0aa7e009ee9dd1f4f9f1c14832e498796fd73da4f09b53bd0863a2a7bd"
+   "sha256": "45f67eac7dff53c3edfc5507f6598c49f2f7fa1355b1cd181e860b7dd88ddc4d"
   },
   {
    "path": "server/routes/v000001/index.js",
@@ -1739,7 +1739,7 @@
   {
    "path": "server/routes/v000803/route.nation.js",
    "commit": "e69b175a6972b878f7d18dadb019caa875b97651",
-   "sha256": "d57c5d810a334756d479c8d6fa62b760bc706198c2d3d0adedde5b725b7da779"
+   "sha256": "2202bab5e73c76e24b721a6ef9a8d43f0ce4ab7e448a59de6201ca36e520332d"
   },
   {
    "path": "server/routes/v000803/route.test.js",
@@ -1804,7 +1804,7 @@
   {
    "path": "server/routes/v000903/route.kma.v000903.js",
    "commit": "95ae31451fe05d37c72dca77a53981c3a5cb26ea",
-   "sha256": "4791ddc9d2cc935b951002cd1696fef402dc6b9e41c895b9eacbaa9c353987cb"
+   "sha256": "368b079e5e37666c4ebaa4033106e9fb4571ee1bd23d4374a96dcbb47295215b"
   },
   {
    "path": "server/routes/worldweather/routeRequester.js",

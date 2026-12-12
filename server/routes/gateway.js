@@ -71,7 +71,7 @@ function parseLoc(raw) {
  * pair without `=` has an empty value; undecodable pairs are dropped.
  * @returns {string} '' or '?k=v&...' with encoded keys and values
  */
-function buildQuery(originalUrl) {
+function buildQuery(originalUrl, preserveProseUnits) {
     var index = originalUrl.indexOf('?');
     if (index < 0) {
         return '';
@@ -100,9 +100,14 @@ function buildQuery(originalUrl) {
     if (!order.length) {
         return '';
     }
-    return '?' + order.map(function (key) {
-        return encodeURIComponent(key) + '=' + encodeURIComponent(values[key]);
-    }).join('&');
+    var selected = preserveProseUnits ? require('../lib/translation/proseUnits').choices(originalUrl) : Object.create(null);
+    var query = [];
+    order.forEach(function (key) {
+        (selected[key] || [values[key]]).forEach(function (value) {
+            query.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));
+        });
+    });
+    return '?' + query.join('&');
 }
 
 /**
@@ -211,11 +216,11 @@ function createGatewayRouter(deps) {
         res.send(ERROR_TEXT[status] || ERROR_TEXT[501]);
     }
 
-    function sendJson(res, body, maxAge) {
+    function sendJson(res, body, maxAge, privateProse) {
         res.vary('Accept-Language');
         // Date- or edition-sensitive summaries must revalidate, including at KST midnight.
         // Express calculates the ETag from the final JSON after geo fields have been merged.
-        var cacheControl = 'no-store';
+        var cacheControl = privateProse ? 'private, no-store' : 'no-store';
         if (maxAge !== undefined) {
             var marked = body && body.current && body.current.summaryForDate;
             var ttl = marked ? Math.min(maxAge, require('../lib/solarTerms/summaryCache').remainingSeconds(marked, Date.now())) : maxAge;
@@ -270,7 +275,7 @@ function createGatewayRouter(deps) {
                 if (ctx.expired) { return; }
                 clearTimeout(timer);
                 try {
-                    sendJson(res, result.body, result.maxAge);
+                    sendJson(res, result.body, result.maxAge, result.privateProse);
                 }
                 catch (err) {
                     logger().warn('gateway ' + route + ' 501: ' + err.message);
@@ -342,9 +347,9 @@ function createGatewayRouter(deps) {
             var header = req.headers['accept-language'];
             var lang = format.languageFromHeader(header);
             var backendLang = locale.resolve(header).tag;
-            var query = buildQuery(req.originalUrl);
             return getGeocoder().coord(loc, lang, {signal: ctx.signal}).then(function (geo) {
                 noteGeo(ctx, geo);
+                var query = buildQuery(req.originalUrl, geo.country === 'KR');
                 return fetchBackend(backendPath(version, geo) + query, backendLang, ctx).then(function (body) {
                     var merged = format.mergeIntoWeather(body, geo);
                     if (airForecast && version === 'v000903' && geo.country !== 'KR') {
@@ -354,7 +359,9 @@ function createGatewayRouter(deps) {
                         pollenForecast.supports(geo.country, {lat: loc[0], lon: loc[1]})) {
                         merged.pollenForecastAvailable = true;
                     }
-                    return {body: merged, maxAge: WEATHER_MAX_AGE};
+                    var privateProse = merged.forecastNarrative && merged.forecastNarrative.translation &&
+                        require('../lib/translation/proseUnits').hasPreferences(req);
+                    return {body: merged, maxAge: privateProse ? undefined : WEATHER_MAX_AGE, privateProse: privateProse};
                 });
             });
         };
@@ -439,7 +446,7 @@ function createGatewayRouter(deps) {
         return null;
     }
 
-    async function localizeOfficialWarnings(body, targetLanguage, zone, spanishWarnings) {
+    async function localizeOfficialWarnings(body, targetLanguage, zone, spanishWarnings, units, resolved) {
         if (!body || !targetLanguage) return body;
         var demand = require('../lib/translation/demandTranslations');
         var tReader;
@@ -493,7 +500,7 @@ function createGatewayRouter(deps) {
             });
         }
         var maps = new Map();
-        var readMeta = scopeKey ? {scopeKey: scopeKey} : undefined;
+        var readMeta = {scopeKey: scopeKey, units: units, locale: resolved, budget: demand.createReadBudget()};
         if (tReader) {
             await Promise.all(Array.from(forRequest, async function (group) {
                 var src = group[0];
@@ -545,7 +552,9 @@ function createGatewayRouter(deps) {
             } else {
                 body = await vigilance(point, ctx.signal);
             }
-            return {body: await localizeOfficialWarnings(body, requestedLang, zone, spanishWarnings)};
+            var units = require('../lib/translation/proseUnits').preferences(req);
+            return {body: await localizeOfficialWarnings(body, requestedLang, zone, spanishWarnings, units, resolved),
+                privateProse: Object.keys(units).length > 0};
         }));
     }
     router.get('/geocode/:version(v000903)/coord/:loc', guarded('geocode-coord', geocodeCoord));

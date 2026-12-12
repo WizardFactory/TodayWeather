@@ -878,7 +878,7 @@ fun AppContent(
                             AlarmsScreen(route, returns, theme, alarms!!, onBack = ::back, openAppSettings = openAppSettings)
                         } else if (NationRoutes.known(route)) {
                             // A page restored after the process ended has not sent its request in this one.
-                            LaunchedEffect(route, deviceTags) { nation?.ensure(route) }
+                            LaunchedEffect(route, deviceTags, state.units) { nation?.ensure(route) }
                             NationScreen(route, nationPages[route], theme, deviceRegion, state.units, texts, onBack = ::back)
                         } else {
                             SettingsScreen(route, state, theme, texts, onBack = ::back,

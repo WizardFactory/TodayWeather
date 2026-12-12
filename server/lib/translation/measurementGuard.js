@@ -1,5 +1,9 @@
 'use strict';
 
+var context = require('./measurementContext');
+var MAX_LINE = 24040;
+var MAX_FACTS = 128;
+
 // Parse immutable weather facts, without converting units or rounding values.
 // Sticky patterns consume each recognized span before looking for the next fact.
 var NEXT = /[+\-−]?(?=\d)\d/g;
@@ -7,7 +11,7 @@ var NUMBER = /[+\-−]?(?:\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?:[.,]\d+)?|\d+
 var RANGE = /\s*(?:[-−–—~～〜]|에서|부터|내지|から|(?:to|bis|hasta|até|à|a)\s+)\s*/iy;
 var BETWEEN = /\b(?:between|entre|zwischen)\s*$/i;
 var AND = /\s+(?:and|et|y|e|und)\s+/iy;
-var UNITS = /[ \t\u00a0\u2009\u202f]*(mm|cm|km|mph|hpa|kpa|mbar|mb|m|inches?|in|pouces?|po|millim[eèé]tres?|mil[ií]metros?|millimeters?|centim[eèé]tres?|centimeters?|cent[ií]metros?|kilom[eèé]tres?|kilometers?|kil[oó]metros?|m[eèé]tres?|meters?|metros?|℃|℉|°\s*[cf]|%|pour cent|percent|por ciento|밀리미터|센티미터|킬로미터|미터|퍼센트|도|hours?|heures?|horas?|stunden?|시간|時間|h|minutes?|minutos?|분간|min|seconds?|secondes?|segundos?|초간|secs?|days?|jours?|d[ií]as?|일간)(?![a-z\u00c0-\u024f])/iy;
+var UNITS = /[ \t\u00a0\u2009\u202f]*(mmhg|inhg|mm|cm|km|mi|mph|kt|bft|hpa|kpa|mbar|mb|m|inch(?:es)?|in|pouces?|po|millim[eèé]tres?|mil[ií]metros?|millimeters?|centim[eèé]tres?|centimeters?|cent[ií]metros?|kilom[eèé]tres?|kilometers?|kil[oó]metros?|m[eèé]tres?|meters?|metros?|℃|℉|°\s*[cf]|%|pour cent|percent|por ciento|밀리미터|센티미터|킬로미터|미터|퍼센트|도|hours?|heures?|horas?|stunden?|시간|時間|h|minutes?|minutos?|분간|min|seconds?|secondes?|segundos?|초간|secs?|days?|jours?|d[ií]as?|일간)(?![a-z\u00c0-\u024f])/iy;
 var UNIT_NAMES = [
     [/^(?:millim|mil[ií]m|밀리)/, 'mm'],
     [/^(?:centim|센티)/, 'cm'],
@@ -18,7 +22,7 @@ var UNIT_NAMES = [
     [/^(?:℃|°c)$/, '°c'],
     [/^도$/, '°'],
     [/^(?:℉|°f)$/, '°f'],
-    [/^mb$/, 'mbar'],
+    [/^(?:mb|mbar|hpa)$/, 'hpa'],
     [/^(?:h|hours?|heures?|horas?|stunden?|시간|時間)$/, 'h'],
     [/^(?:min|분간)/, 'min'],
     [/^(?:sec|seg|초간)/, 's'],
@@ -151,6 +155,7 @@ function numberPoint(text, start, language) {
     var number = matchAt(NUMBER, text, start);
     if (!number) return null;
     var end = start + number[0].length;
+    var token = {start: start, numberEnd: end};
     var unit = matchAt(UNITS, text, end);
     var prefix = text.slice(Math.max(0, start - 60), start);
     var measure = '';
@@ -158,7 +163,9 @@ function numberPoint(text, start, language) {
         measure = unit[1].toLowerCase().replace(/^°\s*/, '°');
         var alias = UNIT_NAMES.find(function (entry) { return entry[0].test(measure); });
         if (alias) measure = alias[1];
+        token.unitStart = end + unit[0].length - unit[1].length;
         end += unit[0].length;
+        token.unitEnd = end;
     } else {
         var unknown = /^([ \t\u00a0\u2009\u202f]*)([a-z\u00c0-\u024f°%]+)/i.exec(text.slice(end, end + 64));
         if (unknown && (!unknown[1] || !AFTER_NUMBER.has(unknown[2].toLowerCase()))) return null;
@@ -172,6 +179,7 @@ function numberPoint(text, start, language) {
         var denominator = (rate[1] || '') + period(rate[2].toLowerCase());
         if (perHour && denominator !== 'h') return null;
         measure += '/' + denominator;
+        if (!boundBeforeRate) token.rateEnd = end + rate[0].length;
         end += rate[0].length;
     } else if (measure && perHour) {
         measure += '/h';
@@ -184,7 +192,9 @@ function numberPoint(text, start, language) {
     var qualifier = bound(prefix, suffixBound && suffixBound[0]);
     var value = decimal(number[0], language);
     if (value === null || qualifier === null) return null;
-    return {fact: [measure ? 'quantity' : 'number', value, measure, qualifier], end: end};
+    token.unit = measure;
+    token.value = value;
+    return {fact: [measure ? 'quantity' : 'number', value, measure, qualifier], end: end, token: token};
 }
 
 function point(text, start, language, afterRangeConnector) {
@@ -213,13 +223,15 @@ function interval(left, right) {
     return a[0] === b[0] ? ['range', a, b] : null;
 }
 
-function scan(text, language) {
+function scan(text, language, remaining) {
+    if (text.length > MAX_LINE) return null;
     // Unsupported numeric scripts, superscripts and fractions must never be invisible.
     if (/\p{N}/u.test(text.replace(/[0-9]/g, ''))) return null;
     var entries = [];
     var finder = new RegExp(NEXT.source, 'g');
     var next;
     while ((next = finder.exec(text))) {
+        if (entries.length >= MAX_FACTS || (remaining && !remaining())) return null;
         var start = next.index;
         var before = text.slice(Math.max(0, start - 60), start);
         if (/[.,]$/.test(before) || /[+−]\s+$/.test(before) || /[\u2010-\u2015\u207b\u208b\u2213\ufe63\uff0b\uff0d]\s*$/.test(before) ||
@@ -227,7 +239,7 @@ function scan(text, language) {
         var list = matchAt(/(\d{1,2}(?:,\s*\d{1,2})+)일(?![간이])/y, text, start);
         if (list) {
             var days = list[1].split(',').map(Number);
-            if (days.some(function (day) { return day < 1 || day > 31; })) return null;
+            if (entries.length + days.length > MAX_FACTS || days.some(function (day) { return day < 1 || day > 31; })) return null;
             days.forEach(function (day) { entries.push({fact: ['day', day], start: start, end: start + list[0].length}); });
             finder.lastIndex = start + list[0].length;
             continue;
@@ -243,16 +255,22 @@ function scan(text, language) {
         var fact = second ? interval(first, second) : first.fact;
         if (!fact) return null;
         var end = second ? second.end : first.end;
-        entries.push({fact: fact, start: start, end: end});
+        entries.push({fact: fact, start: start, end: end, tokens: second ? [first.token, second.token] : [first.token]});
         finder.lastIndex = end;
     }
     return entries;
 }
 
-function compare(source, target, sourceLanguage, targetLanguage) {
-    var expected = scan(source, sourceLanguage);
-    var actual = scan(target, targetLanguage);
-    if (!expected || !actual) return 'ambiguous-number';
+function contextKey(entry) {
+    if (!entry.context || entry.context[0] !== 'rain') return entry.context;
+    // In a rain clause, "rain" may be elided next to an explicit depth and day.
+    return [''].concat(entry.context.slice(1));
+}
+
+function match(source, target, sourceLanguage, targetLanguage, remaining) {
+    var expected = scan(source, sourceLanguage, remaining);
+    var actual = expected && scan(target, targetLanguage, remaining);
+    if (!expected || !actual) return {error: 'ambiguous-number'};
     var counts = new Map();
     actual.forEach(function (entry) {
         var key = JSON.stringify(entry.fact);
@@ -261,11 +279,29 @@ function compare(source, target, sourceLanguage, targetLanguage) {
     for (var entry of expected) {
         var key = JSON.stringify(entry.fact);
         var count = counts.get(key);
-        if (!count) return 'number-mismatch';
+        if (!count) return {error: 'number-mismatch'};
         if (count === 1) counts.delete(key);
         else counts.set(key, count - 1);
     }
-    return counts.size ? 'extra-measurement' : null;
+    if (counts.size) return {error: 'extra-measurement'};
+    if (!context.bind(source, expected, remaining) || !context.bind(target, actual, remaining)) return {error: 'context-mismatch'};
+    var byFact = new Map();
+    expected.forEach(function (entry) {
+        var key = JSON.stringify([entry.fact, contextKey(entry)]);
+        if (!byFact.has(key)) byFact.set(key, []);
+        byFact.get(key).push(entry);
+    });
+    var pairs = [];
+    for (var observed of actual) {
+        var candidates = byFact.get(JSON.stringify([observed.fact, contextKey(observed)]));
+        if (!candidates || !candidates.length) return {error: 'context-mismatch'};
+        pairs.push({source: candidates.pop(), target: observed});
+    }
+    return {pairs: pairs};
+}
+
+function compare(source, target, sourceLanguage, targetLanguage) {
+    return match(source, target, sourceLanguage, targetLanguage).error || null;
 }
 
 function onlySeparators(text) {
@@ -286,4 +322,4 @@ function isMeasurementOnly(text, language) {
     return onlySeparators(text.slice(end));
 }
 
-module.exports = {compare: compare, isMeasurementOnly: isMeasurementOnly};
+module.exports = {compare: compare, match: match, isMeasurementOnly: isMeasurementOnly};

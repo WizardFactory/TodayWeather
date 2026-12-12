@@ -43,6 +43,7 @@ final class NationScreens {
 
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let source: NationSource
+    var warningUnits: UnitSettings { shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion) }
     var catalog: Catalog { Catalog(locale: shell.locale) }
     /// The rows this does not handle: the shell's hook as it was before.
     @ObservationIgnored private let otherRows: (MenuRow) -> Void
@@ -104,9 +105,10 @@ final class NationScreens {
                 loading = false
             }
         case .warnings:
+            let units = warningUnits
             request = Task { [weak self] in
-                let load = await source.special(acceptLanguage: locale.acceptLanguage, refresh: refresh)
-                guard let self, self.visit == visit else { return }
+                let load = await source.special(acceptLanguage: locale.acceptLanguage, refresh: refresh, units: units)
+                guard let self, self.visit == visit, !Task.isCancelled, self.warningUnits == units else { return }
                 if case .loaded(let list) = load {
                     cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.acceptLanguage,
                                                               timeZoneId: "Asia/Seoul", localization: locale.resolved))

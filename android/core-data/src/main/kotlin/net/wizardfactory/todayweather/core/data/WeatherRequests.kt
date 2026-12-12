@@ -54,9 +54,13 @@ object WeatherRequests {
         "&pressureUnit=${units.pressureUnit}&distanceUnit=${units.distanceUnit}&precipitationUnit=${units.precipitationUnit}" +
         "&airUnit=${units.airUnit}&airForecastSource=kaq"
 
-    internal fun coordinateForecastUrl(baseUrl: String, place: Place, product: String): String? {
+    fun warningUnitsQuery(units: UnitSettings): String =
+        "?temperatureUnit=${units.temperatureUnit}&windSpeedUnit=${units.windSpeedUnit}" +
+            "&pressureUnit=${units.pressureUnit}&distanceUnit=${units.distanceUnit}&precipitationUnit=${units.precipitationUnit}"
+
+    internal fun coordinateForecastUrl(baseUrl: String, place: Place, product: String, units: UnitSettings? = null): String? {
         val location = place.location ?: return null
-        return "$baseUrl/weather/$VERSION/coord/${jsNumber(location.lat)},${jsNumber(location.long)}/$product"
+        return "$baseUrl/weather/$VERSION/coord/${jsNumber(location.lat)},${jsNumber(location.long)}/$product" + (units?.let(::warningUnitsQuery) ?: "")
     }
 
     fun acceptLanguage(languageTags: List<String>): String = AppLanguage.requestTag(languageTags)

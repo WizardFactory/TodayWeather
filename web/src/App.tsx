@@ -145,7 +145,8 @@ import {
   applyDisplay,
   type DisplayPreferences,
 } from "./display";
-import { deviceRegion } from "./locale";
+import { deviceRegion, requestLocale } from "./locale";
+import { warningUnitQuery } from "./warning-preferences";
 import { useConfirm } from "./ConfirmDialog";
 type InstallEvent = Event & { prompt: () => Promise<void> };
 const UPDATE_REQUESTED = "tw.web.v1.update-requested";
@@ -1692,10 +1693,12 @@ function NationPage() {
   );
 }
 function Warnings() {
+  const { state } = useApp();
+  const units = warningUnitQuery(state.settings.units);
   const q = useQuery({
-    queryKey: ["warnings", language()],
+    queryKey: ["warnings", requestLocale(), units],
     queryFn: ({ signal }) =>
-      api<{ mode: string; items: WarningBulletin[] }>("/warnings/KR", signal),
+      api<{ mode: string; items: WarningBulletin[] }>("/warnings/KR?" + units, signal),
     staleTime: 180000,
   });
   return (

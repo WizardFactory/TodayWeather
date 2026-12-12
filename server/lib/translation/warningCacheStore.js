@@ -7,7 +7,7 @@ var crypto = require('crypto');
 
 var writeConcern = {w: 'majority', j: true, wtimeout: 2000};
 var DEFAULT_TIMEOUT_MS = 2000;
-var VALIDATION_REVISION = 1;
+var VALIDATION_REVISION = 2;
 var INVALID_ATTEMPTS = 3;
 
 function normalizeSegment(segment) {

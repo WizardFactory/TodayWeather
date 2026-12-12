@@ -261,7 +261,7 @@ export default function WeatherPage({
 
   const { active, forecast, pendingAirPollen } = useRegionalWeather(
     redirectTo ? undefined : place, data, showStored || live?.snapshot === true,
-    view === "hourly" || view === "daily" || view === "overview",
+    view === "hourly" || view === "daily" || view === "overview", units,
   );
   const regionalContextVisible = view === "hourly" || view === "daily";
   const displayedWarnings = regionalContextVisible ? active : [];

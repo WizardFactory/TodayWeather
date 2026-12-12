@@ -14,6 +14,11 @@ exports.load = function (relative, dependencies, globals) {
             dependencies[name] = require('../../lib/i18n/' + path.basename(name));
         }
     });
+    ['../lib/translation/proseUnits', '../../lib/translation/proseUnits'].forEach(function (name) {
+        if (!Object.prototype.hasOwnProperty.call(dependencies, name)) {
+            dependencies[name] = require('../../lib/translation/proseUnits');
+        }
+    });
     var filename = path.resolve(__dirname, '../..', relative);
     var module = {exports: {}};
     var sandbox = Object.assign({module: module, exports: module.exports,

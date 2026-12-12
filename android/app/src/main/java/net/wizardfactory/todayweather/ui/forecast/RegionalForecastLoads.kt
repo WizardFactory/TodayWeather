@@ -69,12 +69,12 @@ internal fun rememberRegionalForecast(
     val requestPoint = place?.copy(location = point)
     val network = online && !weatherFailed && active
     val showWarnings = network && (entry == null || entry.liveWeather != null)
-    var warnings by remember(repository, key, point, country, language, network) { mutableStateOf<CoordinateWarnings?>(null) }
+    var warnings by remember(repository, key, point, country, language, network, units) { mutableStateOf<CoordinateWarnings?>(null) }
     var air by remember(repository, key, entry, language, network) { mutableStateOf<CoordinateAirForecast?>(null) }
     var pollen by remember(repository, key, entry, language, network) { mutableStateOf<CoordinatePollenForecast?>(null) }
-    LaunchedEffect(repository, key, point, country, language, network, foreground) {
+    LaunchedEffect(repository, key, point, country, language, network, foreground, units) {
         if (network && foreground && country != "KR" && point != null && requestPoint != null) {
-            val result = repository.coordinateWarnings(requestPoint, listOf(language))
+            val result = repository.coordinateWarnings(requestPoint, listOf(language), units)
             ensureActive()
             warnings = result
         }

@@ -141,7 +141,8 @@ export async function directApi(
     throw new Error(t("error.unsupported"));
   const route = url.pathname,
     mode = settings.mode;
-  const units = parseUnits(Object.fromEntries(url.searchParams));
+  const warning = route === "/weather/warnings" || route === "/warnings/KR";
+  const units = warning ? DEFAULT_UNITS : parseUnits(Object.fromEntries(url.searchParams));
   const acceptLanguage = requestLocale();
   const upstream = async (p: string, options: { noStore?: boolean; singleAttempt?: boolean } = {}) => {
     // One delayed retry for gateway (502) or network failures; a CloudFront
@@ -171,7 +172,9 @@ export async function directApi(
       if (!response)
         // CORS prevents inspecting a failed response. Never echo provider/network details.
         throw new Error(t("error.connect"));
-      return readJson(response);
+      const json = await readJson(response);
+      if (signal.aborted) throw signal.reason;
+      return json;
     }
   };
   const query = new URLSearchParams({
@@ -220,10 +223,18 @@ export async function directApi(
       }),
     );
   }
+  const warningUnits = () => {
+    const params = new URLSearchParams();
+    for (const key of ["temperatureUnit", "windSpeedUnit", "pressureUnit", "distanceUnit", "precipitationUnit"]) {
+      for (const value of url.searchParams.getAll(key)) params.append(key, value);
+    }
+    const query = params.toString();
+    return query ? "?" + query : "";
+  };
   if (route === "/weather/warnings") {
     if (mode !== "live") return undefined;
     const point = exactCoordinates(url.searchParams.get("lat"), url.searchParams.get("lon"));
-    const data = await upstream(`/weather/v000903/coord/${point.lat},${point.lon}/warnings`, {
+    const data = await upstream(`/weather/v000903/coord/${point.lat},${point.lon}/warnings${warningUnits()}`, {
       noStore: true, singleAttempt: true,
     });
     return decodeCoordinateWarnings(data, point);
@@ -295,7 +306,7 @@ export async function directApi(
     const raw =
       mode === "demo" && DEMO_BUILD
         ? (await import("./demo/warnings.json")).default
-        : await upstream("/v000903/kma/special");
+        : await upstream("/v000903/kma/special" + warningUnits(), { noStore: true });
     return {
       mode,
       fetchedAt: new Date().toISOString(),

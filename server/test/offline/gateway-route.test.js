@@ -505,6 +505,16 @@ test('RT-4 query forwarding', async () => {
         const res = await request(app.port, 'GET', '/weather/coord/37.5665,126.9780?temperatureUnit=F&a=1&a=2&x=%ED%95%9C&p=a+b&flag&bad=%E0%A4', {'Accept-Language': 'ko'});
         assert.equal(res.status, 200);
         assert.equal(state.backendHits[0].url.split('?')[1], 'temperatureUnit=F&a=2&x=%ED%95%9C&p=a%20b&flag=');
+        const query = 'temperatureUnit=F&temperatureUnit=C&constructor=one&toString=two&__proto__=three';
+        const legacyKeys = 'constructor=one&toString=two&__proto__=three';
+        reset(realGeocoder({kakao: ['kakao.coord.seoul']}));
+        const domestic = await request(app.port, 'GET', '/weather/coord/37.5665,126.9780?' + query, {'Accept-Language': 'ko'});
+        assert.equal(domestic.status, 200);
+        assert.equal(state.backendHits[0].url.split('?')[1], 'temperatureUnit=F&temperatureUnit=C&' + legacyKeys);
+        reset({coord: () => Promise.resolve({name: 'n', country: 'US', address: 'a', location: {lat: 40.713, long: -74.006}})});
+        const overseas = await request(app.port, 'GET', '/weather/coord/40.713,-74.006?' + query);
+        assert.equal(overseas.status, 200);
+        assert.equal(state.backendHits[0].url.split('?')[1], 'temperatureUnit=C&' + legacyKeys);
     }
     finally { await app.close(); }
 });

@@ -4,11 +4,13 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.HttpStatusException
 import net.wizardfactory.todayweather.core.data.NationSource
@@ -133,6 +135,41 @@ class NationLoadsTest {
         assertEquals(listOf("ko-KR", "en-KR"), headers)
         assertTrue("Korean heading: $korean", korean.contains("오전"))
         assertTrue("English-locale heading: ${heading()}", heading().contains("AM"))
+    }
+
+    @Test
+    fun warningUnitsRefetchAndTheFirstRequestCannotReplaceTheLatest() = runTest {
+        var units = UnitSettings.defaults("KR")
+        val pending = mutableListOf<CompletableDeferred<String>>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val source = NationSource("https://server", HttpGet { _, _ -> error("unused") },
+            HttpGet { url, _ ->
+                requests += url
+                val response = CompletableDeferred<String>()
+                pending += response
+                withContext(NonCancellable) { response.await() }
+            }, dispatcher)
+        val loads = NationLoads(source, this, { units }, { listOf("en-KR") }, { "Asia/Seoul" }, dispatcher)
+        fun bulletin(comment: String) =
+            """[{"name":"Weather notice","announcement":"2026-11-07T07:20:00.000Z","type":3,"comment":"$comment"}]"""
+        fun currentComment() = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.single().comment
+
+        loads.open(NationRoutes.WARNINGS)
+        runCurrent()
+        units = units.copy(temperatureUnit = "F")
+        loads.ensure(NationRoutes.WARNINGS)
+        runCurrent()
+        units = units.copy(temperatureUnit = "C")
+        loads.ensure(NationRoutes.WARNINGS)
+        runCurrent()
+        assertEquals(listOf("C", "F", "C"), requests.map { it.substringAfter("temperatureUnit=").substringBefore("&") })
+        pending[2].complete(bulletin("latest C"))
+        runCurrent()
+        assertEquals(listOf("latest C"), currentComment())
+        pending[1].complete(bulletin("late F"))
+        pending[0].complete(bulletin("first C"))
+        advanceUntilIdle()
+        assertEquals(listOf("latest C"), currentComment())
     }
 
     @Test

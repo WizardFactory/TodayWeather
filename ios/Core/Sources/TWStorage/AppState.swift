@@ -138,6 +138,10 @@ public struct UnitSettings: Hashable, Sendable {
     public static let keys = ["temperatureUnit", "windSpeedUnit", "pressureUnit", "distanceUnit",
                               "precipitationUnit", "airUnit"]
 
+    public var warningQueryUnits: [(String, String)] {
+        Self.keys.filter { $0 != "airUnit" }.map { ($0, value($0)) }
+    }
+
     /// Choices of the Cordova unit screen (`Units.getSelectList`).
     public static let options: [String: [String]] = [
         "temperatureUnit": ["C", "F"],

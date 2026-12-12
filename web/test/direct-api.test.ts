@@ -311,6 +311,42 @@ it("loads warnings for the viewed coordinates and expires source coverage on rea
   expect(await fetchCoordinateWarnings({...place, lat: 40.4168}, new AbortController().signal)).toBeUndefined();
 });
 
+it("sends five warning preferences and discards a late response from an earlier same-settings request", async () => {
+  const { api, fetchCoordinateWarnings } = await import("../src/api");
+  const place = {id: "madrid", name: "Madrid", address: "", country: "ES", lat: 40.4168, lon: -3.7038};
+  const metric = {...DEFAULT_UNITS, temperatureUnit: "C" as const};
+  const imperial = {...metric, temperatureUnit: "F" as const, windSpeedUnit: "mph" as const};
+  const response = {
+    location: {lat: place.lat, lon: place.lon, country: "ES"},
+    checkedAt: new Date().toISOString(),
+    sources: [{issuer: "AEMET", state: "unavailable"}],
+    warnings: [],
+  };
+  let release!: (response: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }))
+    .mockResolvedValueOnce(json(response)).mockResolvedValueOnce(json(response)).mockResolvedValueOnce(json([]));
+  const first = new AbortController();
+  const old = fetchCoordinateWarnings(place, first.signal, metric);
+  const discarded = old.catch(error => error);
+  first.abort();
+  const fahrenheit = await fetchCoordinateWarnings(place, new AbortController().signal, imperial);
+  const celsius = await fetchCoordinateWarnings(place, new AbortController().signal, metric);
+  release(json(response));
+  expect(await discarded).toMatchObject({name: "AbortError"});
+  expect(fahrenheit?.location).toMatchObject({lat: place.lat, lon: place.lon});
+  expect(celsius?.location).toMatchObject({lat: place.lat, lon: place.lon});
+  await api("/warnings/KR?temperatureUnit=F&temperatureUnit=C&pressureUnit=inHg&airUnit=airnow");
+  const calls = fetcher.mock.calls.map(([url, init]) => ({url: new URL(url), init}));
+  expect(calls.slice(0, 3).map(({url}) => url.searchParams.get("temperatureUnit"))).toEqual(["C", "F", "C"]);
+  expect(Object.fromEntries(calls[1].url.searchParams)).toEqual({
+    temperatureUnit: "F", windSpeedUnit: "mph", pressureUnit: imperial.pressureUnit,
+    distanceUnit: imperial.distanceUnit, precipitationUnit: imperial.precipitationUnit,
+  });
+  expect(calls[3].url.pathname).toBe("/v000903/kma/special");
+  expect([...calls[3].url.searchParams]).toEqual([["temperatureUnit", "F"], ["temperatureUnit", "C"], ["pressureUnit", "inHg"]]);
+  expect(calls.every(({init}) => init.cache === "no-store" && init.headers["Accept-Language"])).toBe(true);
+});
+
 it("keeps exact warning coordinates through search, GPS and saved place restore", async () => {
   const { api, fetchCoordinateWarnings } = await import("../src/api");
   const { addPlace, defaultState, restoreState, weatherKey } = await import("../src/state");
