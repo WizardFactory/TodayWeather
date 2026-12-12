@@ -126,9 +126,10 @@ final class RegionalWeatherState {
         let cityChanged = request?.city != city
         let preferencesChanged = request?.units != next.units || request?.locale != next.locale
         let weatherChanged = request?.weatherDate != next.weatherDate
-        // A preference change already fetches coordinate warnings. The associated weather response can update air
-        // and pollen without restarting that warnings request, even if its answer is still in flight.
-        let warningAlreadyRequested = awaitsPreferenceWeather && weatherChanged
+        // The associated weather response can update air and pollen without repeating a pending or successful
+        // preference-triggered warnings request. A failed request leaves the next weather update free to retry.
+        let warningAlreadyRequested = awaitsPreferenceWeather && weatherChanged &&
+            (warningLoad?.isCancelled == false || warnings != nil)
         if cityChanged || weatherChanged {
             awaitsPreferenceWeather = false
         } else if preferencesChanged {
@@ -191,7 +192,9 @@ final class RegionalWeatherState {
             guard !Task.isCancelled else { return }
             let response = await repository.coordinateWarnings(place: place, acceptLanguage: request.locale,
                                                                includeUpcoming: true, units: request.units)
-            guard let self, !Task.isCancelled, let selected = self.session.selected, let state = self.session.state,
+            guard let self, !Task.isCancelled else { return }
+            self.warningLoad = nil
+            guard let selected = self.session.selected, let state = self.session.state,
                   self.city(selected, entry: self.session.repository.regionalEntry(selected)) == city,
                   state.units == request.units, self.shell.locale.acceptLanguage == request.locale else { return }
             self.warnings = response

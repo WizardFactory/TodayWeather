@@ -9,7 +9,8 @@ extension HostedShellTests {
     @MainActor
     struct WarningRefreshTests {
         private static let nationalPath = "/v000903/kma/special"
-        private static let regionalPath = "/weather/v000903/coord/40.42,-3.7/warnings"
+        private static let weatherPath = "/weather/v000903/coord/40.42,-3.7"
+        private static let regionalPath = weatherPath + "/warnings"
         private static let madrid = Place(currentPosition: false, disable: false, name: "Madrid", country: "ES",
                                           location: .init(lat: 40.42, long: -3.7))
         private static let base = "https://offline-fixture.test"
@@ -76,8 +77,10 @@ extension HostedShellTests {
             expectPersonalizedWarningRequest(reopening.request, language: "fr-KR", units: changed)
         }
 
-        @Test func combinedLocaleAndAutomaticUnitsRequestOncePerSurface() async throws {
-            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+        @Test(arguments: [false, true])
+        func combinedLocaleAndAutomaticUnitsRequestOncePerSurface(warningsFinishFirst: Bool) async throws {
+            let weather = RegionalWeatherTests.weather(Date(), country: "ES")
+            let http = ReleasedWarningsHTTP(heldWeatherPath: Self.weatherPath)
             defer { http.finishPending() }
             let app = launch(http, automatic: true)
             let shell = try #require(app.shell)
@@ -85,6 +88,8 @@ extension HostedShellTests {
             nation.menuRow(.specialWeather)
             let hosted = try HostedView(ShellView(model: shell, page: app.pageView), size: CGSize(width: 375, height: 667))
             defer { hosted.close() }
+            let firstWeather = try await request(to: Self.weatherPath, number: 1, through: http)
+            try finish(firstWeather, through: http, with: weather)
             let initial = try await settleInitialRequests(app, hosted, http)
             let american = UnitSettings.defaults(region: "US")
             #expect(shell.locale.deviceRegion == "KR")
@@ -97,14 +102,71 @@ extension HostedShellTests {
             let korean = UnitSettings.defaults(region: "KR")
             #expect(shell.holder.state?.units == korean)
             #expect(nation.page == .warnings)
+            let regional = try #require(app.weather?.regional)
+            let followingWeather = try await request(to: Self.weatherPath, number: 2, through: http)
+            let preferenceWarning = try await request(to: Self.regionalPath, number: initial.regionalCount + 1, through: http)
+            if warningsFinishFirst {
+                try finish(preferenceWarning, through: http, with: Self.regionalBody("final"))
+                try #require(await AirLiveTests.wait(4) { regional.forecast?.warnings.map(\.id) == ["final"] })
+                #expect(app.repository.regionalEntry(Self.madrid)?.loadedAt == previousWeather)
+            }
+            try finish(followingWeather, through: http, with: weather)
             let final = try await expectAdditionalRequests(http, app: app, hosted: hosted, national: 2,
                 regional: initial.regionalCount + 1, language: "fr-KR", units: korean, afterWeather: previousWeather)
             try finish(final.national, through: http, with: Self.nationalBody("final"))
-            try finish(final.regional, through: http, with: Self.regionalBody("final"))
-            let regional = try #require(app.weather?.regional)
+            if !warningsFinishFirst {
+                try finish(final.regional, through: http, with: Self.regionalBody("final"))
+            }
             try #require(await AirLiveTests.wait(4) {
                 nation.cards.flatMap(\.comment) == ["final"] && regional.forecast?.warnings.map(\.id) == ["final"]
             })
+        }
+
+        @Test func coordinateWarningsRecoverAfterPreferenceAndWeatherFailures() async throws {
+            let weather = RegionalWeatherTests.weather(Date(), country: "ES")
+            let http = ReleasedWarningsHTTP(heldWeatherPath: Self.weatherPath)
+            defer { http.finishPending() }
+            let app = launch(http, automatic: false)
+            let shell = try #require(app.shell)
+            let session = try #require(app.weather?.session)
+            let regional = try #require(app.weather?.regional)
+            let initialWeather = try await request(to: Self.weatherPath, number: 1, through: http)
+            try finish(initialWeather, through: http, with: weather)
+            try #require(await AirLiveTests.wait(4) {
+                app.repository.regionalEntry(Self.madrid) != nil && !http.requests(to: Self.regionalPath).isEmpty
+            })
+            // The first weather answer can supersede an initial warnings request made before the entry was loaded.
+            try await Task.sleep(for: .milliseconds(300))
+            let initialWarnings = http.requests(to: Self.regionalPath)
+            for call in initialWarnings { try finish(call, through: http, with: Self.regionalBody("initial")) }
+            try #require(await AirLiveTests.wait(4) { regional.forecast?.warnings.map(\.id) == ["initial"] })
+            let previousWeather = try #require(app.repository.regionalEntry(Self.madrid)?.loadedAt)
+
+            SettingsActions(holder: shell.holder, session: session, push: nil).choose("temperatureUnit", value: "F")
+            let failedWeather = try await request(to: Self.weatherPath, number: 2, through: http)
+            let failedWarning = try await request(to: Self.regionalPath, number: initialWarnings.count + 1, through: http)
+            let unavailable = URLSessionGet.StatusError(status: 503)
+            try #require(http.finish(failedWarning, .failure(unavailable)))
+            try #require(http.finish(failedWeather, .failure(unavailable)))
+            try #require(await AirLiveTests.wait(4) { session.retry })
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(app.repository.regionalEntry(Self.madrid)?.loadedAt == previousWeather)
+            #expect(regional.forecast?.warnings.isEmpty == true)
+            #expect(http.requests(to: Self.regionalPath).count == initialWarnings.count + 1)
+
+            session.closeRetry()
+            session.reload(.retry)
+            let retriedWeather = try await request(to: Self.weatherPath, number: 3, through: http)
+            // Only a new weather answer should trigger the warnings retry.
+            #expect(http.requests(to: Self.regionalPath).count == initialWarnings.count + 1)
+            try finish(retriedWeather, through: http, with: weather)
+            let recovered = try await request(to: Self.regionalPath, number: initialWarnings.count + 2, through: http)
+            var units = UnitSettings.defaults(region: "KR")
+            units.temperatureUnit = "F"
+            expectPersonalizedWarningRequest(recovered.request, language: "en-KR", units: units)
+            try finish(recovered, through: http, with: Self.regionalBody("recovered"))
+            try #require(await AirLiveTests.wait(4) { regional.forecast?.warnings.map(\.id) == ["recovered"] })
+            #expect(http.requests(to: Self.regionalPath).count == initialWarnings.count + 2)
         }
 
         @Test(arguments: Surface.allCases, CompletionOrder.allCases)
@@ -252,6 +314,14 @@ extension HostedShellTests {
             try #require(http.finish(call, .success(body)))
         }
 
+        private func request(to path: String, number: Int, through http: ReleasedWarningsHTTP) async throws -> ReleasedWarningsHTTP.Call {
+            try #require(await AirLiveTests.wait(4) { http.requests(to: path).count >= number },
+                         "expected request \(number) to \(path)")
+            let calls = http.requests(to: path)
+            try #require(calls.count == number)
+            return calls[number - 1]
+        }
+
         nonisolated private static func nationalBody(_ marker: String) -> Data {
             Data("""
                 [{"name":"KMA","announcement":"2026-12-04T00:00:00Z","comment":"\(marker)"}]
@@ -281,18 +351,23 @@ private final class ReleasedWarningsHTTP: WeatherHTTP, @unchecked Sendable {
 
     private let lock = NSLock()
     private let weather: Data
+    private let heldWeatherPath: String?
     private var calls: [Call] = []
     private var pending: [Int: CheckedContinuation<Data, any Error>] = [:]
     private var finished = false
 
-    init(weather: Data = Data("{}".utf8)) { self.weather = weather }
+    init(weather: Data = Data("{}".utf8), heldWeatherPath: String? = nil) {
+        self.weather = weather
+        self.heldWeatherPath = heldWeatherPath
+    }
 
     func requests(to path: String) -> [Call] {
         lock.withLock { calls.filter { $0.request.0.path == path } }
     }
 
     func get(_ url: URL, headers: [String: String]) async throws -> Data {
-        guard url.path.hasSuffix("/kma/special") || url.path.hasSuffix("/warnings") else { return weather }
+        guard url.path == heldWeatherPath || url.path.hasSuffix("/kma/special") || url.path.hasSuffix("/warnings")
+        else { return weather }
         // Intentionally wait for the test even when the caller's task is cancelled.
         return try await withCheckedThrowingContinuation { continuation in
             let waits = lock.withLock {
