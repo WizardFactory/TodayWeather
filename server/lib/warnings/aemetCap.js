@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const https = require('node:https');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const {parseStringPromise} = require('xml2js');
+const {promisify} = require('node:util');
+// The service lock includes xml2js 0.4.19, which only exposes the callback API.
+const parseStringPromise = promisify(require('xml2js').parseString);
 
 const origin = 'https://www.aemet.es';
 const base = '/documentos_d/eltiempo/prediccion/avisos/';
