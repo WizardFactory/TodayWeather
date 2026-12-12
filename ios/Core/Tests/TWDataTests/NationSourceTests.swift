@@ -50,11 +50,11 @@ struct NationSourceTests {
         return (result, at, http, clock)
     }
 
-    private func special(_ behaviors: [ScriptedWeatherHTTP.Behavior]) async -> (PageLoad<JSONValue>, Int64, ScriptedWeatherHTTP) {
+    private func special(_ behaviors: [ScriptedWeatherHTTP.Behavior], units: UnitSettings? = nil) async -> (PageLoad<JSONValue>, Int64, ScriptedWeatherHTTP) {
         let clock = VirtualClock()
         let http = ScriptedWeatherHTTP(clock: clock, behaviors)
         let source = NationSource(baseURL: Self.server, http: http, clock: clock)
-        let (result, at) = await run(clock) { await source.special(acceptLanguage: Self.korean) }
+        let (result, at) = await run(clock) { await source.special(acceptLanguage: Self.korean, units: units) }
         return (result, at, http)
     }
 
@@ -144,6 +144,23 @@ struct NationSourceTests {
         #expect(http.attempts.count == 1)
         #expect(attempt.url.absoluteString == "\(Self.server)/v000903/kma/special")
         #expect(attempt.headers == ["Accept-Language": Self.korean])
+    }
+
+    @Test func warningRequestsCarryPhysicalUnitsAndLanguage() async throws {
+        var units = UnitSettings.defaults(region: "US")
+        units.temperatureUnit = "F"
+        units.windSpeedUnit = "mph"
+        units.pressureUnit = "inHg"
+        units.distanceUnit = "mi"
+        units.precipitationUnit = "in"
+        let (_, _, http) = await special([.answer(10, Data("[]".utf8))], units: units)
+        let attempt = try #require(http.attempts.first)
+        let query = "temperatureUnit=F&windSpeedUnit=mph&pressureUnit=inHg&distanceUnit=mi&precipitationUnit=in"
+        #expect(attempt.url.absoluteString == "\(Self.server)/v000903/kma/special?\(query)")
+        #expect(attempt.headers == ["Accept-Language": Self.korean, "Cache-Control": "no-store"])
+        let coordinate = WeatherRequests.coordinateForecastURL(base: Self.server, lat: 40.4168, long: -3.7038,
+            product: "warnings", warningUnits: units.warningQueryUnits)
+        #expect(coordinate?.absoluteString == "\(Self.server)/weather/v000903/coord/40.4168,-3.7038/warnings?\(query)")
     }
 
     /// `$http`'s 3 s timeout, no retry; an error status fails at once.

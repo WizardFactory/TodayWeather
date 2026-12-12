@@ -34,7 +34,7 @@ struct ShareMessageTests {
         let sources = try #require(Self.golden["sources"]?.arrayValue)
         let paths = sources.compactMap { $0["path"]?.stringValue }
         #expect(paths.prefix(2) == ["client/www/js/service.weatherutil.js", "client/www/js/controller.tabctrl.js"])
-        #expect(paths.count == 8)
+        #expect(paths.count == 9)
         for source in sources {
             #expect(source["commit"]?.stringValue?.utf8.count == 40)
             #expect(source["sha256"]?.stringValue?.utf8.count == 64)
@@ -43,14 +43,22 @@ struct ShareMessageTests {
     }
 
     /// The imported catalogs give the strings `doTabShare` translated.
-    @Test func theCatalogsGiveTheCordovaTexts() throws {
+    @Test func theCatalogsGiveTheCanonicalTexts() throws {
         let texts = try #require(Self.golden["texts"]?.objectValue)
-        #expect(texts.keys.count == 6)
+        #expect(Set(texts.keys) == Set(["de", "en", "es", "fr", "ja", "ko", "pt"]))
         for code in texts.keys {
             let translate = Self.translate(code)
             for key in ShareMessage.keys {
                 #expect(translate(key) == texts[code]?[key]?.stringValue, "\(code) \(key)")
             }
+        }
+    }
+
+    @Test(arguments: ["zh-CN", "zh-TW"])
+    func removedCatalogsFallBackToEnglish(code: String) {
+        #expect(TWResources.strings(catalog: code) == nil)
+        for key in ShareMessage.keys {
+            #expect(Self.translate(code)(key) == Self.translate("en")(key))
         }
     }
 
@@ -70,7 +78,7 @@ struct ShareMessageTests {
     /// Every case of the golden: the same message (its link replaced), or none where Cordova opened the start choice.
     @Test func everyCaseAsTheCordovaCode() throws {
         let cases = try #require(Self.golden["cases"]?.arrayValue)
-        #expect(cases.count == 47)
+        #expect(cases.count == 50)
         var shared = 0
         for c in cases {
             let name = c["name"]?.stringValue ?? "?"
@@ -88,7 +96,7 @@ struct ShareMessageTests {
                 #expect(c["startPopup"]?.boolValue == true, "\(name)")
             }
         }
-        #expect(shared == 43)
+        #expect(shared == 46)
     }
 
     /// The record the pages apply (`cityRecord`): a saved place with its weather gives the Cordova lines.
@@ -132,5 +140,29 @@ struct ShareMessageTests {
         // Coordinates out of range or not numbers open the app only.
         #expect(link(try city("x", "95", "127")) == "https://link.todayweather.ai/open")
         #expect(link(try city("x", "\"37.5\"", "127")) == "https://link.todayweather.ai/open")
+    }
+
+    /// IOS-NUM-04 (#2613 step 2): with the app's number format, the current, highest and lowest temperatures use the
+    /// locale's separator; the summary, the name and the link stay as they are. Without one, the message stays the
+    /// Cordova one (the golden cases above).
+    @Test func temperaturesFollowTheNumberFormat() throws {
+        let city = try #require(try JSONValue.parse(Data("""
+            {"name": "Berlin", "location": {"lat": 52.52, "long": 13.405},
+             "currentWeather": {"t1h": 3.3, "skyIcon": "Cloud", "summary": "Wolkig 3.3",
+                                "today": {"tmx": 7.5, "tmn": -1.2}}}
+            """.utf8)).objectValue)
+        func message(_ tag: String?) throws -> String {
+            let texts = ShareMessage.Texts(Self.translate("de"),
+                                           localization: tag.map { NativeLocale(preferredLanguages: [$0], region: String($0.suffix(2))) })
+            return try #require(ShareMessage.build(city, texts: texts))
+        }
+        let plain = try message(nil)
+        #expect(plain.contains(" 3.3˚ ") && plain.contains(" 7.5˚, ") && plain.contains(" -1.2˚\n"))
+        let de = plain.replacingOccurrences(of: " 3.3˚ ", with: " 3,3˚ ").replacingOccurrences(of: " 7.5˚, ", with: " 7,5˚, ")
+            .replacingOccurrences(of: " -1.2˚\n", with: " -1,2˚\n")
+        #expect(try message("de-DE") == de)
+        #expect(try message("fr-FR") == de)
+        #expect(try message("en-US") == plain)
+        #expect(try message("it-IT") == plain)
     }
 }

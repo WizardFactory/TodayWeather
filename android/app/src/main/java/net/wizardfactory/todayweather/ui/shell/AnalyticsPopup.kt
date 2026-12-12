@@ -15,7 +15,7 @@ import net.wizardfactory.todayweather.R
  * 이용 통계's popup over the menu (#2894; analytics default-on, AK 2026-11-24): where usage analytics is on by default the
  * native text, which says it stays on unless turned off here, with 끄기 and 켜기; in the opt-in regions ([optIn]) the
  * Cordova consent question with 거부 / 철회 and 동의 (native texts: the Cordova wording in en, ko and ja, translated in
- * de, zh-CN and zh-TW). [onChoose] gets the choice; back closes it without one (B17).
+ * the other supported languages). [onChoose] gets the choice; back closes it without one (B17).
  */
 @Composable
 fun AnalyticsPopup(optIn: Boolean, onChoose: (Boolean) -> Unit, onBack: () -> Unit) {

@@ -17,7 +17,8 @@ var pushSchema = new mongoose.Schema({
         type: [Number],     // [<longitude(dmY)>, <latitude(dmX)>]
         index: '2d'         // create the geospatial index
     },
-    lang: String,       //ko, ja, zh-CN, zh-TW, ...
+    lang: String,
+    region: String,     // optional language-tag region, independent of the forecast country
     name: String,       //name of location
     source: String,     //KMA, VC (DSF: before #2585)
     units: {

@@ -54,12 +54,15 @@ final class HostedView {
         return true
     }()
 
-    init<V: View>(_ view: V, size: CGSize, dynamicType: DynamicTypeSize = .large) throws {
+    init<V: View>(_ view: V, size: CGSize, dynamicType: DynamicTypeSize = .large,
+                  safeAreaRegions: SafeAreaRegions = .all) throws {
         #expect(Self.accessibility, "accessibility automation")
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
-        host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, dynamicType))
+        let controller = UIHostingController(rootView: view.environment(\.dynamicTypeSize, dynamicType))
+        controller.safeAreaRegions = safeAreaRegions
+        host = controller
         window.rootViewController = host
         window.isHidden = false
         host.view.layoutIfNeeded()
@@ -123,6 +126,28 @@ final class HostedView {
         elements().first { Self.identifier($0) == identifier }
     }
 
+    /// Scroll the weather page's vertical list until an accessibility element is visible.
+    func visibleElement(_ identifier: String) async throws -> NSObject {
+        if let target = element(identifier), target.accessibilityFrame.intersects(window.frame) { return target }
+        var views = [host.view!]
+        var vertical: UIScrollView?
+        while let view = views.popLast() {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height,
+               scroll.contentSize.height > (vertical?.contentSize.height ?? 0) { vertical = scroll }
+            views.append(contentsOf: view.subviews)
+        }
+        let scroll = try #require(vertical)
+        let maximum = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        for offset in stride(from: 0.0, through: Double(maximum), by: 160) {
+            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            try await settle(50)
+            if let target = element(identifier), target.accessibilityFrame.intersects(window.frame) { return target }
+        }
+        scroll.setContentOffset(CGPoint(x: 0, y: maximum), animated: false)
+        try await settle()
+        return try #require(element(identifier))
+    }
+
     /// Taps the element as VoiceOver's activation does (the button's action).
     func tap(_ identifier: String) throws {
         let all = elements()
@@ -131,5 +156,21 @@ final class HostedView {
         let target = try #require(element(identifier),
                                   "element \(identifier) among \(all.count): \(ids.prefix(20)) \(all.prefix(8).map { String(describing: type(of: $0)) })")
         #expect(target.accessibilityActivate(), "activate \(identifier)")
+    }
+}
+
+extension HostedView {
+    /// The chart's data extends beyond the compact metric picker and the visible chart columns.
+    static func horizontalChart(in view: UIView) -> UIScrollView? {
+        var views = [view]
+        var chart: UIScrollView?
+        while let next = views.popLast() {
+            if let scroll = next as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.contentSize.width > (chart?.contentSize.width ?? 0) {
+                chart = scroll
+            }
+            views.append(contentsOf: next.subviews)
+        }
+        return chart
     }
 }

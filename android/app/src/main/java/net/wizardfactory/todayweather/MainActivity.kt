@@ -55,7 +55,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
@@ -105,7 +104,9 @@ import net.wizardfactory.todayweather.core.domain.settings.About
 import net.wizardfactory.todayweather.core.domain.settings.Handoffs
 import net.wizardfactory.todayweather.core.domain.settings.SettingLists
 import net.wizardfactory.todayweather.core.domain.shell.AppLanguage
-import net.wizardfactory.todayweather.core.domain.shell.StartupPage
+import net.wizardfactory.todayweather.core.domain.HourlyPill
+import net.wizardfactory.todayweather.core.domain.RegionalPolicy
+import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.domain.start.RetryButton
@@ -119,6 +120,9 @@ import net.wizardfactory.todayweather.review.InAppReviewLaunchResult
 import net.wizardfactory.todayweather.ui.air.rememberAirTab
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.RetryDialog
+import net.wizardfactory.todayweather.ui.forecast.RegionalAirDetails
+import net.wizardfactory.todayweather.ui.forecast.regionalEntry
+import net.wizardfactory.todayweather.ui.forecast.rememberRegionalForecast
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
@@ -352,7 +356,7 @@ class MainActivity : ComponentActivity() {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
-                    share = weatherShare::share, onInteraction = ::interacted,
+                    share = weatherShare::share, onInteraction = ::interacted, regionalWeather = app.weather,
                     onReviewOverlayChanged = { reviewOverlayBlocked = it })
             }
         }
@@ -374,22 +378,21 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
-        refreshAdEligibility()
-        banner.resume()
-        WidgetAccess.mainAppOpened(this)
-        // CODEX-3375-1, -5: a new banner is requested only by a resumed activity, after its view resumed and after App
-        // Open's entry, so an ad presented from this resume holds the banner first.
-        opened.ads.resumeAfter {
-            // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
-            // from an App Open ad resumes the entry already reloaded (PR-3).
-            // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
-            val resumeReload = opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)
-            opened.reloadOnResume(resumeReload)
-            resumedBefore = true
-            app.foreground.resumed = true
-            enterAppOpen()
-            app.inAppReview.attach(inAppReviewHost)
-        }
+        resumeMainOrder(
+            refreshAdEligibility = ::refreshAdEligibility,
+            resumeBannerAdsAfter = opened.ads::resumeAfter,
+            applyDeviceLocale = opened::applyDeviceLocale,
+            resumeAppOpenReload = { opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore) },
+            reloadOnResume = { reload, localeChanged -> opened.reloadOnResume(reload, localeChanged = localeChanged) },
+            markResumed = {
+                resumedBefore = true
+                app.foreground.resumed = true
+            },
+            enterAppOpen = ::enterAppOpen,
+            attachInAppReview = { app.inAppReview.attach(inAppReviewHost) },
+            resumeBannerView = banner::resume,
+            recordWidgetVisit = { WidgetAccess.mainAppOpened(this) },
+        )
     }
 
     /**
@@ -548,9 +551,14 @@ fun AppContent(
     share: ((WeatherView, String?) -> Boolean)? = null,
     /** A deliberate weather interaction: a tab selected or a scroll, by any input (App Open's PR-1 and E-8, #3258). */
     onInteraction: () -> Unit = {},
+    regionalWeather: WeatherRepository? = null,
+    deviceRegion: String? = AppLocale.deviceRegion(),
     /** Reports whether an in-app Compose overlay, drawer, popup, or non-weather modal blocks in-app review (#3412). */
     onReviewOverlayChanged: (Boolean) -> Unit = {},
 ) {
+    val capabilities = remember(deviceRegion) { ShellCapabilities(deviceRegion) }
+    val deviceTags = AppLocale.systemTags()
+    val startup = capabilities.resolveStartupTab(state.settings.startupPage)
     val theme = Theme.of(state.settings.theme)
     val forecastCharts = remember { ForecastCharts() }
     val context = LocalContext.current.applicationContext
@@ -558,7 +566,27 @@ fun AppContent(
     val forecastImages = remember(context) { ForecastChartImages(context) }
     // The activity's draw-ready chart layouts and paths (#3232), kept across tab visits and rebuilt on activity recreation.
     val preparedCharts = remember { PreparedChartCache() }
-    val navigation = rememberShellNavigation(startTab ?: StartupPage.tab(state.settings.startupPage))
+    val navigation = rememberShellNavigation(startTab?.takeIf { it in capabilities.visibleTabs } ?: startup)
+    val selectedPlace = state.places.getOrNull(state.placeIndex)?.takeUnless { it.disable }
+    val selectedEntry = regionalEntry(selectedPlace, entries)
+    val viewedCountry = if (selectedPlace?.currentPosition == true) {
+        selectedEntry?.responseCountry ?: selectedPlace.country.takeIf { selectedEntry != null && selectedEntry.liveWeather == null }
+    } else selectedEntry?.responseCountry ?: selectedPlace?.country
+    val viewedKey = selectedPlace?.let { WeatherRepository.locationKey(it) }
+    val regional = if (regionalWeather != null) {
+        rememberRegionalForecast(regionalWeather, selectedPlace, selectedEntry, viewedCountry,
+            active = navigation.selected != Tab.LOCATIONS, weatherFailed = retry, units = state.units)
+    } else null
+    var hourlyMetric by rememberSaveable { mutableStateOf(HourlyPill.WEATHER) }
+    var metricCity by rememberSaveable { mutableStateOf(viewedKey) }
+    LaunchedEffect(viewedKey, selectedEntry?.liveWeather, regional?.policy?.pills, regional?.feedsPending) {
+        if (viewedKey != metricCity && selectedEntry?.liveWeather != null && regional?.feedsPending == false) {
+            if (hourlyMetric !in regional.policy.pills) hourlyMetric = HourlyPill.WEATHER
+            metricCity = viewedKey
+        }
+    }
+    var inlineAir by remember(viewedKey) { mutableStateOf<String?>(null) }
+    var airLinkTarget by rememberSaveable { mutableStateOf<String?>(null) }
     // PR-1, E-8 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
     // own link (S03's air cells, S05's current weather), by any input; the tab the composition opens on is not.
     val interaction by rememberUpdatedState(onInteraction)
@@ -693,7 +721,7 @@ fun AppContent(
     // `goPage()`: the startup page's tab with `reloadEvent 'search'`; a result of a search opened from a weather
     // header goes back to that tab (#3180).
     fun openFromPlaces(index: Int?) {
-        navigation.selected = searchFrom?.let(Tab::valueOf) ?: PlaceRows.startTab(state.settings.startupPage)
+        navigation.selected = searchFrom?.let(Tab::valueOf)?.takeIf { it in capabilities.visibleTabs } ?: PlaceRows.startTab(state.settings.startupPage, capabilities)
         searchFrom = null
         session.openFromSearch(index)
     }
@@ -704,11 +732,15 @@ fun AppContent(
                 is LinkRoute.Weather -> {
                     closeForLink()
                     airCode = if (route.view == WeatherView.AIR) route.pollutant else null
+                    inlineAir = null
+                    airLinkTarget = if (route.view == WeatherView.AIR && !capabilities.hasAirTab) {
+                        (route.preview ?: route.index?.let(state.places::getOrNull))?.let { WeatherRepository.locationKey(it) }
+                    } else null
                     if (route.view == WeatherView.AIR) airLinks++
                     navigation.selected = when (route.view) {
                         WeatherView.HOURLY -> Tab.HOURLY
                         WeatherView.DAILY -> Tab.DAILY
-                        WeatherView.AIR -> Tab.AIR
+                        WeatherView.AIR -> if (capabilities.hasAirTab) Tab.AIR else Tab.HOURLY
                     }
                 }
                 is LinkRoute.Page -> {
@@ -724,6 +756,12 @@ fun AppContent(
             onLinkHandled(link.id)
         }
     }
+    LaunchedEffect(viewedKey, airLinkTarget, regional?.hasAir, navigation.selected) {
+        if (airLinkTarget != null && viewedKey == airLinkTarget && regional?.hasAir == true && navigation.selected == Tab.HOURLY) {
+            inlineAir = airCode ?: "aqi"
+            airLinkTarget = null
+        }
+    }
     val screen = pages.lastOrNull()?.let(::screenName) ?: "tab.${navigation.selected.state}"
     LaunchedEffect(screen) { onScreen(screen) }
     val emptyPlacesLoading = remember { MutableStateFlow(false) }
@@ -731,6 +769,7 @@ fun AppContent(
     val placesLoading by (placesPage?.loading ?: emptyPlacesLoading).collectAsState()
     val placesPopup by (placesPage?.popup ?: emptyPlacesPopup).collectAsState()
     val reviewOverlayBlocked = navigation.menuOpen ||
+        (inlineAir != null && regional?.hasAir == true && (navigation.selected == Tab.HOURLY || navigation.selected == Tab.DAILY)) ||
         about ||
         analyticsPopup ||
         privacyAlert != null ||
@@ -756,11 +795,12 @@ fun AppContent(
         TodayWeatherShell(
             ShellState(
                 theme = theme,
-                region = AppLocale.region(),
-                startupTab = StartupPage.tab(state.settings.startupPage),
+                region = deviceRegion,
+                startupTab = startup,
+                viewedCountry = viewedCountry,
                 version = version,
                 menuValues = mapOf(
-                    MenuRow.STARTUP_PAGE to texts[SettingLists.startupPageLabel(state.settings.startupPage)],
+                    MenuRow.STARTUP_PAGE to texts[SettingLists.startupPageLabel(if (state.settings.startupPage == "3" && !capabilities.hasAirTab) "0" else state.settings.startupPage)],
                     MenuRow.REFRESH_INTERVAL to texts[SettingLists.refreshIntervalLabel(state.settings.refreshInterval)],
                     MenuRow.THEME to texts[SettingLists.themeLabel(state.settings.theme)],
                     MenuRow.ANALYTICS to stringResource(if (analyticsChoice) R.string.analytics_on else R.string.analytics_off),
@@ -785,7 +825,8 @@ fun AppContent(
                         settings?.opened(name)
                         open(SettingsRoutes.list(name))
                     }
-                    MenuRow.NULLSCHOOL_WIND -> handoffs.openSystem(Handoffs.NULLSCHOOL)
+                    MenuRow.NULLSCHOOL_WIND -> handoffs.openSystem(RegionalPolicy.nullschoolUrl(selectedPlace?.location?.lat, selectedPlace?.location?.long))
+                    MenuRow.OFFICIAL_WARNINGS -> capabilities.officialWarningLinks(viewedCountry, activeWarning = false).side?.let(handoffs.openSystem)
                     MenuRow.SEND_FEEDBACK -> {
                         navigation.menuOpen = false
                         handoffs.sendFeedback()
@@ -814,6 +855,8 @@ fun AppContent(
             navigation = navigation,
             onSelect = { tab ->
                 searchFrom = null
+                inlineAir = null
+                airLinkTarget = null
                 if (tab == Tab.LOCATIONS) airCode = null
             },
             // `doTabForecast`: with no enabled place a weather or Air tab asks how to start instead.
@@ -835,14 +878,14 @@ fun AppContent(
                             AlarmsScreen(route, returns, theme, alarms!!, onBack = ::back, openAppSettings = openAppSettings)
                         } else if (NationRoutes.known(route)) {
                             // A page restored after the process ended has not sent its request in this one.
-                            LaunchedEffect(route) { nation?.ensure(route) }
-                            NationScreen(route, nationPages[route], theme, AppLocale.region(), state.units, texts, onBack = ::back)
+                            LaunchedEffect(route, deviceTags, state.units) { nation?.ensure(route) }
+                            NationScreen(route, nationPages[route], theme, deviceRegion, state.units, texts, onBack = ::back)
                         } else {
                             SettingsScreen(route, state, theme, texts, onBack = ::back,
                                 onUnit = { name -> open(SettingsRoutes.list(name), openerKey = name) },
                                 onChoose = { name, value -> settings?.choose(name, value) },
                                 restoreUnit = restoreKey,
-                                onRestoreUnitConsumed = { returnFocus = returnFocus - route })
+                                onRestoreUnitConsumed = { returnFocus = returnFocus - route }, capabilities = capabilities)
                         }
                     }
                 }
@@ -850,6 +893,11 @@ fun AppContent(
             },
             popups = {
                 if (shareSheet.value) CoverBanner()
+                inlineAir?.let { code ->
+                    if (regional?.hasAir == true && (navigation.selected == Tab.HOURLY || navigation.selected == Tab.DAILY)) {
+                        RegionalAirDetails(regional, code, onClose = { inlineAir = null })
+                    }
+                }
                 if (about) About { texts[it] }.let { a -> IonicAlert(a.title, a.lines, a.ok, onClose = { about = false }) }
                 if (intro && alertIntro != null) {
                     // `showAlertInfoEvent`: Close keeps the migrated alerts off, OK turns them on; back answers nothing (A22).
@@ -927,12 +975,23 @@ fun AppContent(
             when (tab) {
                 Tab.HOURLY, Tab.DAILY -> rememberWeatherTab(tab, state, entries, loading, theme, bellHost, forecastCharts, forecastImages, onAirInfo = { code ->
                     // `goAirInfoPage(code)`: /tab/air?code=.
-                    airCode = code
-                    navigation.selected = Tab.AIR
-                }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup)
+                    if (capabilities.hasAirTab) {
+                        airCode = code
+                        navigation.selected = Tab.AIR
+                    } else if (regional?.hasAir == true) {
+                        inlineAir = code
+                    }
+                }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup,
+                    regional = regional, footerLink = capabilities.officialWarningLinks(viewedCountry, regional?.hasWarning == true).footer,
+                    onExternal = handoffs.openSystem, hourlyMetric = hourlyMetric,
+                    onMetric = { metric ->
+                        hourlyMetric = metric
+                        metricCity = viewedKey
+                        if (tab == Tab.DAILY) navigation.selected = Tab.HOURLY
+                    })
                 Tab.AIR -> key(airLinks) {
                     rememberAirTab(state, entries, loading, theme, bellHost, airCode, applies, onWeather = { navigation.selected = Tab.HOURLY },
-                        onUnits = openUnits, locating = locating, onShown = { airShown = it })
+                        onUnits = openUnits, locating = locating, onShown = { airShown = it }, regional = regional)
                 }
                 else -> placesPage?.let { page ->
                     // A new visit gets a new tab: its state and its opening run again.
@@ -1064,9 +1123,10 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Runs the single resume reload: `LOCATION_ON` if location turned on while stopped on the current position, else gated `RESUME`. */
-    fun reloadOnResume(resumeReload: Boolean) {
+    fun reloadOnResume(resumeReload: Boolean, localeChanged: Boolean = false) {
         val locationTurnedOn = locationTurnedOnWhileStopped
         locationTurnedOnWhileStopped = false
+        if (localeChanged) return
         if (locationTurnedOn && preview.current()?.let { s -> s.places.getOrNull(s.placeIndex)?.currentPosition } == true) {
             session.reload(WeatherSession.Sender.LOCATION_ON)
         } else if (resumeReload) {
@@ -1109,11 +1169,29 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** The settings pages' changes; a unit change posts the push list again in the app's scope (`Push.updateUnits`). */
     val settings = SettingsActions(twApp.appState, session) { twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() } }
 
+    private var requestLocale = AppLanguage.requestTag(languages())
+    private val openLocale = twApp.applyDeviceLocale()
+
+    /** A configuration change may recreate the Activity without reopening its retained ViewModel. */
+    fun applyDeviceLocale(): Boolean {
+        val tags = languages()
+        val locale = AppLanguage.requestTag(tags)
+        if (locale == requestLocale) return false
+        requestLocale = locale
+        viewModelScope.launch {
+            if (!twApp.applyDeviceLocale().await()) return@launch
+            if (requestLocale != locale) return@launch
+            session.settingChanged()
+            twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() }
+        }
+        return true
+    }
+
     /** The open nationwide and warning pages' requests, kept across configuration changes while a page is open. */
     val nation = NationLoads(twApp.nation, viewModelScope, { twApp.appState.current()?.units }, ::languages)
 
     init {
-        twApp.onOpened()
+        twApp.onOpened(openLocale)
         twApp.analytics.onOpened()
         // A consent change asks App Open's owner to read its gates again.
         viewModelScope.launch { consent.allowed.collect { twApp.appOpen.refresh() } }
@@ -1129,7 +1207,7 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         loadPhotos()
         connectivity.registerDefaultNetworkCallback(online)
         viewModelScope.launch {
-            twApp.migration.await()
+            openLocale.await()
             val state = twApp.appState.state.first { it != null && !it.startShows }!!
             // The cached weather first, as Cordova showed the saved cities while it loaded.
             state.places.getOrNull(state.placeIndex)?.let { twApp.weather.cached(it) }
@@ -1167,8 +1245,47 @@ internal fun localDate(): Long {
     return calendar.get(Calendar.YEAR) * 1000L + calendar.get(Calendar.DAY_OF_YEAR)
 }
 
-/** The device's languages for `Accept-Language`, as the WebView sent them. */
-internal fun languages(): List<String> = LocaleListCompat.getAdjustedDefault().toLanguageTags().split(",").filter { it.isNotEmpty() }
+/**
+ * Runs [MainActivity.onResume]'s steps in invariant order:
+ * 1. [refreshAdEligibility] updates consent/policy gates before any App Open decision.
+ * 2. Inside [resumeBannerAdsAfter] (`TwAds.resumeAfter`, CODEX-3375-1, -5):
+ *    - [applyDeviceLocale], [resumeAppOpenReload] (attaching the presenter and applying any missed presentation end,
+ *      PR-3), [reloadOnResume] and [markResumed] run before [enterAppOpen].
+ *    - [enterAppOpen] presents a ready App Open ad synchronously (PR-2) BEFORE [resumeBannerView] (`AdView.resume()`
+ *      WebView/GMS IPC) and BEFORE [recordWidgetVisit] (`WidgetAccess.mainAppOpened` SharedPreferences + 4×
+ *      `AppWidgetManager` Binder IPCs), while holding the banner before `TwAds.setResumed(true)` evaluates.
+ *    - [attachInAppReview] runs after [enterAppOpen] so an active App Open presentation suppresses review (#3416).
+ *    - [resumeBannerView] runs before `TwAds.setResumed(true)` so any new banner request in this resume occurs only
+ *      after the view resumed (CODEX-3375-1).
+ * 3. [recordWidgetVisit] records the foreground visit and schedules widget refresh after App Open and banner resume.
+ */
+internal fun resumeMainOrder(
+    refreshAdEligibility: () -> Unit,
+    resumeBannerAdsAfter: (() -> Unit) -> Unit,
+    applyDeviceLocale: () -> Boolean,
+    resumeAppOpenReload: () -> Boolean,
+    reloadOnResume: (Boolean, Boolean) -> Unit,
+    markResumed: () -> Unit,
+    enterAppOpen: () -> Unit,
+    attachInAppReview: () -> Unit,
+    resumeBannerView: () -> Unit,
+    recordWidgetVisit: () -> Unit,
+) {
+    refreshAdEligibility()
+    resumeBannerAdsAfter {
+        val localeChanged = applyDeviceLocale()
+        val resumeReload = resumeAppOpenReload()
+        reloadOnResume(resumeReload, localeChanged)
+        markResumed()
+        enterAppOpen()
+        attachInAppReview()
+        resumeBannerView()
+    }
+    recordWidgetVisit()
+}
+
+/** Raw device locales for weather and geocode requests. */
+internal fun languages(): List<String> = AppLocale.systemTags()
 
 /** O06 of an app open: [due] once, then its answer (OK enables the migrated alerts). */
 interface AlertIntro {

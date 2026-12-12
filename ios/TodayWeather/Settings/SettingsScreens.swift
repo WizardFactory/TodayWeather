@@ -91,7 +91,7 @@ final class SettingsScreens {
     @ObservationIgnored let actions: SettingsActions
     @ObservationIgnored private let opener: any URLOpening
     @ObservationIgnored private let mail: FeedbackMail
-    @ObservationIgnored let catalog: Catalog
+    var catalog: Catalog { Catalog(locale: shell.locale) }
     /// The rows this does not handle (IN-13's pages, IN-15's privacy rows): the shell's hook as it was before.
     @ObservationIgnored private let otherRows: (MenuRow) -> Void
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "settings")
@@ -101,7 +101,6 @@ final class SettingsScreens {
         self.actions = actions
         self.opener = opener
         self.mail = mail
-        catalog = Catalog(code: shell.locale.catalog)
         otherRows = shell.onMenuRow
         shell.onMenuRow = { [weak self] row in self?.menuRow(row) }
     }
@@ -123,7 +122,11 @@ final class SettingsScreens {
         case .startupPage: openList("startupPage")
         case .refreshInterval: openList("refreshInterval")
         case .theme: openList("theme")
-        case .nullschoolWind: open(Handoffs.nullschool)
+        case .nullschoolWind:
+            let point = shell.viewedPlace?.location
+            open(RegionalPolicy.nullschoolUrl(lat: point?.lat, lon: point?.long))
+        case .officialWarningsLink:
+            if let url = shell.officialWarningsLink { open(url) }
         case .rateApp: open(Handoffs.appStore)
         case .sendFeedback: sendFeedback()
         case .about: showAbout()
@@ -147,10 +150,10 @@ final class SettingsScreens {
         _ = pages.popLast()
     }
 
-    /// A tap on a choice of the shown S08 list: another value is chosen (`valueChanged`); the checked one does nothing,
-    /// as the radio's `ng-change` does not fire for it. The page stays.
+    /// Selecting the current automatic unit makes it an explicit choice.
     func choose(_ value: String) {
-        guard case .list(let name)? = top, actions.value(name) != value else { return }
+        guard case .list(let name)? = top else { return }
+        guard actions.value(name) != value || shell.holder.state?.automaticUnitKeys.contains(name) == true else { return }
         actions.choose(name, value: value)
     }
 

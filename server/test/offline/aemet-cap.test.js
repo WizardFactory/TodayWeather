@@ -13,14 +13,18 @@ const barcelona = {lat: 41.3874, lon: 2.1686};
 
 function document(id, code, opt = {}) {
     const sent = opt.sent || first;
+    const info = (opt.variants || [{language: 'es-ES', event: 'Viento'}]).map(variant =>
+        '<info><language>' + variant.language + '</language><event>' + variant.event + '</event>' +
+        (variant.headline ? '<headline>' + variant.headline + '</headline>' : '') +
+        '<severity>' + (opt.severity || 'Moderate') + '</severity><effective>' + sent +
+        '</effective><expires>' + (opt.expires || until) + '</expires>' +
+        '<area><geocode><valueName>AEMET-Meteoalerta zona</valueName><value>' + code +
+        '</value></geocode></area></info>').join('');
     return Buffer.from('<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">' +
         '<identifier>' + id + '</identifier><sender>http://www.aemet.es</sender><sent>' + sent +
         '</sent><status>Actual</status><scope>Public</scope><msgType>' + (opt.type || 'Alert') + '</msgType>' +
         (opt.ref ? '<references>http://www.aemet.es,' + opt.ref + ',' + first + '</references>' : '') +
-        '<info><language>es-ES</language><event>Viento</event><severity>' + (opt.severity || 'Moderate') +
-        '</severity><effective>' + sent + '</effective><expires>' + (opt.expires || until) +
-        '</expires><area><geocode><valueName>AEMET-Meteoalerta zona</valueName><value>' + code +
-        '</value></geocode></area></info></alert>');
+        info + '</alert>');
 }
 
 function archive(parts) {
@@ -69,7 +73,13 @@ test('shared gateway serves exact coordinates, selected issuer, and no-store cov
         fs.readFileSync(require.resolve('../../lib/warnings/data/aemet-zones-v6.json.gz'))));
     const bundle = archive([
         ...files.map(([code]) => document('clear-' + code, code, {severity: 'Minor'})),
-        document('madrid-wind', '722802')
+        document('madrid-wind', '722802', {variants: [
+            {language: 'es-ES', event: 'Viento', headline: 'Aviso por viento'},
+            {language: 'en-GB', event: 'Wind', headline: 'Wind warning'}
+        ]}),
+        document('z-english-only', '722802', {variants: [
+            {language: 'en-GB', event: 'Snow', headline: 'Snow warning'}
+        ]})
     ]);
     const atom = Buffer.from('<feed><updated>' + first + '</updated><entry><link href="' +
         'https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/cap/Z_CAP_C_LEMM_20261121101423_AFAE.tar.gz' +
@@ -84,16 +94,21 @@ test('shared gateway serves exact coordinates, selected issuer, and no-store cov
         }
     });
     const app = express();
+    const warmed = [];
+    let reads = 0;
     app.use(createGatewayRouter({
-        aemet, vigilance: async point => ({location: point, sources: [{issuer: 'France test router'}], warnings: []}),
+        aemet, warningTranslationReader: {
+            prewarmActive: (...args) => warmed.push(args),
+            read: async () => { reads++; return new Map(); }
+        }, vigilance: async point => ({location: point, sources: [{issuer: 'France test router'}], warnings: []}),
         log: {info() {}, warn() {}}
     }));
     const server = app.listen(0, '127.0.0.1');
     await require('node:events').once(server, 'listening');
     try {
         const base = `http://127.0.0.1:${server.address().port}/weather/v000903/coord/`;
-        const check = point => new Promise((resolve, reject) => {
-            http.get(base + point + '/warnings', {headers: {'Accept-Language': 'es-ES'}}, response => {
+        const check = (point, tag = 'es-ES') => new Promise((resolve, reject) => {
+            http.get(base + point + '/warnings', {headers: {'Accept-Language': tag}}, response => {
                 let body = '';
                 response.setEncoding('utf8');
                 response.on('data', chunk => { body += chunk; });
@@ -111,6 +126,16 @@ test('shared gateway serves exact coordinates, selected issuer, and no-store cov
         assert.equal(data.warnings[0].language, 'es-ES');
         assert.deepEqual(JSON.parse(clear.body).warnings, []);
         assert.equal(fetches, 2, 'one index and archive for concurrent lookups');
+        warmed.length = 0;
+        const beforeEnglish = reads;
+        const english = await check('40.4168,-3.7038', 'en-US');
+        assert.equal(JSON.parse(english.body).warnings[0].headline, 'Wind warning');
+        assert.equal(JSON.parse(english.body).warnings[0].language, 'en-GB');
+        assert.equal(JSON.parse(english.body).warnings[0].translation, undefined);
+        assert.equal(english.body.includes('Aviso por viento'), false, 'Spanish alternates stay internal');
+        assert.equal(reads, beforeEnglish, 'native English needs zero translation reads');
+        assert.deepEqual(warmed, [['official-warning', 'aemet-cap:722802', 'es', ['Aviso por viento'], ['en']]]);
+        assert.equal(fetches, 2, 'Spanish prose is from the same parsed snapshot');
         assert.equal(JSON.parse((await check('48.85,2.35')).body).sources[0].issuer, 'France test router');
         assert.equal((await check('91,0')).status, 400);
         now = Date.parse(until);

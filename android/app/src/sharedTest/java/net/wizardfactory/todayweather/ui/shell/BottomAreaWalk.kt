@@ -141,7 +141,7 @@ class BottomAreaWalk(
                 PlacesPage(memory, repository, session, StartFlow(memory, repository, GeocodeClient("https://server.test.invalid", http), Device,
                     { listOf("ko-KR") }), Device, s, removeAlarms = {}, openPlace = {})
             }
-            AppContent(app, entries, loading, retry, session, host, "test", onExit = {}, places = places, banner = banner?.host())
+            AppContent(app, entries, loading, retry, session, host, "test", onExit = {}, places = places, banner = banner?.host(), deviceRegion = "KR")
         }
         rule.waitForIdle()
         rule.runOnUiThread { session.reload(WeatherSession.Sender.INIT) }

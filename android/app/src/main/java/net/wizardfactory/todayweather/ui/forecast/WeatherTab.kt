@@ -32,6 +32,9 @@ import net.wizardfactory.todayweather.ui.shell.PopupButton
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import net.wizardfactory.todayweather.ui.shell.line
@@ -77,6 +80,7 @@ import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.data.WeatherEntry
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.cityRecord
+import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
@@ -92,6 +96,8 @@ import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
+import net.wizardfactory.todayweather.ui.chart.hourLabelFit
+import net.wizardfactory.todayweather.ui.shell.sides
 import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.Glyphs
@@ -174,13 +180,15 @@ object WeatherTabTags {
 @Composable
 internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme,
                        host: WeatherTabHost, charts: ForecastCharts, images: ForecastChartImages, onAirInfo: (String) -> Unit = {}, onUnits: () -> Unit = {}, applies: Int = 0,
-                       locating: Boolean = false, onNoPlace: () -> Unit = {}): TabContent {
+                       locating: Boolean = false, onNoPlace: () -> Unit = {}, regional: RegionalForecast? = null,
+                       footerLink: String? = null, onExternal: (String) -> Unit = {}, hourlyMetric: HourlyPill = HourlyPill.WEATHER,
+                       onMetric: (HourlyPill) -> Unit = {}): TabContent {
     val type = if (tab == Tab.DAILY) ForecastType.MID else ForecastType.SHORT
     val metrics = rememberScreenMetrics()
     val texts = host.texts
     val visit = remember(tab, metrics) {
         ForecastScope(type, metrics, state.units.temperatureUnit == "F", theme == Theme.PHOTO,
-            YesterdayText(texts["LOC_SAME_AS_YESTERDAY"], texts["LOC_THAN_YESTERDAY"]), state.expandShortChart)
+            YesterdayText(texts["LOC_SAME_AS_YESTERDAY"], texts["LOC_THAN_YESTERDAY"], texts.formats), state.expandShortChart)
     }
     // `Units.getUnit('temperatureUnit')` and `settingsInfo.theme` as ForecastCtrl reads them.
     visit.fahrenheit = state.units.temperatureUnit == "F"
@@ -244,9 +252,17 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         }
     }
     val chartPlace = visit.chartPlace
-    val content = remember(page, chartPlace, metrics) {
+    // The hour labels as the chart draws them inside Zoomed, in the visible width between the shell's side insets (#2613).
+    val window = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val sides = WindowInsets.sides.let { it.getLeft(window, layoutDirection) + it.getRight(window, layoutDirection) } / window.density
+    val labelFit = remember(window, layoutDirection, fontFamilyResolver, metrics.bodyWidth, sides) {
+        hourLabelFit(window, fontFamilyResolver, layoutDirection, metrics.bodyWidth, sides.toDouble())
+    }
+    val content = remember(page, chartPlace, metrics, labelFit) {
         val hourly = if (type == ForecastType.SHORT) {
-            charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit)
+            charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit, labelFit)
         } else null
         val daily = if (type == ForecastType.MID) charts.daily(chartPlace, metrics, texts, units.precipitationUnit) else null
         WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls)
@@ -254,7 +270,13 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     var expanded by remember(visit) { mutableStateOf(visit.expand) }
     val scroll = key(tab) { rememberScrollState() }
     val photo = rememberPhoto(visit, (visit.photo as? JsonPrimitive)?.takeIf { it.isString }?.content, host.photos)
-    var pollen by remember(visit) { mutableStateOf<List<PollenRow>?>(null) }
+    var pollen by remember(visit, place?.let { WeatherRepository.locationKey(it) }) { mutableStateOf<List<PollenRow>?>(null) }
+    var warningOpen by remember(place?.let { WeatherRepository.locationKey(it) }) { mutableStateOf(false) }
+    LaunchedEffect(regional?.hasWarning) {
+        if (regional?.hasWarning != true) warningOpen = false
+    }
+    val colors = ForecastColors.of(theme, type == ForecastType.MID)
+    val metric = hourlyMetric.takeIf { regional?.policy?.pills?.contains(it) == true } ?: HourlyPill.WEATHER
     var source by remember(visit) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -293,10 +315,32 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                         expanded = visit.expand
                         host.onExpand(visit.expand)
                     },
-                    onPrevious = host.onPrevious, onNext = host.onNext, onAction = onAction, scrollState = scroll)
+                    onPrevious = host.onPrevious, onNext = host.onNext, onAction = onAction, scrollState = scroll,
+                    beforeChart = {
+                        if (regional != null && place?.disable == false) {
+                            RegionalHighlights(regional, colors, onWarning = { warningOpen = true },
+                                onAir = { onAirInfo("aqi") }, onMetric = { if (it in regional.policy.pills) onMetric(it) })
+                            if (type == ForecastType.SHORT && regional.policy.pills.size > 1) {
+                                RegionalMetricTabs(regional.policy.pills, metric, colors, onMetric)
+                            }
+                        }
+                    },
+                    hourlyOverride = if (type == ForecastType.SHORT && regional != null && metric != HourlyPill.WEATHER) {
+                        { RegionalHourlyMetrics(regional, metric, colors, texts, { onAirInfo("aqi") }, { pollen = regional.kmaPollen }) }
+                    } else null,
+                    afterChart = { if (type == ForecastType.MID && regional != null) RegionalDailyRanges(regional, colors) },
+                    footer = {
+                        footerLink?.let { url ->
+                            RegionalAction(stringResource(R.string.regional_official_warnings), colors.link, colors.card,
+                                Modifier.padding(12.dp).testTag("regional-warning-footer")) { onExternal(url) }
+                        }
+                    })
             }
         },
         popups = {
+            if (warningOpen && regional?.hasWarning == true) {
+                RegionalWarningDetails(regional, onClose = { warningOpen = false }, onExternal = onExternal)
+            }
             pollen?.let { rows -> PollenDialog(rows, texts) { pollen = null } }
             source?.let { s -> SourceDialog(s, texts) { source = null } }
         },

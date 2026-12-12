@@ -1,5 +1,64 @@
 # Mobile application and API calls
 
+## Server1 locale handoff (#2613 step 2)
+
+The server resolves weighted `Accept-Language` values to one of `en`, `es`, `ja`,
+`de`, `pt`, `fr` and `ko`. An unsupported header, including Chinese, falls
+back to English when it contains no supported preference. Malformed tags with
+incomplete extension or private-use subtags are skipped during negotiation. A valid `twcookie`
+catalog takes precedence on direct versioned routes. Request and response
+translation use the same catalog; `localeInfo` also carries the canonical tag
+and optional region. The region affects decimal separators in display text.
+Weather coordinates, JSON numbers, unit queries, and the geocoded country keep
+their existing contracts. For example, a French Canadian request for Seoul
+receives French text and Korean weather while retaining its explicit units.
+
+The in-process gateway sends the canonical tag to the weather backend. For
+geocoder selection and cache keys it retains the existing Lambda-compatible
+header value (D5, #2612). The legacy v000903 geocode redirect now forwards the
+incoming language header to that geocoder. Nation forwards the incoming header
+to its child weather calls, with the established child version and without the
+parent cookie. The external Lambda is separately owned. If it sends only the
+primary subtag, regional weather prose uses that language's default separator.
+
+The hourly and daily headers share the current response. Line one displays
+`summaryWeather` or the legacy `summary` when the split field is empty. Line two
+displays `summaryAir` when usable air data is available. The weather ranking
+and air selection retain their existing priority rules. Foreign-language KMA special responses localize coded warning labels and
+recognized time phrases via the seven read-only catalogs
+([kmaWarning.js](../../server/lib/i18n/kmaWarning.js)). An active warning with
+an unmapped provider code uses a neutral local label in the summary and retains
+the original code. On `GET /v000903/kma/special` (#2612), Korean requests never
+query `translation.cache` and stay byte-identical; non-Korean requests perform
+one bounded (300ms app timer + once-guard) read-only `$in` lookup against
+`translation.cache` ([warningTranslations.js](../../server/lib/translation/warningTranslations.js))
+to substitute cached translations for formatted `comment` lines (preserving
+exact Korean newline counts and HTML-escaping model output), unparsed
+`weather === -1` hazard labels, and non-template `info[].timeStr` phrases.
+Cache misses, DB errors, timeouts and disconnected Mongo fall back to Korean. The request makes zero outbound LLM calls. An unset `OPENAI_API_KEY` stops generation. Source-only mode also bypasses cached substitutions. `/v000903/kma/special` sets `Vary: Accept-Language`
+alongside `Cache-Control: max-age=300` ([route.kma.v000903.js](../../server/routes/v000903/route.kma.v000903.js)).
+
+Overseas weather `daily[].desc` fields are also localized across all seven
+catalogs via `ControllerWeatherDesc` in
+[`_makeDailyDataFromDSF`](../../server/controllers/worldWeather/controllerWorldWeather.js)
+(falling back to the raw Visual Crossing English summary for unmapped strings).
+For KMA `result.forecastNarrative.text` ([kmaForecastNarrativeResponse.js](../../server/lib/kmaForecastNarrativeResponse.js))
+and overseas official warnings on `GET /weather/v000903/coord/:loc/warnings`
+([gateway.js](../../server/routes/gateway.js); Météo-France `fr` and AEMET CAP
+`es`/`en`), server1 uses active-language pre-warming (`TRANSLATION_ACTIVE_WINDOW_DAYS`,
+default `28`) plus on-demand fallback
+([demandTranslations.js](../../server/lib/translation/demandTranslations.js)):
+requests matching the source language skip `translation.cache` with zero
+synchronous DB reads, while non-source languages refresh `translation.active`
+fire-and-forget on both cache hits and misses (10-minute in-process debounce,
+200ms timer), perform a 300ms read-only `$in` lookup on `translation.cache`, and
+enqueue misses fire-and-forget into `translation.demand` (5-minute debounce,
+200ms timer). When an overseas warning snapshot carries warnings for an area,
+`gateway.js` also enqueues active non-source languages from `translation.active`
+into `translation.demand` fire-and-forget (debounced per area and content hash)
+so `tw-gather` pre-warms updated warnings before active users return. Both paths
+preserve plain text (no HTML escaping) and emit `Vary: Accept-Language`.
+
 ## Korean daily summary and annual solar terms
 
 For a supported Korean location, the normal v000903 forecast can return a ranked, plain-text `current.summary` and its Korean civil date in `current.summaryForDate` (`YYYY-MM-DD`). The server selects up to two messages. Distinct warnings and health risks take precedence. The bare Korean name (for example, 입춘) can occupy one slot according to the [KR grouping](../../server/config/solar-terms/kr.json). The place determines eligibility and Asia/Seoul determines the date. A Korean-language setting alone does not qualify an overseas place.
@@ -9,6 +68,38 @@ The WebApp and native clients display the dated summary in the forecast hero for
 `GET /calendar/v1/kr/solar-terms/{year}` is an independent server1 resource for all 24 Korean names and dates, including terms with no hero priority. It identifies the active revision, calculation or verification status and any official date corrections. The forecast screen does not fetch this resource. Public gateway routing and deployment must be verified independently before release.
 
 See the [client flow diagram](diagrams/issue-3050-client.html), [delivery plan](../../plans/issue-3050.md), [calendar operations](../operations/solar-terms.md) and [illustrated forecast guide](../user/solar-terms/manual.pdf).
+
+## Regional forecast consumers (#2613)
+
+Web (PWA and desktop), native Android and native iOS use the viewed coordinate
+and its country for forecast content. Device region controls shell navigation.
+See the [shell rules](service-overview.md#regional-experience-in-maintained-clients)
+and the [specification](../../specs/issue-2613-regional-ux.md). The routes below
+are repository contracts for server1. UI checks use fixtures and the diagram
+describes client behavior rather than production rollout.
+
+| Coordinate weather input | Client behavior |
+| --- | --- |
+| Base weather with optional `hourlyDetails[]` | Join details to the hourly forecast by instant. Available values enable metric controls. Viewed-country priorities and thresholds choose up to two contextual indicators. Daily rows show temperature ranges and available precipitation amounts and chances. A missing metric removes its control and resets a selection whose data disappeared. |
+| `/warnings` and KMA weather-embedded warnings | Live, active warnings surface above the forecast. Selecting a warning opens issuer text, validity and the official source where available. Freshness and end-time checks update the banner, daily marker and open detail. A delayed result for the previous city cannot replace the current one. KMA coverage comes from the KMA weather payload. |
+| `/air-forecast` after `airForecastAvailable` | Keep hourly coordinate forecast values and source distinct from legacy station observations. A non-Korean shell can open the same-place air detail from Hourly; a Korean shell also keeps its Air tab. Missing observations can coexist with a sourced model forecast. Coordinate forecasts have a one-hour freshness limit. |
+| `/pollen-forecast` after `pollenForecastAvailable`, plus embedded KMA grades | Apply the provider's date and unit contract. CAMS Europe uses local date and daily maximum in grains/m³ with attribution. Google uses UTC date and a 0–5 index. KMA grades are 0–3. Omit unsupported, missing and expired coordinate forecasts. The pollen freshness limit is 24 hours. |
+
+A city with no active banner can show its official warning agency link in the
+forecast footer. The international side menu can also route to the viewed
+country's official portal. The external Wind Map centers on the current
+coordinate to two decimal places. With no selected city it opens its root.
+The KR-side domestic menu rows remain controlled by device region. See the
+[warning portal table](../../specs/issue-2613-regional-ux.md#42-verified-official-warning-portal-table-external-link-fallback--banner-citation).
+
+Source entry points include the [Web fetch gates](../../web/src/use-regional-weather.ts),
+[Web presentation](../../web/src/RegionalForecast.tsx),
+[Android forecast loads](../../android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/RegionalForecastLoads.kt),
+[iOS weather repository](../../ios/Core/Sources/TWData/WeatherRepository.swift)
+and [server coordinate routes](../../server/routes/gateway.js).
+The [regional diagram](diagrams/regional-ux-2613.html) shows the locale and
+viewed-coordinate inputs and the client-side freshness boundary.
+
 
 ## Historical Cordova entry and refresh lifecycle
 
@@ -304,7 +395,7 @@ nationwide metadata freshness or read-time life-index expiry.
 
 The important ordering constraints are documented in the router itself: current depends on short/shortest; icons precede unit conversion; descriptions and final summary follow conversion. Reordering these functions can change meaning even when the endpoint still returns 200.
 
-KMA output includes `source: 'KMA'`, region/city/town names, publication fields, `short`, `shortest`, `current`, `midData`, `dailySummary`, `airInfoList` or `airInfo`, requested `units`, and a rounded `location` for applicable versions. Fields are conditional, not guaranteed by a formal schema. `ControllerTown24h.sendResult()` simply calls `res.json(req.result)`; it does not set a whole-weather cache TTL. `/kma/special` separately sets `Cache-Control: max-age=300`.
+KMA output includes `source: 'KMA'`, region/city/town names, publication fields, `short`, `shortest`, `current`, `midData`, `dailySummary`, `airInfoList` or `airInfo`, requested `units`, and a rounded `location` for applicable versions. Fields are conditional, not guaranteed by a formal schema. `ControllerTown24h.sendResult()` simply calls `res.json(req.result)`; it does not set a whole-weather cache TTL. `/kma/special` separately sets `Cache-Control: max-age=300` and `Vary: Accept-Language`.
 
 ### Current weather text and summary (#2576)
 
@@ -835,11 +926,115 @@ The native Watch app and its WidgetKit complication extension (#3325, watchOS 10
 
 Sources: [Watch client](../../ios/Core/Sources/TWWatch/WatchWeatherClient.swift) · [store](../../ios/Core/Sources/TWWatch/WatchSnapshotStore.swift) · [freshness](../../ios/Core/Sources/TWWatch/WatchFreshness.swift) · [rain formatter](../../ios/Core/Sources/TWWatch/WatchRainFormatter.swift) · [timeline planner](../../ios/Core/Sources/TWWatch/WatchTimelinePlanner.swift) · [sync types](../../ios/Core/Sources/TWWatch/WatchPhoneSync.swift) · [phone sender](../../ios/TodayWeather/Weather/WatchSharing.swift) · [complication timeline](../../ios/TodayWeatherWatchWidget/TodayWeatherWatchWidget.swift)
 
+## Translation coverage for weather prose (#3440, #3441)
+
+Server1 resolves `Accept-Language` against its supported catalogs before choosing
+the native response or looking up cached translations. KMA narratives use the
+existing station mapping, Korean source text, publication and expiry from #2798.
+France Vigilance and Spain AEMET retain their original provider tags, identifiers,
+source URLs, effective times and expiry. AEMET uses its native Spanish or English
+variant when available for that request. A native response keeps its original
+shape and skips translation substitution.
+
+For non-native requests, `forecastNarrative.translation` describes `text`, and
+each coordinate warning may describe `headline`, `description` and `instruction`.
+The warning's `language` remains the exact original tag, such as `es-ES`. The
+same tag appears in `translation.sourceLanguage`, and `targetLanguage` is the
+resolved base language. Example warning excerpt:
+
+```json
+{
+  "language": "es-ES",
+  "description": "산간 대설 경보\nCota de nieve en 1.000,5 m.",
+  "translation": {
+    "sourceLanguage": "es-ES",
+    "targetLanguage": "ko",
+    "fields": {
+      "description": {"status": "partial", "renderLanguage": null}
+    }
+  }
+}
+```
+
+| Status | Eligible prose occurrences substituted | `renderLanguage` |
+| --- | --- | --- |
+| `translated` | All, with at least one | Resolved target language |
+| `partial` | Some | `null` |
+| `fallback` | None, including an unavailable or expired lookup, timeout, or source-only mode | Exact source tag |
+
+Coverage counts occurrences in each field. Blank, numeric-only and standalone
+measurement lines do not count. Fields without eligible prose and objects
+without applicable fields omit metadata. Older servers return the same
+`language` and text fields without `translation`. Clients can keep reading
+those fields and treat absent metadata as unknown coverage. Status reports
+cache substitutions, and original-text UI remains part of #2803.
+
+Only validated cache entries can substitute text. HTTP uses a bounded cache
+read and queues misses without calling the translation provider. Narrative and
+warning text remains plain with existing whitespace and line boundaries.
+`/v000903/kma/special` continues to escape substituted HTML comment text and
+returns its existing shape without translation coverage. Its time and weather
+strings remain plain.
+
+### Units in cached translated prose (#3446)
+
+KMA Special, KMA `forecastNarrative`, France Vigilance and Spain AEMET apply
+physical unit preferences only to lines substituted from the validated translation
+cache. Native provider prose, unmatched source lines and source-only responses keep
+their original text and units. KMA Special still uses its HTML comment response
+without coverage metadata. Structured forecast values and warning push text use
+their own existing contracts.
+
+| Query key | Exact choices | Translated measurements |
+| --- | --- | --- |
+| `temperatureUnit` | `C`, `F` | Explicit Celsius and Fahrenheit readings and changes |
+| `windSpeedUnit` | `m/s`, `km/h`, `mph`, `kt`, `bft` | Recognized speeds and gusts. A point speed may map to a Beaufort class. A class cannot supply an exact speed. |
+| `pressureUnit` | `hPa`, `mb`, `mmHg`, `inHg` | Recognized pressure values |
+| `distanceUnit` | `km`, `mi` | Explicit distance and visibility. Metric visibility may remain in metres. |
+| `precipitationUnit` | `mm`, `in` | Recognized rain and snow depths or rates. Metric snow depth may remain in centimetres. |
+
+Server1 inspects the original query before applying structured defaults. An absent,
+repeated or invalid key preserves the unit for that quantity. Nation forwarding
+preserves the original occurrences. Recognized rates retain their denominator.
+Elevation, snow altitude and wave height retain their source units. Temperature
+changes use the scale factor alone. An explicit reading uses the scale factor
+and offset. An otherwise validated measurement without conclusive reading or
+change context keeps its original unit. The validator recognizes attached
+verbal temperature signs across the supported languages. When the translated
+line spells out the sign, it keeps that wording and unit together.
+Conversions round ties away from zero, to one decimal place or two for inches and
+inHg, and use the request locale's decimal separator. A threshold must be exactly
+representable at that precision. If rounding would turn a nonzero value into zero
+or merge distinct range endpoints, the measurement keeps its original unit.
+
+The validator binds measurements to their role, qualifier, direction, time and
+identifiable location. It distinguishes a rate from an amount over a stated
+time window and recognizes localized degree symbols, including AEMET's `ºC`.
+Whole clauses can move with their values. If an attribution
+is ambiguous, the line falls back to the source even on a cache hit. The cache
+stores validated source-unit text under a validator revision and shares that text
+among callers with different unit settings. The reader validates and formats each
+hit once for that request. A 300 ms budget covers the cache wait and the request's
+validation and formatting, including any source-language groups. Lines beyond the
+time and input caps keep the original text and contribute to fallback coverage.
+
+Android and iOS send effective warning settings on KMA Special and coordinate
+warning requests. WebApp sends the five effective settings on those two warning
+paths and continues to request canonical structured weather and nation values.
+Warning state and delayed results are scoped to the current request locale and
+preferences. Personalized server responses use `Cache-Control: private, no-store`
+where they could otherwise be cached, and WebApp bypasses its service worker
+cache for the warning paths. The current CDN's production behavior requires
+verification during release. Server2 parity should consume the same five original
+unit keys and preserve this source and coverage contract.
+
+[Translation unit flow](diagrams/translation-units.html) · [Diagram source](diagrams/translation-units.json)
+
 ## Spain AEMET CAP data
 
 Server1's existing `GET /weather/v000903/coord/{lat},{lon}/warnings` route selects AEMET when the exact viewed coordinate matches a qualified Spanish Meteoalerta zone. Other points can use the existing France adapter when enabled. `AEMET_WARNINGS_ENABLED` defaults to false. The public warnings feed uses no key. The separately configured OpenData key is for authorized verification and other OpenData products.
 
-The AEMET adapter follows the first official national Atom archive link, verifies the declared archive revision and the inventory of all 233 official zone identifiers, and atomically replaces its worker-local snapshot. A five-minute lease bounds rechecks on demand. For a selected zone, the reported lease also ends at the last surviving issuer validity boundary. An unchanged archive cannot extend that boundary. Worker requests coalesce within each process. Failed refreshes return unavailable outside the lease and use a bounded cooldown. There is no intermediary caching of the coordinate response. Separate source time, effective time, onset and expiry allow consumers to distinguish upcoming warnings, current empty coverage and unavailable coverage.
+The AEMET adapter follows the first official national Atom archive link, verifies the declared archive revision and the inventory of all 233 official zone identifiers, and atomically replaces its worker-local snapshot. A five-minute lease bounds rechecks on demand. For a selected zone, the reported lease also ends at the last surviving issuer validity boundary. An unchanged archive cannot extend that boundary. Worker requests coalesce within each process. The gateway can prewarm active non-native targets from matching Spanish prose in the same snapshot used for an English response. The alternate prose stays internal and the prewarm makes no second AEMET request. Failed refreshes return unavailable outside the lease and use a bounded cooldown. There is no intermediary caching of the coordinate response. Separate source time, effective time, onset and expiry allow consumers to distinguish upcoming warnings, current empty coverage and unavailable coverage.
 
 WebApp desktop/PWA and native iOS/Android can read the response through their existing transport boundaries. The decoded result retains its requested coordinates. Web search and GPS keep their unrounded warning point across saved place restoration without changing ordinary weather keys. Reevaluate expiry and source freshness when consuming a retained response. The ordinary weather cache does not confer warning status. This integration adds no page or notification behavior.
 

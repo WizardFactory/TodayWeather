@@ -132,6 +132,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalConfiguration
 import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Strip
+import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.shell.StripPlan
 import net.wizardfactory.todayweather.core.domain.shell.WindowSize
 import net.wizardfactory.todayweather.core.domain.shell.LabelWidths
@@ -151,7 +152,8 @@ enum class MenuRow(val textKey: Int, val krOnly: Boolean = false, val chevron: B
     SPECIAL_WEATHER(R.string.LOC_TYPE_SPECIAL_WEATHER, krOnly = true, chevron = true),
     NATIONAL_WEATHER(R.string.LOC_NATIONAL_WEATHER, krOnly = true, chevron = true),
     NATIONAL_AIR(R.string.LOC_NATIONAL_AIR, krOnly = true, chevron = true),
-    NULLSCHOOL_WIND(R.string.LOC_NULLSCHOOL_WIND, krOnly = true, chevron = true),
+    NULLSCHOOL_WIND(R.string.regional_wind_map),
+    OFFICIAL_WARNINGS(R.string.regional_official_warnings),
     UNITS(R.string.LOC_UNITS),
     STARTUP_PAGE(R.string.LOC_STARTUP_PAGE),
     REFRESH_INTERVAL(R.string.LOC_REFRESH_INTERVAL),
@@ -170,12 +172,15 @@ enum class MenuRow(val textKey: Int, val krOnly: Boolean = false, val chevron: B
 /** What the shell shows and how it reacts; screens (AN-08 and later) fill the tab pages and menu actions. */
 class ShellState(
     val theme: Theme,
-    val region: String,
+    val region: String?,
     val startupTab: Tab,
     val version: String,
     /** Values shown at the right of the startup page, refresh interval and theme rows. */
     val menuValues: Map<MenuRow, String> = emptyMap(),
-)
+    val viewedCountry: String? = null,
+) {
+    val capabilities = ShellCapabilities(region)
+}
 
 object ShellTags {
     const val MENU_BUTTON = "shell-menu-button"
@@ -309,7 +314,11 @@ fun TodayWeatherShell(
     popups: @Composable BoxScope.() -> Unit = {},
     content: @Composable (Tab) -> TabContent = { TabContent() },
 ) {
-    val selected = navigation.selected
+    val tabs = state.capabilities.visibleTabs
+    val selected = navigation.selected.takeIf { it in tabs } ?: Tab.HOURLY
+    LaunchedEffect(navigation, tabs) {
+        if (navigation.selected !in tabs) navigation.selected = Tab.HOURLY
+    }
     val menuOpen = navigation.menuOpen
     var exitAsked by rememberSaveable { mutableStateOf(false) }
     val colors = ShellColors.of(state.theme, selected)
@@ -336,7 +345,7 @@ fun TodayWeatherShell(
     // The tab bar's labels measured for this composition (#3395). The bar's form and height follow from the width each
     // layout pass gives it ([TabBarMetrics.at]); the drawn stack (the bar, the strip's place, the page's viewport, the
     // hairline) takes them from its own constraints in that pass, so it is the bar drawn in the same frame (CODEX-3396-5).
-    val tabBar = rememberTabBarMetrics()
+    val tabBar = rememberTabBarMetrics(tabs)
     // The bar's height as the last layout measured it, for the composition's plan (BA-7) and the reservation, which read it
     // a frame late as they read the window (see the stack's layout below).
     var menuBlockPx by remember { mutableIntStateOf(0) }
@@ -505,7 +514,7 @@ fun TodayWeatherShell(
                     // keeps its own bar (#3392).
                     // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38);
                     // the enclosing tab-layer focusGroup blocks keyboard focus when covered (#3276).
-                    MenuBlock(selected, colors, overTabs, shellFocus.selectedTab,
+                    MenuBlock(selected, tabs, colors, overTabs, shellFocus.selectedTab,
                         under = if (bars.gestures) window.bottomInsetDp.dp else 0.dp, metrics = tabBar, modifier = Modifier.align(Alignment.BottomCenter)
                         .padding(bottom = window.bottomInsetDp.dp).onSizeChanged { menuBlockPx = it.height }) { tab ->
                         if (!onTabTap(tab) && tab != selected) {
@@ -876,6 +885,7 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
 @Composable
 private fun MenuBlock(
     selected: Tab,
+    tabs: List<Tab>,
     colors: ShellColors,
     covered: Boolean,
     selectedTabFocus: FocusRequester,
@@ -891,7 +901,7 @@ private fun MenuBlock(
     Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU).drawBehind {
         if (under > 0.dp) drawRect(surface, topLeft = Offset(0f, size.height), size = Size(size.width, under.toPx()))
     }) {
-        TabMenu(selected, colors, onTab, metrics, selectedTabFocus)
+        TabMenu(selected, tabs, colors, onTab, metrics, selectedTabFocus)
     }
 }
 
@@ -956,7 +966,7 @@ internal class TabBarMetrics(
     fun at(widthPx: Int): TabBar {
         if (widthPx == lastWidth) return last
         fun widths(sizes: List<Pair<IntSize, IntSize>>) = sizes.map { (regular, bold) -> LabelWidths(regular.width, bold.width) }
-        val form = TabLabels.form(TabLabels.labelRoomsPx(widthPx, Tab.entries.size, paddingPx), widths(full), widths(short))
+        val form = TabLabels.form(TabLabels.labelRoomsPx(widthPx, full.size, paddingPx), widths(full), widths(short))
         val shown = when (form) {
             TabLabelForm.FULL -> full
             TabLabelForm.SHORT -> short
@@ -971,9 +981,9 @@ internal class TabBarMetrics(
 
 /** [TabBarMetrics] for the composition's density, font scale, font resolver and strings. */
 @Composable
-internal fun rememberTabBarMetrics(): TabBarMetrics {
-    val full = Tab.entries.map { stringResource(it.fullLabel) }
-    val short = Tab.entries.map { stringResource(it.shortLabel) }
+internal fun rememberTabBarMetrics(tabs: List<Tab> = Tab.entries): TabBarMetrics {
+    val full = tabs.map { stringResource(it.fullLabel) }
+    val short = tabs.map { stringResource(it.shortLabel) }
     val measurer = rememberTextMeasurer(cacheSize = 24)
     val density = LocalDensity.current
     return remember(measurer, density, full, short) {
@@ -1005,17 +1015,17 @@ internal fun rememberTabBarMetrics(): TabBarMetrics {
  * label are drawn only, outside the accessibility tree, so a screen reader reads the name once (CODEX-3396-1).
  */
 @Composable
-private fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, metrics: TabBarMetrics, selectedTabFocus: FocusRequester?) {
+private fun TabMenu(selected: Tab, tabs: List<Tab>, colors: ShellColors, onTab: (Tab) -> Unit, metrics: TabBarMetrics, selectedTabFocus: FocusRequester?) {
     val highContrast = rememberHighContrastText()
-    val full = Tab.entries.map { stringResource(it.fullLabel) }
-    val short = Tab.entries.map { stringResource(it.shortLabel) }
+    val full = tabs.map { stringResource(it.fullLabel) }
+    val short = tabs.map { stringResource(it.shortLabel) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bar = metrics.at(constraints.maxWidth)
         Row(
             Modifier.fillMaxWidth().height(with(LocalDensity.current) { bar.heightPx.toDp() }).testTag(ShellTags.TAB_MENU).background(colors.menuSurface)
                 .drawBehind { drawRect(colors.tabLine, size = Size(size.width, 1f)) }.selectableGroup(),
         ) {
-            for (tab in Tab.entries) {
+            for ((index, tab) in tabs.withIndex()) {
                 key(tab) {
                     val on = tab == selected
                     val ink = colors.tabText
@@ -1025,10 +1035,10 @@ private fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, me
                         Tab.DAILY -> if (on) Glyphs.IOS_CALENDAR else Glyphs.CALENDAR_OUTLINE
                         Tab.AIR -> if (on) Glyphs.CLOUD else Glyphs.CLOUD_OUTLINE
                     }
-                    val name = full[tab.ordinal]
+                    val name = full[index]
                     val label = when (bar.form) {
                         TabLabelForm.FULL -> name
-                        TabLabelForm.SHORT -> short[tab.ordinal]
+                        TabLabelForm.SHORT -> short[index]
                         TabLabelForm.NONE -> null
                     }
                     val mark = if (!(on && highContrast)) Modifier else Modifier.drawBehind {
@@ -1096,13 +1106,23 @@ private fun MenuPanel(
  */
 @Composable
 internal fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, bars: ShellBars = rememberShellBars(), onRow: (MenuRow?) -> Unit) {
+    val officialLink = state.capabilities.officialWarningLinks(state.viewedCountry, activeWarning = false).side
+    val rows = MenuRow.entries.filter {
+        (!it.krOnly || state.capabilities.hasAirTab) && (it != MenuRow.OFFICIAL_WARNINGS || officialLink != null)
+    }.map { MenuEntry(it) }
+    SideMenuLayout(state, rows, scrollFocus, bars, onRow)
+}
+
+internal data class MenuEntry(val row: MenuRow, val label: Int = row.textKey, val chevron: Boolean = row.chevron)
+
+@Composable
+internal fun SideMenuLayout(state: ShellState, rows: List<MenuEntry>, scrollFocus: FocusRequester? = null, bars: ShellBars = rememberShellBars(), onRow: (MenuRow?) -> Unit) {
     val colors = ShellColors.menu(state.theme)
     val density = LocalDensity.current
     val sidePadding = with(density) { Modifier.absolutePadding(left = bars.left.toDp(), right = bars.right.toDp()) }
     Column(Modifier.fillMaxSize().background(colors.menuList).testTag(ShellTags.MENU).consumeWindowInsets(WindowInsets.sides)) {
         Spacer(Modifier.fillMaxWidth().height(with(density) { bars.top.toDp() }).background(ShellColors.statusBar))
         PlainHeader(stringResource(R.string.LOC_TODAYWEATHER), colors, { onRow(null) }, sidePadding, ShellTags.MENU_BACK)
-        val rows = MenuRow.entries.filter { !it.krOnly || state.region == "KR" }
         val scrollModifier = if (scrollFocus != null) Modifier.focusRequester(scrollFocus) else Modifier
         Column(Modifier.fillMaxWidth().weight(1f).then(sidePadding).then(scrollModifier).verticalScroll(rememberScrollState())) {
             // Chrome puts each box edge on the device pixel nearest its fractional position; so does this list.
@@ -1113,12 +1133,13 @@ internal fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, ba
                 y += height.value * px
                 return ((Math.round(y) - top) / px).dp
             }
-            rows.forEachIndexed { i, row ->
-                val previous = rows.getOrNull(i - 1)
+            rows.forEachIndexed { i, entry ->
+                val row = entry.row
+                val previous = rows.getOrNull(i - 1)?.row
                 if (row.button) {
                     val topGap = snapped(if (previous?.button == true) 10.dp else 9.dp)
                     val buttonHeight = snapped(47.dp)
-                    val middleGap = if (rows.getOrNull(i + 1)?.button == false) snapped(9.dp) else null
+                    val middleGap = if (rows.getOrNull(i + 1)?.row?.button == false) snapped(9.dp) else null
                     val bottomGap = if (i == rows.lastIndex) snapped(10.dp) else null
                     key(row) {
                         Spacer(Modifier.height(topGap))
@@ -1130,9 +1151,9 @@ internal fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, ba
                 } else {
                     val topBorder = snapped(1.dp)
                     val itemHeight = snapped(54.85.dp)
-                    val bottomBorder = if (rows.getOrNull(i + 1)?.button != false) snapped(1.dp) else null
+                    val bottomBorder = if (rows.getOrNull(i + 1)?.row?.button != false) snapped(1.dp) else null
                     key(row) {
-                        MenuItem(row, state, colors, topBorder, itemHeight) { onRow(row) }
+                        MenuItem(entry, state, colors, topBorder, itemHeight) { onRow(row) }
                         if (bottomBorder != null) Box(Modifier.fillMaxWidth().height(bottomBorder).background(colors.menuBorder))
                     }
                 }
@@ -1163,15 +1184,16 @@ internal val WindowInsets.Companion.sides: WindowInsets
 
 /** `.item`: a border above, 16 dp padding around a 16 sp line of 22.85 dp, and the value or a chevron at the right. */
 @Composable
-private fun MenuItem(row: MenuRow, state: ShellState, colors: ShellColors, border: Dp, height: Dp, onClick: () -> Unit) {
+private fun MenuItem(entry: MenuEntry, state: ShellState, colors: ShellColors, border: Dp, height: Dp, onClick: () -> Unit) {
+    val row = entry.row
     val value = state.menuValues[row] ?: if (row == MenuRow.VERSION) state.version else null
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(ShellTags.row(row))) {
         Box(Modifier.fillMaxWidth().height(border).background(colors.menuBorder))
         Row(Modifier.fillMaxWidth().heightIn(min = height).background(colors.menuItem).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             val style = line(16.sp, 22.85.sp, colors.menuText)
-            LabelAndValue(stringResource(row.textKey), value, style, Modifier.weight(1f))
+            LabelAndValue(stringResource(entry.label), value, style, Modifier.weight(1f))
             // The chevron sits on the row's baseline (`<i class="icon ion-chevron-right">` floated in the text's line).
-            if (row.chevron) LineText(Glyphs.CHEVRON_RIGHT, line(16.sp, 22.85.sp, colors.menuText, family = Glyphs.ionicons), baselineOf = style)
+            if (entry.chevron) LineText(Glyphs.CHEVRON_RIGHT, line(16.sp, 22.85.sp, colors.menuText, family = Glyphs.ionicons), baselineOf = style)
         }
     }
 }

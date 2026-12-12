@@ -88,6 +88,7 @@ struct ImportedClientAssetsTests {
     }
 
     @Test func everyCatalogLoadsWithTheAppName() throws {
+        #expect(Set(TWResources.catalogs.map(\.code)) == Set(["de", "en", "es", "fr", "ja", "ko", "pt"]))
         for (code, _) in TWResources.catalogs {
             let strings = try #require(TWResources.strings(catalog: code), "\(code)")
             let name = strings.localizedString(forKey: "LOC_TODAYWEATHER", value: "<missing>", table: nil)
@@ -135,11 +136,14 @@ struct ImportedClientAssetsTests {
             }
             let record = try #require(records.first { $0.output == "\(Self.resourcesPrefix)\(lproj).lproj/Localizable.strings" })
             #expect(record.native_source == "ios/Support/native-strings.json" && record.native_sha256 == nativeHash, "\(code)")
-            // The client catalogs of de, zh-CN and zh-TW carry the consent popup in English; the native texts translate it.
-            let consent = ["de", "zh-CN", "zh-TW"].contains(code) ? ["LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_DETAIL"] : []
-            // The German Locations tab is Favoriten, not the client's Niederlassungen (#3395; AK, 2026-12-09).
+            // The German client catalog carries the consent popup in English; the native texts translate it.
+            let consent = code == "de" ? ["LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_DETAIL"] : []
+            let accessGuide = ["de", "ja"].contains(code)
+                ? ["LOC_CALL_INFORMATION", "LOC_LOCATION_ACCESS", "LOC_NEEDS_ACCESS_TO", "LOC_STORAGE_SPACE"] : []
+            // The German Locations tab is Favoriten, not the client's Orte (#3395; AK, 2026-12-09).
             let locations = code == "de" ? ["LOC_SAVED_LOCATIONS"] : []
-            #expect(record.native_overrides == (consent + locations + ["LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_DISABLED"]).sorted(),
+            let analytics = ["LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_DISABLED"]
+            #expect(record.native_overrides == (consent + accessGuide + locations + analytics).sorted(),
                     "\(code): the client keys the native texts replace")
         }
         let ko = try #require(TWResources.strings(catalog: "ko"))
@@ -149,16 +153,17 @@ struct ImportedClientAssetsTests {
     }
 
     /// The tab menu's short labels (#3395; AK, 2026-12-09, the issue's table) are in every catalog, and the German
-    /// Locations label is Favoriten: the client's Niederlassungen also means a company's branch offices.
+    /// Locations label is Favoriten: the client's Orte stays its short label.
     @Test func everyCatalogHasTheShortTabLabelsAndGermanSaysFavoriten() throws {
         let keys = ["LOC_SAVED_LOCATIONS_SHORT", "LOC_HOURLY_FORECAST_SHORT", "LOC_DAILY_FORECAST_SHORT", "LOC_AIR_INFORMATION_SHORT"]
         let table: [String: [String]] = [
             "ko": ["즐겨찾기", "시간별", "일별", "대기"],
             "en": ["Places", "Hourly", "Daily", "AQI"],
             "ja": ["お気に入り", "時間別", "日別", "大気"],
-            "zh-CN": ["收藏", "逐时", "每日", "空气"],
-            "zh-TW": ["收藏", "逐時", "每日", "空氣"],
             "de": ["Orte", "Std.", "Tage", "AQI"],
+            "es": ["Lugares", "Horas", "Días", "ICA"],
+            "fr": ["Lieux", "Heures", "Jours", "IQA"],
+            "pt": ["Locais", "Horas", "Dias", "IQA"],
         ]
         #expect(Set(table.keys) == Set(TWResources.catalogs.map(\.code)))
         for (code, _) in TWResources.catalogs {
@@ -170,7 +175,7 @@ struct ImportedClientAssetsTests {
     }
 
     /// Both analytics popups and the row are in every app language (AK, 2026-11-24): no catalog but English shows the
-    /// English text of a key, as the client's de, zh-CN and zh-TW catalogs did for the consent popup.
+    /// English text of a key, as the client's German catalog does for the consent popup.
     @Test func theAnalyticsTextsAreTranslatedInEveryLanguage() throws {
         let keys = ["LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_DISABLED", "LOC_ANALYTICS_DETAIL",
                     "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DETAIL_ON_BY_DEFAULT", "LOC_ANALYTICS_TURN_OFF",

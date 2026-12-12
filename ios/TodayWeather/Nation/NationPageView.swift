@@ -12,8 +12,12 @@ struct NationPageView: View {
     var body: some View {
         if let page = screens.page {
             NationPageFrame(page: page, content: screens.content, theme: screens.shell.theme, insets: insets,
-                            loading: screens.loading, onBack: { screens.back() }, onMode: { screens.choose($0) },
+                            loading: screens.loading, backLabel: screens.catalog("LOC_NATIVE_BACK"),
+                            loadingLabel: screens.catalog("LOC_NATIVE_LOADING"), onBack: { screens.back() }, onMode: { screens.choose($0) },
                             onAirType: { screens.choose(airType: $0) })
+                .onChange(of: screens.warningUnits) {
+                    if page == .warnings { screens.open(page, refresh: true) }
+                }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nation-page-\(page.rawValue)")
         }
@@ -37,6 +41,8 @@ struct NationPageFrame: View {
     var scrolls = true
     /// The content's scroll position when `scrolls` is false.
     var offset: CGFloat = 0
+    var backLabel = "Back"
+    var loadingLabel = ""
     var onBack: () -> Void = {}
     var onMode: (Nationwide.Mode) -> Void = { _ in }
     var onAirType: (String) -> Void = { _ in }
@@ -52,7 +58,7 @@ struct NationPageFrame: View {
                     BarFrame(colors: colors, title: content.title, insets: insets, titleIdentifier: "nation-title",
                              titleOffset: NationMetrics.titleBaseline) {
                         BarButton(glyph: Glyphs.arrowBack, colors: colors, width: SettingsMetrics.backWidth, action: onBack)
-                            .accessibilityLabel("back")
+                            .accessibilityLabel(backLabel)
                             .accessibilityIdentifier("nation-back")
                     } trailing: {
                         EmptyView()
@@ -60,7 +66,7 @@ struct NationPageFrame: View {
                 }
             }
             if loading {
-                IonicLoading().padding(.top, insets.statusBar).environment(\.shellInsets, insets)
+                IonicLoading(label: loadingLabel).padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
         }
         .background(NationMetrics.page.color)
@@ -614,12 +620,14 @@ struct IonicLoading: View {
     @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
 
+    let label: String
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.7))
-                BubblesSpinner(color: CssColor(0xF8F8F8)).padding(20)
+                BubblesSpinner(color: CssColor(0xF8F8F8), label: label).padding(20)
             }
             .frame(width: NationMetrics.loadingWidth, height: NationMetrics.loadingHeight)
             .accessibilityIdentifier("nation-loading-box")

@@ -25,10 +25,14 @@ struct SettingsPageContent: Equatable {
     }
 
     /// S08: the list's title and choices, the stored value checked.
-    static func list(_ name: String, value: String?, catalog: Catalog) -> SettingsPageContent {
+    static func list(_ name: String, value: String?, catalog: Catalog, capabilities: ShellCapabilities? = nil) -> SettingsPageContent {
         let list = SettingLists.list(name)
-        return SettingsPageContent(title: catalog(list.title), rows: list.choices.map { choice in
-            Row(id: choice.value, label: catalog(choice.label), checked: value == choice.value)
+        let choices = list.choices.filter { choice in
+            name != "startupPage" || capabilities?.startupOptions.contains(choice.value) != false
+        }
+        let selected = name == "startupPage" && value == "3" && capabilities?.hasAirTab == false ? "0" : value
+        return SettingsPageContent(title: catalog(list.title), rows: choices.map { choice in
+            Row(id: choice.value, label: catalog(choice.label), checked: selected == choice.value)
         })
     }
 }
@@ -41,7 +45,7 @@ struct SettingsPageView: View {
     var body: some View {
         if let page = screens.top {
             SettingsPageFrame(content: screens.content(page), theme: screens.shell.theme, insets: insets,
-                              onBack: { screens.back() }, onRow: { id in screens.tap(page, row: id) })
+                              backLabel: screens.catalog("LOC_NATIVE_BACK"), onBack: { screens.back() }, onRow: { id in screens.tap(page, row: id) })
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(page.identifier)
         }
@@ -60,10 +64,10 @@ extension SettingsPage {
 extension SettingsScreens {
     /// What `page` shows now.
     func content(_ page: SettingsPage) -> SettingsPageContent {
-        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.region)
+        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion)
         switch page {
         case .units: return .units(units, catalog: catalog)
-        case .list(let name): return .list(name, value: actions.value(name), catalog: catalog)
+        case .list(let name): return .list(name, value: actions.value(name), catalog: catalog, capabilities: shell.capabilities)
         }
     }
 
@@ -88,6 +92,7 @@ struct SettingsPageFrame: View {
     let theme: Theme
     let insets: ShellInsets
     var scrolls = true
+    var backLabel = "Back"
     let onBack: () -> Void
     let onRow: (String) -> Void
     @ScaledMetric(relativeTo: .body) private var rowText = ShellMetrics.menuText
@@ -100,7 +105,7 @@ struct SettingsPageFrame: View {
             BarFrame(colors: colors, title: content.title, insets: insets, titleIdentifier: "settings-title",
                      titleOffset: SettingsMetrics.titleBaseline) {
                 BarButton(glyph: Glyphs.arrowBack, colors: colors, width: SettingsMetrics.backWidth, action: onBack)
-                    .accessibilityLabel("back")
+                    .accessibilityLabel(backLabel)
                     .accessibilityIdentifier("settings-back")
             } trailing: {
                 EmptyView()
@@ -162,7 +167,7 @@ struct SettingsRows: View {
                                 // the label's center.
                                 Text(Glyphs.checkmark).font(Glyphs.ionicons(SettingsMetrics.checkSize))
                                     .offset(x: SettingsMetrics.checkInset, y: SettingsMetrics.checkDrop)
-                                    .accessibilityLabel("selected")
+                                    .accessibilityHidden(true)
                             }
                         }
                         .frame(minHeight: rowLine)

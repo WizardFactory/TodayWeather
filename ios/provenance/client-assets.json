@@ -6,8 +6,9 @@
   "ko": "ko",
   "ja": "ja",
   "de": "de",
-  "zh-CN": "zh-Hans",
-  "zh-TW": "zh-Hant"
+  "es": "es",
+  "fr": "fr",
+  "pt": "pt"
  },
  "skipped_case_duplicates": [
   "client/www/img/KR.png"
@@ -22,15 +23,15 @@
   },
   {
    "source": "client/www/locales/de.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "d87e5f95b8ca0543e3715aea8d9588cd2b53aa504701e377941f397251670cdd",
+   "commit": "06acb52963c546cb44f764f2621bf1061ce75753",
+   "source_sha256": "89a7f5cb9751253c27e6bd33e0ed9389ce8d2afca5823575b03fd90266209e54",
    "output": "Core/Sources/TWResources/Client/de.lproj/Localizable.strings",
-   "output_sha256": "81fbe2ceb46f9bdd56d1ee7b400e9087b5c4bde80d51ff0154a1ab0d68ffe1cb",
+   "output_sha256": "86ae50d8f153f8553b6f4c2e286df0a244e87c1dd2ebf31bc341bea2578ffcef",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "6f5f386891a03a2f6e3eff4ef74afcb93c9d5474447e0e088fb179f421ce1935",
+   "native_sha256": "336f67681c46c94e8d535802a54ba1c75b0d8c62b90e642ce7a5015a0593d41e",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOW",
     "LOC_ANALYTICS_ALLOWED",
@@ -38,7 +39,11 @@
     "LOC_ANALYTICS_DENY",
     "LOC_ANALYTICS_DETAIL",
     "LOC_ANALYTICS_DISABLED",
-    "LOC_SAVED_LOCATIONS"
+    "LOC_CALL_INFORMATION",
+    "LOC_LOCATION_ACCESS",
+    "LOC_NEEDS_ACCESS_TO",
+    "LOC_SAVED_LOCATIONS",
+    "LOC_STORAGE_SPACE"
    ]
   },
   {
@@ -46,12 +51,29 @@
    "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
    "source_sha256": "26cd57443aa7046c875e639d7147efe2af0c80de72075c61f58fce61d9390d92",
    "output": "Core/Sources/TWResources/Client/en.lproj/Localizable.strings",
-   "output_sha256": "68b6f69467a62a4622876d46df247ded7b7181c58cbd811b472fd8b34b0cb081",
+   "output_sha256": "48b2aed6876d4e58e9764a713b413e919cf6c7a5c561a1d7a8b20325e5a7a651",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "6f5f386891a03a2f6e3eff4ef74afcb93c9d5474447e0e088fb179f421ce1935",
+   "native_sha256": "336f67681c46c94e8d535802a54ba1c75b0d8c62b90e642ce7a5015a0593d41e",
+   "native_overrides": [
+    "LOC_ANALYTICS_ALLOWED",
+    "LOC_ANALYTICS_CHOICE",
+    "LOC_ANALYTICS_DISABLED"
+   ]
+  },
+  {
+   "source": "client/www/locales/es.json",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "source_sha256": "5cb17ac70da1de358bf6198968463597e9d96432c9c348601cd3728511d6c084",
+   "output": "Core/Sources/TWResources/Client/es.lproj/Localizable.strings",
+   "output_sha256": "4b8b4b46964e51a74adb0280d2c53fd7bee9402f7c502ffe7dfa557c952e8ea6",
+   "tracking_source": "client/resources/ios/tracking-settings/strings.json",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
+   "native_source": "ios/Support/native-strings.json",
+   "native_sha256": "336f67681c46c94e8d535802a54ba1c75b0d8c62b90e642ce7a5015a0593d41e",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
@@ -76,6 +98,23 @@
    "origin_apk_sha256": "964443f77cdba9aeae7f4b55118ac2dd2cd7fb579a25ce8ad17cc8b09b8c41e9",
    "version": "Ionicons 2.0.1",
    "license": "MIT (Ionicons, Drifty Co.)"
+  },
+  {
+   "source": "client/www/locales/fr.json",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "source_sha256": "d48c3815d69d4605a80a189d4471fb9b3787ac8bd6c514bdd62ec8a77895aa11",
+   "output": "Core/Sources/TWResources/Client/fr.lproj/Localizable.strings",
+   "output_sha256": "18e36afe90f64be76f4cd954d77a81e59d64493cc52f4cc0392337f6606d6508",
+   "tracking_source": "client/resources/ios/tracking-settings/strings.json",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
+   "native_source": "ios/Support/native-strings.json",
+   "native_sha256": "336f67681c46c94e8d535802a54ba1c75b0d8c62b90e642ce7a5015a0593d41e",
+   "native_overrides": [
+    "LOC_ANALYTICS_ALLOWED",
+    "LOC_ANALYTICS_CHOICE",
+    "LOC_ANALYTICS_DISABLED"
+   ]
   },
   {
    "source": "client/www/img/app_icon.png",
@@ -2476,16 +2515,20 @@
    "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
    "source_sha256": "704c22f73085f7bd217c5ac19fac2fb6863940f9b4d6905ef51790d52457e63b",
    "output": "Core/Sources/TWResources/Client/ja.lproj/Localizable.strings",
-   "output_sha256": "939ce9dbd6d63ebfd98775f1f84573123a94d4b0cf59da4a61b5e650f9f83bce",
+   "output_sha256": "66671a3ecf202b07108524867ade116134be815e819143608e498a0ad795d81d",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "6f5f386891a03a2f6e3eff4ef74afcb93c9d5474447e0e088fb179f421ce1935",
+   "native_sha256": "336f67681c46c94e8d535802a54ba1c75b0d8c62b90e642ce7a5015a0593d41e",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
-    "LOC_ANALYTICS_DISABLED"
+    "LOC_ANALYTICS_DISABLED",
+    "LOC_CALL_INFORMATION",
+    "LOC_LOCATION_ACCESS",
+    "LOC_NEEDS_ACCESS_TO",
+    "LOC_STORAGE_SPACE"
    ]
   },
   {
@@ -2493,12 +2536,12 @@
    "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
    "source_sha256": "79a866c0fcceac0e277f1e61b6e37cb3dc99a94cf18de6502c4637dce24093e3",
    "output": "Core/Sources/TWResources/Client/ko.lproj/Localizable.strings",
-   "output_sha256": "595dad086671f5a95bac2615ab718925edbb6d266cc7f69e962714ed623d5670",
+   "output_sha256": "c31abda2b1f4d9ad4a6259ed7e4a14ff7995ec1b22f4ddfaa505b6c7c06a7445",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "6f5f386891a03a2f6e3eff4ef74afcb93c9d5474447e0e088fb179f421ce1935",
+   "native_sha256": "336f67681c46c94e8d535802a54ba1c75b0d8c62b90e642ce7a5015a0593d41e",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
@@ -2506,42 +2549,19 @@
    ]
   },
   {
-   "source": "client/www/locales/zh-CN.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "05f74f251cb93017af9ecf1a3a952036414c826ba89c1500219e25d6c3b575ba",
-   "output": "Core/Sources/TWResources/Client/zh-Hans.lproj/Localizable.strings",
-   "output_sha256": "4cf56d8f330ac2b74c2408f4745468e827a97cf39e9c67ca538e0f3be186dda6",
+   "source": "client/www/locales/pt.json",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "source_sha256": "83c5e67f0a12f8e35dc1ba476321b0ecec1bf0c2a39ffaf60e9ea0fc543f4b97",
+   "output": "Core/Sources/TWResources/Client/pt.lproj/Localizable.strings",
+   "output_sha256": "2173ef2d13c50edfe9a8e3ab4618766ece7ce10328c844ba92d588edfc17a142",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "6f5f386891a03a2f6e3eff4ef74afcb93c9d5474447e0e088fb179f421ce1935",
+   "native_sha256": "336f67681c46c94e8d535802a54ba1c75b0d8c62b90e642ce7a5015a0593d41e",
    "native_overrides": [
-    "LOC_ANALYTICS_ALLOW",
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
-    "LOC_ANALYTICS_DENY",
-    "LOC_ANALYTICS_DETAIL",
-    "LOC_ANALYTICS_DISABLED"
-   ]
-  },
-  {
-   "source": "client/www/locales/zh-TW.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "fb4ad905f6afdfafca79b204415532a6429a5f4ab1d3897e2d61c749da43adae",
-   "output": "Core/Sources/TWResources/Client/zh-Hant.lproj/Localizable.strings",
-   "output_sha256": "01762bc83086afd894cd82c8bc78596baaa5c116e8fe6f9d33e79c59d31fd467",
-   "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
-   "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "6f5f386891a03a2f6e3eff4ef74afcb93c9d5474447e0e088fb179f421ce1935",
-   "native_overrides": [
-    "LOC_ANALYTICS_ALLOW",
-    "LOC_ANALYTICS_ALLOWED",
-    "LOC_ANALYTICS_CHOICE",
-    "LOC_ANALYTICS_DENY",
-    "LOC_ANALYTICS_DETAIL",
     "LOC_ANALYTICS_DISABLED"
    ]
   },

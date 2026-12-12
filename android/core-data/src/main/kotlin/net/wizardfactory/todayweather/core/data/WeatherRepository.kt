@@ -8,6 +8,9 @@ import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +44,13 @@ data class WeatherEntry(
     val coordinateAirForecastAvailable: Boolean = false,
     val coordinatePollenForecastAvailable: Boolean = false,
     val summaryRequest: String? = null,
+    val responseCountry: String? = null,
+    val responseLocation: Location? = null,
+    val warningLocation: Location? = null,
+    val windSpeedUnit: String? = null,
+    val precipitationUnit: String? = null,
+    /** Exact response fields for regional UI. Legacy rendering still uses the merged weather. */
+    val liveWeather: JsonObject? = null,
 )
 
 /** An optional short-lived server1 response. Keep it out of the place weather cache. */
@@ -108,39 +118,114 @@ class WeatherRepository(
 ) {
     private val entries = MutableStateFlow<Map<String, WeatherEntry>>(emptyMap())
     private val running = MutableStateFlow<Set<String>>(emptySet())
-    private val loadTimes = HashMap<String, Long>()
-    private val latestRequest = HashMap<String, Long>()
-    private val locationStartGeneration = HashMap<String, Long>()
-    private val inFlightLocations = HashMap<String, String>()
+    private data class RequestSettings(val units: UnitSettings, val language: String)
+    private data class RequestAttempt(val id: Long, val settings: RequestSettings)
+    private data class LoadStamp(val time: Long, val settings: RequestSettings, val locations: Set<String>)
+
+    private val loadStamps = HashMap<String, LoadStamp>()
+    private val latestRequest = HashMap<String, RequestAttempt>()
+    private val latestLocationRequest = HashMap<String, RequestAttempt>()
+    // Widget duplicate suppression covers each request until its parse and cache work have also ended.
+    private val activeRequestLocations = HashMap<Long, Set<String>>()
     private var requests = 0L
     private val commits = Mutex()
 
     /** Entries by place key, as loaded or read from the cache in this process. */
     val weather: StateFlow<Map<String, WeatherEntry>> = entries.asStateFlow()
 
-    /** Keys of the places with a request in flight (the title's spinner). */
+    /** Keys of the places awaiting HTTP (the title's spinner). */
     val loading: StateFlow<Set<String>> = running.asStateFlow()
 
-    /** `canLoadCity`: a disabled place never; otherwise not loaded in this process, or more than ten minutes ago. */
-    fun canLoad(place: Place): Boolean {
+    /**
+     * The ten-minute gate applies to the place's most recent load in the same language and units.
+     * A foreground return to a fresh cached result also retires a request for the previous settings.
+     */
+    fun canLoad(place: Place, units: UnitSettings, languages: List<String>): Boolean =
+        canLoad(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)), foreground = true)
+
+    private fun canLoad(place: Place, settings: RequestSettings, foreground: Boolean): Boolean {
         if (place.disable) return false
         val key = key(place)
-        val loaded = synchronized(this) { loadTimes[key] } ?: return true
+        val location = locationKey(place)
+        return synchronized(this) {
+            val cached = freshStamp(key, location, settings)
+            if (foreground) {
+                if (latestRequest[key]?.let { it.settings != settings } == true) {
+                    latestRequest.remove(key)
+                    running.update { it - key }
+                }
+                // A cache hit owns both the requested and server-resolved locations of the selected response.
+                for (alias in cached?.locations ?: setOf(location)) {
+                    if (latestLocationRequest[alias]?.let { it.settings != settings } == true) {
+                        latestLocationRequest[alias] = RequestAttempt(++requests, settings)
+                    }
+                }
+            }
+            cached == null
+        }
+    }
+
+    /** The caller holds the repository monitor. The stamp and its selected entry must describe the same request. */
+    private fun freshStamp(key: String, location: String, settings: RequestSettings): LoadStamp? {
+        val loaded = loadStamps[key] ?: return null
         val now = clock()
-        if (now - loaded > GATE_MS) return true
-        if (entries.value[key]?.summaryRequest == null) return false
+        if (loaded.settings != settings || location !in loaded.locations || now - loaded.time > GATE_MS) return null
+        if (entries.value[key]?.summaryRequest == null) return loaded
         val kst = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul"), java.util.Locale.US)
-        kst.timeInMillis = loaded
+        kst.timeInMillis = loaded.time
         val day = kst.get(java.util.Calendar.DAY_OF_YEAR)
         kst.timeInMillis = now
-        return day != kst.get(java.util.Calendar.DAY_OF_YEAR)
+        return loaded.takeIf { day == kst.get(java.util.Calendar.DAY_OF_YEAR) }
+    }
+
+    /** Complete a foreground cache hit by publishing to the aliases proven by that response. */
+    internal suspend fun selectCached(place: Place, units: UnitSettings, languages: List<String>) =
+        selectCached(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)))
+
+    private suspend fun selectCached(place: Place, settings: RequestSettings) {
+        if (place.disable) return
+        val key = key(place)
+        val location = locationKey(place)
+        commits.withLock {
+            val (keys, entry) = synchronized(this) {
+                val stamp = freshStamp(key, location, settings) ?: return
+                val entry = entries.value[key] ?: return
+                // Leave a newer incompatible request alone if it began while we waited for the commit lock.
+                if (stamp.locations.any { latestLocationRequest[it]?.let { it.settings != settings } == true }) return
+                val (keys, selected) = publicationAliases(key, stamp.locations, entry, shareCurrent = true)
+                if (keys.all { loadStamps[it] === stamp }) return
+                keys.forEach { loadStamps[it] = stamp }
+                entries.update { it + keys.associateWith { selected } }
+                keys to selected
+            }
+            writeAliases(keys, entry)
+        }
+    }
+
+    /** The caller holds the repository monitor. Share only a proven current-position alias. */
+    private fun publicationAliases(
+        key: String, locations: Set<String>, entry: WeatherEntry, shareCurrent: Boolean,
+    ): Pair<Set<String>, WeatherEntry> {
+        val keys = locations + key
+        if (!shareCurrent || key == "current") return keys to entry
+        val currentLocation = entries.value["current"]?.currentLocationKey
+        val matchingLocation = currentLocation != null &&
+            (currentLocation in locations || loadStamps["current"]?.locations?.any { it in locations } == true)
+        val moving = activeRequestLocations.values.any { active -> "current" in active && active.none { it in locations } }
+        return if (matchingLocation && !moving) {
+            (keys + "current") to entry.copy(currentLocationKey = currentLocation)
+        } else {
+            keys to entry
+        }
     }
 
     /** `reloadCity`: the next gated load of [place] runs. */
-    fun invalidate(place: Place) = synchronized(this) { loadTimes.remove(key(place)) }
+    fun invalidate(place: Place) {
+        synchronized(this) { loadStamps.remove(key(place)) }
+    }
 
     /** Every place's next gated load runs (S08 changes reset `loadTime` of every city). */
-    fun invalidateAll() = synchronized(this) { loadTimes.clear() }
+    fun invalidateAll() = synchronized(this) { loadStamps.clear() }
 
     /** The weather [place] has: from this process, else from the cache. */
     suspend fun cached(place: Place): WeatherEntry? = cached(key(place))
@@ -176,7 +261,14 @@ class WeatherRepository(
     private suspend fun load(
         place: Place, units: UnitSettings, languages: List<String>, force: Boolean, reserveWidgetAttempt: (() -> Boolean)?,
     ): LoadResult {
-        if (place.disable || (!force && !canLoad(place))) return LoadResult.Skipped
+        val settings = RequestSettings(units, WeatherRequests.acceptLanguage(languages))
+        // Widget admission only checks the cache until the duplicate and budget checks allow it to start.
+        if (place.disable) return LoadResult.Skipped
+        val foreground = reserveWidgetAttempt == null
+        if (!force && !canLoad(place, settings, foreground)) {
+            if (foreground) selectCached(place, settings)
+            return LoadResult.Skipped
+        }
         val started = clock()
         val url = WeatherRequests.url(baseUrl, place, units) ?: run {
             if (reserveWidgetAttempt == null) fetched("invalid_input", started)
@@ -186,8 +278,8 @@ class WeatherRepository(
         val location = locationKey(place)
         val generationBefore = if (reserveWidgetAttempt != null) {
             val snapshot = synchronized(this) {
-                if (key in inFlightLocations || location in inFlightLocations.values) return LoadResult.Skipped
-                latestRequest[key] to locationStartGeneration[location]
+                if (hasActiveRequest(key, location)) return LoadResult.Skipped
+                latestRequest[key] to latestLocationRequest[location]
             }
             if (!reserveWidgetAttempt()) return LoadResult.Skipped
             snapshot
@@ -196,83 +288,109 @@ class WeatherRepository(
         }
         val request = synchronized(this) {
             if (reserveWidgetAttempt != null) {
-                val (keyGenBefore, locGenBefore) = generationBefore!!
-                if (key in inFlightLocations || location in inFlightLocations.values ||
-                    latestRequest[key] != keyGenBefore || locationStartGeneration[location] != locGenBefore
+                val (placeBefore, locationBefore) = generationBefore!!
+                if (hasActiveRequest(key, location) ||
+                    latestRequest[key] != placeBefore || latestLocationRequest[location] != locationBefore
                 ) {
                     return LoadResult.Skipped
                 }
             }
-            inFlightLocations[key] = location
-            running.update { it + key }
             (++requests).also {
-                latestRequest[key] = it
-                locationStartGeneration[location] = it
+                val attempt = RequestAttempt(it, settings)
+                latestRequest[key] = attempt
+                latestLocationRequest[location] = attempt
+                activeRequestLocations[it] = setOf(key, location)
+                running.update { it + key }
             }
         }
-        val headers = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages))
-        val body = try {
-            if (reserveWidgetAttempt != null) {
-                firstSettled(1, 0) { http.getOnce(url, headers) }
-            } else {
-                firstSettled(
-                    attempts = WeatherPhotoFeed.ATTEMPTS,
-                    gapMs = WeatherPhotoFeed.ATTEMPT_GAP_MS,
-                    retryDelayMs = TRANSIENT_RETRY_DELAY_MS,
-                    maxTransientRetries = MAX_TRANSIENT_RETRIES,
-                    shouldRetry = { isTransientIoFailure(it) && isOnline() },
-                ) { http.get(url, headers) }
-            }
-        } finally {
-            synchronized(this) {
-                if (latestRequest[key] == request) {
-                    inFlightLocations.remove(key)
-                    running.update { it - key }
+        return try {
+            val headers = mapOf("Accept-Language" to settings.language)
+            val body = try {
+                if (reserveWidgetAttempt != null) {
+                    firstSettled(1, 0) { http.getOnce(url, headers) }
+                } else {
+                    firstSettled(
+                        attempts = WeatherPhotoFeed.ATTEMPTS,
+                        gapMs = WeatherPhotoFeed.ATTEMPT_GAP_MS,
+                        retryDelayMs = TRANSIENT_RETRY_DELAY_MS,
+                        maxTransientRetries = MAX_TRANSIENT_RETRIES,
+                        shouldRetry = { isTransientIoFailure(it) && isOnline() },
+                    ) { http.get(url, headers) }
+                }
+            } finally {
+                synchronized(this) {
+                    if (latestRequest[key]?.id == request) running.update { it - key }
                 }
             }
-        }
-        // `$http` parses the body as `JSON.parse` does (the server answers with a JSON content type) and rejects it when it
-        // cannot.
-        val parsed = body.mapCatching { withContext(compute) { NationSource.strictJson(it) } }
-            .onFailure { if (it is CancellationException) throw it }
-        if (reserveWidgetAttempt == null) fetched(if (parsed.isFailure) "network_error" else "success", started)
-        // An answer to a request a later one replaced counts for nothing, a failure included.
-        if (!latest(key, request)) return LoadResult.Superseded
-        val converted = parsed.mapCatching { withContext(compute) { WeatherConverter.convert(it) } }
-            .onFailure { if (it is CancellationException) throw it }
-        if (!latest(key, request)) return LoadResult.Superseded
-        val city = converted.getOrNull() ?: return LoadResult.Failed(converted.exceptionOrNull() ?: body.exceptionOrNull(), network = body.isFailure,
-            unconvertible = parsed.isSuccess)
-        // One answer at a time is stored, and only while it is the latest of its place, so a slower write of an
-        // older answer cannot follow a newer one in memory or in the cache.
-        return commits.withLock {
-            if (!latest(key, request)) return@withLock LoadResult.Superseded
-            val previous = cached(place)
-            val response = parsed.getOrNull() as? JsonObject
-            val responseUnits = response?.get("units") as? JsonObject
-            val temperatureUnit = (responseUnits?.get("temperatureUnit") as? JsonPrimitive)?.contentOrNull ?: units.temperatureUnit
-            val updated = updatePlace(place, city)
-            val country = city.text("country") ?: place.country
-            val marked = country == "KR" && (city["currentWeather"] as? JsonObject)?.containsKey("summaryForDate") == true
-            val entry = WeatherEntry(merge(previous?.weather, city), clock(), temperatureUnit.takeIf { it == "C" || it == "F" },
-                currentLocationKey = location.takeIf { place.currentPosition }, timeZoneId = when (response?.text("source")) {
-                    "KMA" -> "Asia/Seoul"
-                    else -> knownZone((response?.get("timezone") as? JsonObject)?.text("timezoneId"))
-                },
-                summaryRequest = if (marked) summaryRequest(updated, units, languages) else null,
-                coordinateAirForecastAvailable = (response?.get("airForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
-                coordinatePollenForecastAvailable = (response?.get("pollenForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
-            )
-            val newKey = key(updated)
-            synchronized(this) {
-                loadTimes[key] = entry.loadedAt
-                // A place that gets its coordinates from the response is found under its new key from now on.
-                if (newKey != key) loadTimes[newKey] = entry.loadedAt
+            // `$http` parses the body as `JSON.parse` does (the server answers with a JSON content type) and rejects it when it
+            // cannot.
+            val parsed = body.mapCatching { withContext(compute) { NationSource.strictJson(it) } }
+                .onFailure { if (it is CancellationException) throw it }
+            if (reserveWidgetAttempt == null) fetched(if (parsed.isFailure) "network_error" else "success", started)
+            // An answer to a request a later one replaced counts for nothing, a failure included.
+            if (!latest(key, location, request)) return LoadResult.Superseded
+            val converted = parsed.mapCatching { withContext(compute) { WeatherConverter.convert(it) } }
+                .onFailure { if (it is CancellationException) throw it }
+            if (!latest(key, location, request)) return LoadResult.Superseded
+            val city = converted.getOrNull() ?: return LoadResult.Failed(converted.exceptionOrNull() ?: body.exceptionOrNull(), network = body.isFailure,
+                unconvertible = parsed.isSuccess)
+            // One answer at a time is stored, and only while it is the latest of its place, so a slower write of an
+            // older answer cannot follow a newer one in memory or in the cache.
+            commits.withLock {
+                if (!latest(key, location, request)) return@withLock LoadResult.Superseded
+                val previous = cached(place)
+                val response = parsed.getOrNull() as? JsonObject
+                val responseUnits = response?.get("units") as? JsonObject
+                val temperatureUnit = (responseUnits?.get("temperatureUnit") as? JsonPrimitive)?.contentOrNull ?: units.temperatureUnit
+                val updated = updatePlace(place, city)
+                val country = city.text("country") ?: place.country
+                val marked = country == "KR" && (city["currentWeather"] as? JsonObject)?.containsKey("summaryForDate") == true
+                val entry = WeatherEntry(merge(previous?.weather, city), clock(), temperatureUnit.takeIf { it == "C" || it == "F" },
+                    currentLocationKey = location.takeIf { place.currentPosition }, timeZoneId = when (response?.text("source")) {
+                        "KMA" -> "Asia/Seoul"
+                        else -> knownZone((response?.get("timezone") as? JsonObject)?.text("timezoneId"))
+                    },
+                    summaryRequest = if (marked) summaryRequest(updated, units, languages) else null,
+                    coordinateAirForecastAvailable = (response?.get("airForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
+                    coordinatePollenForecastAvailable = (response?.get("pollenForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
+                    responseCountry = "KR".takeIf { response?.text("source") == "KMA" }
+                        ?: city.text("country") ?: place.country.takeUnless { place.currentPosition },
+                    responseLocation = updated.location,
+                    warningLocation = (response?.get("warningLocation") as? JsonObject)?.let { point ->
+                        val lat = (point["lat"] as? JsonPrimitive)?.doubleOrNull
+                        val lon = ((point["lon"] ?: point["long"]) as? JsonPrimitive)?.doubleOrNull
+                        if (lat != null && lat in -90.0..90.0 && lon != null && lon in -180.0..180.0) Location(lat, lon) else null
+                    },
+                    windSpeedUnit = responseUnits?.text("windSpeedUnit") ?: units.windSpeedUnit,
+                    precipitationUnit = responseUnits?.text("precipitationUnit") ?: units.precipitationUnit,
+                    liveWeather = city,
+                )
+                val newKey = key(updated)
+                val resolvedLocation = locationKey(updated)
+                val locations = setOf(location, resolvedLocation)
+                val (cacheKeys, published) = synchronized(this) {
+                    // Recheck the place and both coordinate identities immediately before publishing.
+                    val resolvedRequest = latestLocationRequest[resolvedLocation]
+                    if (!ownsRequest(key, location, request) || (resolvedRequest != null && resolvedRequest.id > request)) {
+                        return@withLock LoadResult.Superseded
+                    }
+                    // A widget using older settings may update its own slot without replacing the foreground cache.
+                    val shareCurrent = foreground || loadStamps["current"]?.settings == settings
+                    val (aliases, published) = publicationAliases(key, locations, entry, shareCurrent)
+                    val cacheKeys = aliases + newKey
+                    activeRequestLocations[request] = cacheKeys
+                    latestLocationRequest[resolvedLocation] = latestLocationRequest.getValue(location)
+                    val stamp = LoadStamp(entry.loadedAt, settings, locations)
+                    cacheKeys.forEach { loadStamps[it] = stamp }
+                    entries.update { it + cacheKeys.associateWith { published } }
+                    cacheKeys to published
+                }
+                writeAliases(cacheKeys, published)
+                currentCoroutineContext().ensureActive()
+                LoadResult.Loaded(key, published, updated)
             }
-            entries.update { it + (key to entry) + (newKey to entry) }
-            writeCache(key, entry)
-            if (newKey != key) writeCache(newKey, entry)
-            LoadResult.Loaded(key, entry, updated)
+        } finally {
+            synchronized(this) { activeRequestLocations.remove(request) }
         }
     }
 
@@ -343,17 +461,17 @@ class WeatherRepository(
     }
 
     /** Official warning status belongs to the viewed location and is never stored in the weather cache. */
-    suspend fun coordinateWarnings(place: Place, languages: List<String>): CoordinateWarnings? {
+    suspend fun coordinateWarnings(place: Place, languages: List<String>, units: UnitSettings? = null): CoordinateWarnings? {
         val point = place.location ?: return null
-        val json = readCoordinateForecast(place, "warnings", languages, timeoutMillis = 8000) ?: return null
+        val json = readCoordinateForecast(place, "warnings", languages, timeoutMillis = 8000, units = units) ?: return null
         val parser = forecastTimeParser()
-        return CoordinateWarnings.decode(json, point.lat, point.long) { parser.forecastTime(it) }?.current(clock())
+        return CoordinateWarnings.decode(json, point.lat, point.long) { parser.forecastTime(it) }
     }
 
     private suspend fun readCoordinateForecast(
-        place: Place, product: String, languages: List<String>, timeoutMillis: Long = 2500,
+        place: Place, product: String, languages: List<String>, timeoutMillis: Long = 2500, units: UnitSettings? = null,
     ): JsonObject? {
-        val url = WeatherRequests.coordinateForecastUrl(baseUrl, place, product) ?: return null
+        val url = WeatherRequests.coordinateForecastUrl(baseUrl, place, product, units) ?: return null
         val headers = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages), "Cache-Control" to "no-store")
         return try {
             withTimeoutOrNull(timeoutMillis) { NationSource.strictJson(http.getOnce(url, headers)) } as? JsonObject
@@ -372,7 +490,16 @@ class WeatherRepository(
     private fun SimpleDateFormat.forecastTime(time: String?) =
         time?.let { runCatching { parse(it)?.time }.getOrNull() }
 
-    private fun latest(key: String, request: Long) = synchronized(this) { latestRequest[key] == request }
+    private fun latest(key: String, location: String, request: Long) =
+        synchronized(this) { ownsRequest(key, location, request) }
+
+    /** The caller holds this repository's monitor. Both the place and its location must still belong to this request. */
+    private fun ownsRequest(key: String, location: String, request: Long): Boolean =
+        latestRequest[key]?.id == request && latestLocationRequest[location]?.id == request
+
+    /** The caller holds this repository's monitor. The current position and its pinned widget may use different keys. */
+    private fun hasActiveRequest(key: String, location: String): Boolean =
+        activeRequestLocations.values.any { key in it || location in it }
 
     private fun fetched(outcome: String, started: Long) = telemetry.track("weather_fetch", mapOf("outcome" to outcome, "duration_ms" to clock() - started))
 
@@ -385,7 +512,11 @@ class WeatherRepository(
                 (o["temperatureUnit"] as? JsonPrimitive)?.contentOrNull, (o["currentLocationKey"] as? JsonPrimitive)?.contentOrNull,
                 if ("timeZoneId" in o) knownZone(o.text("timeZoneId"))
                 else "Asia/Seoul".takeIf { (o["weather"] as? JsonObject)?.text("source") == "KMA" },
-                summaryRequest = o.text("summaryRequest"))
+                summaryRequest = o.text("summaryRequest"),
+                responseCountry = o.text("responseCountry"),
+                responseLocation = o["responseLocation"]?.let(::location),
+                windSpeedUnit = o.text("windSpeedUnit"),
+                precipitationUnit = o.text("precipitationUnit"))
         }.getOrNull()
     }
 
@@ -403,12 +534,24 @@ class WeatherRepository(
                     put("timeZoneId", JsonPrimitive(entry.timeZoneId))
                     entry.currentLocationKey?.let { put("currentLocationKey", JsonPrimitive(it)) }
                     entry.temperatureUnit?.let { put("temperatureUnit", JsonPrimitive(it)) }
+                    entry.responseCountry?.let { put("responseCountry", JsonPrimitive(it)) }
+                    entry.responseLocation?.let { point -> put("responseLocation", buildJsonObject {
+                        put("lat", JsonPrimitive(point.lat))
+                        put("long", JsonPrimitive(point.long))
+                    }) }
+                    entry.windSpeedUnit?.let { put("windSpeedUnit", JsonPrimitive(it)) }
+                    entry.precipitationUnit?.let { put("precipitationUnit", JsonPrimitive(it)) }
                 }.toString())
                 if (!temp.renameTo(file)) temp.delete()
             } finally {
                 if (temp.exists()) temp.delete()
             }
         }
+    }
+
+    // Once memory is published, finish the paired cache writes before releasing the commit lock.
+    private suspend fun writeAliases(keys: Set<String>, entry: WeatherEntry) = withContext(NonCancellable) {
+        keys.forEach { writeCache(it, entry) }
     }
 
     private fun cacheFile(key: String): File? = cacheDir?.let { dir ->
@@ -451,6 +594,8 @@ class WeatherRepository(
             val fields = LinkedHashMap<String, JsonElement>()
             previous?.forEach { (k, v) -> if (k in WEATHER_FIELDS) fields[k] = v }
             for (field in WEATHER_FIELDS) converted[field]?.takeIf(::truthy)?.let { fields[field] = it }
+            // This optional dimension belongs to each response. A provider can remove it.
+            (converted["hourlyDetails"] as? JsonArray)?.let { fields["hourlyDetails"] = it }
             return JsonObject(fields)
         }
 

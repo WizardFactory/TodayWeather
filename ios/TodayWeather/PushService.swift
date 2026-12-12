@@ -3,6 +3,7 @@ import FirebaseMessaging
 import Foundation
 import os
 import TWData
+import TWDomain
 import TWStorage
 import UIKit
 import UserNotifications
@@ -53,12 +54,13 @@ final class PushService: PushUnitsUpdating {
     /// `serverURL`: the legacy server; `deviceId`: the `CDVUUID` (`DeviceIdentity`); `state`: the app state's single
     /// writer (`AppStateHolder`); `queue`: the tokens waiting for registration.
     init(serverURL: String, deviceId: String, tokenProvider: any PushTokenProvider, state: any PushStateAccess,
-         queue: PushTokenQueue, transport: (any PushTransport)? = nil, bundle: Bundle = .main) {
+         queue: PushTokenQueue, transport: (any PushTransport)? = nil, bundle: Bundle = .main,
+         acceptLanguage: @escaping @Sendable () -> String = { NativeLocale.system.acceptLanguage }) {
         self.tokenProvider = tokenProvider
         let appVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let sync = PushSync(state: state, queue: queue,
                             transport: transport ?? HTTPPushTransport(baseURL: serverURL)) { state in
-            PushRegistration.Context(deviceId: deviceId, language: CordovaLanguage.navigatorLanguage(),
+            PushRegistration.Context(deviceId: deviceId, language: acceptLanguage(),
                                      appVersion: appVersion, units: state.units, now: Date(), zone: .current)
         }
         self.sync = sync
@@ -155,13 +157,6 @@ final class PushService: PushUnitsUpdating {
 @MainActor
 enum FirebasePush {
     static var configured: Bool { FirebaseApp.app() != nil }
-}
-
-/// `navigator.language` of the Cordova app's WKWebView: the first preferred language of the device.
-enum CordovaLanguage {
-    static func navigatorLanguage(_ preferred: [String] = Locale.preferredLanguages) -> String {
-        preferred.first ?? "en-US"
-    }
 }
 
 /// Receives FCM tokens (`MessagingDelegate`) and hands them to `AppStartup`, which hands them to the push timeline

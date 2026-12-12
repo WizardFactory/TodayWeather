@@ -1,28 +1,6 @@
 import SwiftUI
 import WidgetKit
 
-struct WeatherWidgetEntry: TimelineEntry {
-    enum Content {
-        case openApp
-        case unavailable
-        case weather(String, WidgetWeather, WidgetForecastMode)
-    }
-
-    let date: Date
-    let placeID: String?
-    let content: Content
-
-    var url: URL? {
-        var parts = URLComponents()
-        parts.scheme = "todayweather"
-        parts.host = "widget"
-        if let placeID {
-            parts.queryItems = [URLQueryItem(name: "place", value: placeID)]
-        }
-        return parts.url
-    }
-}
-
 struct WeatherProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> WeatherWidgetEntry {
         WeatherWidgetEntry(date: .now, placeID: nil, content: .openApp)
@@ -84,26 +62,6 @@ struct TodayWeatherWidgets: WidgetBundle {
         ClassicWeatherWidget()
         SkyWeatherWidget()
         CurveWeatherWidget()
-    }
-}
-
-enum WeatherDesign {
-    case classic, sky, curve
-
-    var kind: String {
-        switch self {
-        case .classic: WidgetStore.kind
-        case .sky: "TodayWeatherSky"
-        case .curve: "TodayWeatherCurve"
-        }
-    }
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .classic: "Classic Color"
-        case .sky: "Morning Sky"
-        case .curve: "Temperature Curve"
-        }
     }
 }
 

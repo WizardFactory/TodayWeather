@@ -11,16 +11,16 @@ struct AirChartView: View {
     let standard: AirStandard?
     let hour: String
     let colors: AirColors
+    var localization: NativeLocale? = nil
     var height: Double = 100
 
     var body: some View {
         GeometryReader { g in
-            let chart = AirChart.build(series, standard: standard, hour: hour, width: g.size.width, height: height)
+            let chart = AirChart.build(series, standard: standard, hour: hour, width: g.size.width, height: height,
+                                       localization: localization, labelWidth: AirChartCanvas.labelWidth)
             AirChartCanvas(chart: chart, colors: colors)
         }
         .frame(height: height)
-        .accessibilityElement()
-        .accessibilityLabel("chart")
     }
 }
 
@@ -65,6 +65,11 @@ struct AirChartCanvas: View {
                              with: .color(fill.color.opacity(bar.current ? 1 : colors.blurry)))
             }
         }
+    }
+
+    /// The drawn width of a label (`AirChart.fitLabels`).
+    static func labelWidth(_ text: String) -> Double {
+        CssText.width(CssText.line([(text, 13)], color: CssColor(0)))
     }
 
     /// `text-anchor: middle`: the 13 pt text centered on `x` with its baseline at `baseline`.

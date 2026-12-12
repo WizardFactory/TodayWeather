@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
-import ko from "./ko";
+import ko, { regional as regionalKo } from "./ko";
 
-export type MessageKey = keyof typeof ko;
-/** Every language provides exactly the Korean keys. */
-export type Catalog = Record<MessageKey, string>;
+export type Catalog = Record<keyof typeof ko, string>;
+export type RegionalCatalog = Record<keyof typeof regionalKo, string>;
+export type MessageKey = keyof Catalog | keyof RegionalCatalog;
 
 export const LANGUAGES = ["ko", "en", "es", "ja", "de", "pt", "fr"] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -20,10 +20,9 @@ export const LANGUAGE_NAMES: Record<Language, string> = {
 // Korean ships in the main bundle; the others load on demand and are
 // precached with the other assets for offline use.
 const loaders: Record<
-  Exclude<Language, "ko">,
-  () => Promise<{ default: Catalog }>
+  Exclude<Language, "ko" | "en">,
+  () => Promise<{ default: Catalog; regional: RegionalCatalog }>
 > = {
-  en: () => import("./en"),
   es: () => import("./es"),
   ja: () => import("./ja"),
   de: () => import("./de"),
@@ -33,6 +32,7 @@ const loaders: Record<
 
 let current: Language = "ko";
 let catalog: Catalog = ko;
+let regional: RegionalCatalog = regionalKo;
 const listeners = new Set<() => void>();
 
 export const isLanguage = (value: unknown): value is Language =>
@@ -58,8 +58,19 @@ export async function setLanguage(next: Language): Promise<void> {
   const request = ++requests;
   if (next === current) return;
   let loaded: Catalog;
+  let regionalLoaded = regionalKo;
   try {
-    loaded = next === "ko" ? ko : (await loaders[next]()).default;
+    if (next === "ko") loaded = ko;
+    else {
+      // English and its regional labels share one lazy chunk.
+      const english = import("./en");
+      const [dictionary, fallback] = await Promise.all([
+        next === "en" ? english : loaders[next](),
+        english,
+      ]);
+      loaded = dictionary.default;
+      regionalLoaded = { ...fallback.regional, ...dictionary.regional };
+    }
   } catch (error) {
     if (request === requests) throw error;
     return;
@@ -67,6 +78,7 @@ export async function setLanguage(next: Language): Promise<void> {
   if (request !== requests) return;
   current = next;
   catalog = loaded;
+  regional = regionalLoaded;
   if (typeof document !== "undefined") {
     document.documentElement.lang = next;
     document.title = loaded["app.title"];
@@ -79,7 +91,9 @@ export function t(
   key: MessageKey,
   params?: Record<string, string | number>,
 ): string {
-  const text: string = catalog[key] ?? ko[key] ?? key;
+  const text = key in regional
+    ? regional[key as keyof typeof regional]
+    : catalog[key as keyof Catalog] ?? ko[key as keyof Catalog] ?? key;
   return params
     ? text.replace(/\{(\w+)\}/g, (hole, name: string) =>
         name in params ? String(params[name]) : hole,

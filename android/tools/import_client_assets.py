@@ -34,14 +34,15 @@ ASSETS = APP / "src" / "main" / "assets"
 RES = APP / "src" / "main" / "res"
 PROVENANCE = APP / "provenance" / "client-assets.json"
 
-# Cordova registers these catalogs and falls back to English (client/www/js/app.js).
+# The canonical mobile catalogs. The unqualified resource is the English fallback.
 LOCALE_DIRS = {
     "en": "values",
     "ko": "values-ko",
     "ja": "values-ja",
     "de": "values-de",
-    "zh-CN": "values-zh-rCN",
-    "zh-TW": "values-zh-rTW",
+    "es": "values-es",
+    "fr": "values-fr",
+    "pt": "values-pt",
 }
 KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 RENAMED = {}  # catalog key -> resource name, for keys that are not valid resource names
@@ -87,6 +88,8 @@ def android_string(value: str) -> str:
     value = value.replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"').replace("\n", "\\n")
     if value[:1] in ("@", "?"):
         value = "\\" + value
+    if value != value.strip():
+        value = f'"{value}"'  # Android otherwise trims leading and trailing spaces.
     return escape(value)
 
 
@@ -179,11 +182,15 @@ def main():
             "output": out.relative_to(APP).as_posix(),
             "output_sha256": sha256(data),
         })
+    for obsolete in RES.glob("values*/client_strings.xml"):
+        if obsolete.parent.name not in LOCALE_DIRS.values():
+            obsolete.unlink()
     records.sort(key=lambda r: r["output"])
     PROVENANCE.parent.mkdir(parents=True, exist_ok=True)
     PROVENANCE.write_text(json.dumps({
         "tool": "android/tools/import_client_assets.py",
         "license": "Same repository and license as client/ (TodayWeather, WizardFactory), except res/font/material_icons.ttf: Material Icons, Apache License 2.0 (Google)",
+        "locales": LOCALE_DIRS,
         "renamed_string_keys": dict(sorted(RENAMED.items())),
         "skipped_case_duplicates": SKIPPED,
         "files": records,

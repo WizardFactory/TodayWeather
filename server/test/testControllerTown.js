@@ -18,9 +18,9 @@ global.manager = new controllerManager();
 
 var i18n = require('i18n');
 
-i18n.configure({
+i18n.configure({updateFiles: false,
     // setup some locales - other locales default to en silently
-    locales: ['en', 'ko', 'ja', 'zh-CN', 'de', 'zh-TW'],
+    locales: ['en', 'es', 'ja', 'de', 'pt', 'fr', 'ko'],
 
     // sets a custom cookie name to parse locale settings from
     cookie: 'twcookie',

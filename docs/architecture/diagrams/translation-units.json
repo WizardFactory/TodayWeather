@@ -1,0 +1,382 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "locale": "en",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1290,
+      790
+    ],
+    "title": "Cached translations and display units (#3446)",
+    "repository": {
+      "url": "https://github.com/WizardFactory/TodayWeather",
+      "revision": "26324f102e203368ea05b387669b11788f1b114c",
+      "provider": "github",
+      "link_mode": "local-only"
+    },
+    "output": "translation-units.html"
+  },
+  "components": [
+    {
+      "id": "model",
+      "type": "external",
+      "label": "OpenAI Responses",
+      "sublabel": "No display arithmetic",
+      "pos": [
+        40,
+        45
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/lib/openaiTranslator.js"
+        }
+      ]
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "Both workers",
+      "sublabel": "Check values and roles",
+      "pos": [
+        371,
+        45
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/lib/translation/demandTranslations.js"
+        },
+        {
+          "path": "server/lib/translation/warningTranslations.js"
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "Translation cache",
+      "sublabel": "Source units · new revision",
+      "pos": [
+        702,
+        45
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/lib/translation/warningCacheStore.js"
+        }
+      ]
+    },
+    {
+      "id": "viewer",
+      "type": "backend",
+      "label": "Response renderer",
+      "sublabel": "Recheck and convert once",
+      "pos": [
+        1033,
+        45
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/lib/translation/measurementGuard.js"
+        },
+        {
+          "path": "server/lib/translation/demandTranslations.js"
+        },
+        {
+          "path": "server/lib/translation/warningTranslations.js",
+          "line": 135,
+          "end_line": 150
+        }
+      ]
+    },
+    {
+      "id": "provider",
+      "type": "external",
+      "label": "KMA and Europe",
+      "sublabel": "Official text and variants",
+      "pos": [
+        40,
+        241
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/lib/kmaWarningCollector.js"
+        },
+        {
+          "path": "server/lib/warnings/franceVigilance.js"
+        },
+        {
+          "path": "server/lib/warnings/aemetCap.js"
+        }
+      ]
+    },
+    {
+      "id": "origin",
+      "type": "backend",
+      "label": "Server1",
+      "sublabel": "Collect and queue misses",
+      "pos": [
+        371,
+        241
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/lib/translation/demandTranslations.js"
+        }
+      ]
+    },
+    {
+      "id": "kma",
+      "type": "backend",
+      "label": "KMA readers",
+      "sublabel": "Special and narrative",
+      "pos": [
+        702,
+        241
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/lib/kmaForecastNarrativeResponse.js"
+        },
+        {
+          "path": "server/controllers/kma.specialweather.controller.js"
+        }
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Overseas warnings",
+      "sublabel": "Gateway and renderField",
+      "pos": [
+        1033,
+        241
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "server/routes/gateway.js"
+        },
+        {
+          "path": "server/lib/translation/demandTranslations.js"
+        }
+      ]
+    },
+    {
+      "id": "cdn",
+      "type": "external",
+      "label": "CDN and API",
+      "sublabel": "Check locale and query keys",
+      "pos": [
+        702,
+        437
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "docs/architecture/aws-code-correlation.md"
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "WebApp",
+      "sublabel": "Canonical numeric weather",
+      "pos": [
+        40,
+        437
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "web/src/direct-api.ts"
+        }
+      ]
+    },
+    {
+      "id": "android",
+      "type": "frontend",
+      "label": "Android",
+      "sublabel": "Send selected units",
+      "pos": [
+        371,
+        437
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRequests.kt"
+        }
+      ]
+    },
+    {
+      "id": "ios",
+      "type": "frontend",
+      "label": "iOS",
+      "sublabel": "Send selected units",
+      "pos": [
+        1033,
+        437
+      ],
+      "size": [
+        220,
+        78
+      ],
+      "sources": [
+        {
+          "path": "ios/Core/Sources/TWData/NationSource.swift"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "worker-model",
+      "from": "worker",
+      "to": "model",
+      "label": "Translate"
+    },
+    {
+      "id": "worker-cache",
+      "from": "worker",
+      "to": "cache",
+      "label": "Validated lines"
+    },
+    {
+      "id": "viewer-cache",
+      "from": "viewer",
+      "to": "cache",
+      "label": "Bounded reads"
+    },
+    {
+      "id": "provider-origin",
+      "from": "provider",
+      "to": "origin",
+      "label": "Provider text"
+    },
+    {
+      "id": "origin-worker",
+      "from": "origin",
+      "to": "worker",
+      "label": "Background"
+    },
+    {
+      "id": "origin-kma",
+      "from": "origin",
+      "to": "kma",
+      "label": "Source text"
+    },
+    {
+      "id": "gateway-viewer",
+      "from": "gateway",
+      "to": "viewer",
+      "label": "Field hits"
+    },
+    {
+      "id": "kma-viewer",
+      "from": "kma",
+      "to": "viewer",
+      "label": "Line hits"
+    },
+    {
+      "id": "cdn-kma",
+      "from": "cdn",
+      "to": "kma",
+      "label": "Units"
+    },
+    {
+      "id": "cdn-gateway",
+      "from": "cdn",
+      "to": "gateway",
+      "label": "Units"
+    },
+    {
+      "id": "android-cdn",
+      "from": "android",
+      "to": "cdn",
+      "label": "Preferences"
+    },
+    {
+      "id": "ios-cdn",
+      "from": "ios",
+      "to": "cdn",
+      "label": "Preferences"
+    },
+    {
+      "id": "web-cdn",
+      "from": "web",
+      "to": "cdn",
+      "label": "Warnings"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Response rendering",
+      "items": [
+        "Clients send effective units and partition warning caches by preferences. Web keeps structured weather in canonical units.",
+        "Readers revalidate attribution and render translated prose per request. KMA Special calls the warning reader and applies cached lines before HTML escaping.",
+        "User settings never change provider snapshots or shared translation records.",
+        "Convert temperatures with an explicit reading or a verified change. Keep verbal signs together with their original unit."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Cache transition",
+      "items": [
+        "Both workers reject swaps before caching and preserve provider quantities, units, signs and range endpoints.",
+        "Ignore earlier translation revisions. Stop old workers before switching readers and expire formatted responses.",
+        "No change to the push delivery protocol, the active window or the UTC call limit."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Caching boundary",
+      "items": [
+        "Carry resolved settings in warning URLs and app keys. Validate CDN forwarding before deployment.",
+        "No new Web narrative field or structured weather query. Native variants and original fallbacks stay unchanged."
+      ]
+    }
+  ]
+}

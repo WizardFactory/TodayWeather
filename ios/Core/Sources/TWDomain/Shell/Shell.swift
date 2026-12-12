@@ -117,7 +117,7 @@ public enum RefreshInterval {
 /// in every locale (`showAbout()` returns true).
 public enum MenuRow: String, CaseIterable, Sendable {
     // index.html's order: since #2990 (client 1.1.3) the privacy blocks follow About.
-    case specialWeather, nationalWeather, nationalAir, nullschoolWind, units, startupPage, refreshInterval, theme
+    case specialWeather, nationalWeather, nationalAir, nullschoolWind, officialWarningsLink, units, startupPage, refreshInterval, theme
     case sendFeedback, rateApp, version, about, analytics, adPrivacy, trackingPermission, privacyPolicy, terms
 
     public var textKey: String {
@@ -125,7 +125,8 @@ public enum MenuRow: String, CaseIterable, Sendable {
         case .specialWeather: "LOC_TYPE_SPECIAL_WEATHER"
         case .nationalWeather: "LOC_NATIONAL_WEATHER"
         case .nationalAir: "LOC_NATIONAL_AIR"
-        case .nullschoolWind: "LOC_NULLSCHOOL_WIND"
+        case .nullschoolWind: "LOC_REGIONAL_WIND_MAP"
+        case .officialWarningsLink: "LOC_REGIONAL_OFFICIAL_WARNINGS"
         case .units: "LOC_UNITS"
         case .startupPage: "LOC_STARTUP_PAGE"
         case .refreshInterval: "LOC_REFRESH_INTERVAL"
@@ -145,7 +146,7 @@ public enum MenuRow: String, CaseIterable, Sendable {
     /// Shown only for region KR.
     public var krOnly: Bool {
         switch self {
-        case .specialWeather, .nationalWeather, .nationalAir, .nullschoolWind: true
+        case .specialWeather, .nationalWeather, .nationalAir: true
         default: false
         }
     }
@@ -181,7 +182,7 @@ public enum MenuRow: String, CaseIterable, Sendable {
     public static func rows(region: String?, tracking: TrackingStatus = .unavailable) -> [MenuRow] {
         let korea = region.map { JSString.equal($0, "KR") } ?? false
         return allCases.filter { row in
-            (!row.krOnly || korea) && (row != .trackingPermission || tracking == .authorized || tracking == .denied)
+            (!row.krOnly || korea) && (row != .officialWarningsLink || !korea) && (row != .trackingPermission || tracking == .authorized || tracking == .denied)
         }
     }
 }

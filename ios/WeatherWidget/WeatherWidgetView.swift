@@ -1,5 +1,9 @@
 import SwiftUI
 import WidgetKit
+import TWDomain
+#if WIDGET_PRESENTATION_TEST
+@testable import TodayWeather
+#endif
 
 private let slate = Color(red: 0.10, green: 0.18, blue: 0.22)
 
@@ -9,7 +13,24 @@ struct WeatherWidgetView: View {
     let entry: WeatherWidgetEntry
     let design: WeatherDesign
 
-    private var isSmall: Bool { family == .systemSmall }
+    let locale: NativeLocale
+    let bundle: Bundle
+    private let familyOverride: WidgetFamily?
+
+    init(entry: WeatherWidgetEntry, design: WeatherDesign, locale: NativeLocale = .system,
+         bundle: Bundle = .main, family: WidgetFamily? = nil) {
+        self.entry = entry
+        self.design = design
+        self.locale = locale
+        self.bundle = bundle
+        familyOverride = family
+    }
+
+    var strings: Bundle {
+        bundle.url(forResource: locale.language, withExtension: "lproj").flatMap(Bundle.init(url:)) ?? bundle
+    }
+
+    private var isSmall: Bool { (familyOverride ?? family) == .systemSmall }
     private var ink: Color { showsBackground ? (design == .curve ? .white : slate) : .primary }
 
     var body: some View {
@@ -24,7 +45,7 @@ struct WeatherWidgetView: View {
                     HStack {
                         Text(verbatim: name).font(.subheadline.bold())
                         Spacer(minLength: 2)
-                        Text(weather.date, style: Calendar.current.isDate(weather.date, inSameDayAs: entry.date) ? .time : .date)
+                        Text(verbatim: updateLabel(weather))
                             .font(.caption2).opacity(0.75)
                     }
                     if isSmall {
@@ -39,11 +60,11 @@ struct WeatherWidgetView: View {
                         air(weather)
                     } else {
                         currentConditions(weather)
-                        let items = mode == .hourly ? weather.hourly : weather.daily
+                        let items = forecastItems(weather, mode: mode)
                         if !items.isEmpty {
                             if design == .curve {
                                 Divider().overlay(ink.opacity(0.25))
-                                TemperatureCurve(items: items, hourly: mode == .hourly)
+                                TemperatureCurve(items: items, hourly: mode == .hourly, strings: strings, locale: locale)
                             } else {
                                 if design == .classic { Divider() }
                                 forecastRow(items)
@@ -60,10 +81,30 @@ struct WeatherWidgetView: View {
         .containerBackground(for: .widget) { WeatherBackdrop(design: design) }
     }
 
+    func updateLabel(_ weather: WidgetWeather) -> String {
+        let zone = weather.timeZoneId.flatMap(TimeZone.init(identifier:)) ?? .gmt
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let style: NativeLocale.TimestampStyle = calendar.isDate(weather.date, inSameDayAs: entry.date) ? .time : .shortDate
+        return locale.timestamp(weather.date, zone: zone, style: style)
+    }
+
+    func forecastItems(_ weather: WidgetWeather, mode: WidgetForecastMode) -> [WidgetForecast] {
+        let items = mode == .hourly ? weather.hourly : weather.daily
+        return items.map { item in
+            guard let wallTime = item.wallTime else { return item }
+            let style: NativeLocale.TimestampStyle = mode == .hourly ? .hour : .shortDate
+            return WidgetForecast(label: locale.timestamp(wallTime, zone: .gmt, style: style),
+                                  temperature: item.temperature, symbol: item.symbol,
+                                  previousTemperature: item.previousTemperature, wallTime: wallTime)
+        }
+    }
+
     private func message(_ key: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("TodayWeather", systemImage: "cloud.sun").font(.headline)
-            Text(key).font(.subheadline).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            Label { Text("TodayWeather", bundle: strings) } icon: { Image(systemName: "cloud.sun") }
+                .font(.headline)
+            Text(key, bundle: strings).font(.subheadline).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -82,14 +123,20 @@ struct WeatherWidgetView: View {
         }
     }
 
+    func degreeLabel(_ temperatures: String) -> String {
+        temperatures.components(separatedBy: "/").map { part in
+            WidgetTemperatureSample.value(part).map { locale.number($0, maximumFractionDigits: 1) + "°" } ?? part
+        }.joined(separator: "/")
+    }
+
     private func temperature(_ w: WidgetWeather) -> some View {
-        Text(verbatim: w.temperature).font(.system(size: 36, weight: .bold, design: .rounded))
+        Text(verbatim: degreeLabel(w.temperature)).font(.system(size: 36, weight: .bold, design: .rounded))
     }
 
     private func range(_ w: WidgetWeather) -> some View {
         HStack(spacing: 7) {
-            Text(verbatim: "↑ \(w.high)")
-            Text(verbatim: "↓ \(w.low)")
+            Text(verbatim: "↑ \(degreeLabel(w.high))")
+            Text(verbatim: "↓ \(degreeLabel(w.low))")
         }.font(.caption.weight(.semibold))
     }
 
@@ -97,7 +144,7 @@ struct WeatherWidgetView: View {
         if let low = WidgetTemperatureSample.value(w.low), let high = WidgetTemperatureSample.value(w.high),
            high > low, let now = WidgetTemperatureSample.value(w.temperature) {
             VStack(spacing: 3) {
-                HStack { Text(verbatim: w.low); Spacer(); Text(verbatim: w.high) }.font(.caption.bold())
+                HStack { Text(verbatim: degreeLabel(w.low)); Spacer(); Text(verbatim: degreeLabel(w.high)) }.font(.caption.bold())
                 GeometryReader { area in
                     let fraction = min(1, max(0, (now - low) / (high - low)))
                     Capsule().fill(LinearGradient(colors: [TemperatureCurve.cool, TemperatureCurve.warm],
@@ -109,8 +156,13 @@ struct WeatherWidgetView: View {
         } else { range(w) }
     }
 
+    func airLabel(_ weather: WidgetWeather) -> String? {
+        guard weather.requestLanguage == locale.acceptLanguage, !weather.air.isEmpty else { return nil }
+        return weather.air
+    }
+
     @ViewBuilder private func air(_ w: WidgetWeather) -> some View {
-        if !w.air.isEmpty {
+        if let message = airLabel(w) {
             let color: Color = switch w.airGrade {
             case 1?: Color(red: 0.08, green: 0.45, blue: 0.30)
             case 2?: Color(red: 0.17, green: 0.48, blue: 0.60)
@@ -120,7 +172,7 @@ struct WeatherWidgetView: View {
             }
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 6, height: 6)
-                Text(verbatim: w.air).font(.system(size: 10, weight: .semibold))
+                Text(verbatim: message).font(.system(size: 10, weight: .semibold)).lineLimit(2)
             }
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(color.opacity(design == .curve ? 0.32 : 0.13), in: Capsule())
@@ -131,9 +183,10 @@ struct WeatherWidgetView: View {
         HStack(spacing: 1) {
             ForEach(items.indices, id: \.self) { i in
                 VStack(spacing: 1) {
-                    Text(verbatim: items[i].label)
+                    Text(verbatim: items[i].label).lineLimit(2)
                     glyph(items[i].symbol, size: 21)
-                    Text(verbatim: items[i].temperature).fontWeight(.semibold)
+                    Text(verbatim: degreeLabel(items[i].temperature).replacingOccurrences(of: "/", with: "\n"))
+                        .fontWeight(.semibold).lineLimit(2)
                 }.frame(maxWidth: .infinity)
             }
         }
@@ -156,7 +209,7 @@ struct WeatherWidgetView: View {
         default: nil
         }
         Group {
-            if let asset { Image(asset).renderingMode(.original).resizable() }
+            if let asset { Image(asset, bundle: bundle).renderingMode(.original).resizable() }
             else { Image(systemName: symbol).resizable().scaledToFit() }
         }.frame(width: size, height: size).accessibilityHidden(true)
     }

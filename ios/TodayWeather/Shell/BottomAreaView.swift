@@ -639,6 +639,8 @@ struct MenuBlock: View {
     let insets: ShellInsets
     let onTap: (ShellTab) -> Void
 
+    var tabs = ShellTab.allCases
+
     @Environment(\.shellDivision) private var division
 
     private func menu(_ tabs: [ShellTab]) -> some View {
@@ -652,19 +654,19 @@ struct MenuBlock: View {
                 switch division.x.menuPlacement {
                 case .split(let first, let last):
                     HStack(spacing: last.lowerBound - first.upperBound) {
-                        menu(Array(ShellTab.allCases.prefix(2))).frame(width: first.upperBound - first.lowerBound)
-                        menu(Array(ShellTab.allCases.suffix(2))).frame(width: last.upperBound - last.lowerBound)
+                        menu(Array(tabs.prefix(2))).frame(width: first.upperBound - first.lowerBound)
+                        menu(Array(tabs.dropFirst(2))).frame(width: last.upperBound - last.lowerBound)
                     }
                     .padding(.leading, first.lowerBound)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 case .single(let bounds):
-                    menu(ShellTab.allCases)
+                    menu(tabs)
                         .frame(width: bounds.upperBound - bounds.lowerBound)
                         .padding(.leading, bounds.lowerBound)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                menu(ShellTab.allCases)
+                menu(tabs)
                     .padding(.horizontal, BottomArea.margin)
                     .padding(.leading, insets.leading)
                     .padding(.trailing, insets.trailing)
@@ -711,7 +713,7 @@ private struct EqualWidthRow: Layout {
     }
 }
 
-/// The floating, rounded four-tab menu (#3261, spec BA-8; AK, 2026-12-01, reference: AdMob iOS app): Locations, Hourly,
+/// The floating, rounded tab menu (#3261, spec BA-8; AK, 2026-12-01, reference: AdMob iOS app): Locations, Hourly,
 /// Daily and Air in the Cordova order with their outlined glyphs over their labels, on a translucent surface (the
 /// Liquid Glass effect on iOS 26 and later, the thin material before) with a thin rounded outline, fully rounded ends,
 /// up to 600 pt wide on large windows; the page shows through it. The selected tab is a soft filled pill (light gray on

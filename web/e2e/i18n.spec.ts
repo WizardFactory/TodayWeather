@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
+import weather from "../src/demo/weather.json" with { type: "json" };
 
 // Browser language and the language setting (seven UI languages).
 const API = "https://todayweather.wizardfactory.net";
@@ -44,6 +45,9 @@ test.describe("unsupported browser language", () => {
 test("the language setting switches, persists and is sent to the API", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "languages", { get: () => ["ko-KR"] }),
+  );
   const languages: string[] = [];
   page.on("request", (r) => {
     if (r.url().startsWith(API + "/weather/"))
@@ -51,7 +55,7 @@ test("the language setting switches, persists and is sent to the API", async ({
   });
   await page.goto("/weather/seoul/hourly");
   await expect(page.locator(".temperature")).toBeVisible();
-  expect(languages.at(-1)).toBe("ko");
+  expect(languages.at(-1)).toBe("ko-KR");
   await page.goto("/settings");
   await page
     .getByRole("combobox", { name: "언어", exact: true })
@@ -66,7 +70,7 @@ test("the language setting switches, persists and is sent to the API", async ({
   ).toBeVisible();
   await page.goto("/weather/seoul/hourly");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Seoul/);
-  await expect.poll(() => languages.at(-1)).toBe("en");
+  await expect.poll(() => languages.at(-1)).toBe("en-KR");
 });
 
 test("search matches localized, Korean and id city names", async ({ page }) => {
@@ -158,6 +162,128 @@ for (const locale of ["de-DE", "fr-FR", "es-ES", "pt-BR"])
       }
     });
   });
+
+for (const scenario of [
+  {
+    locale: "de-DE",
+    country: "DE",
+    city: "Berlin",
+    coords: "52.52,13.405",
+    place: "p_52.520_13.405",
+    zone: "Europe/Berlin",
+    textSize: "Textgröße",
+    suffix: "Uhr",
+  },
+  {
+    locale: "pt-BR",
+    country: "BR",
+    city: "São Paulo",
+    coords: "-23.55,-46.633",
+    place: "p_-23.550_-46.633",
+    zone: "America/Sao_Paulo",
+    textSize: "Tamanho do texto",
+    suffix: "h",
+  },
+]) {
+  test.describe(scenario.locale, () => {
+    test.use({ locale: scenario.locale });
+
+    test("localized hourly labels fit at normal and large text sizes", async ({
+      page,
+    }) => {
+      const row = { ...weather.thisTime[1], date: "20260415" };
+      await page.route(
+        API + "/weather/v000903/coord/" + scenario.coords + "*",
+        (route) =>
+          route.fulfill({
+            json: {
+              ...weather,
+              name: scenario.city,
+              country: scenario.country,
+              address: "",
+              units: {
+                ...weather.units,
+                airUnit: new URL(route.request().url()).searchParams.get(
+                  "airUnit",
+                ),
+              },
+              timezone: { timezoneId: scenario.zone },
+              thisTime: [row, row],
+              hourly: [10, 11, 12, 13, 14].map((time) => ({ ...row, time })),
+            },
+          }),
+      );
+      const chart = page.locator(".hourly-chart");
+      const labels = chart.locator(".chart-hour");
+      const hours = [10, 11, 12, 13, 14];
+      const fontAtNormal = new Map<number, number>();
+      for (const scale of [1, 1.3]) {
+        await page.goto("/settings");
+        await page
+          .getByRole("combobox", { name: scenario.textSize })
+          .selectOption(String(scale));
+        await page.goto(`/weather/${scenario.place}/hourly`);
+        await expect(labels).toHaveText(
+          hours.map((hour) => `${hour}${scenario.suffix}`),
+        );
+        await page.evaluate(() => document.fonts.ready);
+        for (const width of [1280, 390, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          const result = await labels.evaluateAll((elements) => {
+            const bounds = elements.map((element) => {
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              return range.getBoundingClientRect();
+            });
+            return {
+              gap: Math.min(
+                ...bounds
+                  .slice(1)
+                  .map((next, index) => next.left - bounds[index].right),
+              ),
+              font: parseFloat(getComputedStyle(elements[0]).fontSize),
+            };
+          });
+          expect
+            .soft(result.gap, `${width}px at ${scale}×`)
+            .toBeGreaterThanOrEqual(0);
+          if (scale === 1) fontAtNormal.set(width, result.font);
+          else
+            expect(result.font).toBeCloseTo(
+              fontAtNormal.get(width)! * scale,
+              1,
+            );
+        }
+      }
+
+      const readout = page.locator(
+        '[data-weather-section="hourly"] .cursor-readout',
+      );
+      await chart.focus();
+      await chart.press("End");
+      await expect(chart).toBeFocused();
+      await expect(chart).toHaveAttribute("data-cursor", "4");
+      await expect(readout).toContainText("14:00");
+      await expect
+        .poll(() =>
+          labels.last().evaluate((label) => {
+            const scroller = label.closest(".hourly-chart")!;
+            const labelRight = label.getBoundingClientRect().right;
+            return (
+              labelRight -
+              scroller.getBoundingClientRect().left -
+              scroller.clientWidth
+            );
+          }),
+        )
+        .toBeLessThanOrEqual(0.5);
+      await chart.press("ArrowLeft");
+      await expect(readout).toContainText("13:00");
+      await labels.first().click();
+      await expect(readout).toContainText("10:00");
+    });
+  });
+}
 
 test.describe("secondary browser languages", () => {
   test.use({ locale: "de-DE" });

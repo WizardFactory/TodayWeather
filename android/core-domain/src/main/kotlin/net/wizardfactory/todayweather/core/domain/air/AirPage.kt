@@ -80,7 +80,7 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
         val cw = scope.currentWeather as? JsonObject
         AirMain(
             title = translate(scope.mainName),
-            value = ForecastPage.collapse(Js.display(scope.mainInfo)),
+            value = ForecastPage.collapse(texts.decimal(Js.display(scope.mainInfo))),
             unit = AirQuality.codeUnit(code ?: "undefined"),
             grade = code == "aqi",
             color = color(scope.airCodeGrade, null),
@@ -89,7 +89,7 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
             advice = scope.airCodeActionGuide.takeIf { Js.truthy(it) }?.let { ForecastPage.collapse(Js.display(it)) },
             weather = AirWeather(
                 image = PageImage(true, Js.display(cw?.get("skyIcon")) + ".png"),
-                text = ForecastPage.collapse(Js.display(cw?.get("weather")) + " " + Js.display(cw?.get("t1h"))),
+                text = ForecastPage.collapse(Js.display(cw?.get("weather")) + " " + texts.decimal(Js.display(cw?.get("t1h")))),
                 degree = Js.truthy(scope.currentWeather),
             ),
         )
@@ -98,9 +98,9 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
     /** The gauge, always there (no bands without a standard). */
     val gauge: AirGauge = AirGauge(
         bands = standard?.grades?.map { g ->
-            AirBand(g.color, translate(g.str), ForecastPage.collapse("~ " + (g.upperBound[code]?.let { Js.numberToString(it) } ?: "")))
+            AirBand(g.color, translate(g.str), ForecastPage.collapse("~ " + (g.upperBound[code]?.let { texts.decimal(Js.numberToString(it)) } ?: "")))
         } ?: emptyList(),
-        label = ForecastPage.collapse(Js.display(scope.airCodeValue)),
+        label = ForecastPage.collapse(texts.decimal(Js.display(scope.airCodeValue))),
         color = AirQuality.gradeColor(standard, scope.airCodeGrade, "white"),
         grade = scope.airCodeGrade, value = scope.airCodeValue, code = code, scope = scope,
     )
@@ -112,7 +112,8 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
     val daily: List<AirCell>? = scope.dayForecast?.takeIf { it.isNotEmpty() }?.map { day ->
         val d = day as? JsonObject
         val grade = d?.get("grade")
-        AirCell(ForecastPage.collapse(Js.display(ForecastFormat.dd(d?.get("date"))) + " " + dayLabel(d)), glyph(grade), color(grade, "white"),
+        val date = texts.formats?.monthDay(Js.display(d?.get("date"))) ?: Js.display(ForecastFormat.dd(d?.get("date")))
+        AirCell(ForecastPage.collapse(date + " " + dayLabel(d)), glyph(grade), color(grade, "white"),
             ForecastPage.collapse(Js.display(d?.get("str"))))
     }
     val dailyTitle: String = texts["LOC_DAILY_AQI_FORECAST"]
@@ -122,7 +123,7 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
         val o = item as JsonObject
         val grade = o["grade"]
         val name = (o["name"] as? JsonPrimitive)?.content
-        AirCell(translate(name), glyph(grade), color(grade, null), ForecastPage.collapse(Js.display(o["value"])), selected = name == scope.airCodeName,
+        AirCell(translate(name), glyph(grade), color(grade, null), ForecastPage.collapse(texts.decimal(Js.display(o["value"]))), selected = name == scope.airCodeName,
             code = (o["code"] as? JsonPrimitive)?.content)
     }
     val detailTitle: String = texts["LOC_DETAIL_AQI"]
@@ -134,7 +135,7 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
     val stations: List<AirCell>? = scope.stnList?.mapIndexed { i, s ->
         val grade = s["grade"]
         AirCell(ForecastPage.collapse(Js.display(s["stationName"])), glyph(grade), color(grade, null),
-            ForecastPage.collapse(Js.display(if (code == "aqi") s["str"] else s["value"])), selected = i == scope.stnIndex)
+            ForecastPage.collapse(if (code == "aqi") Js.display(s["str"]) else texts.decimal(Js.display(s["value"]))), selected = i == scope.stnIndex)
     }
     val stationsTitle: String = ForecastPage.collapse(texts["LOC_STATION"] + " (" + translate(scope.airCodeName) + ")")
 

@@ -36,14 +36,7 @@ struct WeatherLiveTests {
             window.isHidden = false
         }
 
-        /// The hourly chart's scroll view: the one whose content is wider than itself.
-        @MainActor var chartScroll: UIScrollView? { Self.find(host.view) }
-
-        @MainActor private static func find(_ view: UIView) -> UIScrollView? {
-            if let s = view as? UIScrollView, s.contentSize.width > s.bounds.width + 1 { return s }
-            for sub in view.subviews { if let s = find(sub) { return s } }
-            return nil
-        }
+        @MainActor var chartScroll: UIScrollView? { HostedView.horizontalChart(in: host.view) }
     }
 
     /// Polls the main actor's state (no timing is asserted: the limit only ends a failing wait).
@@ -146,7 +139,7 @@ struct WeatherLiveTests {
             let hero = try #require(content.page.hero)
             let s = TextScale(.extraExtraExtraLarge)
             let big = content.metrics.bigFontSize
-            let temperature = WeatherMetrics.temperatureRuns(hero.temperature, size: big)
+            let temperature = WeatherMetrics.temperatureRuns(hero.temperature, size: big, decimalSeparator: hero.decimalSeparator)
             let row = CssLine.width(temperature) + content.metrics.bigImageSize
             let box = size.width * 0.8
             #expect(row <= box + 0.5, "\(size): the temperature row \(row) fits the main box \(box)")

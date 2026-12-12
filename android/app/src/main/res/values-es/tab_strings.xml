@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The tab bar's labels maintained here, outside the import (#3395, AK 2026-12-09; #2613). saved_locations is the Locations
+  tab's full label, the imported LOC_SAVED_LOCATIONS. The tab_short_* labels show when a full label would wrap (BA-8);
+  ios/Support/native-strings.json carries the same words.
+-->
+<resources>
+    <string name="saved_locations">Ubicaciones</string>
+    <string name="tab_short_locations">Lugares</string>
+    <string name="tab_short_hourly">Horas</string>
+    <string name="tab_short_daily">Días</string>
+    <string name="tab_short_air">ICA</string>
+</resources>

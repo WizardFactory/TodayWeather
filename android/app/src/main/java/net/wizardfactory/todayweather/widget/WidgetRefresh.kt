@@ -82,7 +82,8 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
                 if (id !in installed(app) || WidgetOptions.read(app, id) != options ||
                     WidgetOptions.resolve(latestState, options.placeKey) != place) continue
                 withTimeoutOrNull(WidgetAccess.remainingMillis(app)) {
-                    weather.loadFromWidget(place, latestState.units, AppLocale.systemTags()) {
+                    val units = latestState.withDeviceUnitDefaults(AppLocale.deviceRegion()).units
+                    weather.loadFromWidget(place, units, AppLocale.systemTags()) {
                         WidgetAccess.allowed(app) && isOnline() && reserveAttempt(app, place, now())
                     }
                 }
@@ -119,6 +120,12 @@ class WidgetRefresh(context: Context, params: WorkerParameters) : CoroutineWorke
             val manager = AppWidgetManager.getInstance(context)
             return listOf(CurrentReceiver::class.java, ForecastReceiver::class.java, ClockReceiver::class.java, AirReceiver::class.java)
                 .flatMap { manager.getAppWidgetIds(ComponentName(context, it)).toList() }
+        }
+
+        fun enqueueLocaleRedraw(context: Context) {
+            if (installed(context).isEmpty()) return
+            WorkManager.getInstance(context).enqueueUniqueWork("weather-widget-locale", ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<WidgetRefresh>().setInputData(workDataOf(DISPLAY_ONLY to true)).build())
         }
 
         fun enqueue(context: Context) {

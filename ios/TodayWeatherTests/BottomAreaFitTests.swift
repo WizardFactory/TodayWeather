@@ -148,9 +148,15 @@ struct BottomAreaFitTests {
         for tab in [ShellTab.forecast, .dailyforecast, .air, .search] {
             let name = "\(device.name) \(state) \(tab.rawValue)"
             let end = try #require(Self.ends[tab])
+            let visits = places.visits
             try hosted.tap("shell-tab-\(tab.rawValue)")
             try #require(await HostedShellTests.AirLiveTests.wait(5) { f.shell.selected == tab && hosted.element(end.page) != nil },
                          "\(name): the page")
+            if tab == .search {
+                // The tab opens its visit on the observed change, after the rows already show: wait for it, so `settle`
+                // awaits this visit's weather loads (each row grows as its weather arrives) and not the previous visit.
+                try #require(await HostedShellTests.AirLiveTests.wait(5) { places.visits > visits }, "\(name): the visit")
+            }
             await f.settle()
             try await hosted.settle()
             if state != .none && fits {

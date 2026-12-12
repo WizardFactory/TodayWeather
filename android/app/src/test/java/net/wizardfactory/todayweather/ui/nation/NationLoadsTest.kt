@@ -4,11 +4,13 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.HttpStatusException
 import net.wizardfactory.todayweather.core.data.NationSource
@@ -18,6 +20,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The open pages' requests (#2892): a page loads when it opens, keeps its answer while open, drops it when it closes;
@@ -25,6 +30,8 @@ import org.junit.Test
  * language and the device's time zone.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class NationLoadsTest {
     private val project = File(System.getProperty("tw.projectDir")!!)
     private val inputs = File(project, "../core-domain/src/test/resources/corpus/inputs")
@@ -64,11 +71,15 @@ class NationLoadsTest {
 
     @Test
     fun warningTimesAreInTheAppsLanguage() = runTest {
-        for ((language, heading) in listOf("ko-KR" to "기상특보 2026. 11. 8. 오전 12:00:00", "en-KR" to "기상특보 11/8/2026 12:00:00 AM")) {
+        for ((language, heading) in listOf(
+            "ko-KR" to "기상특보 2026\\. 11\\. 8\\. 오전 12:00:00",
+            "en-KR" to "기상특보 11/8/2026,? 12:00:00 AM",
+        )) {
             val loads = loads(language = language)
             loads.open(NationRoutes.WARNINGS)
             advanceUntilIdle()
-            assertEquals(heading, (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading)
+            val actual = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading
+            assertTrue(actual, Regex(heading).matches(actual.replace('\u202F', ' ').replace('\u00A0', ' ')))
         }
     }
 
@@ -104,6 +115,61 @@ class NationLoadsTest {
         loads.ensure(NationRoutes.WARNINGS)
         advanceUntilIdle()
         assertEquals("a page restored without one loads", 2, requests.size)
+    }
+
+    @Test
+    fun restoredWarningsRefetchWithTheNewLocaleAndReformatTheSameInstant() = runTest {
+        var tag = "ko-KR"
+        val headers = mutableListOf<String>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val source = NationSource("https://server", HttpGet { _, _ -> error("unused") },
+            HttpGet { _, h -> headers += h.getValue("Accept-Language"); specialBody }, dispatcher)
+        val loads = NationLoads(source, this, { UnitSettings.defaults("KR") }, { listOf(tag) }, { "Asia/Seoul" }, dispatcher)
+        fun heading() = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading
+        loads.open(NationRoutes.WARNINGS)
+        advanceUntilIdle()
+        val korean = heading()
+        tag = "en-KR"
+        loads.ensure(NationRoutes.WARNINGS)
+        advanceUntilIdle()
+        assertEquals(listOf("ko-KR", "en-KR"), headers)
+        assertTrue("Korean heading: $korean", korean.contains("오전"))
+        assertTrue("English-locale heading: ${heading()}", heading().contains("AM"))
+    }
+
+    @Test
+    fun warningUnitsRefetchAndTheFirstRequestCannotReplaceTheLatest() = runTest {
+        var units = UnitSettings.defaults("KR")
+        val pending = mutableListOf<CompletableDeferred<String>>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val source = NationSource("https://server", HttpGet { _, _ -> error("unused") },
+            HttpGet { url, _ ->
+                requests += url
+                val response = CompletableDeferred<String>()
+                pending += response
+                withContext(NonCancellable) { response.await() }
+            }, dispatcher)
+        val loads = NationLoads(source, this, { units }, { listOf("en-KR") }, { "Asia/Seoul" }, dispatcher)
+        fun bulletin(comment: String) =
+            """[{"name":"Weather notice","announcement":"2026-11-07T07:20:00.000Z","type":3,"comment":"$comment"}]"""
+        fun currentComment() = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.single().comment
+
+        loads.open(NationRoutes.WARNINGS)
+        runCurrent()
+        units = units.copy(temperatureUnit = "F")
+        loads.ensure(NationRoutes.WARNINGS)
+        runCurrent()
+        units = units.copy(temperatureUnit = "C")
+        loads.ensure(NationRoutes.WARNINGS)
+        runCurrent()
+        assertEquals(listOf("C", "F", "C"), requests.map { it.substringAfter("temperatureUnit=").substringBefore("&") })
+        pending[2].complete(bulletin("latest C"))
+        runCurrent()
+        assertEquals(listOf("latest C"), currentComment())
+        pending[1].complete(bulletin("late F"))
+        pending[0].complete(bulletin("first C"))
+        advanceUntilIdle()
+        assertEquals(listOf("latest C"), currentComment())
     }
 
     @Test

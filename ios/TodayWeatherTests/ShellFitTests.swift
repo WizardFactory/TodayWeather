@@ -19,7 +19,7 @@ struct ShellFitTests {
         ("Stage Manager small", CGSize(width: 500, height: 600)), ("iPhone SE", CGSize(width: 375, height: 667)),
         ("iPhone landscape", CGSize(width: 852, height: 393)),
     ]
-    static let languages = [["ko-KR"], ["en-US"], ["de-DE"], ["ja-JP"], ["zh-Hans-CN"], ["zh-Hant-TW"]]
+    static let languages = [["ko-KR"], ["en-US"], ["de-DE"], ["ja-JP"], ["es-ES"], ["fr-FR"], ["pt-BR"], ["zh-Hans-CN"], ["zh-Hant-TW"]]
 
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge])
     func nothingIsCutInAnyWindow(dynamicType: DynamicTypeSize) async throws {
@@ -109,9 +109,9 @@ struct ShellFitTests {
         let catalog = Catalog(code: shell.locale.catalog)
         let labelType = CordovaChromeTextSize.chrome(dynamicType)
         // The menu's one label form (#3395): each tab's label in that form, on one line.
-        let form = TabLabelsTests.laidOut(catalog, dynamicType, bold: false, hosted)
+        let form = TabLabelsTests.laidOut(catalog, dynamicType, bold: false, hosted, tabs: shell.capabilities.visibleTabs)
         var previous: CGRect?
-        for tab in ShellTab.allCases {
+        for tab in shell.capabilities.visibleTabs {
             let element = try #require(hosted.element("shell-tab-\(tab.rawValue)"), "\(where_) tab \(tab)")
             let frame = element.accessibilityFrame
             #expect(frame.minX >= -0.5 && frame.maxX <= size.width + 0.5, "\(where_) tab \(tab) \(frame) in \(size)")

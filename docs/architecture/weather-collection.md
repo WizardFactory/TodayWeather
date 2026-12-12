@@ -84,6 +84,65 @@ The special-weather job no longer scrapes: the KMA warning status page was retir
 
 In `gather` mode, two opt-in collectors (#2573) run outside that task array. `KMA_STN_MINUTE_ENABLED=true` starts `startMinuteScrape()`, which polls AWS minute observations every `KMA_STN_MINUTE_INTERVAL` minutes (default 2). `KMA_STN_HOURLY_ENABLED=true` starts `startHourlyScrape()`, which runs the AWS hourly table plus city observation page at UTC minutes `KMA_STN_HOURLY_MINUTES` (default `4,9,15,30`). Each keeps one run in flight and logs failures without stopping. Both flags default off; `scrape`/`local` scheduling is unchanged. The city page is decoded by its declared charset (UTF-8 since 2021) and parsed in either layout. If it fails, the AWS hourly rows are still saved. New stations get a `KmaStnInfo` row through Kakao geocoding or, without a Kakao key, the product geocode API at `API_SERVER/geocode/v000903/addr` (unversioned before #2606). New AWS-only stations then feed the nearby-station rain check and `nearStnName`; current `t1h/reh/vec/wsd` still come from city stations. Stations that neither can geocode are saved as observations only and retried at the next hourly run. Storage keeps the legacy KST-as-UTC timestamps and existing retention. See the [operator runbook](../operations/kma-station-observations.md).
 
+The eager KMA special-prose worker and demand worker apply the same
+[measurement guard](../../server/lib/translation/measurementGuard.js) to each
+line before writing it. The guard preserves signed values, units, ordered
+ranges, rate denominators and qualifiers across supported locale formats.
+Validated cache IDs include a validation revision. Demand keeps its legacy
+receipt ID and recomputes the validated ID when draining. Invalid lines leave
+their valid siblings eligible and have a three-attempt cap. Provider failures
+consume the reserved call but do not count as invalid lines.
+
+The KMA narrative worker and service-side overseas prewarm both select
+unexpired activity whose `lastSeenAt` falls within the current configured
+window and is at or before the current time. Every provider call reserves
+against its own UTC day, and usage and failure records keep that same day even
+when a run crosses midnight. See the [translation deployment checklist](../operations/i18n-translation-deploy.md)
+for cache transition and rollback.
+
+With `PUSH_WARNING_FEED_ENABLED=true`, the warning collector exports the raw
+regional warning feed before scheduling translated push preparation. It starts
+reconciliation after raw publication and on later collection cycles even when
+no source row changed. The worker shares the existing warning Mongo connection
+and the private S3 prefix. Korean delivery reads the raw feed independently.
+[Durable warning readiness](push-s3-design.md#durable-warning-readiness-2612)
+describes the translation lease, usage budget, write order, and recovery.
+
+Independently of `PUSH_WARNING_FEED_ENABLED`, the end of every warning gather
+cycle (stored, `'skip'`, or error) also schedules a detached HTTP warning-prose
+translation run ([warningTranslations.js](../../server/lib/translation/warningTranslations.js),
+#2612) via `setImmediate` when `OPENAI_API_KEY` is configured on the
+collector host. It reads the latest type 1–4 `kmaspecials` documents, extracts
+formatted Korean `comment` lines, unparsed `weather === -1` hazard strings, and
+free-form `info[].timeStr` values outside the catalog time template, and
+translates missing segments into the six non-Korean catalogs (`en, es, ja, de,
+pt, fr`) through the shared OpenAI Responses REST client
+([openaiTranslator.js](../../server/lib/openaiTranslator.js)). Results are
+persisted once in `translation.cache` (immutable valid entries; invalid lines
+increment `attempts` up to 3 before staying Korean until manually purged) while
+sharing the atomic UTC-day reservation counter in `translation.usage`
+([warningCacheStore.js](../../server/lib/translation/warningCacheStore.js),
+default `TRANSLATION_LLM_DAILY_LIMIT=100000`) with warning push translation. Runs
+are single-flight per process and bounded by 40 segments / 6,000 chars per
+batch, 12 calls/run, a 60-second deadline (no new call with `< 10s` left), and
+a +35-second watchdog. In the same post-cycle hook, the collector also triggers
+a detached active-language pre-warm and demand-driven drain worker
+([demandTranslations.js](../../server/lib/translation/demandTranslations.js),
+also kicked immediately when `kmaForecastNarrative.gather()` stores a new
+publication) that pre-warms latest fresh `KmaForecastNarrative` offices for
+active `(stationId, target)` pairs within `TRANSLATION_ACTIVE_WINDOW_DAYS`
+(default `28`, `0` disables pre-warming) recorded in `translation.active`, and
+drains queued `translation.demand` entries (enqueued fire-and-forget by `tw-svc`
+on cold misses and on updated overseas official warnings for active area
+languages) into `translation.cache` using the same OpenAI client, batch/run
+bounds, and shared `translation.usage` limit, so inactive stations and unused
+target languages make zero provider calls. Both prose workers apply the same
+measurement and context validation and persist accepted text in source units under
+the active validator revision. The service validates those lines again before
+substitution and applies explicit unit preferences during response rendering. Older
+revision rows cannot satisfy current reads. See the
+[deployment checklist](../operations/i18n-translation-deploy.md).
+
 The forecast narrative extension (#2798) is collected independently after warning work.
 `kmaForecastNarrative` collects national (108) and all nine regional `getWthrSituation`
 offices from the official guide. After warning work finishes, the collector dispatches
@@ -114,7 +173,7 @@ The address-to-coordinate utility also parses Kakao keys lazily and defensively.
 | --- | --- | --- |
 | Station minute/hourly | `kmaScraper` → station models | Correct/augment gridded current weather and precipitation |
 | Forecast narratives (#2798) | `kmaForecastNarrative` → separate `kmaforecastnarratives`, station/publication identity | Optional `forecastNarrative` in existing national/domestic weather; no special-screen field |
-| Warnings (#2609) | `kmaWarningCollector` → `kmaspecials` (bulletin types 1–4), `kmaspecialweatherzones` (active zone state) | `/v000903/kma/special`; town `current.specialInfo` via the zone table [`kma_warning_zones.csv`](../../server/utils/data/kma_warning_zones.csv) |
+| Warnings (#2609, #2612) | `kmaWarningCollector` → `kmaspecials` (bulletin types 1–4), `kmaspecialweatherzones` (active zone state); detached `warningTranslations` & `demandTranslations` → `translation.cache`, `translation.active`, `translation.demand` & shared `translation.usage` | `/v000903/kma/special` (eager 6-lang cache read for non-`ko`); `forecastNarrative` & overseas `/warnings` (active-language sliding-window pre-warm + on-demand cache read/enqueue); town `current.specialInfo` via [`kma_warning_zones.csv`](../../server/utils/data/kma_warning_zones.csv) |
 | Short RSS | `kma.town.short.rss.controller` | Supplement short API forecasts |
 | Legacy mid RSS (retired, #2560) | `midRssKmaRequester` | Collection/storage disabled; cached medium data is not applied |
 | AirKorea observations and forecast | `kecoController`, `kecoRequester` | Station/regional pollutants, forecast and air indices. When no nearby station has an observation within 8 hours, v000903 KMA requests ask the air provider chain (Google, OpenWeather, WAQI; paid Visual Crossing/Google only when enabled) at request time instead ([fallback](mobile-api.md#domestic-air-fallback-and-the-air-provider-chain-issues-2622-2628), #2622/#2628); nothing is collected |

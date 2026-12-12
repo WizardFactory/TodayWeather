@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, legacyApiPath } from "./fixtures";
 import { readFile, readdir } from "node:fs/promises";
 import fixture from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 import { PLACES } from "@todayweather/core";
@@ -243,22 +243,30 @@ test("the live build does not ship demo fixtures (F12)", async () => {
 test("an overseas 501 text response shows Korean guidance without retrying (G2)", async ({
   page,
 }) => {
-  let calls = 0;
-  await page.route(API + "/weather/**", (r) => {
-    calls++;
-    return r.fulfill({
-      status: 501,
-      contentType: "text/plain",
-      headers: { "Access-Control-Allow-Origin": "*" },
-      body: "Not Implemented",
-    });
-  });
+  let weatherCalls = 0;
+  const weatherPath = "/weather/v000903/coord/35.69,139.692";
+  // A warning lookup is independent of the forecast's retry policy.
+  await page.route(legacyApiPath(weatherPath + "/warnings"), (route) =>
+    route.fulfill({ status: 404, json: {} }),
+  );
+  await page.route(
+    (url) => url.origin === API && url.pathname === weatherPath,
+    (r) => {
+      weatherCalls++;
+      return r.fulfill({
+        status: 501,
+        contentType: "text/plain",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: "Not Implemented",
+      });
+    },
+  );
   await page.goto("/weather/tokyo/hourly");
   await expect(page.getByRole("alert")).toContainText(
     "서버 응답을 확인할 수 없습니다",
   );
   await expect(page.getByRole("alert")).not.toContainText("Not Implemented");
-  expect(calls).toBe(1);
+  expect(weatherCalls).toBe(1);
 });
 
 test("sharing uses canonical city and coordinate links (G7)", async ({
@@ -321,14 +329,24 @@ test("nation wind shows direction; warnings handle empty and failed loads (G10)"
   await page.getByRole("button", { name: /오존/ }).click();
   await expect(page.locator(".region-row").first()).toContainText("ppm");
   let fail = true;
-  await page.route(API + "/v000903/kma/special", (r) =>
-    fail
-      ? r.fulfill({ status: 500, contentType: "text/plain", body: "x" })
-      : r.fulfill({ json: [] }),
-  );
+  const queries: Record<string, string>[] = [];
+  await page.route(legacyApiPath("/v000903/kma/special"), (route) => {
+    queries.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+    return fail
+      ? route.fulfill({ status: 500, contentType: "text/plain", body: "x" })
+      : route.fulfill({ json: [] });
+  });
   await page.goto("/warnings");
   await expect(page.getByRole("alert")).toBeVisible();
   fail = false;
   await page.getByRole("button", { name: "다시 시도", exact: true }).click();
   await expect(page.getByText("제공된 특보가 없습니다")).toBeVisible();
+  const units = {
+    temperatureUnit: "C",
+    windSpeedUnit: "m/s",
+    pressureUnit: "hPa",
+    distanceUnit: "km",
+    precipitationUnit: "mm",
+  };
+  expect(queries).toEqual([units, units]);
 });

@@ -6,7 +6,8 @@
 
 const async = require('async');
 const request = require('request');
-const i18n = require('i18n');
+const locale = require('../lib/i18n/locale');
+const translation = require('../lib/i18n/translation');
 const sprintf = require('sprintf');
 
 const config = require('../config/config');
@@ -32,7 +33,7 @@ class AlertPushController {
         let options = {
             url : url,
             headers: {
-                'Accept-Language': pushInfo.lang
+                'Accept-Language': locale.fromPush(pushInfo).tag
             },
             timeout: 1000*10,
             json:true
@@ -54,9 +55,6 @@ class AlertPushController {
     }
 
     _makeRequestUrl(pushInfo) {
-        if (pushInfo.lang == undefined) {
-            pushInfo.lang = 'ko';
-        }
 
         pushInfo.units = UnitConverter.initUnits(pushInfo.units);
 
@@ -541,20 +539,13 @@ class AlertPushController {
      * @private
      */
     _convertToNotification(pushInfo, infoObj) {
-        let trans = {};
+        const selected = locale.fromPush(pushInfo);
 
         if (infoObj == undefined) {
             throw new Error("info obj is undefined");
         }
 
-        i18n.configure({
-            // setup some locales - other locales default to en silently
-            locales: ['en', 'ko', 'ja', 'zh-CN', 'de', 'zh-TW'],
-            // where to store json files - defaults to './locales'
-            directory: __dirname + '/../locales',
-            register: trans
-        });
-        trans.setLocale(pushInfo.lang);
+        const trans = translation.translator(selected);
 
         //잠실본동 12:35
         //비,눈, 진눈깨비가 내리고 있습니다.
@@ -630,11 +621,11 @@ class AlertPushController {
                 if (name.indexOf('오존')>=0) {
                     str = str.replace('가', '이');
                 }
-                text += sprintf(str, dataTime,  name, air.str || air.value);
+                text += sprintf(str, dataTime,  name, air.str || locale.formatNumber(air.value, selected));
             }
             else if (air.hasOwnProperty('forecast') && air.forecast.grade >= pushInfo.airAlertsBreakPoint) {
                 let strAirForecast = '';
-                if (pushInfo.lang.indexOf('ko') >= 0) {
+                if (selected.language === 'ko') {
                     strAirForecast = '대기' + trans.__('LOC_FORECAST');
                 }
                 else {

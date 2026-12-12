@@ -1,4 +1,4 @@
-import type { Catalog } from ".";
+import type { Catalog, RegionalCatalog } from ".";
 const es: Catalog = {
   "display.am": "Mañana",
   "display.pm": "Tarde",
@@ -567,3 +567,42 @@ const es: Catalog = {
   "wind.NNW": "NNO",
 };
 export default es;
+
+// #2613 regional labels reuse the native catalogs where the UI wording matches.
+export const regional = {
+  "regional.officialWarnings": "Avisos meteorológicos oficiales",
+  "regional.windMap": "Mapa del viento",
+  "regional.warning": "Aviso meteorológico oficial",
+  "regional.warningSource": "Fuente oficial",
+  "regional.warningDot": "Aviso meteorológico activo",
+  "regional.close": "Cerrar",
+  "regional.airDetails": "Detalles de la calidad del aire",
+  "regional.metric": "Indicadores por hora",
+  "regional.weather": "Tiempo",
+  "regional.wind": "Viento y rachas",
+  "regional.feels": "Sensación térmica · UV · Humedad",
+  "regional.airPollen": "Aire y polen",
+  "regional.gust": "Rachas de viento",
+  "regional.sustained": "Viento fuerte",
+  "regional.windSpeed": "Velocidad del viento",
+  "regional.direction": "Dirección del viento",
+  "regional.wbgt": "Estrés térmico (WBGT)",
+  "regional.wbgtPeak": "WBGT · máximo en 24 h {value} · {risk}",
+  "regional.wbgtWarning": "Aviso",
+  "regional.wbgtSevereWarning": "Aviso grave",
+  "regional.wbgtDanger": "Peligro",
+  "regional.uvWindow": "Índice UV ≥ 3 · {start}–{end}",
+  "regional.uvPeak": "máximo {value}",
+  "regional.pollen": "Polen",
+  "regional.utcDate": "{day} (UTC)",
+  "regional.dailyMax": "Máximo diario",
+  "regional.referenceTime": "Hora de referencia del modelo (UTC)",
+  "regional.inSeason": "En temporada",
+  "regional.outOfSeason": "Fuera de temporada",
+  "regional.nightHeat": "Noche tropical",
+  "regional.pollutantTime": "Hora de previsión",
+  "regional.uaqi": "Índice universal de calidad del aire de Google",
+  "regional.owm": "Índice de calidad del aire de OpenWeather",
+  "regional.birch": "Abedul",
+  "regional.japaneseCedar": "Cedro japonés",
+} satisfies RegionalCatalog;

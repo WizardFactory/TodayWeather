@@ -1,1 +1,2 @@
+"NSLocationWhenInUseUsageDescription" = "오늘날씨는 앱을 사용하는 동안에만 위치를 사용해 현재 위치의 날씨와 예보를 표시합니다. 예를 들어 현재 동네의 시간별 예보와 대기질을 보여 줍니다.";
 "NSUserTrackingUsageDescription" = "TodayWeather는 기기의 광고 식별자를 사용해 맞춤 광고를 보여 주고 광고 성과를 측정합니다. 추적을 허용하지 않아도 광고는 표시되지만 맞춤 광고는 아닙니다.";

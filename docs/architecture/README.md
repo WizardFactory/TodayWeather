@@ -68,6 +68,7 @@ Files ending in `.visual-check.html` are local screenshot contact sheets, not th
 | Overall service (architecture) | [Service structure](diagrams/service-overview.html) | [JSON](diagrams/service-overview.json) |
 | Domestic ingestion (architecture) | [Collection and persistence](diagrams/weather-collection.html) | [JSON](diagrams/weather-collection.json) |
 | KMA warnings (architecture) | [Warning collection and town warnings](diagrams/kma-warnings.html) | [JSON](diagrams/kma-warnings.json) |
+| Translation units (architecture) | [Cached translations and display units](diagrams/translation-units.html) | [JSON](diagrams/translation-units.json) |
 | Server payment retirement (sequence) | [Existing fallback](diagrams/server-payment-retirement.html) | [JSON](diagrams/server-payment-retirement.json) |
 | Cordova advertising (sequence) | [After payment removal](diagrams/cordova-advertising.html) | [JSON](diagrams/cordova-advertising.sequence.json) |
 | WebApp ad delivery (sequence, #3277) | [Eligibility, single request and slot lifetime](diagrams/web-ad-delivery.html) | [JSON](diagrams/web-ad-delivery.sequence.json) |

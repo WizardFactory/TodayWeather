@@ -4,6 +4,8 @@
 
 "use strict";
 
+var formatLocaleNumber = require('../lib/i18n/locale').formatNumber;
+var warningTitle = require('../lib/i18n/kmaWarning').title;
 var midPolicy = require('../lib/midForecastPolicy');
 var precipitation = require('../lib/kmaPrecipitation');
 var observations = require('../lib/history/observations');
@@ -2184,7 +2186,7 @@ function ControllerTown() {
 
         if (current.hasOwnProperty('specialInfo')) {
             var obj = current.specialInfo[0];
-            item = {kind: 'warning', str: obj.weatherStr+obj.levelStr, grade: obj.weather+5};
+            item = {kind: 'warning', str: warningTitle(obj, ts), grade: obj.weather+5};
             itemList.push(item);
         }
 
@@ -2231,7 +2233,7 @@ function ControllerTown() {
                     current.ptyStr = "";
             }
 
-            current.rn1Str = current.rn1 + units.precipitationUnit;
+            current.rn1Str = formatLocaleNumber(current.rn1, ts.localeInfo) + units.precipitationUnit;
             item = {kind: 'precipitation', str: current.ptyStr + " " + current.rn1Str, grade: current.rn1+3};
             itemList.push(item);
         }
@@ -2245,7 +2247,7 @@ function ControllerTown() {
 
         if (current.sensorytem && current.sensorytem !== current.t1h) {
             diffTemp = Math.round(current.sensorytem - current.t1h);
-            str = ts.__('LOC_FEELS_LIKE') + ' ' + current.sensorytem +"˚";
+            str = ts.__('LOC_FEELS_LIKE') + ' ' + formatLocaleNumber(current.sensorytem, ts.localeInfo) +"˚";
             item = {kind: 'feels', str : str, grade: Math.abs(diffTemp)};
             itemList.push(item);
         }

@@ -215,13 +215,15 @@ struct BottomAreaCaptureTests {
             try await Self.show(.forecast, f, hosted)
             try await hosted.settle(1500)
             let catalog = Catalog(code: f.shell.locale.catalog)
+            let visibleTabs = f.shell.capabilities.visibleTabs
             let forms = DynamicTypeSize.allCases.filter { $0 >= .large }.map { type in
                 let form = TabLabelMetrics.form(catalog: catalog, textSize: CordovaChromeTextSize.chrome(type), bold: false,
                                                 placement: TabLabelsTests.placement(Self.screen, hosted),
-                                                scale: hosted.window.traitCollection.displayScale)
+                                                scale: hosted.window.traitCollection.displayScale,
+                                                tabs: visibleTabs)
                 return "\(type)=\(form.rawValue)"
             }
-            let labels = ShellTab.allCases.compactMap { hosted.element("shell-tab-\($0.rawValue)")?.accessibilityLabel }
+            let labels = visibleTabs.compactMap { hosted.element("shell-tab-\($0.rawValue)")?.accessibilityLabel }
             let drawn = probe.measures.form?.rawValue ?? "nil"
             print("CAPTURE-FORM \(device) \(language) \(name) banner=\(hosted.element("admob-banner") != nil) drawn=\(drawn) forms=\(forms) labels=\(labels)")
             try Self.capture(hosted, "\(device)-\(language)-\(name)-hourly")
