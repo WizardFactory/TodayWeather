@@ -115,6 +115,13 @@ while the newer publication is stored. Normal polling only requests the latest
 publication, so this costs budget only for manual/out-of-order requests. Normal
 polling is unchanged and no historical backfill is scheduled.
 
+For #3442, use a clean install from the matching server lock (Node 16.20.2,
+npm 8.19.4) when staging either service or gather. From `server/`, check
+`npm ls mongoose mongodb mongodb-core` for the chain `5.1.2 → 3.1.13 → 3.1.11`.
+Installing Mongoose 5.1.2 alone selects the old driver, which sends
+`endSessions` before reusing the same session ID. MongoDB session cleanup can
+then kill a later read on that ID. Keep the matching dependencies with any rollback.
+
 After writes, persisted coverage is read again, including failed collection outcomes.
 Failed writes and coverage reads cannot become a successful result. Same-product,
 same-publication overlaps share one run; different publications receive busy and
@@ -289,7 +296,9 @@ approval. Before an approved action:
 1. Check actual deployed Manager/collector and runtime policy; preserve local
    overrides and backups. Deploy both new helpers, Manager and collector together.
    Include forecastGridCollection and both forecast writers for #2676.
-   No dependency upgrade/schema migration is required.
+   Stage the matching server lock for both service and gather. Verify the
+   Mongoose and MongoDB driver versions listed above for #3442 before restart.
+   No schema migration is required.
 2. Verify approved capacity covers current 24N, short 8N and ultra-short 48N
    first-pass walks (ultra-short 24N with the refresh disabled), measured pages and bounded
    retries, other usage and a measured margin. Otherwise obtain an authorized
@@ -326,8 +335,8 @@ approval. Before an approved action:
 6. Check the public API's yesterday comparison against stored observations.
    Merged #2656/#2665 response fixes do not prove primary collection recovery.
 
-Rollback the scoped source change through the existing approved deployment
-process. No backfill/data deletion is part of rollback.
+Roll back the source and its matching locked dependencies together through the
+existing approved deployment process. Rollback requires no backfill or data deletion.
 
 ## Isolated verification
 
@@ -339,7 +348,7 @@ the smoke adapter does not upgrade deployment or establish provider entitlement.
 
 
 Forecast smoke uses **actual Mongoose 5.1.2** with compatible temporary Mongo 4.4
-on Node 16.20.2 (no newer driver substitution). It exercises all 2,033 synthetic grids
+on Node 16.20.2 with the server lock. It exercises all 2,033 synthetic grids
 for both products and DB versions with full stored readback, repeat/recreated Manager
 zero HTTP, incomplete-grid repair and measured continuation/retry attempts. See
 [reproducible forecast commands](../../server/test/offline/README.md#forecast-grid-collection-2676).
