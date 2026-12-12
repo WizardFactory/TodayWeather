@@ -115,6 +115,13 @@ while the newer publication is stored. Normal polling only requests the latest
 publication, so this costs budget only for manual/out-of-order requests. Normal
 polling is unchanged and no historical backfill is scheduled.
 
+For #3442, use a clean install from the matching server lock (Node 16.20.2,
+npm 8.19.4) when staging either service or gather. From `server/`, check
+`npm ls mongoose mongodb mongodb-core` for the chain `5.1.2 → 3.1.13 → 3.1.11`.
+Installing Mongoose 5.1.2 alone selects the old driver, which sends
+`endSessions` before reusing the same session ID. MongoDB session cleanup can
+then kill a later read on that ID. Keep the matching dependencies with any rollback.
+
 After writes, persisted coverage is read again, including failed collection outcomes.
 Failed writes and coverage reads cannot become a successful result. Same-product,
 same-publication overlaps share one run; different publications receive busy and
