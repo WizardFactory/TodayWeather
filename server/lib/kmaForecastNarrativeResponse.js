@@ -44,30 +44,33 @@ function attach(result, stationId, res, done, reader, translationReader) {
             capCache(res, Math.floor(remaining/1000));
             addVary(res);
             var target = res && res.localeInfo && res.localeInfo.language;
-            // Korean (or absent localeInfo) skips translation.cache and stays byte-identical.
-            if (!target || target === 'ko' || typeof value.text !== 'string' || !value.text) {
+            var source = value.language || 'ko';
+            var sourceBase = source.toLowerCase().split('-')[0];
+            if (!target || target === sourceBase || typeof value.text !== 'string' || !value.text) {
                 result.forecastNarrative = value;
                 return finish();
             }
-            var demand;
-            var tReader;
-            try {
-                demand = require('./translation/demandTranslations');
-                tReader = translationReader !== undefined ? translationReader : demand.defaultReader();
-            } catch (loadErr) {
-                tReader = null;
-            }
-            if (!tReader) {
-                result.forecastNarrative = value;
-                return finish();
-            }
-            var scopeKey = String(value.stationId !== undefined && value.stationId !== null ? value.stationId : stationId);
-            tReader.read('ko', target, value.text.split('\n'), 'forecast-narrative', {scopeKey: scopeKey}, function (translated) {
-                if (settled) { return; }
-                result.forecastNarrative = translated && translated.size ?
-                    Object.assign({}, value, {text: demand.translateLines(value.text, translated)}) : value;
+            var demand = require('./translation/demandTranslations');
+            function render(hits) {
+                if (settled) return;
+                var field = demand.renderField(value.text, source, target, hits);
+                result.forecastNarrative = field.coverage ? Object.assign({}, value, {
+                    text: field.text,
+                    translation: {sourceLanguage: source, targetLanguage: target, fields: {text: field.coverage}}
+                }) : value;
                 finish();
-            });
+            }
+            if (demand.sourceOnly()) return render();
+            try {
+                var tReader = translationReader !== undefined ? translationReader : demand.defaultReader();
+                if (!tReader) return render();
+                var scopeKey = String(value.stationId !== undefined && value.stationId !== null ? value.stationId : stationId);
+                var pending = tReader.read(sourceBase, target, value.text.split('\n'), 'forecast-narrative', {scopeKey: scopeKey}, render);
+                if (pending && typeof pending.then === 'function') pending.then(render, function () { render(); });
+            } catch (error) {
+                render();
+            }
+
         });
     } catch (err) { log.warn('kma narrative optional read failed'); finish(); }
 }

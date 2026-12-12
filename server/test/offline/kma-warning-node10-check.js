@@ -291,9 +291,10 @@ function checkTranslationModules() {
             var payload = JSON.parse(rawBody);
             var job = JSON.parse(payload.input);
             var out = job.segments.map(function (seg, idx) {
-                var nums = (seg.replace(/(\d),(\d{3})(?!\d)/g, '$1$2').match(/-?\d+(?:\.\d+)?/g) || []).join(' ');
-                var prefix = job.target === 'fr' ? '<script>alert(1)</script> FR' : job.target.toUpperCase();
-                return prefix + ' line ' + idx + (nums ? ' ' + nums : '');
+                if (/15시/.test(seg)) return '* From 15:00, at least 30 mm/h.';
+                if (/1,000m/.test(seg)) return 'At least 1000 m.';
+                var prefix = job.target === 'fr' ? '<script>alert()</script> FR' : job.target.toUpperCase();
+                return prefix + ' line ' + String.fromCharCode(97 + idx);
             });
             var responseBody = JSON.stringify({
                 status: 'completed',
@@ -323,8 +324,10 @@ function checkTranslationModules() {
     assert.strictEqual(cacheStore.segmentId('fr', ' \u1112\u1169\u110b\u116e '), cacheStore.segmentId('fr', '호우'));
     var store = cacheStore.create(memoryDb);
 
+    var measurementGuard = load('lib/translation/measurementGuard.js', {});
     var warningTranslations = load('lib/translation/warningTranslations.js', {
         './warningCacheStore': cacheStore,
+        './measurementGuard': measurementGuard,
         '../i18n/kmaWarning': kmaWarning,
         '../openaiTranslator': openai,
         mongoose: {connection: {readyState: 0}}
@@ -332,6 +335,12 @@ function checkTranslationModules() {
     assert.strictEqual(warningTranslations.validate('15시 이후 30mm', 'From 15:00, 30 mm'), null);
     assert.strictEqual(warningTranslations.validate('해발고도 1,000m 이상', 'Above 1 m elevation'), 'number-mismatch');
     assert.strictEqual(warningTranslations.validate('최저기온 -5℃', 'Low 5°C'), 'number-mismatch');
+    [
+        ['강수량 5 mm', 'Rain .5 mm'], ['기온 5°C', 'Temperature − 5°C'],
+        ['강풍 10m/s', 'Wind 10m/s, gust ９０ m/s'], ['강풍 10m/s', 'Wind 10m/s, gust ٩٠ m/s'],
+        ['비 5mm', 'Rain 5 mm²'], ['강풍 10m/s', 'Wind 10m/s²'],
+        ['강풍 10m/s', 'Wind 10m/s/day']
+    ].forEach(function (pair) { assert(warningTranslations.validate(pair[0], pair[1])); });
     assert.strictEqual(warningTranslations.validate('호우', 'Heavy 호우'), 'hangul');
     assert.strictEqual(warningTranslations.escapeHtml('<script>1</script>'), '&lt;script&gt;1&lt;/script&gt;');
 
@@ -429,7 +438,7 @@ function checkTranslationModules() {
             rtCtrl.getCurrent(frTrans, function (err, list) {
                 if (err) return reject(err);
                 var t1 = list.filter(function (s) { return s.type === 1; })[0];
-                assert.ok(t1 && t1.comment.indexOf('&lt;script&gt;alert(1)&lt;/script&gt;') !== -1, 'HTML escaped');
+                assert.ok(t1 && t1.comment.indexOf('&lt;script&gt;alert()&lt;/script&gt;') !== -1, 'HTML escaped');
                 assert.strictEqual(t1.comment.indexOf('<script>'), -1, 'no raw script tag');
                 assert.strictEqual(/[\uAC00-\uD7AF]/.test(t1.comment), false, 'no Hangul left');
                 resolve();
@@ -440,6 +449,7 @@ function checkTranslationModules() {
         var demandMod = load('lib/translation/demandTranslations.js', {
             crypto: require('crypto'),
             './warningCacheStore': cacheStore,
+            './measurementGuard': measurementGuard,
             './warningTranslations': warningTranslations,
             '../openaiTranslator': openai,
             '../kmaForecastNarrative': Narrative,
@@ -473,7 +483,7 @@ function checkTranslationModules() {
             assert.ok(variedHeaders.indexOf('Accept-Language') !== -1, 'Vary set on narrative');
             return new Promise(function (resolve) { setTimeout(resolve, 20); });
         }).then(function () {
-            return store.listActiveForScope('forecast-narrative', nowMs);
+            return store.listActiveForScope('forecast-narrative', nowMs, 28);
         }).then(function (activeList) {
             assert.strictEqual(activeList.length, 1, 'Option B active-language recorded on Node 10');
             assert.strictEqual(activeList[0]._id, 'forecast-narrative|109|en');
@@ -493,7 +503,7 @@ function checkTranslationModules() {
             var secondWeather = {};
             return new Promise(function (resolve) {
                 NarrativeResp.attach(secondWeather, 109, fakeRes, function () {
-                    assert.strictEqual(secondWeather.forecastNarrative.text, 'EN line 0', 'warm hit returns plain text');
+                    assert.strictEqual(secondWeather.forecastNarrative.text, 'EN line a', 'warm hit returns plain text');
                     resolve();
                 }, fakeNarrReader, dReader);
             });

@@ -61,7 +61,7 @@
       "id": "translation-cache",
       "type": "database",
       "label": "Translation store",
-      "sublabel": "cache, active, demand, usage",
+      "sublabel": "validated cache + receipts",
       "pos": [
         685,
         70
@@ -373,7 +373,7 @@
       "title": "Optional response extension (#2798, #2612)",
       "items": [
         "forecastNarrative: plain text, trueUTC publication and expiry; DB-only read ≤2s, age <24h.",
-        "ko stays byte-identical with 0 cache reads; non-ko touches translation.active (28d window), reads translation.cache (300ms) & enqueues misses."
+        "Native text keeps its original shape. Non-native requests read validated cache (300 ms) and report translated, partial or fallback coverage."
       ]
     },
     {
@@ -382,14 +382,14 @@
       "items": [
         "Seven catalogs format warning type, coded hazard, level, recognized times and overseas daily[].desc.",
         "GET /v000903/kma/special sets Vary: Accept-Language; ko skips cache; non-ko reads translation.cache (300ms, HTML-escaped).",
-        "Overseas /warnings (Météo-France fr, AEMET es/en) pass native languages through, touch translation.active, and pre-warm/enqueue non-native targets."
+        "Overseas warnings keep native provider tags and report coverage per prose field. Source-only mode bypasses cache and enqueue."
       ]
     },
     {
       "dot": "emerald",
       "title": "Warning translation & push (#2612)",
       "items": [
-        "Collector kicks eager 6-lang /special translation, pre-warms active forecastNarrative targets (TRANSLATION_ACTIVE_WINDOW_DAYS=28), and drains translation.demand (100k/d shared limit).",
+        "Both prose workers validate quantities before writing revisioned cache entries. Prewarming uses the current activity window. Calls reserve from the shared UTC-day limit.",
         "Raw warning feed releases Korean push immediately; detached push task validates title and official area in Mongo before S3 readiness.",
         "Later cycles reconcile ready bundles within each zone's validity and warning window; immutable keys allow recovery from older copies."
       ]

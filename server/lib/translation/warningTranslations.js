@@ -6,6 +6,7 @@
 // absent database, or an unset OPENAI_API_KEY returns the Korean line and never calls the provider.
 // Node 10.15.3 compatible.
 var cacheStore = require('./warningCacheStore');
+var measurementGuard = require('./measurementGuard');
 var kmaWarning = require('../i18n/kmaWarning');
 
 var TARGETS = Object.freeze(['en', 'es', 'ja', 'de', 'pt', 'fr']);
@@ -29,102 +30,13 @@ var INSTRUCTIONS = [
 ].join(' ');
 var HANGUL = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/;
 var LIMITS = {segments: 40, chars: 6000, calls: 12, runMs: 60000, minStartMs: 10000, watchdogMs: 35000,
-    timeoutMs: 30000, attempts: 3, maxBytes: 262144, maxOutputTokens: 16000, readTimeoutMs: 300};
+    timeoutMs: 30000, attempts: cacheStore.INVALID_ATTEMPTS, maxBytes: 262144, maxOutputTokens: 16000, readTimeoutMs: 300};
 
 var normalize = cacheStore.normalizeSegment;
 
 function escapeHtml(text) {
     return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-function isMonthDay(month, day) {
-    return month >= 1 && month <= 12 && day >= 1 && day <= 31;
-}
-
-function extractSignedNumbers(text, decimalComma) {
-    var values = [];
-    var re = decimalComma ? /([-−])?(\d+(?:[.,]\d+)?)/g : /([-−])?(\d+(?:\.\d+)?)/g;
-    var match;
-    while ((match = re.exec(text)) !== null) {
-        var minus = match[1];
-        var raw = decimalComma ? match[2].replace(',', '.') : match[2];
-        var num = Number(raw);
-        var prev = match.index > 0 ? text.charAt(match.index - 1) : '';
-        // Only treat '-' / '−' as negative when immediately before digits and not preceded by a digit
-        // (preserves -5℃ and -5~-2℃ while keeping bullet "- 15시" and range "2-5mm" positive).
-        if (minus && !/\d/.test(prev)) {
-            values.push(num === 0 ? 0 : -num);
-        } else {
-            values.push(num);
-        }
-    }
-    return values;
-}
-
-function sourceNumbers(text) {
-    var s = String(text);
-    // Decompose Korean dot-dates (2026.09.26. or 9.26.) into separate integers before number extraction.
-    s = s.replace(/(^|[^\d.])(\d{4})\.(\d{1,2})\.(\d{1,2})\.?(?!\d)/g, '$1 $2 $3 $4 ');
-    s = s.replace(/(^|[^\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)/g, function (all, lead, a, b) {
-        return isMonthDay(Number(a), Number(b)) ? lead + ' ' + a + ' ' + b + ' ' : all;
-    });
-    // Collapse Korean thousands-grouped integers (1,000 -> 1000); remaining commas act as list separators (25,26일).
-    s = s.replace(/(^|[^\d,])(\d{1,3}(?:,\d{3})+)(?!\d)/g, function (_, lead, grouped) {
-        return lead + grouped.replace(/,/g, '');
-    });
-    return extractSignedNumbers(s, false);
-}
-
-function targetNumbers(text, sourceValues) {
-    var s = String(text);
-    var sourceAbs = new Set(sourceValues.map(function (value) { return Math.abs(value); }));
-    // Decompose multi-dot dates (2026.09.26, 26.09.2026) and European trailing-dot dates (26.09., 9.26.).
-    s = s.replace(/(^|[^\d.])(\d{1,4})\.(\d{1,2})\.(\d{1,4})\.?(?!\d)/g, '$1 $2 $3 $4 ');
-    s = s.replace(/(^|[^\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)/g, function (all, lead, a, b) {
-        var x = Number(a), y = Number(b);
-        return (isMonthDay(x, y) || isMonthDay(y, x)) ? lead + ' ' + a + ' ' + b + ' ' : all;
-    });
-    // Collapse thousands-grouped numbers (1,000 / 1.000 / 1 000 / 1,000.5 / 1.000,5 / 1 000,5)
-    // when the source has that exact value.
-    s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[.,\u00A0\u202F ]\d{3})+)(?:([.,])(\d+))?(?!\d)/g,
-        function (all, lead, grouped, decSep, frac) {
-            var seps = grouped.match(/[.,\u00A0\u202F ]/g);
-            if (seps && seps.every(function (sep) { return sep === seps[0]; }) && (!decSep || decSep !== seps[0])) {
-                var intPart = grouped.replace(/[.,\u00A0\u202F ]/g, '');
-                var collapsed = Number(frac ? intPart + '.' + frac : intPart);
-                if (sourceAbs.has(collapsed)) return lead + String(collapsed);
-            }
-            return all;
-        });
-    return extractSignedNumbers(s, true);
-}
-
-function nonKoreanSourceNumbers(text, sourceLanguage) {
-    var s = String(text);
-    // Decompose multi-dot dates (2026.09.26, 26.09.2026) and trailing-dot dates (26.09., 9.26.).
-    s = s.replace(/(^|[^\d.])(\d{1,4})\.(\d{1,2})\.(\d{1,4})\.?(?!\d)/g, '$1 $2 $3 $4 ');
-    s = s.replace(/(^|[^\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)/g, function (all, lead, a, b) {
-        var x = Number(a), y = Number(b);
-        return (isMonthDay(x, y) || isMonthDay(y, x)) ? lead + ' ' + a + ' ' + b + ' ' : all;
-    });
-    var decimalComma = ['fr', 'es', 'de', 'pt'].indexOf(sourceLanguage) !== -1;
-    if (decimalComma) {
-        // European thousands grouping: '.' or space/NBSP/NNBSP (e.g. 1.000 m, 1 000 m); ',' is decimal.
-        s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[.\u00A0\u202F ]\d{3})+)(?!\d)/g, function (all, lead, grouped) {
-            var seps = grouped.match(/[.\u00A0\u202F ]/g);
-            if (seps && seps.every(function (sep) { return sep === seps[0]; })) {
-                return lead + grouped.replace(/[.\u00A0\u202F ]/g, '');
-            }
-            return all;
-        });
-        return extractSignedNumbers(s, true);
-    }
-    // English/Japanese thousands grouping: ',' (e.g. 1,000 m); '.' is decimal.
-    s = s.replace(/(^|[^\d,])(\d{1,3}(?:,\d{3})+)(?!\d)/g, function (_, lead, grouped) {
-        return lead + grouped.replace(/,/g, '');
-    });
-    return extractSignedNumbers(s, false);
 }
 
 /**
@@ -145,16 +57,8 @@ function validate(source, output, options) {
     if (text.length > 4 * source.length + 40) return 'too-long';
     // Reject leaked Hangul only when translating from Korean into a non-Korean language.
     if (sourceLanguage === 'ko' && targetLanguage !== 'ko' && HANGUL.test(text)) return 'hangul';
-    // Every source number keeps its value, sign and multiplicity; added digits such as 15:00 are allowed.
-    var expected = sourceLanguage === 'ko' ? sourceNumbers(source) : nonKoreanSourceNumbers(source, sourceLanguage);
-    var remaining = targetNumbers(text, expected);
-    var missing = expected.some(function (value) {
-        var index = remaining.indexOf(value);
-        if (index === -1) return true;
-        remaining.splice(index, 1);
-        return false;
-    });
-    return missing ? 'number-mismatch' : null;
+    return measurementGuard.compare(source, text, sourceLanguage, targetLanguage);
+
 }
 
 function translatable(text) {
@@ -242,7 +146,7 @@ function reader(options) {
         var sources;
         var store;
         try {
-            sources = TARGETS.indexOf(target) === -1 ? [] :
+            sources = cacheStore.sourceOnly(options.env) || TARGETS.indexOf(target) === -1 ? [] :
                 unique([].concat.apply([], prepared.map(segmentsOf)));
             store = sources.length ? options.store || connectionStore() : null;
         } catch (error) {
@@ -250,12 +154,12 @@ function reader(options) {
         }
         if (!store) return finish(new Map());
         timer = setTimeout(function () { finish(new Map()); }, timeoutMs);
-        var ids = sources.map(function (source) { return cacheStore.segmentId(target, source); });
+        var ids = sources.map(function (source) { return cacheStore.validatedId(target, source); });
         Promise.resolve().then(function () { return store.readMany(ids, timeoutMs); }).then(function (docs) {
             var translated = new Map();
             sources.forEach(function (source, index) {
-                var doc = docs.get(ids[index]);
-                if (doc && typeof doc.text === 'string' && doc.text && doc.source === source && doc.target === target) {
+                var doc = cacheStore.verifiedRow(docs.get(ids[index]), ids[index], source, target, 'ko');
+                if (cacheStore.hasText(doc)) {
                     translated.set(source, doc.text);
                 }
             });
@@ -371,7 +275,7 @@ function create(options) {
     async function runOnce(token) {
         var started = now();
         var deadline = started + limits.runMs;
-        var day = new Date(started).toISOString().slice(0, 10);
+        var runDay = new Date(started).toISOString().slice(0, 10);
         var summary = {outcome: 'idle', calls: 0, saved: 0, invalid: 0, failed: 0, pending: 0, oversized: 0};
         var db = database();
         // Writes of an expired run are dropped; the watchdog has already released the run slot.
@@ -390,13 +294,13 @@ function create(options) {
         var tasks = [];
         TARGETS.forEach(function (target) {
             sources.forEach(function (source) {
-                tasks.push({target: target, source: source, id: cacheStore.segmentId(target, source)});
+                tasks.push({target: target, source: source, id: cacheStore.validatedId(target, source)});
             });
         });
         var stored = tasks.length ? await db.readMany(tasks.map(function (task) { return task.id; })) : new Map();
         var pending = tasks.filter(function (task) {
-            var doc = stored.get(task.id);
-            if (doc && typeof doc.text === 'string') return false;
+            var doc = cacheStore.verifiedRow(stored.get(task.id), task.id, task.source, task.target, 'ko');
+            if (cacheStore.hasText(doc)) return false;
             if (doc && doc.attempts >= limits.attempts) return false;
             if (task.source.length > limits.chars) {
                 summary.oversized++;
@@ -413,7 +317,11 @@ function create(options) {
             if (token.expired) break;
             if (summary.calls >= limits.calls) { summary.outcome = 'call-limit'; break; }
             if (deadline - now() < limits.minStartMs) { summary.outcome = 'deadline'; break; }
-            if (!await write(function () { return db.reserve(day, limit.value); })) {
+            var reservationDay;
+            if (!await write(function () {
+                reservationDay = new Date(now()).toISOString().slice(0, 10);
+                return db.reserve(reservationDay, limit.value);
+            })) {
                 summary.outcome = 'daily-limit';
                 break;
             }
@@ -429,17 +337,17 @@ function create(options) {
                 // Response-level failure: no cache entry and no line attempt; the next cycle retries.
                 summary.failed++;
                 report('warn', 'provider failed target=' + batch.target + ' error=' + safeMessage(error));
-                await bestEffort(function () { return db.recordUsage(day, {failures: 1}); });
+                await bestEffort(function () { return db.recordUsage(reservationDay, {failures: 1}); });
                 if (error && error.message === 'translation-quota') { summary.outcome = 'quota'; break; }
                 continue;
             }
             if (token.expired) break;
-            await bestEffort(function () { return db.recordUsage(day, result.usage); });
+            await bestEffort(function () { return db.recordUsage(reservationDay, result.usage); });
             for (var j = 0; j < batch.tasks.length; j++) {
                 if (token.expired) break;
                 var task = batch.tasks[j];
                 var output = result.translations[j];
-                var rejected = validate(task.source, output);
+                var rejected = validate(task.source, output, {sourceLanguage: 'ko', targetLanguage: task.target});
                 try {
                     if (rejected) {
                         await write(function () {
@@ -462,7 +370,7 @@ function create(options) {
         if (summary.outcome === 'completed' && summary.failed > 0 && summary.saved === 0 && summary.invalid === 0) {
             summary.outcome = 'failed';
         }
-        await bestEffort(function () { return db.recordRun(day, summary.outcome, now()); });
+        await bestEffort(function () { return db.recordRun(runDay, summary.outcome, now()); });
         if (summary.outcome !== 'idle' || summary.oversized) {
             report('info', 'translation run outcome=' + summary.outcome + ' calls=' + summary.calls + ' saved=' +
                 summary.saved + ' invalid=' + summary.invalid + ' failed=' + summary.failed + ' pending=' + summary.pending);

@@ -7,15 +7,45 @@ var crypto = require('crypto');
 
 var writeConcern = {w: 'majority', j: true, wtimeout: 2000};
 var DEFAULT_TIMEOUT_MS = 2000;
+var VALIDATION_REVISION = 1;
+var INVALID_ATTEMPTS = 3;
 
 function normalizeSegment(segment) {
     return String(segment === undefined || segment === null ? '' : segment).normalize('NFC').trim();
 }
 
-/** Cache key: source language (default 'ko'), target language and the normalized source text. */
+/** Legacy demand receipt key: source language (default 'ko'), target language and the normalized source text. */
 function segmentId(target, segment, sourceLanguage) {
     var src = sourceLanguage || 'ko';
     return crypto.createHash('sha256').update(src + '|' + target + '|' + normalizeSegment(segment), 'utf8').digest('hex');
+}
+
+function validatedId(target, segment, sourceLanguage) {
+    return crypto.createHash('sha256').update(JSON.stringify([
+        'translation.cache', VALIDATION_REVISION, sourceLanguage || 'ko', target, normalizeSegment(segment)
+    ]), 'utf8').digest('hex');
+}
+
+function writeRevision(id, fields) {
+    return id === validatedId(fields.target, fields.source, fields.sourceLanguage) ? VALIDATION_REVISION : undefined;
+}
+
+function verifiedRow(row, id, source, target, sourceLanguage) {
+    if (row && row._id === id && row.validationRevision === VALIDATION_REVISION &&
+        row.source === source && row.target === target && row.sourceLanguage === sourceLanguage) return row;
+    return null;
+}
+
+function hasText(row) {
+    return !!(row && typeof row.text === 'string' && row.text);
+}
+
+function sourceOnly(env) {
+    return (env || process.env).TRANSLATION_SOURCE_ONLY === 'true';
+}
+
+function activeAge(now, windowDays) {
+    return {$gt: new Date(now - windowDays * 86400000), $lte: new Date(now)};
 }
 
 /** Active-language tracking key: scope, scopeKey and requested target language (#2612 Option B). */
@@ -87,7 +117,7 @@ function create(db, options) {
                 return cache.updateOne({_id: id, text: {$exists: false}}, {
                     $set: {sourceLanguage: fields.sourceLanguage || 'ko', target: fields.target, source: fields.source,
                         text: fields.text, model: fields.model, effort: fields.effort,
-                        instructionsRev: fields.instructionsRev, updatedAt: new Date(now)},
+                        instructionsRev: fields.instructionsRev, validationRevision: writeRevision(id, fields), updatedAt: new Date(now)},
                     $unset: {lastError: ''},
                     $setOnInsert: {createdAt: new Date(now), attempts: 0}
                 }, upsert);
@@ -96,9 +126,9 @@ function create(db, options) {
         /** A rejected line: count the attempt unless a translation already exists. */
         recordInvalid: function (id, fields, now) {
             return bounded(function () {
-                return cache.updateOne({_id: id, text: {$exists: false}}, {
+                return cache.updateOne({_id: id, text: {$exists: false}, attempts: {$lt: INVALID_ATTEMPTS}}, {
                     $set: {sourceLanguage: fields.sourceLanguage || 'ko', target: fields.target, source: fields.source,
-                        lastError: fields.error, updatedAt: new Date(now)},
+                        validationRevision: writeRevision(id, fields), lastError: fields.error, updatedAt: new Date(now)},
                     $inc: {attempts: 1},
                     $setOnInsert: {createdAt: new Date(now)}
                 }, upsert);
@@ -199,10 +229,12 @@ function create(db, options) {
             }, ms);
         },
         /** Distinct non-expired target languages active for one (scope, scopeKey). */
-        listActiveTargets: function (scope, scopeKey, now, readTimeoutMs) {
+        listActiveTargets: function (scope, scopeKey, now, windowDays, readTimeoutMs) {
+            if (!(windowDays > 0)) return Promise.resolve([]);
             var ms = readTimeoutMs || timeoutMs;
             return withTimeout(function () {
-                return active.find({scope: String(scope), scopeKey: String(scopeKey), expiresAt: {$gt: new Date(now)}},
+                return active.find({scope: String(scope), scopeKey: String(scopeKey), expiresAt: {$gt: new Date(now)},
+                    lastSeenAt: activeAge(now, windowDays)},
                     {maxTimeMS: ms}).toArray();
             }, ms).then(function (docs) {
                 var seen = Object.create(null);
@@ -217,9 +249,11 @@ function create(db, options) {
             });
         },
         /** All non-expired active-language rows for one scope (e.g. 'forecast-narrative'). */
-        listActiveForScope: function (scope, now) {
+        listActiveForScope: function (scope, now, windowDays) {
+            if (!(windowDays > 0)) return Promise.resolve([]);
             return bounded(function () {
-                return active.find({scope: String(scope), expiresAt: {$gt: new Date(now)}},
+                return active.find({scope: String(scope), expiresAt: {$gt: new Date(now)},
+                    lastSeenAt: activeAge(now, windowDays)},
                     {maxTimeMS: timeoutMs}).toArray();
             });
         },
@@ -233,6 +267,12 @@ function create(db, options) {
 module.exports = {
     create: create,
     segmentId: segmentId,
+    validatedId: validatedId,
+    verifiedRow: verifiedRow,
+    hasText: hasText,
+    sourceOnly: sourceOnly,
+    VALIDATION_REVISION: VALIDATION_REVISION,
+    INVALID_ATTEMPTS: INVALID_ATTEMPTS,
     activeId: activeId,
     normalizeSegment: normalizeSegment,
     withTimeout: withTimeout

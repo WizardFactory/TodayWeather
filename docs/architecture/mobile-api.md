@@ -35,9 +35,7 @@ one bounded (300ms app timer + once-guard) read-only `$in` lookup against
 to substitute cached translations for formatted `comment` lines (preserving
 exact Korean newline counts and HTML-escaping model output), unparsed
 `weather === -1` hazard labels, and non-template `info[].timeStr` phrases.
-Cache misses, DB errors/timeouts, disconnected Mongo, or an unset
-`OPENAI_API_KEY` fall back gracefully to Korean with zero outbound LLM
-calls on the request path. `/v000903/kma/special` sets `Vary: Accept-Language`
+Cache misses, DB errors, timeouts and disconnected Mongo fall back to Korean. The request makes zero outbound LLM calls. An unset `OPENAI_API_KEY` stops generation. Source-only mode also bypasses cached substitutions. `/v000903/kma/special` sets `Vary: Accept-Language`
 alongside `Cache-Control: max-age=300` ([route.kma.v000903.js](../../server/routes/v000903/route.kma.v000903.js)).
 
 Overseas weather `daily[].desc` fields are also localized across all seven
@@ -928,11 +926,61 @@ The native Watch app and its WidgetKit complication extension (#3325, watchOS 10
 
 Sources: [Watch client](../../ios/Core/Sources/TWWatch/WatchWeatherClient.swift) · [store](../../ios/Core/Sources/TWWatch/WatchSnapshotStore.swift) · [freshness](../../ios/Core/Sources/TWWatch/WatchFreshness.swift) · [rain formatter](../../ios/Core/Sources/TWWatch/WatchRainFormatter.swift) · [timeline planner](../../ios/Core/Sources/TWWatch/WatchTimelinePlanner.swift) · [sync types](../../ios/Core/Sources/TWWatch/WatchPhoneSync.swift) · [phone sender](../../ios/TodayWeather/Weather/WatchSharing.swift) · [complication timeline](../../ios/TodayWeatherWatchWidget/TodayWeatherWatchWidget.swift)
 
+## Translation coverage for weather prose (#3440, #3441)
+
+Server1 resolves `Accept-Language` against its supported catalogs before choosing
+the native response or looking up cached translations. KMA narratives use the
+existing station mapping, Korean source text, publication and expiry from #2798.
+France Vigilance and Spain AEMET retain their original provider tags, identifiers,
+source URLs, effective times and expiry. AEMET uses its native Spanish or English
+variant when available for that request. A native response keeps its original
+shape and skips translation substitution.
+
+For non-native requests, `forecastNarrative.translation` describes `text`, and
+each coordinate warning may describe `headline`, `description` and `instruction`.
+The warning's `language` remains the exact original tag, such as `es-ES`. The
+same tag appears in `translation.sourceLanguage`, and `targetLanguage` is the
+resolved base language. Example warning excerpt:
+
+```json
+{
+  "language": "es-ES",
+  "description": "산간 대설 경보\nCota de nieve en 1.000,5 m.",
+  "translation": {
+    "sourceLanguage": "es-ES",
+    "targetLanguage": "ko",
+    "fields": {
+      "description": {"status": "partial", "renderLanguage": null}
+    }
+  }
+}
+```
+
+| Status | Eligible prose occurrences substituted | `renderLanguage` |
+| --- | --- | --- |
+| `translated` | All, with at least one | Resolved target language |
+| `partial` | Some | `null` |
+| `fallback` | None, including an unavailable or expired lookup, timeout, or source-only mode | Exact source tag |
+
+Coverage counts occurrences in each field. Blank, numeric-only and standalone
+measurement lines do not count. Fields without eligible prose and objects
+without applicable fields omit metadata. Older servers return the same
+`language` and text fields without `translation`. Clients can keep reading
+those fields and treat absent metadata as unknown coverage. Status reports
+cache substitutions, and original-text UI remains part of #2803.
+
+Only validated cache entries can substitute text. HTTP uses a bounded cache
+read and queues misses without calling the translation provider. Narrative and
+warning text remains plain with existing whitespace and line boundaries.
+`/v000903/kma/special` continues to escape substituted HTML comment text and
+returns its existing shape without translation coverage. Its time and weather
+strings remain plain.
+
 ## Spain AEMET CAP data
 
 Server1's existing `GET /weather/v000903/coord/{lat},{lon}/warnings` route selects AEMET when the exact viewed coordinate matches a qualified Spanish Meteoalerta zone. Other points can use the existing France adapter when enabled. `AEMET_WARNINGS_ENABLED` defaults to false. The public warnings feed uses no key. The separately configured OpenData key is for authorized verification and other OpenData products.
 
-The AEMET adapter follows the first official national Atom archive link, verifies the declared archive revision and the inventory of all 233 official zone identifiers, and atomically replaces its worker-local snapshot. A five-minute lease bounds rechecks on demand. For a selected zone, the reported lease also ends at the last surviving issuer validity boundary. An unchanged archive cannot extend that boundary. Worker requests coalesce within each process. Failed refreshes return unavailable outside the lease and use a bounded cooldown. There is no intermediary caching of the coordinate response. Separate source time, effective time, onset and expiry allow consumers to distinguish upcoming warnings, current empty coverage and unavailable coverage.
+The AEMET adapter follows the first official national Atom archive link, verifies the declared archive revision and the inventory of all 233 official zone identifiers, and atomically replaces its worker-local snapshot. A five-minute lease bounds rechecks on demand. For a selected zone, the reported lease also ends at the last surviving issuer validity boundary. An unchanged archive cannot extend that boundary. Worker requests coalesce within each process. The gateway can prewarm active non-native targets from matching Spanish prose in the same snapshot used for an English response. The alternate prose stays internal and the prewarm makes no second AEMET request. Failed refreshes return unavailable outside the lease and use a bounded cooldown. There is no intermediary caching of the coordinate response. Separate source time, effective time, onset and expiry allow consumers to distinguish upcoming warnings, current empty coverage and unavailable coverage.
 
 WebApp desktop/PWA and native iOS/Android can read the response through their existing transport boundaries. The decoded result retains its requested coordinates. Web search and GPS keep their unrounded warning point across saved place restoration without changing ordinary weather keys. Reevaluate expiry and source freshness when consuming a retained response. The ordinary weather cache does not confer warning status. This integration adds no page or notification behavior.
 

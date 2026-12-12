@@ -6399,8 +6399,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="447.5" y="119" class="t-muted" font-size="10.1" text-anchor="middle">Eager + 28d pre-warm · 100k/d</text>
         </g>
 
-        <g id="node-translation-cache" data-node-id="translation-cache" data-node-label="Translation store" tabindex="0" role="button" aria-label="Focus Translation store, cache, active, demand, usage, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="cache, active, demand, usage" data-node-context="Architecture component">
-          <title>Translation store · cache, active, demand, usage · Architecture component</title>
+        <g id="node-translation-cache" data-node-id="translation-cache" data-node-label="Translation store" tabindex="0" role="button" aria-label="Focus Translation store, validated cache + receipts, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="validated cache + receipts" data-node-context="Architecture component">
+          <title>Translation store · validated cache + receipts · Architecture component</title>
           <rect x="685" y="70" width="185" height="70" rx="8" class="c-mask"/>
           <rect x="685" y="70" width="185" height="70" rx="8" class="c-database" data-animate="node" style="--step:3" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(691 76) scale(0.6875)">
@@ -6408,7 +6408,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="777.5" y="103" class="t-primary" font-size="13.4" font-weight="600" text-anchor="middle">Translation store</text>
-        <text data-detail="context" x="777.5" y="119" class="t-muted" font-size="10.5" text-anchor="middle">cache, active, demand, usage</text>
+        <text data-detail="context" x="777.5" y="119" class="t-muted" font-size="10.5" text-anchor="middle">validated cache + receipts</text>
         </g>
 
         <g id="node-timer" data-node-id="timer" data-node-label="Scrape schedule" tabindex="0" role="button" aria-label="Focus Scrape schedule, Existing 3-minute enqueue, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Existing 3-minute enqueue" data-node-context="Architecture component">
@@ -6822,7 +6822,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>forecastNarrative: plain text, trueUTC publication and expiry; DB-only read ≤2s, age &lt;24h.</li>
-          <li>ko stays byte-identical with 0 cache reads; non-ko touches translation.active (28d window), reads translation.cache (300ms) &amp; enqueues misses.</li>
+          <li>Native text keeps its original shape. Non-native requests read validated cache (300 ms) and report translated, partial or fallback coverage.</li>
         </ul>
       </div>
 
@@ -6834,7 +6834,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>Seven catalogs format warning type, coded hazard, level, recognized times and overseas daily[].desc.</li>
           <li>GET /v000903/kma/special sets Vary: Accept-Language; ko skips cache; non-ko reads translation.cache (300ms, HTML-escaped).</li>
-          <li>Overseas /warnings (Météo-France fr, AEMET es/en) pass native languages through, touch translation.active, and pre-warm/enqueue non-native targets.</li>
+          <li>Overseas warnings keep native provider tags and report coverage per prose field. Source-only mode bypasses cache and enqueue.</li>
         </ul>
       </div>
 
@@ -6844,7 +6844,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Warning translation &amp; push (#2612)</h3>
         </div>
         <ul>
-          <li>Collector kicks eager 6-lang /special translation, pre-warms active forecastNarrative targets (TRANSLATION_ACTIVE_WINDOW_DAYS=28), and drains translation.demand (100k/d shared limit).</li>
+          <li>Both prose workers validate quantities before writing revisioned cache entries. Prewarming uses the current activity window. Calls reserve from the shared UTC-day limit.</li>
           <li>Raw warning feed releases Korean push immediately; detached push task validates title and official area in Mongo before S3 readiness.</li>
           <li>Later cycles reconcile ready bundles within each zone&#39;s validity and warning window; immutable keys allow recovery from older copies.</li>
         </ul>
