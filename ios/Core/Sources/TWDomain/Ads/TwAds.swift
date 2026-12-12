@@ -124,10 +124,12 @@ public final class TwAds {
     }
 
     /// The owner's layout no longer stands behind its last `place` (a page, the keyboard, a new window size or menu
-    /// measurement reached it, or its view left the window), and its next layout reports again (CODEX-3387-8): until
+    /// measurement reached it, the strip's quiet task changed `reserved` outside a body, its view left the window, or
+    /// its scene left the foreground), and its next foreground-active layout reports again (CODEX-3387-8, #3394): until
     /// then the banner counts as covered, so no request starts and nothing shows, whatever runs meanwhile (the
     /// spacing, Remote Config, consent). Nothing is decided in this call: the shell takes the permission away inside
-    /// SwiftUI's update, where nothing the views observe may change; the next decision, by any input, applies it.
+    /// SwiftUI's update, the quiet task, or a scene transition, where nothing the views observe may change; the next
+    /// decision, by any input, applies it.
     public func withdrawReport() {
         withdrawn = true
     }
