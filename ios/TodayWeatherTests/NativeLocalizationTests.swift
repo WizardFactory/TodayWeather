@@ -135,7 +135,9 @@ extension HostedShellTests {
             #expect(nation.cards != first)
             let changes = http.requests.filter { $0.0.path.hasSuffix("/kma/special") }
             #expect(changes.map { $0.1["Accept-Language"] } == ["en-KR", "fr-KR"])
-            #expect(changes.last?.1["Cache-Control"] == "no-cache")
+            let units = try #require(app.shell?.holder.state?.units)
+            expectPersonalizedWarningRequest(try #require(changes.first), language: "en-KR", units: units)
+            expectPersonalizedWarningRequest(try #require(changes.last), language: "fr-KR", units: units)
             app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-CA"]))
             #expect(nation.page == nil)
         }
