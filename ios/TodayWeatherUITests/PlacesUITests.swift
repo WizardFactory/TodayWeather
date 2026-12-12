@@ -11,6 +11,9 @@ import XCTest
 ///   header block changes it.
 /// - `bottom` (#3261 BA-12): the same fixture build; Saved Places' last row lies above the rounded menu and a coordinate
 ///   tap at its name opens that place.
+/// - `favorites` (#3435): the same fixture build; after adding a second saved place, cancelling weather-header search
+///   (`취소`) or switching tabs while S02's search input is focused still lets a real coordinate tap on a saved place
+///   row open that place on Hourly.
 /// - `production` (#2960 AC2): a build with the private server URL and Places key: 부산 and London searched with the
 ///   Places SDK and added, the header swiped between them, London deleted. No alarm is set, so no deletion reaches the
 ///   push server.
@@ -203,6 +206,107 @@ final class PlacesUITests: XCTestCase {
         XCTAssertTrue(waitForTitle({ $0 == target }, 15), "the last row's tap opens \(target) (was \(selected)): \(title)")
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly")
         shot("bottom-opened-from-row")
+    }
+
+    // MARK: #3435 AC3
+
+    /// #3435 with real touches: after cancelling weather-header search (`취소`) and after switching away from S02 while
+    /// the search input is focused, a real coordinate tap on a saved place row opens that place on Hourly.
+    func testSavedPlaceOpensAfterHeaderSearchCancelAndTabSwitch() throws {
+        try XCTSkipUnless(mode == "favorites", "run by ios/tools/places-ui/run-places-ui.sh favorites")
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(ko-KR)", "-AppleLocale", "ko_KR"]
+        app.launch()
+        closeNotice()
+        tap("start-shortcut-0")
+        XCTAssertTrue(waitForTitle { $0 == "서울" }, "Hourly for 서울: \(title)")
+
+        // Open 부산광역시 unsaved from S02 and save it via the header star so two saved places exist (1: 서울, 2: 부산광역시).
+        tap("shell-tab-search")
+        let input = element("places-input")
+        XCTAssertTrue(input.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1.5)
+        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
+            input.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        }
+        input.typeText("부산")
+        tapResult("places-town-0")
+        XCTAssertTrue(waitForTitle { $0 == "부산광역시" }, "Hourly for 부산광역시: \(title)")
+        XCTAssertTrue(element("forecast-star").waitForExistence(timeout: 15), "unsaved place shows star")
+        tap("forecast-star")
+        XCTAssertTrue(element("forecast-bell").waitForExistence(timeout: 15), "star saved 부산광역시")
+
+        // 1. Weather header search -> 취소 -> Saved Places -> real coordinate tap on 서울 opens Hourly for 서울.
+        tap("forecast-search")
+        XCTAssertTrue(element("places-input").waitForExistence(timeout: 30), "header search opened S02")
+        XCTAssertTrue(element("places-find").waitForExistence(timeout: 15), "S02 opened in search mode")
+        let headerFocus = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+            || ((element("places-input").value(forKey: "hasKeyboardFocus") as? Bool) == true)
+        XCTAssertTrue(headerFocus, "header search focused the input")
+        tap("places-mode")
+        XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "취소 returns to 부산광역시: \(title)")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected, "취소 returns to Hourly")
+
+        tap("shell-tab-search")
+        let seoul = element("places-name-1")
+        XCTAssertTrue(seoul.waitForExistence(timeout: 30), "saved place 서울 row")
+        XCTAssertTrue(element("places-name-2").waitForExistence(timeout: 15), "saved place 부산광역시 row")
+        shot("favorites-after-header-cancel")
+        let seoulCenter = CGVector(dx: seoul.frame.midX, dy: seoul.frame.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(seoulCenter).tap()
+        XCTAssertTrue(waitForTitle({ $0 == "서울" }, 15), "saved row tap opens 서울: \(title)")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 서울")
+        shot("favorites-opened-seoul")
+
+        // 2. S02 -> focus places-input -> 취소 while keyboard is up -> real coordinate tap on 부산광역시.
+        tap("shell-tab-search")
+        let searchInput = element("places-input")
+        XCTAssertTrue(searchInput.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1.0)
+        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
+            searchInput.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(element("places-find").waitForExistence(timeout: 15), "focused input enters search mode")
+        tap("places-mode")
+        let busan = element("places-name-2")
+        XCTAssertTrue(busan.waitForExistence(timeout: 30), "취소 returns to saved places list")
+        shot("favorites-after-intab-cancel")
+        let busanCenter = CGVector(dx: busan.frame.midX, dy: busan.frame.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(busanCenter).tap()
+        XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "saved row tap after 취소 opens 부산광역시: \(title)")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 부산광역시")
+        shot("favorites-opened-busan")
+
+        // 3. S02 -> focus places-input -> leave S02 via bottom tab (dismissing software keyboard first if it covers
+        // the bottom menu under BA-11) -> return to S02 -> real coordinate tap on 서울.
+        tap("shell-tab-search")
+        let searchInput2 = element("places-input")
+        XCTAssertTrue(searchInput2.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1.0)
+        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
+            searchInput2.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(element("places-find").waitForExistence(timeout: 15), "focused input enters search mode")
+        if !element("shell-tab-forecast").isHittable {
+            searchInput2.typeText("\n")
+            let end = Date().addingTimeInterval(5)
+            while !element("shell-tab-forecast").isHittable && Date() < end { Thread.sleep(forTimeInterval: 0.2) }
+        }
+        tap("shell-tab-forecast")
+        XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "switched to Hourly for 부산광역시: \(title)")
+        tap("shell-tab-search")
+        let seoulAgain = element("places-name-1")
+        XCTAssertTrue(seoulAgain.waitForExistence(timeout: 30), "saved place 서울 row after tab switch")
+        shot("favorites-after-tab-switch")
+        let seoulAgainCenter = CGVector(dx: seoulAgain.frame.midX, dy: seoulAgain.frame.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(seoulAgainCenter).tap()
+        XCTAssertTrue(waitForTitle({ $0 == "서울" }, 15), "saved row tap after tab switch opens 서울: \(title)")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 서울")
+        shot("favorites-opened-seoul-after-tab-switch")
     }
 
     // MARK: #2960 AC2

@@ -239,6 +239,136 @@ struct PlacesScreenTests {
         #expect(await HostedShellTests.AirLiveTests.wait(5) { f.places.visits == 2 })
     }
 
+    /// #3435: tapping a saved place row selects it and opens the configured startup page (0 Hourly, 1 Daily,
+    /// 2 Saved Locations -> Hourly fallback, 3 Air).
+    @Test func savedPlaceRowOpensConfiguredStartupTab() async throws {
+        let cases: [(String, ShellTab)] = [
+            ("0", .forecast),
+            ("1", .dailyforecast),
+            ("2", .forecast),
+            ("3", .air),
+        ]
+        for (startupPage, expectedTab) in cases {
+            let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan],
+                                      selected: 1, startupPage: startupPage)
+            let app = try await f.hosted()
+            defer { app.close() }
+            try app.tap("places-name-2")
+            try await app.settle()
+            #expect(f.shell.selected == expectedTab, "startupPage \(startupPage) opens \(expectedTab)")
+            #expect(f.state.placeIndex == 2, "startupPage \(startupPage) selects row 2")
+        }
+    }
+
+    /// #3435: edit mode suppresses saved-place row taps until 확인 returns to the normal list.
+    @Test func editModeSuppressesRowTapUntilConfirmed() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan],
+                                  selected: 1, startupPage: "0")
+        let app = try await f.hosted()
+        defer { app.close() }
+        try app.tap("places-mode")
+        try await app.settle()
+        #expect(f.places.editing)
+        try app.tap("places-name-2")
+        try await app.settle()
+        #expect(f.shell.selected == .search, "edit mode keeps S02 open")
+        #expect(f.state.placeIndex == 1, "edit mode does not change selected place")
+        try app.tap("places-mode")
+        try await app.settle()
+        #expect(!f.places.editing)
+        try app.tap("places-name-2")
+        try await app.settle()
+        #expect(f.shell.selected == .forecast, "row tap navigates after 확인")
+        #expect(f.state.placeIndex == 2)
+    }
+
+    /// #3435: cancelling weather-header search (취소) must not leave stale `inputFocused` blocking S02 row taps.
+    @Test func savedPlaceRowOpensAfterHeaderSearchCancel() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan],
+                                  selected: 1, startupPage: "0")
+        f.shell.select(.forecast)
+        let app = try HostedView(ShellView(model: f.shell, content: { tab in
+            tab == .search ? f.places.content(tab) : f.weather.content(tab)
+        }), size: CGSize(width: 393, height: 852))
+        defer { app.close() }
+        try await app.settle()
+        f.places.openSearch(from: .forecast)
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { app.element("places-mode") != nil })
+        f.places.focusChanged(true)
+        try app.tap("places-mode")
+        try await app.settle()
+        #expect(f.shell.selected == .forecast, "취소 returns to the weather tab")
+        try app.tap("shell-tab-search")
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { f.places.visits == 2 && app.element("places-name-2") != nil })
+        await f.settle()
+        try await app.settle()
+        try app.tap("places-name-2")
+        try await app.settle()
+        #expect(f.shell.selected == .forecast, "first tap on a saved place opens Hourly")
+        #expect(f.state.placeIndex == 2)
+    }
+
+    /// #3435: switching away from S02 while the search input is focused and returning must allow immediate row taps.
+    @Test func savedPlaceRowOpensAfterFocusedTabSwitch() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan],
+                                  selected: 1, startupPage: "0")
+        let app = try await f.hosted()
+        defer { app.close() }
+        f.places.focusChanged(true)
+        try await app.settle()
+        try app.tap("shell-tab-forecast")
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { f.shell.selected == .forecast })
+        try await app.settle()
+        try app.tap("shell-tab-search")
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { f.places.visits == 2 && app.element("places-name-2") != nil })
+        await f.settle()
+        try await app.settle()
+        try app.tap("places-name-2")
+        try await app.settle()
+        #expect(f.shell.selected == .forecast, "first tap after returning from another tab opens Hourly")
+        #expect(f.state.placeIndex == 2)
+    }
+
+    /// #3435: cancelling in-tab search (취소) clears focus bookkeeping so tapping a saved place row works at once.
+    @Test func savedPlaceRowOpensAfterInTabSearchCancel() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan],
+                                  selected: 1, startupPage: "0")
+        let app = try await f.hosted()
+        defer { app.close() }
+        f.places.focusChanged(true)
+        try await app.settle()
+        try app.tap("places-mode")
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { !f.places.searching && app.element("places-name-2") != nil })
+        try await app.settle()
+        try app.tap("places-name-2")
+        try await app.settle()
+        #expect(f.shell.selected == .forecast, "first tap after 취소 opens Hourly")
+        #expect(f.state.placeIndex == 2)
+    }
+
+    /// #3435: when SwiftUI `@FocusState` is already false while `inputFocused` is true, `focusRequest` resyncs
+    /// `inputFocused` instead of deadlocking subsequent taps.
+    @Test func focusRequestResyncsWhenHeaderFocusIsAlreadyFalse() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
+        let app = try await f.hosted()
+        defer { app.close() }
+        f.places.focusChanged(true)
+        f.places.wordChanged("부산")
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { app.element("places-town-0") != nil })
+        // First tap while inputFocused == true only requests keyboard dismissal.
+        let requests = f.focusRequests
+        try app.tap("places-town-0")
+        try await app.settle()
+        #expect(f.places.focusRequest == requests + 1)
+        #expect(f.unsaved.unsaved == nil && f.shell.selected == .search, "first tap only dismisses keyboard")
+        // PlacesHeader resyncs inputFocused when focused is already false, so the next tap opens the town.
+        try app.tap("places-town-0")
+        await f.settle()
+        try await app.settle()
+        #expect(f.unsaved.unsaved?.place.name == "부산광역시")
+        #expect(f.shell.selected == .forecast)
+    }
+
     /// The bell hands its row's index to S09 (IN-14's hook).
     @Test func theBellOpensThePlacesAlarms() async throws {
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])

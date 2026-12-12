@@ -4,6 +4,8 @@
 #                                                                 only the chart (local fixture server, no Places key)
 #   run-places-ui.sh bottom <out-dir> <tw* simulator udid>       #3261 BA-12: Saved Places' last row above the rounded menu
 #                                                                 opens its place from a coordinate tap (local fixture server)
+#   run-places-ui.sh favorites <out-dir> <tw* simulator udid>    #3435 AC3: Saved Places row tap opens Hourly after header
+#                                                                 search cancel and focused tab switch (local fixture server)
 #   run-places-ui.sh production <out-dir> <tw* simulator udid>   completion criterion 2: 부산 and London searched with the
 #                                                                 Places SDK, added, swiped between, London deleted
 #                                                                 (read-only weather and geocode GETs to the legacy server)
@@ -26,8 +28,9 @@ PORT=18461
 case "$MODE" in
   fixture) TEST=testDraggingAChartScrollsOnlyTheChart ;;
   bottom) TEST=testTheLastSavedPlaceOpensFromATapAboveTheMenu ;;
+  favorites) TEST=testSavedPlaceOpensAfterHeaderSearchCancelAndTabSwitch ;;
   production) TEST=testSearchAddSwipeAndDeleteAgainstProduction ;;
-  *) echo "mode: fixture, bottom or production" >&2; exit 2 ;;
+  *) echo "mode: fixture, bottom, favorites or production" >&2; exit 2 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 IOS=$(cd "$HERE/../.." && pwd)
@@ -122,7 +125,7 @@ keep = set()
 for test in manifest:
     for a in test.get("attachments", []):
         name, file = a.get("suggestedHumanReadableName", ""), a.get("exportedFileName", "")
-        if name.startswith(("selected-", "bottom-")) or file.endswith(".png") or name.split("_")[0] in ("before-drag", "after-drag", "pull-refresh-hourly", "after-header-swipe", "busan-hourly",
+        if name.startswith(("selected-", "bottom-", "favorites-")) or file.endswith(".png") or name.split("_")[0] in ("before-drag", "after-drag", "pull-refresh-hourly", "after-header-swipe", "busan-hourly",
                                                             "london-hourly", "swiped-to-busan", "places-list", "after-delete"):
             target = name.split("_")[0] + ".png"
             os.replace(os.path.join(d, file), os.path.join(d, target))
