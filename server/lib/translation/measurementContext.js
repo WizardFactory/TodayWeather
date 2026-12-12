@@ -1,17 +1,22 @@
 'use strict';
 
+var words = require('./measurementWords');
+
+var RISE = /상승|오르|올라|높아|높겠|더 따뜻|上昇|上が|(?:\brises?|\brising|\brose|\bclimb(?:s|ed|ing)?|\bincreas\w*|\bhigher|\bwarmer)\b|anstieg|steigt|höher|augmente|hausse|monte|gagn(?:e|ent|era|eront)\b|plus (?:élev|chaud)[a-zé]*|sub[ei]r?|aument\w*|ascen\w*|asciend\w*|m[aá]s (?:alt|c[aá]lid)|mais (?:alt|quent)/i;
+var FALL = /하강|하락|내려|떨어|낮아|낮겠|더 추|下降|下が|低下|\b(?:falls?|falling|fell|drops?|dropped|decreas\w*|lower|colder|cooler)\b|sinkt|fällt|niedriger|baisse|plus froid[a-zé]*|descend\w*|desciend\w*|desce(?:rá)?\b|diminu\w*|baj\w*|cai\w*|menos alt|m[aá]s fr[ií]|mais fri/i;
+
 // These labels describe the facts rather than the translated words. Gaps are
 // scanned only after the numeric scanner has claimed dates, decimals and ranges.
 var TERMS = [
     ['low', /최저|最低(?:気温)?|tiefsttemperatur|tiefstwert|\b(?:lows?|minimum|minima)\b|minimales?|m[ií]nimas?|m[ií]nimos?/i],
     ['high', /최고|最高(?:気温)?|höchsttemperatur|höchstwert|\b(?:highs?|maximum|maxima)\b|maximales?|m[aá]ximas?|m[aá]ximos?/i],
-    ['spread', /일교차|기온차|温度差|寒暖差|temperatur(?:spanne|unterschied)|(?:temperature|diurnal) (?:range|spread|difference)|(?:écart|amplitude) (?:thermique|de température)|amplitu[dt] (?:térmica|térmico)|diferen[cç]a de temperatura/i],
-    ['normal', /평년|平年|normal(?:e|es)?\b|jahr(?:es)?mittel|üblich/i],
+    ['spread', /일교차|기온\s*(?:차|변화폭)|温度差|寒暖差|temperatur(?:spanne|unterschied)|(?:temperature|diurnal) (?:range|spread|difference|swing)|(?:écart|amplitude) (?:thermique|de température)|(?:amplitu[dt]|oscilaci[oó]n|oscila[çc][ãa]o) (?:térmica|térmico)|diferen[cç]a de temperatura/i],
+    ['normal', /평년|平年|normal(?:e|es)?\b|lo habitual|o habitual|jahr(?:es)?mittel|üblich/i],
     ['prior', /이전|전날|前日|previous (?:day|period|reading)|prior (?:day|period|reading)|vortag|précédent|anterior/i],
-    ['rise', /상승|오르|올라|높아|높겠|上昇|上が|(?:\brises?|\brising|\brose|\bincreas\w*|\bhigher)\b|anstieg|steigt|höher|augmente|hausse|monte|plus élev|sub[ei]r?|aument\w*|ascen\w*|m[aá]s alt|mais alt/i],
-    ['fall', /하강|하락|내려|떨어|낮아|낮겠|下降|下が|低下|\b(?:falls?|falling|fell|drops?|dropped|decreas\w*|lower)\b|sinkt|fällt|niedriger|baisse|descend\w*|diminu\w*|baj\w*|cai\w*|menos alt/i],
-    ['point', /까지|まで|\b(?:up to|down to|(?:rises?|falls?|drops?|increases?|decreases?|climbs?) to|to reach|reaches)\b|jusqu[’']?[àa]|\b(?:bis auf|steigt auf|sinkt auf|hasta|até|sube a|baja a|sobe para|desce para|monte à|baisse à)\b|로\s*(?:상승|하락|오르|떨어)/i],
-    ['relative', /보다|より|compared (?:to|with)|higher than|lower than|(?:rise|fall|increase|decrease) of|gegenüber|als normal|par rapport|respecto|acima d[ao]|abaixo d[ao]/i],
+    ['rise', RISE],
+    ['fall', FALL],
+    ['point', /\b(?:(?:rises?|rising|rose|falls?|falling|fell|drops?|dropping|dropped|increas(?:es?|ing|ed)|decreas(?:es?|ing|ed)|climbs?|climbing|climbed) (?:up |down )?to|to reach|reaches|bis auf|steigt auf|sinkt auf|(?:sube|subirá|baja|bajará|asciende|ascenderá|desciende|descenderá|aumenta|aumentará|disminuye|disminuirá) (?:a|hasta)|(?:sobe|desce) (?:para|até)|(?:monte(?:ra)?|descend(?:ra|ront|s|ent)?|baisse(?:ra)?) (?:à|jusqu[’']à))(?=\s|$)|로\s*(?:상승|하락|오르|올라|내려|떨어)/i],
+    ['relative', /보다|より|compared (?:to|with)|(?:higher|lower|warmer|colder|cooler) than|qu[’']hier|(?:rise|fall|increase|decrease) of|gegenüber|als normal|par rapport|respecto|acima d[ao]|abaixo d[ao]/i],
     ['today', /오늘|きょう|今日|\btoday\b|\bheute\b|aujourd[’']hui|\bhoy\b|\bhoje\b/i],
     ['tomorrow', /내일|あす|明日|\btomorrow\b|\bmorgen\b(?!s)|\bdemain\b|\bmañana\b(?!\s*(?:por|de)\b)|\bamanhã\b/i],
     ['yesterday', /어제|きのう|昨日|\byesterday\b|\bgestern\b|\bhier\b|\bayer\b|\bontem\b/i],
@@ -19,7 +24,7 @@ var TERMS = [
     ['afternoon', /오후|午後|\bafternoon\b|nachmittag|après-midi|tarde/i],
     ['evening', /저녁|夕方|\bevening\b|\babends?\b|\bsoir\b|atardecer|anoitecer/i],
     ['night', /밤|夜|\bnight\b|\bnacht\b|nuit|noche|noite/i],
-    ['gust', /돌풍|突風|\bgusts?\b|böen?|rafales?|rachas?|rajadas?/i],
+    ['gust', /순간풍속|돌풍|突風|\bgusts?\b|böen?|rafales?|rachas?|rajadas?/i],
     ['sustained', /평균풍|지속풍|平均風|持続風|sustained wind|mean wind|dauerwind|mittlerer wind|vent moyen|viento sostenido|vento sustentado/i],
     ['snow', /적설(?:량)?|쌓이|降雪|積雪|snow(?:fall| depth)?|schnee|neige|nieve|neve/i],
     ['rain', /강수량|강우량|강수|강우|호우|비(?=가|는| |$)|雨|降水|rain(?:fall)?|niederschlag|regen|pluie|pr[eé]cipitations?|lluvia|chuva/i],
@@ -30,7 +35,8 @@ var TERMS = [
 ];
 var DAYS = ['today', 'tomorrow', 'yesterday'];
 var PERIODS = ['morning', 'afternoon', 'evening', 'night'];
-var PLACE_ALIASES = new Map([['서울', 'seoul'], ['séoul', 'seoul']]);
+// The city pairs use the same local names as the national air table.
+var PLACE_ALIASES = new Map([['서울', 'seoul'], ['séoul', 'seoul'], ['부산', 'busan']]);
 var KNOWN_PLACES = /서울|인천|광주|부산|강원영동|경북북동산지|경기북부|제주(?:도)?|전남|전북|충남|충북|(?:Seoul|Séoul|Madrid|Paris|Busan|Incheon|Gwangju)(?![A-Za-z])/gi;
 var BOUNDARY = /[,;、，；。!?]|\.(?=\s|$)|(?:\b(?:and|with|avec|et|y|e|und)\b|그리고|および)/i;
 
@@ -84,7 +90,21 @@ function places(prose) {
     return Array.from(names).sort();
 }
 
-function classify(unit, prose) {
+// An unlabelled temperature is not evidence that an offset applies. Admit
+// common explicit reading phrases only when they lead directly to the value.
+var READING = /(?:기온(?:은|는|이|가)?|気温(?:は|が)?|\b(?:temperatures?|temperatur(?:en)?|températures?|temperaturas?))(?:\s*(?:today|tomorrow|heute|morgen|hoy|hoje|demain|sont?|seront?|is|are|was|were|will be|at least|at most|about|around|under|above|below|at|de|es|é|liegt bei|au moins|au plus|al menos|pelo menos|mindestens|höchstens|오늘|내일|약)){0,4}\s*$/i;
+var DIRECTION = '(?:' + RISE.source + '|' + FALL.source + ')';
+var DIRECTION_BEFORE = new RegExp(DIRECTION +
+    "(?:\\s*(?:by|to|of|up to|down to|at most|at least|about|approximately|jusqu[’']à|de|en|à|a|hasta|até|um|auf|bis|para|약|최대|최소)){0,4}\\s*$", 'i');
+var DIRECTION_AFTER = new RegExp('^\\s*' + DIRECTION, 'i');
+var DIRECTION_REFERENCE = /^\s*(?:above|below|por encima de|por debajo de|acima d[ao]|abaixo d[ao]|au-dessus de|en dessous de|über|unter)\b/i;
+var UNRESOLVED_CHANGE = /변동|변화|증감|変化|変動|\b(?:chang(?:e|es|ed|ing)|fluctuat\w*|variat\w*|anomal\w*|departures?|deviat\w*|offsets?|gradients?|swing(?:s|ing)?|differ(?:s|ed|ing))\b|schwank\w*|variation|variaci[oó]n|variaç[ãa]o/i;
+
+var ENDPOINT_WORDS = /(?:\b(?:up to|down to|to|hasta|até|bis)|jusqu[’']à)\s*$/i;
+var CHANGE_BOUND = /\b(?:by|of|de|um)\s+(?:(?:up to|down to|hasta|até|bis)\b|jusqu[’']à)\s*$/i;
+var UNRESOLVED_COMPARISON = /^\s*(?:더(?=\s|$)|(?:more|less|de plus|de moins|m[aá]s|menos|mehr|weniger)\b)/i;
+
+function classify(unit, prose, leading, trailing, original) {
     var labels = new Set(TERMS.filter(function (term) { return term[1].test(term[0] === 'distance' ? prose.replace(/가시거리/g, '') : prose); }).map(function (term) { return term[0]; }));
     var day = DAYS.filter(function (key) { return labels.has(key); });
     var period = PERIODS.filter(function (key) { return labels.has(key); });
@@ -94,22 +114,30 @@ function classify(unit, prose) {
     if (unit === '°c' || unit === '°f') {
         var low = labels.has('low'), high = labels.has('high');
         var spread = labels.has('spread');
+        if (UNRESOLVED_CHANGE.test(prose) && !spread) return null;
         var reference = labels.has('normal') ? 'normal' : labels.has('prior') ? 'prior' :
             (labels.has('relative') && day[0] === 'yesterday' ? 'yesterday' : '');
         var rise = labels.has('rise') || !!reference &&
             /above|warmer|über|supérieur|au-dessus|por encima|acima|より高/i.test(prose);
         var fall = labels.has('fall') || !!reference &&
             /below|colder|cooler|unter|inférieur|en dessous|por debajo|abaixo|より低/i.test(prose);
+        if (!rise && !fall && UNRESOLVED_COMPARISON.test(trailing)) return null;
         if ((low && high) || (rise && fall) || (spread && (rise || fall || low || high)) ||
             (labels.has('normal') && labels.has('prior'))) return null;
         role = low ? 'low' : high ? 'high' : spread ? 'spread' : '';
         if (rise || fall) {
+            if (!DIRECTION_BEFORE.test(leading.slice(-96)) && !DIRECTION_AFTER.test(trailing.slice(0, 96)) &&
+                !(reference && DIRECTION_REFERENCE.test(trailing))) return null;
             var direction = rise ? 'rise' : 'fall';
-            var absolute = labels.has('point');
+            var absolute = labels.has('point') || /(?:까지|まで)\s*(?:상승|하락|오르|올라|내려|떨어|上昇|低下|上が|下が)/.test(original);
+            if (absolute && reference) return null;
+            if (!absolute && ENDPOINT_WORDS.test(leading.slice(-96)) && !CHANGE_BOUND.test(leading.slice(-96))) return null;
             role = (role ? role + ':' : '') + (absolute ? 'point-' : 'delta-') + direction;
             if (reference) role += ':' + reference;
-        } else if (labels.has('relative') || (labels.has('normal') && !role)) {
+        } else if (labels.has('relative') || labels.has('normal')) {
             return null;
+        } else if (!role && READING.test(leading.slice(-96))) {
+            role = 'reading';
         }
     } else if (/^(m\/s|km\/h|mph|kt|bft)$/.test(unit)) {
         if (labels.has('gust') && labels.has('sustained')) return null;
@@ -148,7 +176,13 @@ function bind(text, entries, remaining) {
         }
         var members = quantities.slice(head, tail + 1);
         var scope = anchors.filter(function (entry) { return entry.start >= start && entry.end <= end; });
-        var spans = members.concat(scope).sort(function (a, b) { return a.start - b.start; });
+        var spans = members.concat(scope);
+        members.forEach(function (entry) {
+            entry.tokens.forEach(function (token) {
+                if (token.periodLead && token.periodLead.start >= start) spans.push(token.periodLead);
+            });
+        });
+        spans.sort(function (a, b) { return a.start - b.start; });
         var cursor = start;
         var gaps = [];
         for (var span of spans) {
@@ -158,15 +192,15 @@ function bind(text, entries, remaining) {
         gaps.push(text.slice(cursor, end));
         var prose = gaps.join(' ');
         var numeric = scope.map(function (entry) { return JSON.stringify(entry.fact); }).sort();
+        var original = text.slice(start, end);
+        var strayPeriod = words.unmatchedPeriod(prose);
+        var straySign = words.unattachedSign.test(prose);
         for (var entry of members) {
             var unit = entry.fact[0] === 'range' ? entry.fact[3] : entry.fact[2];
-            var context = classify(unit, prose);
+            if (/^(?:°[cf]|m\/s|km\/h|mph|kt|bft|mm|cm|in)(?:\/|$)/.test(unit) && strayPeriod) return null;
+            if (/^°[cf]$/.test(unit) && straySign) return null;
+            var context = classify(unit, prose, text.slice(start, entry.start), text.slice(entry.end, end), original);
             if (!context) return null;
-            // Phrases such as "up to -5°C" can be point readings even when the
-            // comparator was consumed by the scanner. The bounds remain in the fact.
-            if (/(?:^|:)delta-/.test(context.role) && /^°/.test(unit) && /(?:까지|まで|jusqu[’']?[àa]|hasta|até)/i.test(text.slice(start, end))) {
-                context.role = context.role.replace('delta-', 'point-');
-            }
             entry.context = [context.role, context.day, context.period, context.place, numeric];
         }
         if (end < text.length) {

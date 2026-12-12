@@ -1,6 +1,7 @@
 'use strict';
 
 var context = require('./measurementContext');
+var words = require('./measurementWords');
 var MAX_LINE = 24040;
 var MAX_FACTS = 128;
 
@@ -11,7 +12,7 @@ var NUMBER = /[+\-−]?(?:\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?:[.,]\d+)?|\d+
 var RANGE = /\s*(?:[-−–—~～〜]|에서|부터|내지|から|(?:to|bis|hasta|até|à|a)\s+)\s*/iy;
 var BETWEEN = /\b(?:between|entre|zwischen)\s*$/i;
 var AND = /\s+(?:and|et|y|e|und)\s+/iy;
-var UNITS = /[ \t\u00a0\u2009\u202f]*(mmhg|inhg|mm|cm|km|mi|mph|kt|bft|hpa|kpa|mbar|mb|m|inch(?:es)?|in|pouces?|po|millim[eèé]tres?|mil[ií]metros?|millimeters?|centim[eèé]tres?|centimeters?|cent[ií]metros?|kilom[eèé]tres?|kilometers?|kil[oó]metros?|m[eèé]tres?|meters?|metros?|℃|℉|°\s*[cf]|%|pour cent|percent|por ciento|밀리미터|센티미터|킬로미터|미터|퍼센트|도|hours?|heures?|horas?|stunden?|시간|時間|h|minutes?|minutos?|분간|min|seconds?|secondes?|segundos?|초간|secs?|days?|jours?|d[ií]as?|일간)(?![a-z\u00c0-\u024f])/iy;
+var UNITS = /[ \t\u00a0\u2009\u202f]*(mmhg|inhg|mm|cm|km|mi|mph|kt|bft|hpa|kpa|mbar|mb|m|inch(?:es)?|in|pouces?|po|millim[eèé]tres?|mil[ií]metros?|millimeters?|centim[eèé]tres?|centimeters?|cent[ií]metros?|kilom[eèé]tres?|kilometers?|kil[oó]metros?|m[eèé]tres?|meters?|metros?|℃|℉|[°º˚]\s*[cf]|%|pour cent|percent|por ciento|밀리미터|센티미터|킬로미터|미터|퍼센트|도|hours?|heures?|horas?|stunden?|시간|時間|h|minutes?|minutos?|분간|min|seconds?|secondes?|segundos?|초간|secs?|days?|jours?|d[ií]as?|일간)(?![a-z\u00c0-\u024f])/iy;
 var UNIT_NAMES = [
     [/^(?:millim|mil[ií]m|밀리)/, 'mm'],
     [/^(?:centim|센티)/, 'cm'],
@@ -28,9 +29,9 @@ var UNIT_NAMES = [
     [/^(?:sec|seg|초간)/, 's'],
     [/^(?:day|jour|d[ií]a|일간)/, 'day']
 ];
-var RATES = /^\s*(?:\/\s*|(?:(?:de pluie|of rain)\s+)?(?:per|par|por|pro|je|every|an|a)\s+)(?:(\d+)\s*)?(segundos?|seconds?|secondes?|sekunden?|secs?|seg|s|초|minutos?|minutes?|min|분|hours?|heures?|horas?|stunden?|hrs?|h|시간|days?|jours?|d[ií]as?|tage?|d|일)(?![a-z\u00c0-\u024f])/i;
-var PREFIX_RATE = /(?:시간당|시속)(?:\s*(?:강수량|풍속|강풍|돌풍|비))?\s*$/;
-var UNKNOWN_RATE = /^\s*(?:\/|\^|[·⋅×÷]|(?:(?:de pluie|of rain)\s+)?(?:per|every|pro|je|par(?!\s+endroits\b)|por(?!\s+la\b))\s+\S)/i;
+var RATES = /^\s*(?:\/\s*|(?:(?:de pluie|of rain|regen|de lluvia|de precipitación|de chuva)\s+)?(?:per|par|por|pro|je|each|every|a cada|cada|jede[nms]?|an|a)\s+)(?:(\d+)\s*)?(segundos?|seconds?|secondes?|sekunden?|secs?|seg|s|초|minutos?|minutes?|min|분|hours?|heures?|horas?|stunden?|hrs?|h|시간|days?|jours?|d[ií]as?|tage?|d|일)(?![a-z\u00c0-\u024f])/i;
+var PREFIX_RATE = /((?:시간당|시속|毎時|hora a hora|hourly|stündlich|à\s+l[’']heure|(?:each|every|cada)\s+(?:hour|hora)|(?:한\s*시간\s*동안|一時間(?:の間|で))))\s*[:,]?\s*(?:강수량|풍속|순간풍속|강풍|돌풍|비|降水量|rain(?:fall)?|regen|pluie|lluvia|chuva)?\s*:?\s*$/i;
+var UNKNOWN_RATE = /^\s*(?:\/|\^|[·⋅×÷]|(?:(?:de pluie|of rain)\s+)?(?:per|each|every|a cada|cada|pro|je|par(?!\s+endroits\b)|por(?!\s+la\b))\s+\S)/i;
 var SUFFIX_BOUNDS = /^(?:이상|以下|이하|以上|초과|超|미만|未満|까지|가량|내외|or (?:more|higher|less|lower)\b|and (?:above|below)\b|\+(?!\s*\d))/i;
 var BOUNDS = [
     [/(?:이상|以上|or more|or higher|and above|^\+$)/i, '>='],
@@ -160,38 +161,58 @@ function numberPoint(text, start, language) {
     var prefix = text.slice(Math.max(0, start - 60), start);
     var measure = '';
     if (unit) {
-        measure = unit[1].toLowerCase().replace(/^°\s*/, '°');
+        measure = unit[1].toLowerCase().replace(/^[°º˚]\s*/, '°');
         var alias = UNIT_NAMES.find(function (entry) { return entry[0].test(measure); });
         if (alias) measure = alias[1];
         token.unitStart = end + unit[0].length - unit[1].length;
         end += unit[0].length;
         token.unitEnd = end;
     } else {
-        var unknown = /^([ \t\u00a0\u2009\u202f]*)([a-z\u00c0-\u024f°%]+)/i.exec(text.slice(end, end + 64));
+        var unknown = /^([ \t\u00a0\u2009\u202f]*)([a-z\u00c0-\u024f°º˚%]+)/i.exec(text.slice(end, end + 64));
         if (unknown && (!unknown[1] || !AFTER_NUMBER.has(unknown[2].toLowerCase()))) return null;
+    }
+    var temperature = /^°[cf]$/.test(measure);
+    var signs = temperature && words.signWords(prefix, text.slice(end, end + 48));
+    if (signs && signs.invalid) return null;
+    if (signs && (signs.lead || signs.tail)) {
+        if (/^[+−-]/.test(number[0])) return null;
+        token.wordSign = true;
+        if (signs.lead) token.leadStart = start - prefix.length + signs.lead.index;
+        if (signs.tail) end += signs.tail[0].length;
     }
     var spacing = /^\s*/.exec(text.slice(end, end + 24))[0].length;
     var boundBeforeRate = SUFFIX_BOUNDS.exec(text.slice(end + spacing, end + spacing + 24));
     if (boundBeforeRate) end += spacing + boundBeforeRate[0].length;
-    var perHour = PREFIX_RATE.test(prefix);
-    var rate = measure && RATES.exec(text.slice(end, end + 80));
-    if (rate) {
-        var denominator = (rate[1] || '') + period(rate[2].toLowerCase());
-        if (perHour && denominator !== 'h') return null;
+    var lead = measure && PREFIX_RATE.exec(prefix);
+    var leadPeriod = lead && (/동안|一時間/.test(lead[1]) ? 'over-h' : 'h');
+    var suffix = text.slice(end, end + 80);
+    var rate = measure && RATES.exec(suffix);
+    var namedPeriod = measure && !rate && words.suffixPeriod(suffix);
+    var denominator = rate ? (rate[1] || '') + period(rate[2].toLowerCase()) :
+        namedPeriod ? namedPeriod.unit : leadPeriod;
+    if (lead && denominator !== leadPeriod) return null;
+    if (denominator) {
         measure += '/' + denominator;
-        if (!boundBeforeRate) token.rateEnd = end + rate[0].length;
-        end += rate[0].length;
-    } else if (measure && perHour) {
-        measure += '/h';
+        if (lead) {
+            var leadStart = start - prefix.length + lead.index;
+            token.periodLead = {start: leadStart, end: leadStart + lead[1].length};
+        }
+        if (rate || namedPeriod) {
+            end += rate ? rate[0].length : namedPeriod.text.length;
+            if (!boundBeforeRate) token.rateEnd = end;
+        }
     }
     var tail = text.slice(end, end + 24);
     var boundAfterRate = !boundBeforeRate && SUFFIX_BOUNDS.exec(tail.replace(/^\s+/, ''));
     if (boundAfterRate) end += tail.search(/\S/) + boundAfterRate[0].length;
-    if (measure && (RATES.test(text.slice(end, end + 80)) || UNKNOWN_RATE.test(text.slice(end, end + 80)))) return null;
+    var rest = text.slice(end, end + 80);
+    var temperatureComparison = temperature && /^\s*(?:par rapport à|por (?:encima|debajo) de)\s/i.test(rest);
+    if (measure && (RATES.test(rest) || words.suffixPeriod(rest) || (!temperatureComparison && UNKNOWN_RATE.test(rest)))) return null;
     var suffixBound = boundBeforeRate || boundAfterRate;
     var qualifier = bound(prefix, suffixBound && suffixBound[0]);
     var value = decimal(number[0], language);
     if (value === null || qualifier === null) return null;
+    if (signs && signs.negative) value = '-' + value;
     token.unit = measure;
     token.value = value;
     return {fact: [measure ? 'quantity' : 'number', value, measure, qualifier], end: end, token: token};
@@ -255,7 +276,7 @@ function scan(text, language, remaining) {
         var fact = second ? interval(first, second) : first.fact;
         if (!fact) return null;
         var end = second ? second.end : first.end;
-        entries.push({fact: fact, start: start, end: end, tokens: second ? [first.token, second.token] : [first.token]});
+        entries.push({fact: fact, start: first.token && first.token.leadStart !== undefined ? first.token.leadStart : start, end: end, tokens: second ? [first.token, second.token] : [first.token]});
         finder.lastIndex = end;
     }
     return entries;

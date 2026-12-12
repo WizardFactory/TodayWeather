@@ -1,0 +1,60 @@
+'use strict';
+
+var NEGATIVE = '영하|마이너스|氷点下|零下|マイナス|\\b(?:minus|negative|moins|menos|négati(?:f|ve)|negativ[ao]?)\\b';
+var BELOW_ZERO = '\\b(?:below zero|under zero|beneath zero|below freezing|(?:sous|en dessous de|au-dessous de) z[ée]ro|unter null|bajo cero|abaixo de zero)\\b';
+var ABOVE_ZERO = '영상|\\b(?:above zero|au-dessus de z[ée]ro|über null|sobre cero|acima de zero)\\b';
+var NEGATIVE_LEAD = new RegExp('(' + NEGATIVE + '|' + BELOW_ZERO + ')\\s*$', 'i');
+var POSITIVE_LEAD = new RegExp('(' + ABOVE_ZERO + ')\\s*$', 'i');
+var NEGATIVE_TAIL = new RegExp('^\\s*(' + BELOW_ZERO + ')', 'i');
+var POSITIVE_TAIL = new RegExp('^\\s*(' + ABOVE_ZERO + ')', 'i');
+var UNATTACHED_SIGN = /영하|마이너스|氷点下|零下|マイナス|\b(?:minus|negative|négati(?:f|ve)|negativ[ao]?|(?:below|under|beneath|above) zero|below freezing|(?:sous|en dessous de|au-dessous de) z[ée]ro|(?:unter|über) null|(?:bajo|sobre) cero|(?:abaixo|acima) de zero)\b/i;
+
+function signWords(before, after) {
+    var lead = NEGATIVE_LEAD.exec(before);
+    // au moins, al menos and pelo menos are lower bounds.
+    if (lead && /^(?:moins|menos)$/i.test(lead[1]) &&
+        /\b(?:au|al|pelo)\s*$/i.test(before.slice(0, lead.index))) lead = null;
+    var tail = NEGATIVE_TAIL.exec(after);
+    // Freezing is neither a degree sign nor always zero in the reported unit.
+    if ((lead && /freezing/i.test(lead[1])) || (tail && /freezing/i.test(tail[1]))) return {invalid: true};
+    var negative = !!(lead || tail);
+    lead = lead || POSITIVE_LEAD.exec(before);
+    tail = tail || POSITIVE_TAIL.exec(after);
+    return {negative: negative, lead: lead, tail: tail, invalid: !!(lead && tail)};
+}
+
+var RATE_HOUR = /^(?:hourly\b|(?:stündlich|stdl\.)(?![\p{L}])|à\s+l[’']heure\b|hora a hora\b|chaque heure\b|toutes les heures\b|毎時|一時間ごと|시간마다)/iu;
+var RATE_DAY = /^(?:daily\b|täglich(?![\p{L}])|chaque jour\b|cada d[ií]a\b|a cada dia\b|毎日)/iu;
+var HOUR_WINDOW = /^(?:(?:in|over|for|during|within|en|sur|pendant|durante|em|innerhalb|während)\s+(?:an?|one|una?|une|uma|ein(?:er|e)?)\s+(?:hours?|heures?|horas?|stunden?)\b|한\s*시간\s*동안|一時間(?:の間|で))/i;
+var DAILY_WINDOW = /^(?:(?:in|over|for|during|within|en|sur|pendant|durante|em|innerhalb|während)\s+(?:an?|one|una?|une|uma|ein(?:er|e)?)\s+(?:days?|jours?|d[ií]as?|tage?)\b|하루\s*동안|一日(?:の間|で))/i;
+var RAIN_WORDS = /^(?:(?:de pluie|of rain|regen|de lluvia|de precipitación|de chuva|降水量|강수량)\s+)/i;
+var PERIOD_HINT = /시간당|시간마다|한\s*시간\s*동안|하루\s*동안|毎時|毎時間|一時間(?:ごと|の間|で)|\b(?:hourly|daily|stündlich|täglich|chaque heure|chaque jour|toutes les heures|hora a hora)\b|à\s+l[’']heure\b|\b(?:(?:each|every|per|cada|par|por|pro|je|jede[nms]?)\s+(?:(?:one|an?|un[a]?|une|uma|\d+)\s+)?(?:hours?|heures?|horas?|stunden?|days?|jours?|d[ií]as?|tage?|seconds?|secondes?|segundos?|sekunden?|minutes?|minutos?|fortnights?|weeks?))\b/i;
+
+var NAMED_PERIODS = [[RATE_HOUR, 'h'], [RATE_DAY, 'day'], [HOUR_WINDOW, 'over-h'], [DAILY_WINDOW, 'over-day']];
+
+function namedPeriod(text) {
+    for (var entry of NAMED_PERIODS) {
+        var match = entry[0].exec(text);
+        if (match) return {text: match[0], unit: entry[1]};
+    }
+    return null;
+}
+
+function suffixPeriod(text) {
+    var spacing = /^\s*/.exec(text)[0].length;
+    var rain = RAIN_WORDS.exec(text.slice(spacing));
+    var offset = spacing + (rain ? rain[0].length : 0);
+    var phrase = namedPeriod(text.slice(offset));
+    return phrase && {text: text.slice(0, offset + phrase.text.length), unit: phrase.unit};
+}
+
+var WINDOW_HINT = new RegExp('(?:^|[^\\p{L}])(?:' + HOUR_WINDOW.source.slice(1) + '|' + DAILY_WINDOW.source.slice(1) + ')', 'iu');
+var UNRESOLVED_WINDOW = /\b(?:in|over|within|during|for|en|sur|pendant|durante|em|innerhalb|während)\s+(?:the\s+(?:(?:course|span|space) of an?|next|last|coming|past)|two|three|four|five|several|deux|trois|quatre|plusieurs|dos|tres|cuatro|varias|duas|três|quatro|várias|zwei|drei|vier|mehrere)\s+(?:hours?|days?|heures?|jours?|horas?|d[ií]as?|stunden?|tage?)\b/i;
+
+function unmatchedPeriod(prose) {
+    return PERIOD_HINT.test(prose) || WINDOW_HINT.test(prose) || UNRESOLVED_WINDOW.test(prose);
+}
+
+module.exports = {
+    signWords: signWords, unattachedSign: UNATTACHED_SIGN, suffixPeriod: suffixPeriod, unmatchedPeriod: unmatchedPeriod
+};

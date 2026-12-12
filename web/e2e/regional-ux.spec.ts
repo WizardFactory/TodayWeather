@@ -1,12 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { PLACES } from "@todayweather/core";
-import { test, expect } from "./fixtures";
+import { test, expect, legacyApiPath } from "./fixtures";
 import { addressKey } from "../src/address-key";
 import kma from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 import demo from "../src/demo/weather.json" with { type: "json" };
 
 const api = "https://todayweather.wizardfactory.net";
+const coordinateWarnings = legacyApiPath(/^\/weather\/v000903\/coord\/[^/]+\/warnings$/);
 const prefs = "tw.web.v1.preferences";
 const now = Date.parse("2026-04-15T01:00:00Z");
 const stamp = (minutes: number) =>
@@ -178,7 +179,7 @@ test.describe("international device", () => {
   }) => {
     await page.clock.install({ time: now });
     await weather(page, "ES", { timezone: { timezoneId: "Europe/Madrid" } });
-    await page.route(api + "/weather/v000903/coord/*/warnings", (route) => {
+    await page.route(coordinateWarnings, (route) => {
       const [lat, lon] = new URL(route.request().url()).pathname
         .split("/")
         .at(-2)!
@@ -359,7 +360,7 @@ test.describe("regional forecast smoke", () => {
       requested = resolve;
     });
     await page.route(
-      api + "/weather/v000903/coord/*/warnings",
+      coordinateWarnings,
       async (route) => {
         const url = new URL(route.request().url());
         if (!url.pathname.includes("40.4168,-3.7038"))
@@ -583,7 +584,7 @@ test.describe("RX-2 review regressions in English", () => {
     await page.clock.install({ time: now });
     await weather(page, "ES", { timezone: { timezoneId: "Europe/Madrid" } });
     let severity = "Yellow";
-    await page.route(api + "/weather/v000903/coord/*/warnings", (route) => {
+    await page.route(coordinateWarnings, (route) => {
       const [lat, lon] = new URL(route.request().url()).pathname
         .split("/")
         .at(-2)!

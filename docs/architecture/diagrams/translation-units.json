@@ -357,7 +357,8 @@
       "items": [
         "Clients send effective units and partition warning caches by preferences. Web keeps structured weather in canonical units.",
         "Readers revalidate attribution and render translated prose per request. KMA Special calls the warning reader and applies cached lines before HTML escaping.",
-        "User settings never change provider snapshots or shared translation records."
+        "User settings never change provider snapshots or shared translation records.",
+        "Convert temperatures with an explicit reading or a verified change. Keep verbal signs together with their original unit."
       ]
     },
     {

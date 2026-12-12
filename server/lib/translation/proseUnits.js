@@ -98,8 +98,9 @@ function add(value, whole) {
 function transform(unit, role, units) {
     var target, factors;
     if (unit === '°c' || unit === '°f') {
-        if (!units.temperatureUnit) return null;
-        return {unit: '°' + units.temperatureUnit.toLowerCase(), delta: /(?:^|:)delta-|^spread$/.test(role)};
+        var delta = /(?:^|:)delta-|^spread$/.test(role);
+        if (!units.temperatureUnit || (!delta && !/^(?:reading|low|high)$|(?:^|:)point-/.test(role))) return null;
+        return {unit: '°' + units.temperatureUnit.toLowerCase(), delta: delta};
     }
     if (WIND[unit]) { target = units.windSpeedUnit; factors = WIND; }
     else if (PRESSURE[unit]) { target = units.pressureUnit; factors = PRESSURE; }
@@ -157,7 +158,7 @@ function rounded(value, digits, exact) {
 
 function editsFor(pair, text, units, locale) {
     var fact = pair.source.fact;
-    if (!pair.source.context) return [];
+    if (!pair.source.context || pair.target.tokens.some(function (token) { return token.wordSign; })) return [];
     var range = fact[0] === 'range';
     var fullUnit = range ? fact[3] : fact[2];
     var bound = range ? fact[4] : fact[3];

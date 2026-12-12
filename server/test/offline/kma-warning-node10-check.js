@@ -324,8 +324,10 @@ function checkTranslationModules() {
     assert.strictEqual(cacheStore.segmentId('fr', ' \u1112\u1169\u110b\u116e '), cacheStore.segmentId('fr', '호우'));
     var store = cacheStore.create(memoryDb);
 
+    var measurementWords = load('lib/translation/measurementWords.js', {});
     var measurementGuard = load('lib/translation/measurementGuard.js', {
-        './measurementContext': load('lib/translation/measurementContext.js', {})
+        './measurementContext': load('lib/translation/measurementContext.js', {'./measurementWords': measurementWords}),
+        './measurementWords': measurementWords
     });
     var warningTranslations = load('lib/translation/warningTranslations.js', {
         './warningCacheStore': cacheStore,

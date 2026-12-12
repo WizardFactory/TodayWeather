@@ -997,14 +997,20 @@ Server1 inspects the original query before applying structured defaults. An abse
 repeated or invalid key preserves the unit for that quantity. Nation forwarding
 preserves the original occurrences. Recognized rates retain their denominator.
 Elevation, snow altitude and wave height retain their source units. Temperature
-changes use the scale factor alone. Readings use the scale factor and offset.
+changes use the scale factor alone. An explicit reading uses the scale factor
+and offset. An otherwise validated measurement without conclusive reading or
+change context keeps its original unit. The validator recognizes attached
+verbal temperature signs across the supported languages. When the translated
+line spells out the sign, it keeps that wording and unit together.
 Conversions round ties away from zero, to one decimal place or two for inches and
 inHg, and use the request locale's decimal separator. A threshold must be exactly
 representable at that precision. If rounding would turn a nonzero value into zero
 or merge distinct range endpoints, the measurement keeps its original unit.
 
 The validator binds measurements to their role, qualifier, direction, time and
-identifiable location. Whole clauses can move with their values. If an attribution
+identifiable location. It distinguishes a rate from an amount over a stated
+time window and recognizes localized degree symbols, including AEMET's `ºC`.
+Whole clauses can move with their values. If an attribution
 is ambiguous, the line falls back to the source even on a cache hit. The cache
 stores validated source-unit text under a validator revision and shares that text
 among callers with different unit settings. The reader validates and formats each

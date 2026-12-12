@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, legacyApiPath } from "./fixtures";
 import fixture from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 function weather() {
   const raw: any = structuredClone(fixture.response);
@@ -58,7 +58,7 @@ test("warning instants display Korea time despite the viewer timezone", async ({
   const page = await context.newPage();
   try {
     await page.route(
-      "https://todayweather.wizardfactory.net/v000903/kma/special",
+      legacyApiPath("/v000903/kma/special"),
       (r) =>
         r.fulfill({
           json: [
