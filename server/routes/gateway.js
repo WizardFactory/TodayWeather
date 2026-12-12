@@ -415,7 +415,7 @@ function createGatewayRouter(deps) {
     }
     function warningSourceLanguage(warning) {
         var raw = (warning && warning.language) || (warning && warning.issuer === 'meteo-france' ? 'fr' : 'es');
-        return String(raw).toLowerCase().split('-')[0];
+        return String(raw);
     }
 
     function warningScopeKey(body, zone) {
@@ -439,91 +439,89 @@ function createGatewayRouter(deps) {
         return null;
     }
 
-    async function localizeOfficialWarnings(body, targetLanguage, zone) {
-        if (!body || !targetLanguage) {
-            return body;
-        }
-        var demand;
+    async function localizeOfficialWarnings(body, targetLanguage, zone, spanishWarnings) {
+        if (!body || !targetLanguage) return body;
+        var demand = require('../lib/translation/demandTranslations');
         var tReader;
-        try {
-            demand = require('../lib/translation/demandTranslations');
-            tReader = deps.warningTranslationReader !== undefined ? deps.warningTranslationReader : demand.defaultReader();
-        } catch (err) {
-            return body;
+        if (!demand.sourceOnly()) {
+            try {
+                tReader = deps.warningTranslationReader !== undefined ? deps.warningTranslationReader : demand.defaultReader();
+            } catch (err) {
+                tReader = null;
+            }
         }
-        if (!tReader) { return body; }
         var scopeKey = warningScopeKey(body, zone);
+        var isAemet = scopeKey && scopeKey.indexOf('aemet-cap:') === 0;
+        var isFrance = scopeKey && scopeKey.indexOf('france-vigilance:') === 0;
         if (!Array.isArray(body.warnings) || !body.warnings.length) {
-            // Even when no warnings are active right now, keep active non-native languages warm for this area.
-            if (scopeKey && typeof tReader.touchActive === 'function') {
-                var isFrance = scopeKey.indexOf('france-vigilance:') === 0;
-                var isAemet = scopeKey.indexOf('aemet-cap:') === 0;
-                if (isFrance && targetLanguage !== 'fr') {
-                    tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'fr',
-                        target: targetLanguage});
-                } else if (isAemet && targetLanguage !== 'es' && targetLanguage !== 'en') {
-                    tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'es',
-                        target: targetLanguage});
-                }
+            if (tReader && scopeKey && typeof tReader.touchActive === 'function') {
+                try {
+                    if (isFrance && targetLanguage !== 'fr') {
+                        tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'fr', target: targetLanguage});
+                    } else if (isAemet && targetLanguage !== 'es' && targetLanguage !== 'en') {
+                        tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'es', target: targetLanguage});
+                    }
+                } catch (err) { /* Active-language tracking is optional. */ }
             }
             return body;
         }
+        function sourceBase(warning) {
+            return warningSourceLanguage(warning).toLowerCase().split('-')[0];
+        }
         var fields = ['headline', 'description', 'instruction'];
-        var allBySource = {};
-        var forRequestBySource = {};
-        body.warnings.forEach(function (warning) {
-            var src = warningSourceLanguage(warning);
-            if (!src) { return; }
-            fields.forEach(function (field) {
-                if (typeof warning[field] === 'string' && warning[field]) {
-                    if (!allBySource[src]) { allBySource[src] = []; }
-                    warning[field].split('\n').forEach(function (line) { allBySource[src].push(line); });
-                    if (src !== targetLanguage) {
-                        if (!forRequestBySource[src]) { forRequestBySource[src] = []; }
-                        warning[field].split('\n').forEach(function (line) { forRequestBySource[src].push(line); });
-                    }
-                }
+        function collect(warnings) {
+            var groups = new Map();
+            warnings.forEach(function (warning) {
+                var src = sourceBase(warning);
+                fields.forEach(function (field) {
+                    if (typeof warning[field] !== 'string' || !warning[field]) return;
+                    if (!groups.has(src)) groups.set(src, []);
+                    warning[field].split('\n').forEach(function (line) { groups.get(src).push(line); });
+                });
             });
-        });
-        // Fire-and-forget pre-warm enqueue for other active non-source languages of this area (#2612 Option B).
-        // For AEMET CAP, non-es/en callers always receive the es-ES variant from pickVariant and query
-        // sha256('es|<target>|...'), so only pre-warm from src === 'es' (avoid dead en -> ko/ja/de/pt/fr rows).
-        if (scopeKey && typeof tReader.prewarmActive === 'function') {
-            var isAemetScope = scopeKey.indexOf('aemet-cap:') === 0;
-            Object.keys(allBySource).forEach(function (src) {
-                if (isAemetScope && src !== 'es') { return; }
-                tReader.prewarmActive('official-warning', scopeKey, src, allBySource[src]);
+            return groups;
+        }
+        var forRequest = collect(body.warnings);
+        if (tReader && scopeKey && typeof tReader.prewarmActive === 'function') {
+            var forPrewarm = isAemet ?
+                collect((spanishWarnings || body.warnings).filter(function (warning) { return sourceBase(warning) === 'es'; })) :
+                forRequest;
+            forPrewarm.forEach(function (lines, src) {
+                try {
+                    tReader.prewarmActive('official-warning', scopeKey, src, lines, isAemet ? ['en'] : undefined);
+                } catch (err) { /* Prewarming is optional. */ }
             });
         }
-        var sourceLanguages = Object.keys(forRequestBySource);
-        if (!sourceLanguages.length) { return body; }
-        var maps = {};
+        var maps = new Map();
         var readMeta = scopeKey ? {scopeKey: scopeKey} : undefined;
-        try {
-            await Promise.all(sourceLanguages.map(function (src) {
-                return tReader.read(src, targetLanguage, forRequestBySource[src], 'official-warning', readMeta)
-                    .then(function (translated) {
-                        maps[src] = translated;
-                    });
+        if (tReader) {
+            await Promise.all(Array.from(forRequest, async function (group) {
+                var src = group[0];
+                if (src === targetLanguage) return;
+                try {
+                    maps.set(src, await tReader.read(src, targetLanguage, group[1], 'official-warning', readMeta));
+                } catch (err) { /* Field rendering supplies fallback metadata. */ }
             }));
-        } catch (err) {
-            return body;
         }
-        var anyHit = sourceLanguages.some(function (src) { return maps[src] && maps[src].size > 0; });
-        if (!anyHit) { return body; }
+        var changed = false;
         var localized = body.warnings.map(function (warning) {
-            var src = warningSourceLanguage(warning);
-            var translated = maps[src];
-            if (!translated || !translated.size) { return warning; }
+            var src = sourceBase(warning);
+            if (src === targetLanguage) return warning;
+            var source = warningSourceLanguage(warning);
             var copy = Object.assign({}, warning);
+            var coverage = {};
             fields.forEach(function (field) {
-                if (typeof copy[field] === 'string' && copy[field]) {
-                    copy[field] = demand.translateLines(copy[field], translated);
-                }
+                var rendered = demand.renderField(warning[field], source, targetLanguage, maps.get(src));
+                if (!rendered.coverage) return;
+                coverage[field] = rendered.coverage;
+                copy[field] = rendered.text;
             });
+            if (!Object.keys(coverage).length) return warning;
+            changed = true;
+            copy.translation = {sourceLanguage: source, targetLanguage: targetLanguage, fields: coverage};
             return copy;
         });
-        return Object.assign({}, body, {warnings: localized});
+        return changed ? Object.assign({}, body, {warnings: localized}) : body;
     }
 
     if (vigilance || aemet) {
@@ -541,12 +539,13 @@ function createGatewayRouter(deps) {
             var resolved = locale.resolve(req.get('Accept-Language'));
             var requestedLang = resolved.language;
             var body;
+            var spanishWarnings;
             if (zone || !vigilance) {
-                body = await aemet.evaluate(point, zone, resolved.tag);
+                body = await aemet.evaluate(point, zone, resolved.tag, function (warnings) { spanishWarnings = warnings; });
             } else {
                 body = await vigilance(point, ctx.signal);
             }
-            return {body: await localizeOfficialWarnings(body, requestedLang, zone)};
+            return {body: await localizeOfficialWarnings(body, requestedLang, zone, spanishWarnings)};
         }));
     }
     router.get('/geocode/:version(v000903)/coord/:loc', guarded('geocode-coord', geocodeCoord));

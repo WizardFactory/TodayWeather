@@ -180,6 +180,9 @@ runner.test('forecastNarrative: ko is byte-identical with 0 cache reads; non-ko 
         narrativeResponse.attach(frResult1, 109, frRes1, resolve, narrativeStub, tReader);
     });
     assert.strictEqual(frResult1.forecastNarrative.text, narrativeValue.text, 'miss returns Korean immediately');
+    assert.deepStrictEqual(frResult1.forecastNarrative.translation, {
+        sourceLanguage: 'ko', targetLanguage: 'fr', fields: {text: {status: 'fallback', renderLanguage: 'ko'}}
+    });
     assert(/Accept-Language/.test(frRes1.headers.vary || ''), 'Vary header set on fr');
     await wait(20); // allow fire-and-forget enqueue to settle
     assert.strictEqual(demand().length, 2, 'only 2 lines for fr enqueued');
@@ -626,12 +629,14 @@ runner.test('R1-1 AEMET CAP: zh-TW/absent/q-weighted headers get free native en-
         description: 'Snow level at 1,000.5 m.'
     };
     var seenLocales = [];
+    var spanishAvailable = false;
     var app = express();
     app.use(gateway.createGatewayRouter({
         warningTranslationReader: tReader,
         aemet: {
             locate: function () { return {code: '612801', name: 'Madrid'}; },
-            evaluate: async function (point, zone, loc) {
+            evaluate: async function (point, zone, loc, onSpanish) {
+                if (onSpanish) onSpanish(spanishAvailable ? [esWarn] : []);
                 seenLocales.push(loc);
                 var base = String(loc || 'es').toLowerCase().split('-')[0];
                 return {
@@ -664,18 +669,36 @@ runner.test('R1-1 AEMET CAP: zh-TW/absent/q-weighted headers get free native en-
             scope: 'official-warning', scopeKey: 'aemet-cap:612801', sourceLanguage: 'es', target: 'ko'
         }, NOW - 3600000, 28);
 
-        // 3. en-US request gets native en-GB -> MUST NOT enqueue dead en -> ko demand!
+        var englishOnly = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'en-US');
+        assert.deepStrictEqual(JSON.parse(englishOnly.body).warnings[0], enWarn);
+        await wait(20);
+        assert.strictEqual(demand().length, 0, 'active Korean must not prewarm from English-only CAP');
+        spanishAvailable = true;
         var enRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'en-US');
-        assert.strictEqual(JSON.parse(enRes.body).warnings[0].headline, enWarn.headline);
+        assert.deepStrictEqual(JSON.parse(enRes.body).warnings[0], enWarn);
+        await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'en-US');
         await wait(30);
-        assert.strictEqual(demand().length, 0, 'AEMET src=en skips prewarmActive so no dead en->ko rows');
-
-        // 4. es-ES request gets src=es -> DOES pre-warm es -> ko into translation.demand!
-        var esRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'es-ES');
-        assert.strictEqual(JSON.parse(esRes.body).warnings[0].headline, esWarn.headline);
-        await wait(30);
-        assert.strictEqual(demand().length, 2, 'AEMET src=es pre-warms es->ko for active ko');
-        assert(demand().every(function (d) { return d.sourceLanguage === 'es' && d.target === 'ko'; }));
+        assert.deepStrictEqual(demand().map(function (row) { return row._id; }).sort(),
+            [esWarn.headline, esWarn.description].map(function (line) { return cacheStore.segmentId('ko', line, 'es'); }).sort());
+        assert.strictEqual(db.count('translation.demand', 'updateOne'), 2);
+        assert.strictEqual(stub.requests.length, 0);
+        stub.handler = function (job) {
+            assert.strictEqual(job.sourceLanguage, 'es');
+            assert.strictEqual(job.target, 'ko');
+            return job.segments.map(function (line) {
+                return line === esWarn.headline ? '산간 대설 경보' : '적설 고도 1,000.5 m.';
+            });
+        };
+        var worker = demandTranslations.createWorker({env: env(), provider: provider(), store: store, now: function () { return NOW; }});
+        assert.strictEqual((await worker.kick()).saved, 2);
+        var koRes = await h.get(port, '/weather/v000903/coord/40.41,-3.70/warnings', 'ko-KR');
+        var ko = JSON.parse(koRes.body).warnings[0];
+        assert.strictEqual(ko.headline, '산간 대설 경보');
+        assert.strictEqual(ko.language, 'es-ES');
+        assert.deepStrictEqual(ko.translation, {sourceLanguage: 'es-ES', targetLanguage: 'ko', fields: {
+            headline: {status: 'translated', renderLanguage: 'ko'}, description: {status: 'translated', renderLanguage: 'ko'}
+        }});
+        assert.strictEqual(demand().length, 0);
     } finally {
         await new Promise(function (resolve) { listener.close(resolve); });
     }
@@ -719,6 +742,283 @@ runner.test('R1-3 demandTranslations worker: mid-run kick() sets rerun flag and 
     assert.strictEqual(stub.requests.length, 2, 'initial run + one automatic follow-up pass');
     assert.strictEqual(demand().length, 0, 'both demand rows drained');
     assert.strictEqual(cache().length, 2, 'both translations persisted');
+});
+
+runner.test('#3440 S1/S5 demand isolates legacy hits, validates siblings and caps retries', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var lines = ['강수량 5mm', '강풍 10m/s', '내일 비가 옵니다.'];
+    var receipts = lines.map(function (line) {
+        return {_id: cacheStore.segmentId('en', line), sourceLanguage: 'ko', target: 'en', source: line};
+    });
+    // Model an old drainer saving and consuming a receipt before new service demand is published.
+    await store.enqueueDemand(receipts, NOW);
+    await store.saveTranslation(receipts[0]._id, Object.assign({text: 'Rain 5 cm'}, receipts[0]), NOW);
+    await store.removeDemand([receipts[0]._id]);
+    var reader = demandTranslations.createReader({store: store, now: function () { return NOW; }});
+    assert.strictEqual((await reader.read('ko', 'en', lines)).size, 0);
+    await wait(20);
+    assert.strictEqual(demand().length, 3);
+    var timedOut = await demandTranslations.createWorker({env: env(), store: store, now: function () { return NOW; },
+        provider: {translateWithUsage: async function () { throw new Error('translation-timeout'); }}}).kick();
+    assert.strictEqual(timedOut.failed, 1);
+    assert.strictEqual(timedOut.invalid, 0);
+    assert.strictEqual(demand().length, 3);
+    assert.strictEqual(cache().length, 1, 'provider timeout cannot consume a validated line attempt');
+    stub.handler = function (job) {
+        return job.segments.map(function (line) {
+            if (line === lines[0]) return 'Rain 5 cm';
+            if (line === lines[1]) return 'Wind 10 m/s, gusts 90 m/s';
+            return 'Rain tomorrow.';
+        });
+    };
+    var worker = demandTranslations.createWorker({env: env(), provider: provider(), store: store, now: function () { return NOW; }});
+    for (var attempt = 0; attempt < 3; attempt++) {
+        var result = await worker.kick();
+        assert.strictEqual(result.invalid, 2);
+        assert.strictEqual(result.saved, attempt === 0 ? 1 : 0);
+    }
+    assert.strictEqual(demand().length, 0);
+    assert.strictEqual((await worker.kick()).calls, 0);
+    assert.strictEqual(cache().find(function (row) { return row._id === receipts[0]._id; }).text, 'Rain 5 cm');
+    var hits = await reader.read('ko', 'en', lines);
+    assert.deepStrictEqual(Array.from(hits.entries()), [[lines[2], 'Rain tomorrow.']]);
+    var before = db.ops.length;
+    var rollback = demandTranslations.createReader({env: {TRANSLATION_SOURCE_ONLY: 'true'}, store: store});
+    assert.strictEqual((await rollback.read('ko', 'en', lines)).size, 0);
+    assert.strictEqual(db.ops.length, before);
+});
+
+runner.test('#3440 S4 overlapping prewarm and demand issue one receipt, then drain one validated key', async function () {
+    for (var prewarmFirst of [true, false]) {
+        reset();
+        var store = cacheStore.create(db);
+        var source = '오늘 비가 내립니다.';
+        var receipt = cacheStore.segmentId('en', source);
+        await store.touchActiveLanguage({scope: 'forecast-narrative', scopeKey: '109', target: 'en'}, NOW, 28);
+        await store.saveTranslation(receipt, {target: 'en', source: source, text: 'Invented rain 90 mm'}, NOW);
+        var reader = demandTranslations.createReader({store: store, now: function () { return NOW; }});
+        var firstRead;
+        var openFirst;
+        var releaseFirst = new Promise(function (resolve) { openFirst = resolve; });
+        var openSecond;
+        var bothReads = new Promise(function (resolve) { openSecond = resolve; });
+        var finds = 0;
+        db.gate = function (collection, operation) {
+            if (collection !== 'translation.cache' || operation !== 'find') return null;
+            finds++;
+            if (finds === 1) { firstRead(); return releaseFirst; }
+            openSecond();
+            return null;
+        };
+        var firstInFlight = new Promise(function (resolve) { firstRead = resolve; });
+        function prewarm() { reader.prewarmActive('forecast-narrative', '109', 'ko', [source]); }
+        function read() { return reader.read('ko', 'en', [source], 'forecast-narrative', {scopeKey: '109'}); }
+        var pending;
+        if (prewarmFirst) prewarm();
+        else pending = read();
+        await firstInFlight;
+        if (prewarmFirst) pending = read();
+        else prewarm();
+        await bothReads;
+        await wait(10);
+        openFirst();
+        assert.strictEqual((await pending).size, 0);
+        await wait(20);
+        db.gate = null;
+        assert.strictEqual(finds, 2, 'one batch lookup in each path');
+        assert.deepStrictEqual(demand().map(function (row) { return row._id; }), [receipt]);
+        assert.strictEqual(db.count('translation.demand', 'updateOne'), 1);
+        // Replay a second receipt with the same payload. The worker must derive the cache ID.
+        await store.enqueueDemand([{_id: 'existing-receipt-for-the-same-payload', target: 'en', source: source}], NOW);
+        stub.handler = function (job) {
+            assert.deepStrictEqual(job.segments, [source]);
+            return ['Rain today.'];
+        };
+        var worker = demandTranslations.createWorker({env: env(), provider: provider(), store: store,
+            now: function () { return NOW; }, narrativeReader: {read: function (id, done) { done(null, {text: source}); }}});
+        var summary = await worker.kick();
+        assert.strictEqual(summary.saved, 1);
+        assert.strictEqual(summary.prewarmed, 1);
+        assert.strictEqual(demand().length, 0);
+        assert.strictEqual((await read()).get(source), 'Rain today.');
+        assert.strictEqual(cache().find(function (row) { return row._id === receipt; }).text, 'Invented rain 90 mm');
+    }
+});
+
+runner.test('#3441 S6 narrative counts repeated lines and falls back on reader failure and source-only mode', async function () {
+    var source = {language: 'ko-KR', text: '오늘 비\n  오늘 비  \n\n내일 눈\n5 mm\n12',
+        expiresAt: new Date(Date.now() + 3600000).toISOString()};
+    async function get(target, reader) {
+        var result = {};
+        await new Promise(function (resolve) {
+            narrativeResponse.attach(result, 109, makeRes(target), resolve, {read: function (id, done) {
+                done(null, source);
+            }}, reader);
+        });
+        return result.forecastNarrative;
+    }
+    var empty = {read: function () { throw new Error('test reader failed'); }};
+    assert.strictEqual(await get('ko-KR', empty), source);
+    var partial = await get('en-US', {read: function (from, to, lines, scope, meta, done) {
+        done(new Map([['오늘 비', '<Rain> today'], ['5 mm', 'Wrong unit']]));
+    }});
+    assert.strictEqual(partial.text, '<Rain> today\n  <Rain> today  \n\n내일 눈\n5 mm\n12');
+    assert.deepStrictEqual(partial.translation, {sourceLanguage: 'ko-KR', targetLanguage: 'en',
+        fields: {text: {status: 'partial', renderLanguage: null}}});
+    var full = await get('en-US', {read: function () {
+        return Promise.resolve(new Map([['오늘 비', 'Rain today'], ['내일 눈', 'Snow tomorrow']]));
+    }});
+    assert.strictEqual(full.translation.fields.text.status, 'translated');
+    assert.strictEqual(full.translation.fields.text.renderLanguage, 'en');
+    for (var reader of [empty, null, {read: function () { return Promise.reject(new Error('test timeout')); }}]) {
+        var fallback = await get('en-US', reader);
+        assert.strictEqual(fallback.text, source.text);
+        assert.deepStrictEqual(fallback.translation.fields.text, {status: 'fallback', renderLanguage: 'ko-KR'});
+    }
+    var previous = process.env.TRANSLATION_SOURCE_ONLY;
+    try {
+        process.env.TRANSLATION_SOURCE_ONLY = 'true';
+        var touched = false;
+        var rollback = await get('en-US', {read: function () { touched = true; throw new Error('unexpected read'); }});
+        assert.strictEqual(touched, false);
+        assert.strictEqual(rollback.translation.fields.text.status, 'fallback');
+    } finally {
+        if (previous === undefined) delete process.env.TRANSLATION_SOURCE_ONLY;
+        else process.env.TRANSLATION_SOURCE_ONLY = previous;
+    }
+    assert.strictEqual(source.translation, undefined);
+});
+
+runner.test('#3441 S7 real HTTP reports per-field substitutions and preserves native warning payloads', async function () {
+    var warning = {id: 'issuer-warning', issuer: 'meteo-france', sourceUrl: 'https://example.test/issuer', language: 'fr-FR',
+        headline: 'Orages graves', description: 'Orages graves\nVent fort', instruction: '5 mm\n\n42'};
+    var unavailable = false;
+    var cacheReads = 0;
+    var listener = express().use(gateway.createGatewayRouter({
+        vigilance: async function () { return {warnings: [warning]}; },
+        warningTranslationReader: {read: async function () {
+            cacheReads++;
+            if (unavailable) throw new Error('translation-store-timeout');
+            return new Map([[warning.headline, '<폭풍> 경보'], ['5 mm', 'Changed']]);
+        }},
+        log: h.logger([])
+    })).listen(0, '127.0.0.1');
+    await new Promise(function (resolve) { listener.on('listening', resolve); });
+    var previous = process.env.TRANSLATION_SOURCE_ONLY;
+    try {
+        async function get(language) {
+            var response = await h.get(listener.address().port, '/weather/v000903/coord/48.85,2.35/warnings', language);
+            assert.strictEqual(response.status, 200);
+            return JSON.parse(response.body).warnings[0];
+        }
+        assert.deepStrictEqual(await get('fr-FR'), warning);
+        assert.strictEqual(cacheReads, 0);
+        var korean = await get('ko-KR');
+        assert.strictEqual(korean.sourceUrl, warning.sourceUrl);
+        assert.strictEqual(korean.description, '<폭풍> 경보\nVent fort');
+        assert.strictEqual(korean.instruction, warning.instruction);
+        assert.deepStrictEqual(korean.translation, {sourceLanguage: 'fr-FR', targetLanguage: 'ko', fields: {
+            headline: {status: 'translated', renderLanguage: 'ko'}, description: {status: 'partial', renderLanguage: null}
+        }});
+        unavailable = true;
+        var fallback = await get('ko-KR');
+        assert.deepStrictEqual(fallback.translation.fields.description, {status: 'fallback', renderLanguage: 'fr-FR'});
+        var before = cacheReads;
+        process.env.TRANSLATION_SOURCE_ONLY = 'true';
+        assert.deepStrictEqual(await get('ko-KR'), fallback);
+        assert.strictEqual(cacheReads, before);
+        assert.strictEqual(warning.translation, undefined);
+    } finally {
+        if (previous === undefined) delete process.env.TRANSLATION_SOURCE_ONLY;
+        else process.env.TRANSLATION_SOURCE_ONLY = previous;
+        await new Promise(function (resolve) { listener.close(resolve); });
+    }
+});
+
+runner.test('QA-2612-03 both processes honor lastSeenAt and their current active window', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var day = 86400000;
+    var station = {scope: 'forecast-narrative', scopeKey: '109', sourceLanguage: 'ko', target: 'en'};
+    var france = {scope: 'official-warning', scopeKey: 'france-vigilance:75', sourceLanguage: 'fr', target: 'ko'};
+    for (var entry of [station, france]) {
+        await store.touchActiveLanguage(entry, NOW - 8 * day, 28);
+        await store.touchActiveLanguage(Object.assign({}, entry, {target: 'ja'}), NOW + day, 28);
+        await store.touchActiveLanguage(Object.assign({}, entry, {target: 'pt'}), NOW - 7 * day, 28);
+    }
+    function service(settings) {
+        return demandTranslations.createReader({env: settings, store: store, now: function () { return NOW; }});
+    }
+    function warm(reader) {
+        reader.prewarmActive(france.scope, france.scopeKey, france.sourceLanguage, ['Alerte aux orages']);
+        return wait(20);
+    }
+    var stationReads = 0;
+    function collector(settings) {
+        return demandTranslations.createWorker({env: env(settings), store: store, provider: provider(),
+            now: function () { return NOW; }, narrativeReader: {read: function (id, done) {
+                stationReads++;
+                done(null, {text: '서울에 비가 옵니다.'});
+            }}});
+    }
+    var seven = {TRANSLATION_ACTIVE_WINDOW_DAYS: '7'};
+    await warm(service(seven));
+    var expired = await collector(seven).kick();
+    assert.strictEqual(expired.calls, 0);
+    assert.strictEqual(stationReads, 0);
+    assert.strictEqual(demand().length, 0);
+    await store.touchActiveLanguage(station, NOW - day, 7);
+    await store.touchActiveLanguage(france, NOW - day, 7);
+    assert.strictEqual((await collector(seven).kick()).prewarmed, 1);
+    assert.strictEqual(stationReads, 1);
+    await warm(service(seven));
+    assert.deepStrictEqual(demand().map(function (row) { return row.target; }), ['ko']);
+    demand().length = 0;
+    var zero = {TRANSLATION_ACTIVE_WINDOW_DAYS: '0'};
+    var demandOnly = service(zero);
+    await warm(demandOnly);
+    assert.strictEqual((await collector(zero).kick()).calls, 0);
+    assert.strictEqual(demand().length, 0);
+    await demandOnly.read('fr', 'ko', ['Alerte aux orages'], france.scope, {scopeKey: france.scopeKey});
+    await wait(20);
+    assert.strictEqual(demand().length, 1, 'zero still enqueues direct misses');
+    demand().length = 0;
+    var defaultReader = service({});
+    await warm(defaultReader);
+    assert.strictEqual(defaultReader.activeWindowDays, 28);
+    assert.deepStrictEqual(demand().map(function (row) { return row.target; }).sort(), ['ko', 'pt']);
+    assert.strictEqual(collector({}).activeWindowDays, 28);
+});
+
+runner.test('QA-2612-04 demand reserves and records each call on its own UTC day', async function () {
+    for (var failureFirst of [true, false]) {
+        reset();
+        var store = cacheStore.create(db);
+        var clock = Date.parse('2026-12-11T23:59:59Z');
+        var calls = 0;
+        await store.enqueueDemand(['en', 'fr', 'ja'].map(function (target) {
+            var source = '서울에 비가 옵니다.';
+            return {_id: cacheStore.segmentId(target, source), target: target, source: source, sourceLanguage: 'ko'};
+        }), clock);
+        var worker = demandTranslations.createWorker({store: store, now: function () { return clock; },
+            env: env({TRANSLATION_LLM_DAILY_LIMIT: '1'}), provider: {translateWithUsage: async function () {
+                calls++;
+                clock = Date.parse('2026-12-12T00:00:02Z');
+                if ((calls === 1) === failureFirst) throw new Error('translation-timeout');
+                return {translations: ['Rain in Seoul.'], usage: {inputTokens: 7, outputTokens: 3}};
+            }}});
+        var result = await worker.kick();
+        assert.strictEqual(result.calls, 2);
+        assert.strictEqual(result.outcome, 'daily-limit');
+        ['2026-12-11', '2026-12-12'].forEach(function (day, index) {
+            var failed = (index === 0) === failureFirst;
+            assert.strictEqual(usage(day).calls, 1);
+            assert.strictEqual(usage(day).failures, failed ? 1 : 0);
+            assert.strictEqual(usage(day).inputTokens, failed ? 0 : 7);
+            assert.strictEqual(usage(day).outputTokens, failed ? 0 : 3);
+        });
+    }
 });
 
 async function main() {

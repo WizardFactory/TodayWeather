@@ -209,6 +209,91 @@ class PlacesScreenTest {
     }
 
     @Test
+    fun aRowTapOpensHourlyForStartupPageZero() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul, busan), index = 1, startupPage = "0")
+        rule.onNodeWithTag(PlacesTags.row(2)).performClick()
+        rule.waitForIdle()
+        assertEquals(2, memory.current().placeIndex)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+    }
+
+    @Test
+    fun aRowTapFallsBackToHourlyForSavedLocationsStartupPage() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul, busan), index = 1, startupPage = "2")
+        rule.onNodeWithTag(PlacesTags.row(2)).performClick()
+        rule.waitForIdle()
+        assertEquals(2, memory.current().placeIndex)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+    }
+
+    @Test
+    fun aRowTapOpensAirForStartupPageThree() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul, busan), index = 1, startupPage = "3")
+        rule.onNodeWithTag(PlacesTags.row(2)).performClick()
+        rule.waitForIdle()
+        assertEquals(2, memory.current().placeIndex)
+        rule.onNodeWithTag(ShellTags.page(Tab.AIR)).assertExists()
+    }
+
+    @Test
+    fun editModeSuppressesRowTapUntilConfirmed() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul, busan), index = 1, startupPage = "0")
+        rule.onNodeWithTag(PlacesTags.MODE).performClick()
+        rule.waitForIdle()
+        assertEquals(string(R.string.LOC_OK), modeLabel())
+        rule.onNodeWithTag(PlacesTags.row(2)).performClick()
+        rule.waitForIdle()
+        assertEquals(1, memory.current().placeIndex)
+        rule.onNodeWithTag(ShellTags.page(Tab.LOCATIONS)).assertExists()
+        rule.onNodeWithTag(PlacesTags.MODE).performClick()
+        rule.waitForIdle()
+        assertEquals(string(R.string.LOC_EDIT), modeLabel())
+        rule.onNodeWithTag(PlacesTags.row(2)).performClick()
+        rule.waitForIdle()
+        assertEquals(2, memory.current().placeIndex)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+    }
+
+    @Test
+    fun aRowTapOpensHourlyAfterHeaderSearchCancel() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul, busan), index = 1, startupPage = "0", startTab = Tab.HOURLY)
+        rule.onNodeWithTag(WeatherTabTags.SEARCH).performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(200)
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.page(Tab.LOCATIONS)).assertExists()
+        assertEquals(string(R.string.LOC_CANCEL), modeLabel())
+        rule.onNodeWithTag(PlacesTags.INPUT).assertIsFocused()
+        rule.onNodeWithTag(PlacesTags.MODE).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(PlacesTags.row(2)).performClick()
+        rule.waitForIdle()
+        assertEquals(2, memory.current().placeIndex)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+    }
+
+    @Test
+    fun aRowTapOpensHourlyAfterFocusedTabSwitch() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul, busan), index = 1, startupPage = "0", startTab = Tab.LOCATIONS)
+        rule.onNodeWithTag(PlacesTags.INPUT).performClick()
+        rule.waitForIdle()
+        assertEquals(string(R.string.LOC_CANCEL), modeLabel())
+        rule.onNodeWithTag(PlacesTags.INPUT).assertIsFocused()
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(PlacesTags.row(2)).performClick()
+        rule.waitForIdle()
+        assertEquals(2, memory.current().placeIndex)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+    }
+
+    @Test
     fun editModeDeletesWithoutConfirmationAndRemovesTheAlarmsOfARingingBell() {
         show(listOf(Place.currentPositionPlaceholder(), seoul, busan), index = 2, records = listOf(alarm))
         rule.onNodeWithTag(PlacesTags.MODE).performClick()

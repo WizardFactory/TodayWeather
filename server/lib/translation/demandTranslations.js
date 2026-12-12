@@ -9,6 +9,7 @@
 var crypto = require('crypto');
 var cacheStore = require('./warningCacheStore');
 var warningTranslations = require('./warningTranslations');
+var measurementGuard = require('./measurementGuard');
 
 var SUPPORTED_TARGETS = Object.freeze(['en', 'es', 'ja', 'de', 'pt', 'fr', 'ko']);
 var INSTRUCTIONS_REV = 1;
@@ -27,7 +28,7 @@ var LIMITS = {
     minStartMs: 10000,
     watchdogMs: 35000,
     timeoutMs: 30000,
-    attempts: 3,
+    attempts: cacheStore.INVALID_ATTEMPTS,
     maxBytes: 262144,
     maxOutputTokens: 16000,
     readTimeoutMs: 300,
@@ -119,7 +120,8 @@ function instructionsFor(sourceLanguage, targetLanguage) {
 
 function isTranslatable(segment, sourceLanguage) {
     if (!segment) return false;
-    return sourceLanguage === 'ko' ? HANGUL.test(segment) : HAS_LETTER.test(segment);
+    return (sourceLanguage === 'ko' ? HANGUL.test(segment) : HAS_LETTER.test(segment)) &&
+        !measurementGuard.isMeasurementOnly(segment, sourceLanguage);
 }
 
 function unique(values) {
@@ -131,20 +133,26 @@ function safeMessage(error) {
     return typeof message === 'string' && /^[a-z0-9-]{1,64}$/.test(message) ? message : 'error';
 }
 
-/**
- * Reassemble plain-text multi-line content using cached translations, preserving exact newline counts
- * and leading/trailing spaces of each line. Never HTML-escapes (callers are plain-text contracts).
- * @param {string} text
- * @param {Map<string, string>} translated
- * @returns {string}
- */
-function translateLines(text, translated) {
-    if (typeof text !== 'string' || !translated || !translated.size) return text;
-    return text.split('\n').map(function (line) {
-        var replacement = translated.get(normalize(line));
-        if (!replacement) return line;
+/** Render plain text and count substitutions by eligible line occurrence. */
+function renderField(text, sourceLanguage, targetLanguage, hits) {
+    if (typeof text !== 'string') return {text: text};
+    var sourceBase = sourceLanguage.toLowerCase().split('-')[0];
+    var eligible = 0;
+    var substituted = 0;
+    var rendered = text.split('\n').map(function (line) {
+        var source = normalize(line);
+        if (!isTranslatable(source, sourceBase)) return line;
+        eligible++;
+        var replacement = hits && typeof hits.get === 'function' && hits.get(source);
+        if (typeof replacement !== 'string' || !replacement) return line;
+        substituted++;
         return /^\s*/.exec(line)[0] + replacement + /\s*$/.exec(line)[0];
     }).join('\n');
+    if (!eligible) return {text: text};
+    var coverage = substituted === 0 ? {status: 'fallback', renderLanguage: sourceLanguage} :
+        substituted === eligible ? {status: 'translated', renderLanguage: targetLanguage} :
+            {status: 'partial', renderLanguage: null};
+    return {text: rendered, coverage: coverage};
 }
 
 var connected = null;
@@ -199,10 +207,10 @@ function createReader(options) {
      * Runs on both cache HIT and cache MISS so active languages stay renewed within windowDays.
      */
     function touchActive(entry) {
-        if (!(windowDays > 0) || !entry || !entry.scope || !entry.scopeKey) return;
+        if (cacheStore.sourceOnly(env) || !(windowDays > 0) || !entry || !entry.scope || !entry.scopeKey) return;
         var srcLang = String(entry.sourceLanguage || '').toLowerCase().split('-')[0];
         var dstLang = String(entry.target || '').toLowerCase().split('-')[0];
-        if (!srcLang || !dstLang || srcLang === dstLang || SUPPORTED_TARGETS.indexOf(dstLang) === -1) return;
+        if (cacheStore.sourceOnly(env) || !srcLang || !dstLang || srcLang === dstLang || SUPPORTED_TARGETS.indexOf(dstLang) === -1) return;
         var store = resolveStore();
         if (!store || typeof store.touchActiveLanguage !== 'function') return;
         var currentMs = now();
@@ -222,8 +230,8 @@ function createReader(options) {
      * Fire-and-forget active-language pre-warm enqueue for overseas official warnings (#2612 Option B).
      * Debounced per (scope, scopeKey, warningContentHash). Never blocks or fails the HTTP response.
      */
-    function prewarmActive(scope, scopeKey, sourceLanguage, segments) {
-        if (!(windowDays > 0) || !scope || !scopeKey) return;
+    function prewarmActive(scope, scopeKey, sourceLanguage, segments, nativeTargets) {
+        if (cacheStore.sourceOnly(env) || !(windowDays > 0) || !scope || !scopeKey) return;
         var srcLang = String(sourceLanguage || '').toLowerCase().split('-')[0];
         if (!srcLang) return;
         var sources;
@@ -242,10 +250,11 @@ function createReader(options) {
         var contentHash = crypto.createHash('sha256').update(srcLang + '|' + sources.join('\n'), 'utf8').digest('hex');
         if (!prewarmDebouncer.allow(scope + '|' + scopeKey + '|' + contentHash, currentMs)) return;
         Promise.resolve().then(function () {
-            return store.listActiveTargets(scope, String(scopeKey), currentMs, enqueueTimeoutMs);
+            return store.listActiveTargets(scope, String(scopeKey), currentMs, windowDays, enqueueTimeoutMs);
         }).then(function (targets) {
             var eligible = (targets || []).filter(function (dst) {
-                return dst && dst !== srcLang && SUPPORTED_TARGETS.indexOf(dst) !== -1;
+                return dst && dst !== srcLang && SUPPORTED_TARGETS.indexOf(dst) !== -1 &&
+                    (!nativeTargets || nativeTargets.indexOf(dst) === -1);
             });
             if (!eligible.length) return;
             var candidates = [];
@@ -260,15 +269,16 @@ function createReader(options) {
                     });
                 });
             });
-            var ids = candidates.map(function (item) { return item._id; });
+            var ids = candidates.map(function (item) { return cacheStore.validatedId(item.target, item.source, srcLang); });
             return store.readMany(ids, readTimeoutMs).then(function (docs) {
                 var missed = [];
                 var ts = now();
-                candidates.forEach(function (item) {
-                    var doc = docs.get(item._id);
-                    if (doc && typeof doc.text === 'string' && doc.text) return;
+                candidates.forEach(function (item, index) {
+                    var id = ids[index];
+                    var doc = cacheStore.verifiedRow(docs.get(id), id, item.source, item.target, srcLang);
+                    if (cacheStore.hasText(doc)) return;
                     if (doc && doc.attempts >= LIMITS.attempts) return;
-                    if (demandDebouncer.allow(item._id, ts)) missed.push(item);
+                    if (demandDebouncer.allow(id, ts)) missed.push(item);
                 });
                 if (missed.length) return store.enqueueDemand(missed, ts, enqueueTimeoutMs);
             });
@@ -303,7 +313,7 @@ function createReader(options) {
             }
             var srcLang = String(sourceLanguage || '').toLowerCase().split('-')[0];
             var dstLang = String(targetLanguage || '').toLowerCase().split('-')[0];
-            if (!srcLang || !dstLang || srcLang === dstLang || SUPPORTED_TARGETS.indexOf(dstLang) === -1) {
+            if (cacheStore.sourceOnly(env) || !srcLang || !dstLang || srcLang === dstLang || SUPPORTED_TARGETS.indexOf(dstLang) === -1) {
                 return finish(new Map());
             }
             // Touch translation.active on every non-source request (both cache HIT and MISS).
@@ -314,7 +324,7 @@ function createReader(options) {
             var store;
             try {
                 var normalized = (Array.isArray(segments) ? segments : []).map(normalize).filter(function (seg) {
-                    return isTranslatable(seg, srcLang);
+                    return isTranslatable(seg, srcLang) && seg.length <= LIMITS.chars;
                 });
                 sources = unique(normalized);
                 store = sources.length ? resolveStore() : null;
@@ -324,25 +334,25 @@ function createReader(options) {
             if (!store) return finish(new Map());
 
             timer = setTimeout(function () { finish(new Map()); }, readTimeoutMs);
-            var ids = sources.map(function (source) { return cacheStore.segmentId(dstLang, source, srcLang); });
+            var ids = sources.map(function (source) { return cacheStore.validatedId(dstLang, source, srcLang); });
             Promise.resolve().then(function () {
                 return store.readMany(ids, readTimeoutMs);
             }).then(function (docs) {
+                if (finished) return;
                 var translated = new Map();
                 var missed = [];
                 var currentMs = now();
                 sources.forEach(function (source, index) {
                     var id = ids[index];
-                    var doc = docs.get(id);
-                    if (doc && typeof doc.text === 'string' && doc.text && doc.source === source &&
-                        doc.target === dstLang && (!doc.sourceLanguage || doc.sourceLanguage === srcLang)) {
+                    var doc = cacheStore.verifiedRow(docs.get(id), id, source, dstLang, srcLang);
+                    if (cacheStore.hasText(doc)) {
                         translated.set(source, doc.text);
                         return;
                     }
                     if (doc && doc.attempts >= LIMITS.attempts) return;
                     if (source.length > LIMITS.chars) return;
                     if (demandDebouncer.allow(id, currentMs)) {
-                        missed.push({_id: id, sourceLanguage: srcLang, target: dstLang, source: source,
+                        missed.push({_id: cacheStore.segmentId(dstLang, source, srcLang), sourceLanguage: srcLang, target: dstLang, source: source,
                             scope: scope || 'demand'});
                     }
                 });
@@ -486,7 +496,6 @@ function createWorker(options) {
     async function runOnce(token) {
         var started = now();
         var deadline = started + limits.runMs;
-        var day = new Date(started).toISOString().slice(0, 10);
         var summary = {outcome: 'idle', calls: 0, saved: 0, prewarmed: 0, invalid: 0, failed: 0, pending: 0, removed: 0};
         var db = database();
 
@@ -509,7 +518,7 @@ function createWorker(options) {
         // Step 1 (Option B): Pre-warm active forecast-narrative (stationId, target) pairs within windowDays.
         if (windowDays > 0 && typeof db.listActiveForScope === 'function') {
             var activeRows = await bestEffort(function () {
-                return db.listActiveForScope('forecast-narrative', started);
+                return db.listActiveForScope('forecast-narrative', started, windowDays);
             }) || [];
             var stationTargets = new Map();
             activeRows.forEach(function (row) {
@@ -531,7 +540,7 @@ function createWorker(options) {
                 var targets = stationTargets.get(stationKey);
                 targets.forEach(function (target) {
                     segments.forEach(function (source) {
-                        var id = cacheStore.segmentId(target, source, 'ko');
+                        var id = cacheStore.validatedId(target, source, 'ko');
                         if (!candidates.has(id)) {
                             candidates.set(id, {
                                 id: id,
@@ -539,7 +548,7 @@ function createWorker(options) {
                                 target: target,
                                 source: source,
                                 fromPrewarm: true,
-                                fromDemand: false
+                                receipts: []
                             });
                         }
                     });
@@ -553,22 +562,24 @@ function createWorker(options) {
             var srcLang = row.sourceLanguage || 'ko';
             var target = row.target;
             var source = normalize(row.source);
-            if (!source || !target || srcLang === target || SUPPORTED_TARGETS.indexOf(target) === -1 ||
+            if (typeof srcLang !== 'string' || SUPPORTED_TARGETS.indexOf(srcLang) === -1 ||
+                !isTranslatable(source, srcLang) || srcLang === target || SUPPORTED_TARGETS.indexOf(target) === -1 ||
                 source.length > limits.chars) {
                 removable.push(row._id);
                 return;
             }
-            var existingCandidate = candidates.get(row._id);
+            var id = cacheStore.validatedId(target, source, srcLang);
+            var existingCandidate = candidates.get(id);
             if (existingCandidate) {
-                existingCandidate.fromDemand = true;
+                existingCandidate.receipts.push(row._id);
             } else {
-                candidates.set(row._id, {
-                    id: row._id,
+                candidates.set(id, {
+                    id: id,
                     sourceLanguage: srcLang,
                     target: target,
                     source: source,
                     fromPrewarm: false,
-                    fromDemand: true
+                    receipts: [row._id]
                 });
             }
         });
@@ -580,24 +591,13 @@ function createWorker(options) {
         var stored = ids.length ? await db.readMany(ids) : new Map();
         var pending = [];
         candidateList.forEach(function (item) {
-            var existing = stored.get(item.id);
-            if (existing && typeof existing.text === 'string' && existing.text) {
-                if (item.fromDemand) removable.push(item.id);
+            var existing = cacheStore.verifiedRow(stored.get(item.id), item.id, item.source, item.target, item.sourceLanguage);
+            if (cacheStore.hasText(existing) || (existing && existing.attempts >= limits.attempts)) {
+                removable.push.apply(removable, item.receipts);
                 return;
             }
-            if (existing && existing.attempts >= limits.attempts) {
-                if (item.fromDemand) removable.push(item.id);
-                return;
-            }
-            pending.push({
-                id: item.id,
-                sourceLanguage: item.sourceLanguage,
-                target: item.target,
-                source: item.source,
-                fromPrewarm: item.fromPrewarm,
-                fromDemand: item.fromDemand,
-                priorAttempts: existing && existing.attempts ? existing.attempts : 0
-            });
+            item.priorAttempts = existing ? existing.attempts || 0 : 0;
+            pending.push(item);
         });
 
         if (removable.length) {
@@ -614,7 +614,11 @@ function createWorker(options) {
             if (token.expired) break;
             if (summary.calls >= limits.calls) { summary.outcome = 'call-limit'; break; }
             if (deadline - now() < limits.minStartMs) { summary.outcome = 'deadline'; break; }
-            if (!await write(function () { return db.reserve(day, limit.value); })) {
+            var reservationDay;
+            if (!await write(function () {
+                reservationDay = new Date(now()).toISOString().slice(0, 10);
+                return db.reserve(reservationDay, limit.value);
+            })) {
                 summary.outcome = 'daily-limit';
                 break;
             }
@@ -632,12 +636,12 @@ function createWorker(options) {
                 summary.failed++;
                 report('warn', 'provider failed pair=' + batch.sourceLanguage + '->' + batch.target +
                     ' error=' + safeMessage(error));
-                await bestEffort(function () { return db.recordUsage(day, {failures: 1}); });
+                await bestEffort(function () { return db.recordUsage(reservationDay, {failures: 1}); });
                 if (error && error.message === 'translation-quota') { summary.outcome = 'quota'; break; }
                 continue;
             }
             if (token.expired) break;
-            await bestEffort(function () { return db.recordUsage(day, result.usage); });
+            await bestEffort(function () { return db.recordUsage(reservationDay, result.usage); });
             var doneIds = [];
             for (var j = 0; j < batch.tasks.length; j++) {
                 if (token.expired) break;
@@ -652,16 +656,17 @@ function createWorker(options) {
                                 source: task.source, error: rejected}, now());
                         });
                         summary.invalid++;
-                        if (task.fromDemand && task.priorAttempts + 1 >= limits.attempts) doneIds.push(task.id);
+                        if (task.priorAttempts + 1 >= limits.attempts) doneIds.push.apply(doneIds, task.receipts);
                     } else {
-                        await write(function () {
+                        var saved = await write(function () {
                             return db.saveTranslation(task.id, {sourceLanguage: task.sourceLanguage, target: task.target,
                                 source: task.source, text: output.trim(), model: provider.model, effort: provider.effort,
                                 instructionsRev: INSTRUCTIONS_REV}, now());
                         });
+                        if (saved === null) continue;
                         summary.saved++;
                         if (task.fromPrewarm) summary.prewarmed++;
-                        if (task.fromDemand) doneIds.push(task.id);
+                        doneIds.push.apply(doneIds, task.receipts);
                     }
                 } catch (error) {
                     report('warn', 'cache write failed error=' + safeMessage(error));
@@ -737,7 +742,8 @@ module.exports = {
     LIMITS: LIMITS,
     activeWindowDays: activeWindowDays,
     instructionsFor: instructionsFor,
-    translateLines: translateLines,
+    renderField: renderField,
+    sourceOnly: cacheStore.sourceOnly,
     createReader: createReader,
     defaultReader: defaultReader,
     createWorker: createWorker

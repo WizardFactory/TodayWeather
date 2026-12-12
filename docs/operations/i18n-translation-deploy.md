@@ -6,19 +6,20 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
 
 1. **Verify the live warning-collector host.** Do not assume which host runs the KMA warning collector from older notes: inspect the live PM2 processes and `SERVER_MODE` on each EC2 host (`pm2 list`, `pm2 show <name>`, `env` / `server/.env`) to confirm which host actually runs `KmaWarningCollector` (typically the scrape/gather process). Place `OPENAI_API_KEY` **only** on that warning-collector host. Service-only API hosts read `translation.cache` directly from MongoDB and never call OpenAI.
 2. **Runtime compatibility.** Production runs Node 10.15.3 and mongoose 5.1.2 ([EC2 internals](../architecture/ec2-internals.md)). The translation client uses Node `https.request` directly (no `openai` npm SDK) and is checked with Node 10.15.3 before release.
-3. **Environment** (`server/.env` or the PM2 process environment on the warning-collector host):
+3. **Environment** (`server/.env` or the PM2 process environment on the named host):
    - `OPENAI_API_KEY`: required on the warning-collector host to enable new translations. Omit on service-only API hosts.
    - `TRANSLATION_LLM_MODEL`: optional, default `gpt-6-luna`. Validated against `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`.
    - `TRANSLATION_LLM_REASONING_EFFORT`: optional, default `none`. Validated against `^[a-z]{1,16}$`. Set to empty string (`TRANSLATION_LLM_REASONING_EFFORT=`) to omit the `reasoning` field from OpenAI payloads.
    - `TRANSLATION_LLM_DAILY_LIMIT`: optional, default `100000` (integer `0..1000000`). Shared UTC-day safety reservation cap across HTTP warning prose, active-language/demand-driven narrative and overseas-warning translations, and warning push bundles. `0` or an invalid value disables generation.
-   - `TRANSLATION_ACTIVE_WINDOW_DAYS`: optional, default `28` (integer `0..365`). Sliding window in days for `translation.active` pre-warming on KMA `forecastNarrative` and overseas official warnings (`0` disables pre-warming so only on-demand miss queuing runs; invalid values warn and fall back to `28`).
+   - `TRANSLATION_ACTIVE_WINDOW_DAYS`: optional, default `28` (integer `0..365`). Sliding window in days for `translation.active` pre-warming on KMA `forecastNarrative` and overseas official warnings (`0` disables pre-warming so only on-demand miss queuing runs; invalid values warn and fall back to `28`). Set matching values on `tw-svc` and `tw-gather`. Both require nonexpired rows with `lastSeenAt` strictly inside the current window and at or before the lookup time.
+   - `TRANSLATION_SOURCE_ONLY=true`: service rollback mode. Bypass prose cache lookup, demand writes, prewarming and substitutions. Eligible narratives and overseas warning fields report `fallback`. KMA special keeps its existing HTML contract.
 4. **Shared MongoDB collections.** No manual schema migration is required. The collector and service hosts share MongoDB collections `translation.cache`, `translation.active` (sliding-window active-language records refreshed fire-and-forget by `tw-svc` for `forecast-narrative` and `official-warning`), `translation.demand` (24-hour demand-driven queue written fire-and-forget by `tw-svc` and drained by `tw-gather`), `translation.usage`, and (when `PUSH_WARNING_FEED_ENABLED=true`) `warning.push.translations`.
 
 ## Deploy and post-deploy smoke
 
-1. Deploy the updated `server/` checkout to the service host(s) and the warning-collector host, keeping `server/locales/` read-only (`de, en, es, fr, ja, ko, pt`).
-2. Restart the service and collector PM2 processes (`pm2 restart <process> --update-env && pm2 save`).
-3. Wait for one KMA warning collector cycle (~3 minutes) and verify the startup log on the warning-collector host.
+1. Before enabling revision-aware demand writes, confirm all old drainers have stopped and their in-flight writes have settled. A stale drainer can only populate the legacy cache namespace, but it can consume a receipt before the new drainer sees it.
+2. Keep old readers out of traffic during the transition. Use a traffic switch to version-aware service instances or use source-only mode on the new instances while collectors warm active content. Deploy the updated `server/` checkout and keep `server/locales/` read-only. Confirm both hosts use the intended active window. Allow downstream response caches to expire before treating old responses as drained.
+3. Wait for one warning collector cycle and check the startup log, invalid-attempt counts and validated cache hits. Keep legacy rows intact and let current demand and active content drive warming.
 4. **HTTP smoke:** request `/v000903/kma/special` in Korean and French against the service host:
 
    ```sh
@@ -39,7 +40,7 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
    db['translation.usage'].find().sort({_id: -1}).limit(1)
    ```
 
-   Fields: `_id` (`YYYY-MM-DD` UTC), `calls` (reserved OpenAI requests across both HTTP warning prose and warning push), `failures`, `inputTokens`, `outputTokens`, `lastRunAt`, and `lastRunOutcome` (`idle`, `completed`, `failed`, `call-limit`, `deadline`, `daily-limit`, `quota`).
+   Fields: `_id` (`YYYY-MM-DD` UTC), `calls` (reserved OpenAI requests across both HTTP warning prose and warning push), `failures`, `inputTokens`, `outputTokens`. All results and token counts use the day of the provider call reservation. Run diagnostics are separate fields `lastRunAt`, and `lastRunOutcome` (`idle`, `completed`, `failed`, `call-limit`, `deadline`, `daily-limit`, `quota`).
 2. **Log prefixes** (warning-collector host, prefix `warning translation:`):
    - Startup armed (once per process): `warning translation: translation hook armed targets=en,es,ja,de,pt,fr model=<model> effort=<effort> dailyLimit=<limit>`
    - Startup disabled (once per process): `warning translation: translation disabled reason=<reason>` (e.g. `OPENAI_API_KEY-unset`, `daily-limit-0`, `invalid-model`, `invalid-reasoning-effort`)
@@ -58,7 +59,7 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
   ```
 
   Alternatively set `TRANSLATION_LLM_DAILY_LIMIT=0` and run `pm2 restart <process> --update-env && pm2 save`. Existing cached translations in `translation.cache` continue to be served by `/v000903/kma/special`; uncached lines fall back to Korean.
-- **Manual cache purge (single stuck or superseded segment):** valid translations are immutable and lines that fail validation 3 times (`attempts >= 3`) stay Korean until removed. Inspect or delete a specific entry by `_id` (`sha256('ko|' + target + '|' + normalizedSegment)`):
+- **Manual cache purge (single stuck or superseded segment):** valid translations are immutable and lines that fail validation 3 times (`attempts >= 3`) stay Korean until removed. Inspect or delete a specific entry by `_id` (`validatedId(target, normalizedSegment, sourceLanguage)` from [the cache store](../../server/lib/translation/warningCacheStore.js)):
 
   ```js
   db['translation.cache'].find({attempts: {$gte: 3}})
@@ -66,7 +67,11 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
   ```
 
   The next collector cycle re-translates the removed segment if it is still present in the latest type 1–4 KMA warning documents.
-- **Same-store rollback:** redeploying the previous server checkout requires no MongoDB schema rollback. Leave `translation.cache`, `translation.usage`, `warning.push.translations`, S3 warning-feed translation readiness objects (`warning-feed/translations/...`), and push coordinator `waiting-translation` checkpoints intact so a subsequent re-enable or roll-forward preserves idempotency and avoids duplicate sends or re-translating already ready bundles.
+- **Source-only rollback:** enable `TRANSLATION_SOURCE_ONLY=true` on all
+  revision-aware service instances and verify that a known cache hit now
+  returns source prose. Use only a revision-aware reader when re-enabling
+  translations. Keep legacy cache rows, usage, warning push translations, S3
+  readiness objects, and push checkpoints for the existing retention paths.
 
 ## Release notes and operational caveats
 

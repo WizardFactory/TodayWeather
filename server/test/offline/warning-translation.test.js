@@ -180,6 +180,18 @@ runner.test('usage counter is shared with warning push and an idle run keeps res
     assert.strictEqual(await store.reserve('2026-12-12', 0), false, 'limit 0 never reserves');
 });
 
+runner.test('#3440 concurrent invalid writes cap attempts on the validated key', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var fields = {source: '강수량 5 mm', target: 'en', error: 'number-mismatch'};
+    var key = cacheStore.validatedId(fields.target, fields.source);
+    await Promise.all([1, 2, 3, 4, 5].map(function () { return store.recordInvalid(key, fields, NOW); }));
+    var invalid = (await store.readMany([key])).get(key);
+    assert.strictEqual(invalid.attempts, 3);
+    assert.strictEqual(invalid.validationRevision, cacheStore.VALIDATION_REVISION);
+    assert.strictEqual(invalid.text, undefined);
+});
+
 runner.test('store operations end at the app-level timeout even when the driver never answers', async function () {
     reset();
     db.gate = function () { return new Promise(function () {}); };
@@ -194,22 +206,22 @@ runner.test('line validator: newline, empty, length, Hangul, thousands, dot-date
     var v = translations.validate;
     assert.strictEqual(v('15시 이후 30mm', 'From 15:00, 30 mm'), null);
     assert.strictEqual(v('09시', '9:00'), null, '09 == 9');
-    assert.strictEqual(v('강수량 0.5mm', 'Niederschlag 0,5 mm'), null, 'decimal comma keeps the value');
+    assert.strictEqual(v('강수량 0.5mm', 'Niederschlag 0,5 mm', {targetLanguage: 'de'}), null, 'decimal comma keeps the value');
     assert.strictEqual(v('강수량 0.5mm', 'Rainfall 5.0 mm'), 'number-mismatch');
     assert.strictEqual(v('10~20mm, 20mm', '10–20 mm'), 'number-mismatch', 'multiplicity');
     assert.strictEqual(v('15시', 'afternoon'), 'number-mismatch');
     // R1-1: thousands grouping, KMA dot-dates, and comma-separated Korean date lists.
     assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1 m elevation'), 'number-mismatch', '1,000 must never match 1');
-    assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1000 m elevation'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Above 1,000 m'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Über 1.000 m'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1 000 m'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1\u00A0000 m'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Au-dessus de 1\u202F000 m'), null);
+    assert.strictEqual(v('해발고도 1,000m 이상', 'At least 1000 m elevation'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'At least 1,000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Mindestens 1.000 m', {targetLanguage: 'de'}), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au moins 1 000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au moins 1\u00A0000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Au moins 1\u202F000 m'), null);
     assert.strictEqual(v('2026.09.26. 15시 발표', 'Issued on 2026-09-26 at 15:00'), null);
-    assert.strictEqual(v('2026.09.26. 15시 발표', 'Ausgegeben am 26.09.2026 um 15:00'), null);
+    assert.strictEqual(v('2026.09.26. 15시 발표', 'Ausgegeben am 26.09.2026 um 15:00', {targetLanguage: 'de'}), null);
     assert.strictEqual(v('9.26.~9.27. 강수량', 'Rainfall on 9/26-9/27'), null);
-    assert.strictEqual(v('9.26.~9.27. 강수량', 'Niederschlag am 26.09.–27.09.'), null);
+    assert.strictEqual(v('9.26.~9.27. 강수량', 'Niederschlag am 26.09.–27.09.', {targetLanguage: 'de'}), null);
     assert.strictEqual(v('25,26일 전국 비', 'Rain nationwide on the 25th and 26th'), null);
     // R1-3: negative signs preserved; bullets and hyphen ranges stay positive.
     assert.strictEqual(v('최저기온 -5℃', 'Low temperature 5°C'), 'number-mismatch', 'dropped negative sign');
@@ -230,6 +242,164 @@ runner.test('line validator: newline, empty, length, Hangul, thousands, dot-date
     assert.strictEqual(v('호우', 17), 'not-text');
 });
 
+runner.test('#3440 S1/S5 eager rejects unsafe lines, keeps siblings and stops after three attempts', async function () {
+    reset();
+    seed(single('강수량 5mm\n강풍 10m/s\n내일 비가 옵니다.'));
+    stub.handler = function (job) {
+        return job.segments.map(function (line) {
+            if (line.indexOf('5mm') !== -1) return 'Rain 5 cm';
+            if (line.indexOf('10m/s') !== -1) return 'Wind 10 m/s, gusts 90 m/s';
+            return 'Rain tomorrow.';
+        });
+    };
+    var worker = create({env: env({TRANSLATION_LLM_DAILY_LIMIT: '6'})});
+    var first = await worker.kick();
+    assert.strictEqual(first.invalid, 12);
+    assert.strictEqual(first.saved, 6);
+    // A provider timeout is retryable without increasing any line attempt.
+    stub.handler = function () { throw new Error('test timeout'); };
+    var retry = create({now: function () { return NOW + 86400000; }, provider: {
+        translateWithUsage: async function () { throw new Error('translation-timeout'); }
+    }});
+    assert.strictEqual((await retry.kick()).failed, 6);
+    assert(cache().filter(function (row) { return !row.text; }).every(function (row) { return row.attempts === 1; }));
+    var invalid = create({provider: {translateWithUsage: async function (job) {
+        return {translations: job.segments.map(function () { return 'Wind 90 km/h'; }), usage: {}};
+    }}});
+    await invalid.kick();
+    await invalid.kick();
+    assert.strictEqual((await invalid.kick()).calls, 0);
+    var result = typeOf((await special('en')).body, 1);
+    assert(result.comment.includes('5mm') && result.comment.includes('10m/s') && result.comment.includes('Rain tomorrow.'));
+    assert.strictEqual(result.translation, undefined);
+    var prior = process.env.TRANSLATION_SOURCE_ONLY;
+    try {
+        process.env.TRANSLATION_SOURCE_ONLY = 'true';
+        var reads = db.count('translation.cache', 'find');
+        var rollback = typeOf((await special('en')).body, 1);
+        assert(rollback.comment.includes('내일 비가 옵니다.'));
+        assert.strictEqual(rollback.translation, undefined);
+        assert.strictEqual(db.count('translation.cache', 'find'), reads);
+    } finally {
+        if (prior === undefined) delete process.env.TRANSLATION_SOURCE_ONLY;
+        else process.env.TRANSLATION_SOURCE_ONLY = prior;
+    }
+});
+
+runner.test('#3440 rejects changes to quantity associations, ratios, bounds and unexplained digits', function () {
+    var validate = translations.validate;
+    [
+        ['강수량 5mm', 'Rain 5 cm'],
+        ['강풍 10m/s', 'Wind 10 m/s, gusts 90 m/s'],
+        ['강수량 5mm, 풍속 10m/s', 'Rain 10 mm, wind 5 m/s'],
+        ['강수량 2-5mm', 'Rain 5 to 2 mm'],
+        ['강수량 5mm', 'Rain 5 mm and 5 mm'],
+        ['강수량 5mm, 5mm', 'Rain 5 mm'],
+        ['강수량 5mm/h', 'Rain 5 mm/day'],
+        ['강수량 5mm 이상', 'Rain over 5 mm'],
+        ['강수량 5mm 미만', 'Rain at most 5 mm'],
+        ['강수량 5mm', 'Rain at 5:00'],
+        ['호우', 'Rain 5 mm'],
+        ['강수량 5 mm', 'Rain .5 mm'],
+        ['기온 5°C', 'Temperature − 5°C'],
+        ['기온 5°C', 'Temperature - 5°C'],
+        ['기온 5°C', 'Temperature –5°C'],
+        ['기온 5°C', 'Temperature －5°C'],
+        ['강풍 10m/s', 'Wind 10m/s, gust ９０ m/s'],
+        ['강풍 10m/s', 'Wind 10m/s, gust ٩٠ m/s'],
+        ['비 5mm', 'Rain 5 mm²'],
+        ['강풍 10m/s', 'Wind 10m/s²'],
+        ['강풍 10m/s', 'Wind 10m/s^2'],
+        ['강풍 10m/s', 'Wind 10m/s/day'],
+        ['강풍 10m/s', 'Wind 10m/2s'],
+        ['시간당 5mm', 'Rain 5 mm/24h'],
+        ['강수량 5mm', 'About 5 mm of rain'],
+        ['강수량 5 mm', 'Rain 5 mm every hour'],
+        ['강수량 5 mm', 'Rain 5 mm an hour'],
+        ['강수량 5 mm', 'Rain 5 mm of rain per day'],
+        ['강수량 5 mm', 'Rain 5 mm per fortnight'],
+        ['강수량 5 mm', 'Rain 5 mm por fortnight'],
+        ['강수량 5 mm', 'Rain 5 mm+'],
+        ['Niveau 5 quux', 'Level 5 baz'],
+        ['강수량 5 mm 이상', 'Rain 5 mm or more per hour'],
+        ['강수량 5 mm', 'Rain 5 mm / minute-equivalent']
+    ].forEach(function (pair) {
+        assert(validate(pair[0], pair[1]), JSON.stringify(pair));
+    });
+    assert.strictEqual(validate('시간당 5mm 이상', 'At least 5 mm per hour'), null);
+    assert.strictEqual(validate('시간당 5 mm', 'Rain 5 mm every hour'), null);
+    assert.strictEqual(validate('강수량 2-5mm', 'Rain between 2 and 5 mm'), null);
+    assert.strictEqual(validate('강수량 2~5mm', '降水量2から5mm', {targetLanguage: 'ja'}), null);
+    assert(validate('강수량 2-5mm', 'Rain between 5 and 2 mm'));
+    assert.strictEqual(validate('시간당 5 mm 이상', 'Rain 5 mm or more per hour'), null);
+    assert.strictEqual(validate('15시 이후 강수', 'Lluvia desde las 15:00', {targetLanguage: 'es'}), null);
+    assert.strictEqual(validate('15시 이후 강수', 'Chuva após as 15:00', {targetLanguage: 'pt'}), null);
+    assert.strictEqual(validate('15~18시 강수', 'Rain from 15:00 to 18:00'), null);
+    assert.strictEqual(validate('2026년 9월 26일', '26/09/2026', {targetLanguage: 'fr'}), null);
+    assert.strictEqual(validate('2026년 9월 26일', '9/26/2026', {targetLanguage: 'en-US'}), null);
+    assert(validate('15시 이후 강수', 'Rain before 15:00'));
+    assert(validate('15~18시 강수', 'Rain from 18:00 to 15:00'));
+    assert(validate('호우 15시간', 'Heavy rain at 15:00'));
+    assert.strictEqual(validate('호우 15시간', 'Heavy rain for 15 hours'), null);
+    assert(validate('기압 1000 hPa', 'Pressure 1000 h'));
+    assert.strictEqual(validate('기압 1000 hPa', 'Pressure 1000 hPa'), null);
+    assert(validate('풍향 90도', 'Wind direction 90°C'));
+    assert.strictEqual(validate('시간당 5 mm', 'Rain 5 mm an hour'), null);
+    assert.strictEqual(validate('시간당 강수량 5 mm', 'Rain 5 mm/h'), null);
+    assert.strictEqual(validate('시간당 30 mm', '30 mm pro Stunde', {targetLanguage: 'de'}), null);
+    assert(validate('시간당 30 mm', '30 mm pro Sekunde', {targetLanguage: 'de'}));
+    assert.strictEqual(validate('강수량 0.5 mm', 'Niederschlag 0,5 mm', {targetLanguage: 'de'}), null);
+    assert.strictEqual(validate('강수량 0.5 mm/h', 'Niederschlag 0,5 mm/h', {targetLanguage: 'de'}), null);
+});
+
+runner.test('QA-2612-04 eager reserves and records each call on its own UTC day', async function () {
+    for (var failureFirst of [true, false]) {
+        reset();
+        seed(single('서울에 비가 옵니다.'));
+        var clock = Date.parse(DAY + 'T23:59:59Z');
+        var calls = 0;
+        var worker = create({now: function () { return clock; }, env: env({TRANSLATION_LLM_DAILY_LIMIT: '1'}),
+            provider: {translateWithUsage: async function () {
+                calls++;
+                clock = Date.parse('2026-12-12T00:00:02Z');
+                if ((calls === 1) === failureFirst) throw new Error('translation-timeout');
+                return {translations: ['Rain in Seoul.'], usage: {inputTokens: 7, outputTokens: 3}};
+            }}});
+        var result = await worker.kick();
+        assert.strictEqual(result.calls, 2);
+        assert.strictEqual(result.outcome, 'daily-limit');
+        [DAY, '2026-12-12'].forEach(function (day, index) {
+            var failed = (index === 0) === failureFirst;
+            assert.strictEqual(usage(day).calls, 1);
+            assert.strictEqual(usage(day).failures, failed ? 1 : 0);
+            assert.strictEqual(usage(day).inputTokens, failed ? 0 : 7);
+            assert.strictEqual(usage(day).outputTokens, failed ? 0 : 3);
+        });
+    }
+});
+
+runner.test('QA-2612-04 default 100000 is shared by eager and demand workers', async function () {
+    reset();
+    var demandTranslations = require('../../lib/translation/demandTranslations');
+    var store = cacheStore.create(db);
+    db.collection('translation.usage').docs.push({_id: DAY, calls: 99999, failures: 0, inputTokens: 0, outputTokens: 0});
+    seed(single('서울에 비가 옵니다.'));
+    assert.strictEqual((await create().kick()).calls, 1);
+    var queued = '내일 비가 옵니다.';
+    await store.enqueueDemand([{_id: cacheStore.segmentId('en', queued), target: 'en', source: queued}], NOW);
+    var clock = NOW;
+    var worker = demandTranslations.createWorker({env: env(), provider: provider(), store: store,
+        now: function () { return clock; }});
+    var stopped = await worker.kick();
+    assert.strictEqual(stopped.outcome, 'daily-limit');
+    assert.strictEqual(stopped.calls, 0);
+    assert.strictEqual(usage().calls, 100000);
+    clock = Date.parse(DAY + 'T23:59:59Z') + 3000;
+    assert.strictEqual((await worker.kick()).calls, 1);
+    assert.strictEqual(usage('2026-12-12').calls, 1);
+    assert.strictEqual(usage().calls, 100000);
+});
+
 runner.test('one new comment sends exactly six requests and writes six entries; the same comment again sends none', async function () {
     reset();
     seed(single('서울에 강한 비가 내리고 있습니다.'));
@@ -243,7 +413,7 @@ runner.test('one new comment sends exactly six requests and writes six entries; 
         assert.strictEqual(doc.model, 'gpt-6-luna');
         assert.strictEqual(doc.effort, 'none');
         assert.strictEqual(doc.instructionsRev, translations.INSTRUCTIONS_REV);
-        assert.strictEqual(doc._id, cacheStore.segmentId(doc.target, doc.source));
+        assert.strictEqual(doc._id, cacheStore.validatedId(doc.target, doc.source));
         assert(doc.createdAt instanceof Date && doc.attempts === 0);
     });
     assert.strictEqual(summary.saved, 6);
@@ -346,7 +516,11 @@ runner.test('valid lines are saved, invalid lines count attempts and stop at thr
     var docs = single('첫째 줄입니다.* 둘째 줄 15시입니다.* 셋째 줄입니다.* 넷째 줄 0.5mm입니다.* 다섯째 줄입니다.');
     seed(docs);
     stub.handler = function (job) {
-        if (job.target !== 'fr') return null;
+        if (job.target !== 'fr') return job.segments.map(function (source) {
+            if (/둘째/.test(source)) return 'Second line 15:00.';
+            if (/넷째/.test(source)) return 'Fourth line ' + (/^(es|de|pt)$/.test(job.target) ? '0,5' : '0.5') + ' mm.';
+            return h.fakeTranslation(job.target, source);
+        });
         return job.segments.map(function (source) {
             if (/첫째/.test(source)) return 'Première ligne.';
             if (/둘째/.test(source)) return '* Deuxième ligne 호우.';
@@ -440,8 +614,8 @@ runner.test('request path: French cached comment keeps every Korean line break a
         return job.segments.map(function (source) {
             if (job.target !== 'fr') return h.fakeTranslation(job.target, source);
             if (/참고/.test(source)) return '<Heavy rain> À Séoul,';
-            if (/발표/.test(source)) return '<script>alert(1)</script> une alerte "fortes pluies" a été émise.';
-            if (/15시/.test(source)) return "* Après 15:00, plus de 30 mm de pluie par heure.";
+            if (/발표/.test(source)) return '<script>alert()</script> une alerte "fortes pluies" a été émise.';
+            if (/15시/.test(source)) return "* Après 15:00, au moins 30 mm de pluie par heure.";
             if (/산사태/.test(source)) return 'Alerte glissement de terrain';
             if (/곧 해제/.test(source)) return 'Levée imminente';
             return h.fakeTranslation(job.target, source);
@@ -465,8 +639,8 @@ runner.test('request path: French cached comment keeps every Korean line break a
     assert.strictEqual(source.comment, FORMATTED);
     assert.strictEqual(t1.comment.split('\n').length, FORMATTED.split('\n').length, 'same line breaks');
     assert.strictEqual(t1.comment, '&lt;Heavy rain&gt; À Séoul, \n' +
-        '&lt;script&gt;alert(1)&lt;/script&gt; une alerte &quot;fortes pluies&quot; a été émise.\n\n' +
-        '* Après 15:00, plus de 30 mm de pluie par heure.\n\n' +
+        '&lt;script&gt;alert()&lt;/script&gt; une alerte &quot;fortes pluies&quot; a été émise.\n\n' +
+        '* Après 15:00, au moins 30 mm de pluie par heure.\n\n' +
         h.fakeTranslation('fr', '- 하천 주변 산책로 이용을 자제하기 바랍니다.'));
     assert(!/<script>/.test(fr.body));
     assert.strictEqual(t1.situationList[1].weatherStr, 'Alerte glissement de terrain', 'unparsed hazard localized');

@@ -245,6 +245,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/runtime"
           cp server/package.json server/package-lock.json "$RUNNER_TEMP/runtime/"
           npm ci --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund
+      - name: AEMET warnings with locked service dependencies
+        env:
+          NODE_PATH: ${{ runner.temp }}/runtime/node_modules
+        run: node server/test/offline/aemet-cap.test.js
       - name: Korean solar-term calendar and ranked forecast
         env:
           NODE_PATH: ${{ runner.temp }}/runtime/node_modules

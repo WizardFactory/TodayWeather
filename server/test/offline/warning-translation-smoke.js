@@ -92,12 +92,20 @@ async function main() {
         await db.collection(Zone.collection.name).deleteMany({});
     }
 
+    var rainRates = {
+        de: '* Nach 15:00 mindestens 30 mm pro Stunde.',
+        en: '* From 15:00, at least 30 mm per hour.',
+        es: '* Desde las 15:00, al menos 30 mm por hora.',
+        fr: '* Après 15:00, au moins 30 mm de pluie par heure.',
+        ja: '* 15時以降、30 mm/h以上。',
+        pt: '* Após as 15:00, pelo menos 30 mm por hora.'
+    };
     var stub = h.openaiStub(function (job) {
         return job.segments.map(function (source) {
+            if (/15시/.test(source)) return rainRates[job.target];
             if (job.target === 'fr') {
                 if (/참고/.test(source)) return '<Avis> À Séoul,';
-                if (/발표/.test(source)) return '<script>alert(1)</script> une alerte fortes pluies a été émise.';
-                if (/15시/.test(source)) return '* Après 15:00, plus de 30 mm de pluie par heure.';
+                if (/발표/.test(source)) return '<script>alert()</script> une alerte fortes pluies a été émise.';
                 if (/산사태/.test(source)) return 'Alerte glissement de terrain';
                 if (/곧 해제/.test(source)) return 'Levée imminente';
             }
@@ -230,7 +238,7 @@ async function main() {
         var frType2 = typeOf(frRes.body, 2);
         assert.strictEqual(frType1.comment.split('\n').length, koType1.comment.split('\n').length,
             'French comment preserves exact Korean newline count');
-        assert(frType1.comment.indexOf('&lt;script&gt;alert(1)&lt;/script&gt;') !== -1,
+        assert(frType1.comment.indexOf('&lt;script&gt;alert()&lt;/script&gt;') !== -1,
             'French comment HTML-escapes <script>');
         assert(frRes.body.indexOf('<script>') === -1, 'no raw <script> tag in HTTP response');
         assert.strictEqual(frType1.situationList[0].title, 'Alerte : Fortes pluies');

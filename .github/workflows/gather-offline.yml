@@ -203,8 +203,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Install isolated pinned forecast test dependencies
-        run: npm install --prefix /tmp/forecast-offline --ignore-scripts --no-audit --no-fund --package-lock=false mongoose@5.1.2 async@2.6.4 request@2.88.2 xml2js@0.4.23 mongodb-memory-server-core@10.1.4
+      - name: Install the server lock and isolate the zone test helper
+        run: |
+          mkdir /tmp/forecast-offline
+          cp server/package.json server/package-lock.json /tmp/forecast-offline/
+          (cd /tmp/forecast-offline && npm ci --ignore-scripts --no-audit --no-fund)
+          npm install --prefix /tmp/forecast-tools --ignore-scripts --no-audit --no-fund --package-lock=false mongodb-memory-server-core@10.1.4
       - name: Prepare compatible temporary Mongo binary
         run: |
           curl -fsSL https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-4.4.29.tgz -o /tmp/forecast-mongo.tgz
@@ -221,7 +225,7 @@ jobs:
           node server/test/offline/forecast-late-publication.test.js
           node server/test/offline/forecast-collection-smoke.js
           node server/test/offline/forecast-coverage-mongo-smoke.js
-          node server/test/offline/forecast-zone-smoke.js
+          NODE_PATH="$NODE_PATH:/tmp/forecast-tools/node_modules" node server/test/offline/forecast-zone-smoke.js
       - name: Repeat forecast persistence smokes with the clock 400 days ahead
         env:
           TZ: UTC
@@ -242,8 +246,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Install isolated town-geocode dependencies
-        run: npm install --prefix /tmp/town-geocode --ignore-scripts --no-audit --no-fund --package-lock=false mongoose@5.1.2 async@2.6.4 sprintf@0.1.5 express@4.13.4 axios@0.18.1 xml2js@0.4.23
+      - name: Install the server lock for town geocoding
+        run: |
+          mkdir /tmp/town-geocode
+          cp server/package.json server/package-lock.json /tmp/town-geocode/
+          (cd /tmp/town-geocode && npm ci --ignore-scripts --no-audit --no-fund)
       - name: Prepare compatible temporary Mongo binary
         run: |
           curl -fsSL https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2004-4.4.29.tgz -o /tmp/town-geocode-mongo.tgz

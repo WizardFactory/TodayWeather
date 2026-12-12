@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const https = require('node:https');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const {parseStringPromise} = require('xml2js');
+const {promisify} = require('node:util');
+// The service lock includes xml2js 0.4.19, which only exposes the callback API.
+const parseStringPromise = promisify(require('xml2js').parseString);
 
 const origin = 'https://www.aemet.es';
 const base = '/documentos_d/eltiempo/prediccion/avisos/';
@@ -230,10 +232,11 @@ function pickVariant(variants, locale) {
         variants.find(v => v.language === 'es-ES') || variants[0];
 }
 
-function response(point, zone, checkedAt, snapshot, locale) {
+function response(point, zone, checkedAt, snapshot, locale, onSpanish) {
     const location = {lat: point.lat, lon: point.lon, country: zone ? 'ES' : null};
     const source = {issuer: 'AEMET', issuerLabel: 'Agencia Estatal de Meteorología', sourceUrl: issuerUrl, product: 'Meteoalerta', scope: 'ES', state: 'unsupported'};
     const warnings = [];
+    const spanishWarnings = [];
     if (zone) source.state = 'unavailable';
     if (zone && !zone.ambiguous) source.area = zone;
     // A successful HTTP revalidation does not extend the publisher's coverage horizon.
@@ -245,6 +248,13 @@ function response(point, zone, checkedAt, snapshot, locale) {
         for (const record of snapshot.records) {
             const active = record.variants.filter(v =>
                 v.codes.includes(zone.code) && v.effectiveAt <= checkedAt && checkedAt < v.expiresAt);
+            if (onSpanish) {
+                const spanish = active.find(v => v.language.toLowerCase().split('-')[0] === 'es');
+                if (spanish) {
+                    const {headline, description, instruction, language} = spanish;
+                    spanishWarnings.push({headline, description, instruction, language});
+                }
+            }
             const variant = pickVariant(active, locale);
             if (!variant) continue;
             const {codes, ...fields} = variant;
@@ -255,6 +265,7 @@ function response(point, zone, checkedAt, snapshot, locale) {
             });
         }
     }
+    if (onSpanish) onSpanish(spanishWarnings);
     return {location, checkedAt, sources: [source], warnings};
 }
 
@@ -277,7 +288,7 @@ function createAemetService({fetch = fetchBuffer, now = Date.now} = {}) {
 
     return {
         locate,
-        async evaluate(point, zone, locale) {
+        async evaluate(point, zone, locale, onSpanish) {
             if (zone && !zone.ambiguous && (!last || last.freshUntil <= now()) && now() >= retryAt) {
                 if (!refreshing) {
                     refreshing = refresh().then(value => { last = value; }).catch(() => {
@@ -288,7 +299,7 @@ function createAemetService({fetch = fetchBuffer, now = Date.now} = {}) {
             }
             const evaluated = now();
             return response(point, zone, new Date(evaluated).toISOString(),
-                zone && !zone.ambiguous && last?.freshUntil > evaluated ? last : null, locale);
+                zone && !zone.ambiguous && last?.freshUntil > evaluated ? last : null, locale, onSpanish);
         }
     };
 }

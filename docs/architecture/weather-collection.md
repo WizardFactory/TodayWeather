@@ -84,6 +84,22 @@ The special-weather job no longer scrapes: the KMA warning status page was retir
 
 In `gather` mode, two opt-in collectors (#2573) run outside that task array. `KMA_STN_MINUTE_ENABLED=true` starts `startMinuteScrape()`, which polls AWS minute observations every `KMA_STN_MINUTE_INTERVAL` minutes (default 2). `KMA_STN_HOURLY_ENABLED=true` starts `startHourlyScrape()`, which runs the AWS hourly table plus city observation page at UTC minutes `KMA_STN_HOURLY_MINUTES` (default `4,9,15,30`). Each keeps one run in flight and logs failures without stopping. Both flags default off; `scrape`/`local` scheduling is unchanged. The city page is decoded by its declared charset (UTF-8 since 2021) and parsed in either layout. If it fails, the AWS hourly rows are still saved. New stations get a `KmaStnInfo` row through Kakao geocoding or, without a Kakao key, the product geocode API at `API_SERVER/geocode/v000903/addr` (unversioned before #2606). New AWS-only stations then feed the nearby-station rain check and `nearStnName`; current `t1h/reh/vec/wsd` still come from city stations. Stations that neither can geocode are saved as observations only and retried at the next hourly run. Storage keeps the legacy KST-as-UTC timestamps and existing retention. See the [operator runbook](../operations/kma-station-observations.md).
 
+The eager KMA special-prose worker and demand worker apply the same
+[measurement guard](../../server/lib/translation/measurementGuard.js) to each
+line before writing it. The guard preserves signed values, units, ordered
+ranges, rate denominators and qualifiers across supported locale formats.
+Validated cache IDs include a validation revision. Demand keeps its legacy
+receipt ID and recomputes the validated ID when draining. Invalid lines leave
+their valid siblings eligible and have a three-attempt cap. Provider failures
+consume the reserved call but do not count as invalid lines.
+
+The KMA narrative worker and service-side overseas prewarm both select
+unexpired activity whose `lastSeenAt` falls within the current configured
+window and is at or before the current time. Every provider call reserves
+against its own UTC day, and usage and failure records keep that same day even
+when a run crosses midnight. See the [translation deployment checklist](../operations/i18n-translation-deploy.md)
+for cache transition and rollback.
+
 With `PUSH_WARNING_FEED_ENABLED=true`, the warning collector exports the raw
 regional warning feed before scheduling translated push preparation. It starts
 reconciliation after raw publication and on later collection cycles even when

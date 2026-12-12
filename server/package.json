@@ -1,6 +1,6 @@
 {
   "name": "TodayWeather",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "TodayWeather: Inform how warm or cold it is today than yesterday.",
   "repository": {
     "type": "git",
@@ -63,6 +63,9 @@
     "should": "^8.3.0",
     "supertest": "^3.0.0"
   },
-  "overrides": {"grpc": "1.24.11"},
+  "overrides": {
+    "grpc": "1.24.11",
+    "mongoose@5.1.2": {"mongodb": "3.1.13"}
+  },
   "main": "./bin/www"
 }

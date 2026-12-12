@@ -689,17 +689,24 @@ is incompatible. The dedicated `forecast-grid-node16` CI job uses a Debian11
 Node16.20.2 container and a temporary Mongo4.4.29 binary without external credentials:
 
 ```sh
-npm install --prefix /tmp/forecast-offline --ignore-scripts --no-audit --no-fund --package-lock=false mongoose@5.1.2 async@2.6.4 request@2.88.2 xml2js@0.4.23
-# Supply a local Mongo4.4 binary for your OS; CI downloads the Ubuntu20.04 build.
-NODE_PATH=/tmp/forecast-offline/node_modules TW_MONGOD=<mongo4.4-binary> <node16.20.2-binary> server/test/offline/forecast-collection-smoke.js
-NODE_PATH=/tmp/forecast-offline/node_modules TW_MONGOD=<mongo4.4-binary> <node16.20.2-binary> server/test/offline/forecast-coverage-mongo-smoke.js
+# From a clean checkout without server/node_modules, use Node 16.20.2 and npm 8.19.4.
+deps=$(mktemp -d)
+cp server/package.json server/package-lock.json "$deps/"
+(cd "$deps" && npm ci --ignore-scripts --no-audit --no-fund)
+export NODE_PATH="$deps/node_modules" TW_MONGOD=/path/to/mongod-4.4.29 TZ=UTC
+node server/test/offline/forecast-collection-smoke.js
+node server/test/offline/forecast-coverage-mongo-smoke.js
 ```
 
 The synthetic provider answers ultra-short `HH30` requests with `baseTime=HH00`, as
 data.go.kr did in production on 2026-10-04; fixtures use the same echo, and unit tests
 also cover the literal `HH30` echo, another hour and mixed echoes. The offline in-memory
 model evaluates the generated DB2 aggregation with Mongo comparison order.
-`forecast-coverage-mongo-smoke.js` checks the real Mongo aggregation against the JS
+`forecast-coverage-mongo-smoke.js` enables test commands only on its disposable
+loopback mongod. It forces session cache refresh with an open cursor on a fresh
+and a reused session (#3442), checks the driver resolved by Mongoose, and injects
+code 237 into DB1 find and DB2 aggregate to verify that collection stops on error.
+It checks the real Mongo aggregation against the JS
 completeness rule for every required field and invalid value (DB1/DB2, both products),
 then seeds a production-sized DB2 short collection (579,405 documents, 150,442 for
 the publication) and records five coverage read times within the default wait.
