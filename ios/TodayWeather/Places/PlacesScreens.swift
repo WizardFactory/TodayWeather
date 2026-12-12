@@ -95,6 +95,8 @@ final class PlacesScreens {
         if !shown && visitOpen {
             query.clear()
             searchFrom = nil
+            inputFocused = false
+            focusPending = false
             // A result still loading opens nothing once the tab is left (another tab, a link; CODEX-3195-2).
             page.close()
         }
@@ -133,6 +135,8 @@ final class PlacesScreens {
         shownFinds = page.finds
         editing = false
         searching = false
+        inputFocused = false
+        focusPending = false
         searchFrom = nil
         if let from = pendingSearch {
             pendingSearch = nil
@@ -199,6 +203,8 @@ final class PlacesScreens {
         }
         if searching {
             searching = false
+            inputFocused = false
+            focusPending = false
             focusRequest += 1
             // A search from the weather header returns to its tab (#3180).
             if let from = searchFrom {
@@ -264,6 +270,8 @@ final class PlacesScreens {
         query.clear()
         page.clearFound()
         searching = false
+        inputFocused = false
+        focusPending = false
         focusRequest += 1
         goPage(nil)
     }

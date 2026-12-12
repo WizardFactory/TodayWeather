@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     private var warmStarts: WarmStarts?
     private var restoredSessions: NSObjectProtocol?
+    #if DEBUG && targetEnvironment(simulator)
+    private var hardwareKeyboardObserver: NSObjectProtocol?
+    #endif
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -32,8 +35,33 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         AppStartup.shared.start(application)
         warmStarts = WarmStarts { AppLaunch.shared.entries.submit(.resume) }
         observeRestoredSessions()
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-tw-ui-test-hardware-keyboard") {
+            observeHardwareKeyboardEmulation()
+        }
+        #endif
         return true
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// UI-test-only hardware-keyboard emulation (`PlacesUITests` `favorites` mode, #3435): keeps the real SwiftUI
+    /// `TextField`, `@FocusState`, bottom tab bar, routing and gestures intact while suppressing the software keyboard
+    /// via UIKit's public `UITextField.inputView` so headless simulators can tap the bottom tab bar directly while the
+    /// search input still holds focus. Compiled out of Release and device builds and inactive unless explicitly passed.
+    private func observeHardwareKeyboardEmulation() {
+        hardwareKeyboardObserver = NotificationCenter.default.addObserver(
+            forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main
+        ) { note in
+            nonisolated(unsafe) let field = note.object as? UITextField
+            MainActor.assumeIsolated {
+                guard let field, field.inputView == nil else { return }
+                field.inputView = UIView(frame: .zero)
+                field.inputAccessoryView = UIView(frame: .zero)
+                field.reloadInputViews()
+            }
+        }
+    }
+    #endif
 
     /// A session an earlier build kept with a configuration made in code (this app's SwiftUI `App` builds before IN-17,
     /// on development and test devices) is restored by UIKit with that configuration's delegate,

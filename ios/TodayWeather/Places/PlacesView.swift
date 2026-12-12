@@ -113,7 +113,9 @@ struct PlacesHeader: View {
         }
         .padding(.top, PlacesMetrics.fieldTop)
         .onChange(of: focused) { _, now in screens.focusChanged(now) }
-        .onChange(of: screens.focusRequest) { _, _ in focused = false }
+        .onChange(of: screens.focusRequest) { _, _ in
+            if focused { focused = false } else { screens.focusChanged(false) }
+        }
         // The weather header's search button (#3180): the input takes the focus once the field shows.
         .task(id: screens.focusIn) { if screens.takeFocusRequest() { focused = true } }
     }
