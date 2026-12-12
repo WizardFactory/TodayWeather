@@ -55,7 +55,7 @@ var CJK_TIME_UNIT_NOUN = /時間|分間|秒間|日間|週間|一日(?:の間|で
 
 // Short forms such as “h” can also be labels. Require a nearby time cue;
 // numeric durations and rates have already been removed by the binder.
-var HOUR_ABBREVIATION = /(?:^|[^\p{L}\p{M}\d])((?:hrs?|h)\.?|std\.)(?:(?![\p{L}\p{M}\d]|[-.][\p{L}\p{M}\d])|(?=이내|동안|이후|以内|以降|後))/iu;
+var HOUR_ABBREVIATION = /(?:^|[^\p{L}\p{M}\d])((?:hrs?|hrly|h)\.?|std\.)(?:(?![\p{L}\p{M}\d]|[-.][\p{L}\p{M}\d])|(?=이내|동안|이후|以内|以降|後))/iu;
 var TIME_PREPOSITION = /(?:within|during|before|after|under|over|for|per|since|until|in|dans|pendant|avant|après|en|sur|d[’']ici|por|dentro|durante|em|até|innerhalb|binnen|nach|vor|pro|je|bis)/i;
 var TIME_PHRASE_START = '(?:^|[^\\p{L}\\p{M}])' + TIME_PREPOSITION.source;
 var QUALIFIED_HOUR_BEFORE = new RegExp(TIME_PHRASE_START +
@@ -72,6 +72,7 @@ function hasUnmatchedHourAbbreviation(prose) {
     var match;
     while ((match = finder.exec(prose))) {
         var abbreviation = match[1];
+        if (/^hrly\.?$/i.test(abbreviation)) return true;
         var start = match.index + match[0].length - abbreviation.length;
         var before = prose.slice(Math.max(0, start - 60), start);
         if (HOUR_AFTER.test(prose.slice(finder.lastIndex, finder.lastIndex + 24))) return true;
@@ -80,7 +81,7 @@ function hasUnmatchedHourAbbreviation(prose) {
         } else {
             if (HOUR_BEFORE.test(before) || (/^hrs?\.?$/.test(abbreviation) && HR_PHRASE_BEFORE.test(before))) return true;
             if (QUALIFIED_HOUR_BEFORE.test(before) &&
-                !(/^(?:H|HRS?)\.?$/.test(abbreviation) && /\b(?:in|en|em|dans)\s*$/i.test(before))) return true;
+                !(/^(?:H|HR)\.?$/.test(abbreviation) && /\b(?:in|en|em|dans)\s*$/i.test(before))) return true;
         }
     }
     return false;
