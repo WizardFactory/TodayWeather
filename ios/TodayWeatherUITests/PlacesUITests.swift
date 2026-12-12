@@ -222,7 +222,7 @@ final class PlacesUITests: XCTestCase {
         try XCTSkipUnless(mode == "favorites", "run by ios/tools/places-ui/run-places-ui.sh favorites")
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(ko-KR)", "-AppleLocale", "ko_KR"]
+        app.launchArguments += ["-AppleLanguages", "(ko-KR)", "-AppleLocale", "ko_KR", "-tw-ui-test-hardware-keyboard"]
         app.launch()
         closeNotice()
         tap("start-shortcut-0")
@@ -298,22 +298,21 @@ final class PlacesUITests: XCTestCase {
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after selecting 부산광역시")
         shot("favorites-opened-busan")
 
-        // 3. S02 -> focus places-input -> leave S02 in the SAME running app process while places-input STILL holds
-        // focus (no Return key, no app relaunch: tap shell-tab-forecast directly if hittable, else deliver
-        // `todayweather://widget` via XCUIDevice.shared.system.open when the software keyboard covers the bottom menu
-        // under BA-11) -> return to S02 -> coordinate tap on 서울.
+        // 3. S02 -> focus places-input -> directly tap shell-tab-forecast while places-input STILL holds focus
+        // (same app process, real bottom tab tap, no Return, no Cancel, no URL, no fallback, no relaunch) -> return
+        // to S02 -> single real coordinate tap on 서울 opens Hourly for 서울.
         tap("shell-tab-search")
         let searchInput2 = element("places-input")
         focusSearchInput(searchInput2)
         XCTAssertTrue(element("places-find").waitForExistence(timeout: 15), "focused input enters search mode")
-        XCTAssertTrue(hasFocus(searchInput2), "places-input still holds focus right before leaving S02")
-        if element("shell-tab-forecast").isHittable {
-            tap("shell-tab-forecast")
-        } else {
-            XCUIDevice.shared.system.open(URL(string: "todayweather://widget")!)
-        }
+        let hourlyTab = element("shell-tab-forecast")
+        let waitHittable = Date().addingTimeInterval(5)
+        while !hourlyTab.isHittable && Date() < waitHittable { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(hasFocus(searchInput2), "places-input still holds focus right before tapping shell-tab-forecast")
+        XCTAssertTrue(hourlyTab.isHittable, "shell-tab-forecast is directly hittable while places-input holds focus")
+        hourlyTab.tap()
         XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "switched to Hourly for 부산광역시: \(title)")
-        XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after leaving focused S02")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly after direct tap from focused S02")
         tap("shell-tab-search")
         let seoulAgain = element("places-name-1")
         XCTAssertTrue(seoulAgain.waitForExistence(timeout: 30), "saved place 서울 row after focused leave")
