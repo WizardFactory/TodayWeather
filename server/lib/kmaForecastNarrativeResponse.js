@@ -18,6 +18,7 @@ function addVary(res) {
 function capCache(res, seconds) {
     if (!res || !res.setHeader) { return; }
     var current = res.getHeader ? String(res.getHeader('Cache-Control') || '') : '';
+    if (/(?:^|,)\s*no-store\s*(?:,|$)/i.test(current)) return;
     var cap = Math.min(300, seconds), parts = [];
     current.split(',').forEach(function (part) {
         part = part.trim();
@@ -58,6 +59,9 @@ function attach(result, stationId, res, done, reader, translationReader) {
                     text: field.text,
                     translation: {sourceLanguage: source, targetLanguage: target, fields: {text: field.coverage}}
                 }) : value;
+                if (field.coverage && res.proseUnits && Object.keys(res.proseUnits).length && res.setHeader) {
+                    res.setHeader('Cache-Control', 'private, no-store');
+                }
                 finish();
             }
             if (demand.sourceOnly()) return render();
@@ -65,7 +69,7 @@ function attach(result, stationId, res, done, reader, translationReader) {
                 var tReader = translationReader !== undefined ? translationReader : demand.defaultReader();
                 if (!tReader) return render();
                 var scopeKey = String(value.stationId !== undefined && value.stationId !== null ? value.stationId : stationId);
-                var pending = tReader.read(sourceBase, target, value.text.split('\n'), 'forecast-narrative', {scopeKey: scopeKey}, render);
+                var pending = tReader.read(sourceBase, target, value.text.split('\n'), 'forecast-narrative', {scopeKey: scopeKey, units: res.proseUnits, locale: res.localeInfo}, render);
                 if (pending && typeof pending.then === 'function') pending.then(render, function () { render(); });
             } catch (error) {
                 render();

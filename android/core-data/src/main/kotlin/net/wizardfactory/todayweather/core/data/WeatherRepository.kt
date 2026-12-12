@@ -461,17 +461,17 @@ class WeatherRepository(
     }
 
     /** Official warning status belongs to the viewed location and is never stored in the weather cache. */
-    suspend fun coordinateWarnings(place: Place, languages: List<String>): CoordinateWarnings? {
+    suspend fun coordinateWarnings(place: Place, languages: List<String>, units: UnitSettings? = null): CoordinateWarnings? {
         val point = place.location ?: return null
-        val json = readCoordinateForecast(place, "warnings", languages, timeoutMillis = 8000) ?: return null
+        val json = readCoordinateForecast(place, "warnings", languages, timeoutMillis = 8000, units = units) ?: return null
         val parser = forecastTimeParser()
         return CoordinateWarnings.decode(json, point.lat, point.long) { parser.forecastTime(it) }
     }
 
     private suspend fun readCoordinateForecast(
-        place: Place, product: String, languages: List<String>, timeoutMillis: Long = 2500,
+        place: Place, product: String, languages: List<String>, timeoutMillis: Long = 2500, units: UnitSettings? = null,
     ): JsonObject? {
-        val url = WeatherRequests.coordinateForecastUrl(baseUrl, place, product) ?: return null
+        val url = WeatherRequests.coordinateForecastUrl(baseUrl, place, product, units) ?: return null
         val headers = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages), "Cache-Control" to "no-store")
         return try {
             withTimeoutOrNull(timeoutMillis) { NationSource.strictJson(http.getOnce(url, headers)) } as? JsonObject

@@ -1,5 +1,5 @@
 import { serverAirSummary } from "./server-locale-fixture";
-import { test, expect } from "./fixtures";
+import { test, expect, legacyApiPath } from "./fixtures";
 import demo from "../src/demo/weather.json" with { type: "json" };
 
 const api = "https://todayweather.wizardfactory.net";
@@ -105,8 +105,13 @@ for (const [
     }) => {
       await page.clock.install({ time: now });
       let warningActive = false;
-      await page.route(paris + "/warnings", (route) =>
-        route.fulfill({
+      const warningRequests: { language: string; queryKeys: string[] }[] = [];
+      await page.route(legacyApiPath(new URL(paris).pathname + "/warnings"), (route) => {
+        warningRequests.push({
+          language: route.request().headers()["accept-language"],
+          queryKeys: [...new URL(route.request().url()).searchParams.keys()].sort(),
+        });
+        return route.fulfill({
           json: {
             location: { lat: 48.857, lon: 2.352, country: "FR" },
             checkedAt: now,
@@ -134,8 +139,8 @@ for (const [
                 ]
               : [],
           },
-        }),
-      );
+        });
+      });
       await page.route(paris + "?*", (route) =>
         route.fulfill({
           json: parisWeather(route.request().url(), "Fixture air summary"),
@@ -182,6 +187,10 @@ for (const [
       await page.reload();
       const banner = page.getByRole("button", { name: /Vent violent/ });
       await banner.click();
+      expect(warningRequests.at(-1)).toEqual({
+        language: locale,
+        queryKeys: ["distanceUnit", "precipitationUnit", "pressureUnit", "temperatureUnit", "windSpeedUnit"],
+      });
       const warningDialog = page.getByRole("dialog");
       await localized(warningDialog).toHaveAccessibleName(warning);
       await localized(

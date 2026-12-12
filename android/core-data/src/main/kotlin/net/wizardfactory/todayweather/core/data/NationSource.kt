@@ -56,11 +56,12 @@ class NationSource(
      * `getData(url)` of KmaSpecialCtrl: one GET with `$http`'s 3 s timeout and `responseType: 'json'`. A body that is
      * not JSON reads as null, as the WebView gives it, and shows no card.
      */
-    suspend fun special(languages: List<String>): PageLoad<JsonElement> {
+    suspend fun special(languages: List<String>, units: UnitSettings? = null): PageLoad<JsonElement> {
         if (baseUrl.isBlank()) return PageLoad.Failed(IllegalStateException("no server URL"))
-        val headers = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages))
+        val languageHeader = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages))
+        val headers = if (units == null) languageHeader else languageHeader + ("Cache-Control" to "no-store")
         return try {
-            val body = specialHttp.get(specialUrl(baseUrl), headers)
+            val body = specialHttp.get(specialUrl(baseUrl, units), headers)
             val parsed = withContext(compute) { runCatching { strictJson(body) }.getOrDefault(JsonNull) }
             PageLoad.Loaded(parsed)
         } catch (e: CancellationException) {
@@ -97,6 +98,7 @@ class NationSource(
             "$baseUrl/${WeatherRequests.VERSION}/nation/$region${WeatherRequests.unitsQuery(units)}"
 
         /** `_makeQueryUrl`: `clientConfig.serverUrl + '/v000903/kma/special'`. */
-        fun specialUrl(baseUrl: String): String = "$baseUrl/${WeatherRequests.VERSION}/kma/special"
+        fun specialUrl(baseUrl: String, units: UnitSettings? = null): String =
+            "$baseUrl/${WeatherRequests.VERSION}/kma/special" + (units?.let(WeatherRequests::warningUnitsQuery) ?: "")
     }
 }

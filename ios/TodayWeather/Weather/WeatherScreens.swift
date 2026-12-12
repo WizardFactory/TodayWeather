@@ -102,7 +102,7 @@ final class WeatherScreens {
             _ = session.repository.weather
             _ = shell.holder.state?.units
             // The units page's air standard goes to the air visit as it is (`changeAirUnitEvent`).
-            _ = shell.holder.state?.units.airUnit
+            _ = shell.holder.state?.units
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.update()

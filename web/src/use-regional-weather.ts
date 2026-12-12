@@ -1,12 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Place, Weather } from "@todayweather/core";
+import type { Place, Units, Weather } from "@todayweather/core";
 import {
   fetchCoordinateAirForecast,
   fetchCoordinatePollenForecast,
   fetchCoordinateWarnings,
 } from "./api";
 import { language } from "./i18n";
+import { requestLocale } from "./locale";
+import { warningUnitQuery } from "./warning-preferences";
 import {
   regionalForecast,
   regionalWarnings,
@@ -30,15 +32,16 @@ export function useRegionalWeather(
   weather: Weather | undefined,
   isSnapshot: boolean,
   forecastView: boolean,
+  units: Units,
 ) {
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
   const live = liveMode && online && !isSnapshot;
   const target = place?.warningLocation ?? place;
   const country = weather?.location.country || place?.country;
   const warnings = useQuery({
-    queryKey: ["coordinate-warnings", target?.lat, target?.lon, language()],
+    queryKey: ["coordinate-warnings", target?.lat, target?.lon, requestLocale(), warningUnitQuery(units)],
     queryFn: async ({ signal }) =>
-      (await fetchCoordinateWarnings(place!, signal)) ?? null,
+      (await fetchCoordinateWarnings(place!, signal, units)) ?? null,
     enabled: live && forecastView && !!place && !!country && country !== "KR",
     staleTime: 60_000,
     retry: false,

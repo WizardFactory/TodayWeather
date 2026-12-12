@@ -29,13 +29,15 @@ class KmaSpecialWeatherController {
      * @param string
      * @returns {string}
      */
-    static formatKoreanComment(strSituationList, string) {
+    static formatKoreanComment(strSituationList, string, preserveMeasurements) {
         let result = '';
         for (let i=0;i<string.length;i++) {
             let findIt = ['<', '*', 'o', '-','※'].find(char => {
                return string[i] === char;
             });
-            if (findIt && i !== 0) {
+            // The '-' in a signed value or range belongs to its line for prose validation.
+            const measurementDash = preserveMeasurements && string[i] === '-' && /\d/.test(string[i + 1] || '');
+            if (findIt && i !== 0 && !measurementDash) {
                 result+='\n\n';
             }
             findIt = ['['].find(function(char) {
@@ -63,8 +65,8 @@ class KmaSpecialWeatherController {
      * @returns {string}
      * @private
      */
-    _insertLineChange(strSituationList, string) {
-        return KmaSpecialWeatherController.formatKoreanComment(strSituationList, string);
+    _insertLineChange(strSituationList, string, preserveMeasurements) {
+        return KmaSpecialWeatherController.formatKoreanComment(strSituationList, string, preserveMeasurements);
     }
 
     /**
@@ -74,7 +76,7 @@ class KmaSpecialWeatherController {
      * @param [trans] the translation collector prepares without one
      * @private
      */
-    _prepareSpecialWeatherSituation(specialWeatherSituation, trans) {
+    _prepareSpecialWeatherSituation(specialWeatherSituation, trans, preserveMeasurements) {
         const names = {1: 'LOC_TYPE_SPECIAL_WEATHER', 2: 'LOC_TYPE_PRELIMINARY_SPECIAL',
             3: 'LOC_TYPE_WEATHER_INFORMATION', 4: 'LOC_TYPE_WEATHER_FLASH'};
         if (trans && names[specialWeatherSituation.type]) {
@@ -108,7 +110,7 @@ class KmaSpecialWeatherController {
         }
 
         specialWeatherSituation.comment =
-            this._insertLineChange(strSituationList, specialWeatherSituation.comment || '');
+            this._insertLineChange(strSituationList, specialWeatherSituation.comment || '', preserveMeasurements);
         return specialWeatherSituation;
     }
 
@@ -171,7 +173,7 @@ class KmaSpecialWeatherController {
                         }
                         let specialWeatherSituation;
                         try {
-                            specialWeatherSituation = reader ? this._prepareSpecialWeatherSituation(list[0], trans) :
+                            specialWeatherSituation = reader ? this._prepareSpecialWeatherSituation(list[0], trans, true) :
                                 this._parseSpecialWeatherSituation(list[0], trans);
                         }
                         catch (e) {
@@ -199,7 +201,7 @@ class KmaSpecialWeatherController {
                         return callback(e);
                     }
                     callback(null, results);
-                });
+                }, trans.proseUnits, trans.localeInfo);
             });
     }
 

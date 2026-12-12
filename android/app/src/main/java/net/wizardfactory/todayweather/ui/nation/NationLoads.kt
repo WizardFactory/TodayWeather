@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.core.data.NationSource
 import net.wizardfactory.todayweather.core.data.PageLoad
@@ -43,7 +44,7 @@ sealed interface NationPageState {
 /**
  * The requests of the open nationwide and warning pages (#2892). A page sends its request when it opens, as the
  * Cordova states (`cache: false`) did. It keeps the answer while it stays open, across configuration changes, and
- * a device locale change reloads it and closing it drops the answer.
+ * a locale or unit change reloads it and closing it drops the answer.
  * - [units]: the stored units, for the units query.
  * - [languages]: raw device tags used for request language, region and warning time formatting.
  * - [timeZone]: the device's time zone.
@@ -59,7 +60,8 @@ class NationLoads(
 ) {
     private val states = MutableStateFlow<Map<String, NationPageState>>(emptyMap())
     private val jobs = HashMap<String, Job>()
-    private val pageLocales = HashMap<String, List<String>>()
+    private data class Preferences(val languages: List<String>, val units: UnitSettings?)
+    private val pagePreferences = HashMap<String, Preferences>()
 
     /** The state of each open page by route. */
     val pages: StateFlow<Map<String, NationPageState>> = states.asStateFlow()
@@ -67,12 +69,13 @@ class NationLoads(
     /** The page [route] opens: its request starts, replacing an earlier one of the same route. */
     fun open(route: String) {
         val tags = languages()
+        val selectedUnits = units()
         jobs.remove(route)?.cancel()
-        pageLocales[route] = tags
+        pagePreferences[route] = Preferences(tags, selectedUnits)
         states.update { it + (route to NationPageState.Loading) }
         jobs[route] = scope.launch {
             val state = when (route) {
-                NationRoutes.WARNINGS -> when (val load = source.special(tags)) {
+                NationRoutes.WARNINGS -> when (val load = source.special(tags, selectedUnits)) {
                     is PageLoad.Loaded -> {
                         val language = tags.firstOrNull() ?: "en"
                         val zone = timeZone()
@@ -87,24 +90,25 @@ class NationLoads(
                     is PageLoad.Failed -> NationPageState.Warnings(emptyList())
                 }
                 else -> {
-                    val stored = units()
+                    val stored = selectedUnits
                     val load = if (stored == null) PageLoad.Failed(null) else source.nation("KR", stored, tags)
                     NationPageState.Nation((load as? PageLoad.Loaded)?.value)
                 }
             }
+            ensureActive()
             states.update { it + (route to state) }
         }
     }
 
-    /** Restore the page or reload an answer produced under an earlier device locale. */
+    /** Restore the page or reload an answer produced with earlier locale or unit settings. */
     fun ensure(route: String) {
-        if (pageLocales[route] != languages()) open(route)
+        if (pagePreferences[route] != Preferences(languages(), units())) open(route)
     }
 
     /** The page [route] closed: its request stops and its answer goes. */
     fun close(route: String) {
         jobs.remove(route)?.cancel()
-        pageLocales.remove(route)
+        pagePreferences.remove(route)
         states.update { it - route }
     }
 }

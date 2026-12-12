@@ -19,7 +19,7 @@ function items(body) { return body.response.body.items.item; }
 function page(list) { return {response: {header: {resultCode: '00', resultMsg: 'NORMAL_SERVICE'}, body: {items: {item: list}, numOfRows: 1000}}}; }
 function load(relative, deps) {
     var module = {exports: {}};
-    var sandbox = {process: {env: {}}, module: module, exports: module.exports, console: console, log: log, Date: Date,
+    var sandbox = {process: {env: {}, hrtime: process.hrtime}, module: module, exports: module.exports, console: console, log: log, Date: Date,
         Buffer: Buffer, setTimeout: setTimeout, clearTimeout: clearTimeout, setImmediate: setImmediate,
         __dirname: path.dirname(path.join(root, relative)),
         require: function (name) {
@@ -324,7 +324,11 @@ function checkTranslationModules() {
     assert.strictEqual(cacheStore.segmentId('fr', ' \u1112\u1169\u110b\u116e '), cacheStore.segmentId('fr', '호우'));
     var store = cacheStore.create(memoryDb);
 
-    var measurementGuard = load('lib/translation/measurementGuard.js', {});
+    var measurementWords = load('lib/translation/measurementWords.js', {});
+    var measurementGuard = load('lib/translation/measurementGuard.js', {
+        './measurementContext': load('lib/translation/measurementContext.js', {'./measurementWords': measurementWords}),
+        './measurementWords': measurementWords
+    });
     var warningTranslations = load('lib/translation/warningTranslations.js', {
         './warningCacheStore': cacheStore,
         './measurementGuard': measurementGuard,
@@ -352,6 +356,7 @@ function checkTranslationModules() {
         }
     };
     load('routes/v000903/route.kma.v000903.js', {
+        '../../lib/translation/proseUnits': require('../../lib/translation/proseUnits'),
         express: {Router: function () { return fakeRouter; }},
         '../../controllers/controllerTown24h': function () {
             this.getSummary = this.getShort = this.getShortest = this.getCurrent = this.getMid =

@@ -43,6 +43,7 @@ function ControllerTown24h() {
          * distanceUnit(km,mi), precipitationUnit(mm,in), airUnit(airkorea,airkorea_who,airnow,aqicn),
          * airForecastSource(kaq, airkorea)
          */
+        res.proseUnits = require('../lib/translation/proseUnits').preferences(req);
         if(!req.hasOwnProperty('query')) {
             req.query = {};
         }
@@ -62,6 +63,7 @@ function ControllerTown24h() {
              * client에서 airUnit이 없으면 (null)로 전달됨
              */
             UnitConverter.getUnitList().forEach(function (value) {
+                if (Array.isArray(req.query[value])) req.query[value] = req.query[value].slice(-1)[0];
                 if (!req.query.hasOwnProperty(value) || req.query[value] == '(null)') {
                     req.query[value] = UnitConverter.getDefaultValue(value);
                 }

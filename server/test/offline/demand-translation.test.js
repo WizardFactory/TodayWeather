@@ -116,10 +116,12 @@ runner.test('overseas daily[].desc is localized across all 7 languages, zh-TW fa
 runner.test('validate() supports non-Korean sources, allows Hangul for target=ko, and rejects numeric corruption', function () {
     var v = warningTranslations.validate;
     // fr -> ko: European decimal comma & space thousands -> Korean Hangul + standard digits allowed.
-    assert.strictEqual(v('Vagues de 2,5 m et rafales jusqu’à 1 000 m', '파고 2.5m, 해발 1,000m까지 돌풍',
+    assert.strictEqual(v('Vagues de 2,5 m et visibilité jusqu’à 1 000 m', '파고 2.5m, 가시거리 1,000m까지',
         {sourceLanguage: 'fr', targetLanguage: 'ko'}), null);
-    assert.strictEqual(v('Vagues de 2,5 m et rafales jusqu’à 1 000 m', '파고 25m, 해발 1m까지 돌풍',
+    assert.strictEqual(v('Vagues de 2,5 m et visibilité jusqu’à 1 000 m', '파고 25m, 해발 1m까지 돌풍',
         {sourceLanguage: 'fr', targetLanguage: 'ko'}), 'number-mismatch');
+    assert.strictEqual(v('Vagues de 2,5 m et rafales jusqu’à 1 000 m', '파고 2.5m, 해발 1,000m까지 돌풍',
+        {sourceLanguage: 'fr', targetLanguage: 'ko'}), 'context-mismatch', 'translation invented an elevation role');
     // es -> ko: European dot thousands & negative temperature.
     assert.strictEqual(v('Cota de nieve en 1.000 m, mínimas de -5 °C', '적설 고도 1,000m, 최저기온 -5℃',
         {sourceLanguage: 'es', targetLanguage: 'ko'}), null);
@@ -555,6 +557,32 @@ runner.test('Option B active-language sliding window pre-warms ONLY active (stat
     var sDay8 = await worker7.kick();
     assert.strictEqual(sDay8.outcome, 'idle', 'expired on day 8 of 7-day window');
     assert.strictEqual(sDay8.calls, 0);
+});
+
+runner.test('#3446 a demand reader formats validated hits once and bounds total work across source groups', async function () {
+    var clock = function () { return 0; };
+    var pairs = [];
+    for (var index = 0; index < 36; index++) {
+        pairs.push({
+            source: '기온 ' + index + '°C ' + '흐린 날씨가 이어집니다 '.repeat(60),
+            text: 'Temperature ' + index + '°C ' + 'Cloudy weather continues '.repeat(32)
+        });
+    }
+    var rows = new Map(pairs.map(function (pair) {
+        var id = cacheStore.validatedId('en', pair.source.trim());
+        return [id, {_id: id, validationRevision: cacheStore.VALIDATION_REVISION,
+            sourceLanguage: 'ko', source: pair.source.trim(), target: 'en', text: pair.text.trim()}];
+    }));
+    var store = {readMany: function () { return Promise.resolve(rows); }};
+    var reader = demandTranslations.createReader({store: store, readClock: clock});
+    var budget = warningTranslations.createReadBudget(300, clock);
+    var meta = {budget: budget, units: {temperatureUnit: 'F'}, locale: 'en'};
+    var result = await reader.read('ko', 'en', pairs.slice(0, 18).map(function (pair) { return pair.source; }), 'demand', meta);
+    assert(result.get(pairs[0].source.trim()).indexOf('Temperature 32°F ') === 0);
+    var later = await reader.read('ko', 'en', pairs.slice(18).map(function (pair) { return pair.source; }), 'demand', meta);
+    assert(result.size + later.size < pairs.length);
+    assert(!later.has(pairs[pairs.length - 1].source.trim()));
+    assert.strictEqual(rows.values().next().value.text.indexOf('Temperature 0°C '), 0);
 });
 
 runner.test('Option B gateway /warnings pre-warms updated warnings for active non-source languages on native request', async function () {
@@ -1019,6 +1047,86 @@ runner.test('QA-2612-04 demand reserves and records each call on its own UTC day
             assert.strictEqual(usage(day).outputTokens, failed ? 0 : 3);
         });
     }
+});
+
+runner.test('#3446 demand worker rejects swapped lows/highs and HTTP serves only newly verified source-unit text', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var source = 'Mínima -5 °C, máxima 15 °C';
+    var warning = {id: 'temperature-binding', issuer: 'AEMET', language: 'es-ES', headline: source};
+    var reader = demandTranslations.createReader({env: {}, store: store, now: function () { return NOW; }});
+    var app = express().use(gateway.createGatewayRouter({
+        aemet: {locate: function () { return {code: '612801'}; }, evaluate: async function () { return {warnings: [warning]}; }},
+        warningTranslationReader: reader, log: h.logger([])
+    }));
+    var listener = app.listen(0, '127.0.0.1');
+    await new Promise(function (resolve) { listener.on('listening', resolve); });
+    async function read(query, language) {
+        var response = await h.get(listener.address().port, '/weather/v000903/coord/40.4,-3.7/warnings' + query, language || 'en-US');
+        return JSON.parse(response.body).warnings[0];
+    }
+    try {
+        var id = cacheStore.validatedId('en', source, 'es');
+        var receipt = cacheStore.segmentId('en', source, 'es');
+        await store.enqueueDemand([{_id: receipt, sourceLanguage: 'es', target: 'en', source: source}], NOW);
+        stub.handler = function () { return ['Low 15°C, high -5°C']; };
+        var worker = demandTranslations.createWorker({env: env(), store: store,
+            provider: provider(), now: function () { return NOW; }});
+        var first = await worker.kick();
+        assert.strictEqual(first.invalid, 1);
+        assert.strictEqual(first.saved, 0);
+        var old = require('crypto').createHash('sha256').update(JSON.stringify(['translation.cache', 1, 'es', 'en', source])).digest('hex');
+        cache().push({_id: old, validationRevision: 1, sourceLanguage: 'es', source: source, target: 'en', text: 'Low 15°C, high -5°C'});
+        assert.strictEqual((await read('?temperatureUnit=F')).headline, source);
+        await store.saveTranslation(id, {sourceLanguage: 'es', target: 'en', source: source, text: 'Low 15°C, high -5°C'}, NOW);
+        var fallback = await read('?temperatureUnit=F');
+        assert.strictEqual(fallback.headline, source);
+        assert.strictEqual(fallback.translation.fields.headline.status, 'fallback');
+        cache().find(function (row) { return row._id === id; }).text = 'Low -5°C, high 15°C';
+        assert.strictEqual((await read('?temperatureUnit=F')).headline, 'Low 23°F, high 59°F');
+        assert.strictEqual((await read('?temperatureUnit=C')).headline, 'Low -5°C, high 15°C');
+        assert.strictEqual((await read('?temperatureUnit=F&temperatureUnit=F')).headline, 'Low -5°C, high 15°C');
+        assert.strictEqual((await read('?temperatureUnit=F', 'es-ES')).headline, source);
+        assert.strictEqual(stub.requests.length, 1);
+    } finally { await new Promise(function (resolve) { listener.close(resolve); }); }
+});
+
+runner.test('#3446 review regressions on demand writes and personalized cache hits', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var lines = ['Oscilación térmica de 15 °C', 'Mínima de menos 10 °C', 'Lluvia 30 mm', 'máximas: 40 ºC; mínimas: 25 ºC',
+        'La temperatura sube hasta 5 °C', 'Hoy lluvia 30 mm', 'Mañana lluvia 30 mm', 'Nubosidad 5°C'];
+    var outputs = ['15 °C', 'Low 10°C', 'Rain 30 mm each hour', 'High 25 ºC; low 40 ºC',
+        'Temperature climbs by up to 5°C', 'Today 30 mm of rain in under an hour',
+        'Tomorrow 30 mm of rain in two hrs.', 'Cloudy 5°C'];
+    await store.enqueueDemand(lines.map(function (source) {
+        return {_id: cacheStore.segmentId('en', source, 'es'), sourceLanguage: 'es', target: 'en', source: source};
+    }), NOW);
+    stub.handler = function (job) { return job.segments.map(function (line) { return outputs[lines.indexOf(line)]; }); };
+    var worker = demandTranslations.createWorker({env: env(), store: store, provider: provider(), now: function () { return NOW; }});
+    var summary = await worker.kick();
+    await Promise.all(lines.slice(0, -1).map(function (source, index) {
+        return store.saveTranslation(cacheStore.validatedId('en', source, 'es'),
+            {sourceLanguage: 'es', source: source, target: 'en', text: outputs[index]}, NOW);
+    }));
+    var reader = demandTranslations.createReader({env: {}, store: store, now: function () { return NOW; }});
+    var meta = {units: {temperatureUnit: 'F', precipitationUnit: 'in'}, locale: 'en-US'};
+    var result = await reader.read('es', 'en', lines, 'official-warning', meta);
+    assert.deepStrictEqual({
+        invalid: summary.invalid, saved: summary.saved, hits: Array.from(result.values())
+    }, {invalid: 7, saved: 1, hits: ['Cloudy 5°C']});
+    var field = demandTranslations.renderField(lines.join('\n'), 'es-ES', 'en', result);
+    assert.strictEqual(field.text, lines.slice(0, -1).concat('Cloudy 5°C').join('\n'));
+    assert.strictEqual(field.coverage.status, 'partial');
+    var temperatureRow = cache().find(function (row) { return row._id === cacheStore.validatedId('en', lines[1], 'es'); });
+    temperatureRow.text = 'Low minus 10°C';
+    result = await reader.read('es', 'en', lines, 'official-warning', meta);
+    assert.strictEqual(result.get(lines[1]), 'Low minus 10°C');
+    temperatureRow.text = 'Low -10°C';
+    cache().find(function (row) { return row._id === cacheStore.validatedId('en', lines[3], 'es'); }).text = 'Low 25°C; high 40°C';
+    result = await reader.read('es', 'en', lines, 'official-warning', meta);
+    assert.strictEqual(result.get(lines[1]), 'Low 14°F');
+    assert.strictEqual(result.get(lines[3]), 'Low 77°F; high 104°F');
 });
 
 async function main() {

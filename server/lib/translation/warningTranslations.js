@@ -39,26 +39,58 @@ function escapeHtml(text) {
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-/**
- * Line validator for model output.
- * @param source
- * @param output
- * @param {{sourceLanguage?: string, targetLanguage?: string}} [options]
- * @returns {string|null} rejection reason, or null for a valid line
- */
+function elapsedMilliseconds() {
+    var time = process.hrtime();
+    return time[0] * 1000 + time[1] / 1000000;
+}
+
+/** One budget for the database wait and all cached lines in an HTTP response. */
+function createReadBudget(timeoutMs, clock) {
+    clock = clock || elapsedMilliseconds;
+    var deadline = clock() + (timeoutMs || LIMITS.readTimeoutMs);
+    // One maximum-size source and its permitted translation can use the entire
+    // character budget. Dense numeric text can hit the digit budget sooner.
+    var characters = LIMITS.chars * 5 + 40;
+    var digits = 768;
+    function remaining() { return Math.max(0, Math.ceil(deadline - clock())); }
+    return {
+        remaining: remaining,
+        take: function (source, output) {
+            var size = source.length + output.length;
+            if (size > characters || !remaining()) return false;
+            var count = ((source.match(/\d/g) || []).length + (output.match(/\d/g) || []).length);
+            if (count > digits) return false;
+            characters -= size;
+            digits -= count;
+            return true;
+        }
+    };
+}
+
+function checkTranslation(source, output, sourceLanguage, targetLanguage, budget) {
+    if (typeof output !== 'string') return {error: 'not-text'};
+    if (output.length > 4 * source.length + 40) return {error: 'too-long'};
+    if (budget && !budget.take(source, output)) return {error: 'read-budget'};
+    if (/[\r\n]/.test(output)) return {error: 'line-break'};
+    var text = output.trim();
+    if (!text) return {error: 'empty'};
+    if (sourceLanguage === 'ko' && targetLanguage !== 'ko' && HANGUL.test(text)) return {error: 'hangul'};
+    var binding = measurementGuard.match(source, text, sourceLanguage, targetLanguage, budget && budget.remaining);
+    return {error: binding.error, pairs: binding.pairs, text: text};
+}
+
+/** Line validator for model output. Returns a rejection reason or null. */
 function validate(source, output, options) {
     options = options || {};
-    var sourceLanguage = options.sourceLanguage || 'ko';
-    var targetLanguage = options.targetLanguage || 'en';
-    if (typeof output !== 'string') return 'not-text';
-    if (/[\r\n]/.test(output)) return 'line-break';
-    var text = output.trim();
-    if (!text) return 'empty';
-    if (text.length > 4 * source.length + 40) return 'too-long';
-    // Reject leaked Hangul only when translating from Korean into a non-Korean language.
-    if (sourceLanguage === 'ko' && targetLanguage !== 'ko' && HANGUL.test(text)) return 'hangul';
-    return measurementGuard.compare(source, text, sourceLanguage, targetLanguage);
+    return checkTranslation(source, output, options.sourceLanguage || 'ko', options.targetLanguage || 'en').error || null;
+}
 
+function renderTranslation(source, output, sourceLanguage, targetLanguage, units, locale, budget) {
+    var checked = checkTranslation(source, output, sourceLanguage, targetLanguage, budget);
+    if (checked.error) return null;
+    var text = units && Object.keys(units).length ?
+        require('./proseUnits').render(checked.text, checked.pairs, units, locale) : checked.text;
+    return budget && !budget.remaining() ? null : text;
 }
 
 function translatable(text) {
@@ -97,11 +129,13 @@ function unique(values) {
  * @param translated Map normalized Korean segment -> translation
  */
 function applyTranslations(prepared, translated) {
-    if (!translated.size) return prepared;
     if (typeof prepared.comment === 'string') {
-        prepared.comment = prepared.comment.split('\n').map(function (line) {
+        prepared.comment = prepared.comment.split('\n').map(function (line, index) {
             var text = translated.get(normalize(line));
-            if (!text) return line;
+            // Untranslated comments keep the pre-existing source display breaks.
+            if (!text) return line.replace(/-(?=\d)/g, function (dash, offset) {
+                return index || offset ? '\n\n' + dash : dash;
+            });
             return /^\s*/.exec(line)[0] + escapeHtml(text) + /\s*$/.exec(line)[0];
         }).join('\n');
     }
@@ -134,7 +168,8 @@ function connectionStore() {
 function reader(options) {
     options = options || {};
     var timeoutMs = options.timeoutMs || LIMITS.readTimeoutMs;
-    return function (prepared, target, done) {
+    return function (prepared, target, done, units, locale) {
+        var budget = createReadBudget(timeoutMs, options.readClock);
         var finished = false;
         var timer = null;
         function finish(translated) {
@@ -152,15 +187,19 @@ function reader(options) {
         } catch (error) {
             store = null;
         }
-        if (!store) return finish(new Map());
-        timer = setTimeout(function () { finish(new Map()); }, timeoutMs);
+        var remaining = budget.remaining();
+        if (!store || !remaining) return finish(new Map());
+        timer = setTimeout(function () { finish(new Map()); }, remaining);
         var ids = sources.map(function (source) { return cacheStore.validatedId(target, source); });
-        Promise.resolve().then(function () { return store.readMany(ids, timeoutMs); }).then(function (docs) {
+        Promise.resolve().then(function () { return store.readMany(ids, remaining); }).then(function (docs) {
+            if (finished) return;
             var translated = new Map();
             sources.forEach(function (source, index) {
+                if (!budget.remaining()) return;
                 var doc = cacheStore.verifiedRow(docs.get(ids[index]), ids[index], source, target, 'ko');
                 if (cacheStore.hasText(doc)) {
-                    translated.set(source, doc.text);
+                    var text = renderTranslation(source, doc.text, 'ko', target, units, locale, budget);
+                    if (text) translated.set(source, text);
                 }
             });
             finish(translated);
@@ -254,7 +293,7 @@ function create(options) {
     function prepare(doc) {
         if (options.prepare) return options.prepare(doc);
         var Controller = require('../../controllers/kma.specialweather.controller');
-        return new Controller()._prepareSpecialWeatherSituation(doc);
+        return new Controller()._prepareSpecialWeatherSituation(doc, undefined, true);
     }
     function batches(tasks) {
         var list = [];
@@ -406,5 +445,5 @@ function create(options) {
 module.exports = {
     TARGETS: TARGETS, INSTRUCTIONS: INSTRUCTIONS, INSTRUCTIONS_REV: INSTRUCTIONS_REV, LIMITS: LIMITS,
     validate: validate, escapeHtml: escapeHtml, segmentsOf: segmentsOf, applyTranslations: applyTranslations,
-    reader: reader, create: create, dailyLimit: dailyLimit
+    reader: reader, renderTranslation: renderTranslation, createReadBudget: createReadBudget, create: create, dailyLimit: dailyLimit
 };

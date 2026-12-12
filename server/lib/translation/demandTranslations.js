@@ -133,18 +133,24 @@ function safeMessage(error) {
     return typeof message === 'string' && /^[a-z0-9-]{1,64}$/.test(message) ? message : 'error';
 }
 
+// Identity is request-local. This marker lets rendering reuse the reader's
+// eligibility decision while still checking maps from injected readers.
+var validatedReads = new WeakSet();
+
 /** Render plain text and count substitutions by eligible line occurrence. */
 function renderField(text, sourceLanguage, targetLanguage, hits) {
     if (typeof text !== 'string') return {text: text};
     var sourceBase = sourceLanguage.toLowerCase().split('-')[0];
     var eligible = 0;
     var substituted = 0;
+    var validated = validatedReads.has(hits);
     var rendered = text.split('\n').map(function (line) {
         var source = normalize(line);
-        if (!isTranslatable(source, sourceBase)) return line;
-        eligible++;
         var replacement = hits && typeof hits.get === 'function' && hits.get(source);
-        if (typeof replacement !== 'string' || !replacement) return line;
+        var hasHit = typeof replacement === 'string' && !!replacement;
+        if (!(hasHit && validated) && !isTranslatable(source, sourceBase)) return line;
+        eligible++;
+        if (!hasHit) return line;
         substituted++;
         return /^\s*/.exec(line)[0] + replacement + /\s*$/.exec(line)[0];
     }).join('\n');
@@ -290,7 +296,7 @@ function createReader(options) {
      * @param {string} targetLanguage
      * @param {string[]} segments raw segments or lines
      * @param {string} scope e.g. 'forecast-narrative' or 'official-warning'
-     * @param {Object|function(Map<string, string>)} [metaOrCallback] optional {scopeKey} or callback
+     * @param {Object|function(Map<string, string>)} [metaOrCallback] optional {scopeKey, units, locale, budget} or callback
      * @param {function(Map<string, string>)} [maybeCallback]
      * @returns {Promise<Map<string, string>>|undefined}
      */
@@ -302,6 +308,7 @@ function createReader(options) {
         } else if (metaOrCallback && typeof metaOrCallback === 'object') {
             meta = metaOrCallback;
         }
+        var budget = meta.budget || warningTranslations.createReadBudget(readTimeoutMs, options.readClock);
         var promise = new Promise(function (resolve) {
             var finished = false;
             var timer = null;
@@ -324,44 +331,48 @@ function createReader(options) {
             var store;
             try {
                 var normalized = (Array.isArray(segments) ? segments : []).map(normalize).filter(function (seg) {
-                    return isTranslatable(seg, srcLang) && seg.length <= LIMITS.chars;
+                    return seg.length <= LIMITS.chars && budget.remaining() && isTranslatable(seg, srcLang);
                 });
                 sources = unique(normalized);
                 store = sources.length ? resolveStore() : null;
             } catch (error) {
                 store = null;
             }
-            if (!store) return finish(new Map());
+            var remaining = Math.min(readTimeoutMs, budget.remaining());
+            if (!store || !remaining) return finish(new Map());
 
-            timer = setTimeout(function () { finish(new Map()); }, readTimeoutMs);
+            timer = setTimeout(function () { finish(new Map()); }, remaining);
             var ids = sources.map(function (source) { return cacheStore.validatedId(dstLang, source, srcLang); });
             Promise.resolve().then(function () {
-                return store.readMany(ids, readTimeoutMs);
+                return store.readMany(ids, remaining);
             }).then(function (docs) {
                 if (finished) return;
                 var translated = new Map();
                 var missed = [];
                 var currentMs = now();
-                sources.forEach(function (source, index) {
+                for (var index = 0; index < sources.length && budget.remaining(); index++) {
+                    var source = sources[index];
                     var id = ids[index];
                     var doc = cacheStore.verifiedRow(docs.get(id), id, source, dstLang, srcLang);
                     if (cacheStore.hasText(doc)) {
-                        translated.set(source, doc.text);
-                        return;
+                        var text = warningTranslations.renderTranslation(source, doc.text, srcLang, dstLang,
+                            meta.units, meta.locale, budget);
+                        if (text) translated.set(source, text);
+                        continue;
                     }
-                    if (doc && doc.attempts >= LIMITS.attempts) return;
-                    if (source.length > LIMITS.chars) return;
+                    if (doc && doc.attempts >= LIMITS.attempts) continue;
                     if (demandDebouncer.allow(id, currentMs)) {
                         missed.push({_id: cacheStore.segmentId(dstLang, source, srcLang), sourceLanguage: srcLang, target: dstLang, source: source,
                             scope: scope || 'demand'});
                     }
-                });
+                }
                 if (missed.length && typeof store.enqueueDemand === 'function') {
                     // Fire-and-forget: never delay or fail the HTTP response.
                     Promise.resolve().then(function () {
                         return store.enqueueDemand(missed, currentMs, enqueueTimeoutMs);
                     }).catch(function () {});
                 }
+                validatedReads.add(translated);
                 finish(translated);
             }, function () {
                 finish(new Map());
@@ -739,6 +750,7 @@ module.exports = {
     INSTRUCTIONS_REV: INSTRUCTIONS_REV,
     DEFAULT_ACTIVE_WINDOW_DAYS: DEFAULT_ACTIVE_WINDOW_DAYS,
     MAX_ACTIVE_WINDOW_DAYS: MAX_ACTIVE_WINDOW_DAYS,
+    createReadBudget: warningTranslations.createReadBudget,
     LIMITS: LIMITS,
     activeWindowDays: activeWindowDays,
     instructionsFor: instructionsFor,

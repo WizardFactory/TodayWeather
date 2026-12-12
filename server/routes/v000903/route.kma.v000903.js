@@ -72,12 +72,13 @@ router.get('/coord/:loc', routerList);
 router.get('/special', function (req, res, next) {
    var KmaSpecial = require('../../controllers/kma.specialweather.controller');
    var kmaSpecial = new KmaSpecial();
+   res.proseUnits = require('../../lib/translation/proseUnits').preferences(req);
    kmaSpecial.getCurrent(res, function (err, list) {
        if (err) {
            log.error(err);
            return res.status(501).send(err.message);
        }
-       res.setHeader('Cache-Control', 'max-age=300'); //5mins
+       res.setHeader('Cache-Control', Object.keys(res.proseUnits).length ? 'private, no-store' : 'max-age=300');
        // comment and situationList depend on the request language (#2612). vary() appends, so the
        // translation middleware's Cookie entry stays.
        if (res.vary) {

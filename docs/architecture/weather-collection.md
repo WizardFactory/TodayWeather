@@ -136,7 +136,11 @@ drains queued `translation.demand` entries (enqueued fire-and-forget by `tw-svc`
 on cold misses and on updated overseas official warnings for active area
 languages) into `translation.cache` using the same OpenAI client, batch/run
 bounds, and shared `translation.usage` limit, so inactive stations and unused
-target languages make zero provider calls. See the
+target languages make zero provider calls. Both prose workers apply the same
+measurement and context validation and persist accepted text in source units under
+the active validator revision. The service validates those lines again before
+substitution and applies explicit unit preferences during response rendering. Older
+revision rows cannot satisfy current reads. See the
 [deployment checklist](../operations/i18n-translation-deploy.md).
 
 The forecast narrative extension (#2798) is collected independently after warning work.

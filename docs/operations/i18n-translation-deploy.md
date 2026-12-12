@@ -19,7 +19,7 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
 
 1. Before enabling revision-aware demand writes, confirm all old drainers have stopped and their in-flight writes have settled. A stale drainer can only populate the legacy cache namespace, but it can consume a receipt before the new drainer sees it.
 2. Keep old readers out of traffic during the transition. Use a traffic switch to version-aware service instances or use source-only mode on the new instances while collectors warm active content. Deploy the updated `server/` checkout and keep `server/locales/` read-only. Confirm both hosts use the intended active window. Allow downstream response caches to expire before treating old responses as drained.
-3. Wait for one warning collector cycle and check the startup log, invalid-attempt counts and validated cache hits. Keep legacy rows intact and let current demand and active content drive warming.
+3. Wait for one warning collector cycle and check the startup log, invalid-attempt counts and validated cache hits. Keep legacy rows intact and let current demand and active content drive warming. The #3446 validator revision begins cold. Rewarming shares the existing UTC-day call limit, so monitor misses, invalid attempts and daily usage while translations recover.
 4. **HTTP smoke:** request `/v000903/kma/special` in Korean and French against the service host:
 
    ```sh
@@ -31,6 +31,8 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
    - `Vary` includes `Accept-Language` on both responses (`Cache-Control: max-age=300`).
    - `ko` returns the unchanged Korean structure.
    - `fr` returns localized `name`, `situationList[].title`, and cached French `comment` lines preserving the Korean newline count (or Korean fallback if no active warning prose was collected yet).
+
+5. Confirm that the edge forwards the five [physical unit choices](../architecture/mobile-api.md#units-in-cached-translated-prose-3446) and `Accept-Language` unchanged for personalized routes. Check prior URL and language variants through the edge and expire old responses. At the service boundary, check the same locale and source with two different unit choices. KMA Special with explicit units uses `Cache-Control: private, no-store`. Native and fallback lines keep their original units.
 
 ## Monitoring, usage and logs
 

@@ -71,8 +71,8 @@ function rich() {
 var FORMATTED = '<참고> 서울에 \n호우경보가 발표되었습니다.\n\n* 15시 이후 시간당 30mm 이상의 강한 비가 내리겠습니다.\n\n' +
     '- 하천 주변 산책로 이용을 자제하기 바랍니다.';
 
-async function special(language) {
-    return h.get(port, '/v000903/kma/special', language);
+async function special(language, query) {
+    return h.get(port, '/v000903/kma/special' + (query || ''), language);
 }
 function typeOf(body, type) { return JSON.parse(body).filter(function (s) { return s.type === type; })[0]; }
 function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
@@ -213,11 +213,11 @@ runner.test('line validator: newline, empty, length, Hangul, thousands, dot-date
     // R1-1: thousands grouping, KMA dot-dates, and comma-separated Korean date lists.
     assert.strictEqual(v('해발고도 1,000m 이상', 'Above 1 m elevation'), 'number-mismatch', '1,000 must never match 1');
     assert.strictEqual(v('해발고도 1,000m 이상', 'At least 1000 m elevation'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'At least 1,000 m'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Mindestens 1.000 m', {targetLanguage: 'de'}), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Au moins 1 000 m'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Au moins 1\u00A0000 m'), null);
-    assert.strictEqual(v('해발고도 1000m 이상', 'Au moins 1\u202F000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'At least 1,000 m elevation'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Mindestens 1.000 m Höhe über dem Meeresspiegel', {targetLanguage: 'de'}), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Altitude : au moins 1 000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Altitude : au moins 1\u00A0000 m'), null);
+    assert.strictEqual(v('해발고도 1000m 이상', 'Altitude : au moins 1\u202F000 m'), null);
     assert.strictEqual(v('2026.09.26. 15시 발표', 'Issued on 2026-09-26 at 15:00'), null);
     assert.strictEqual(v('2026.09.26. 15시 발표', 'Ausgegeben am 26.09.2026 um 15:00', {targetLanguage: 'de'}), null);
     assert.strictEqual(v('9.26.~9.27. 강수량', 'Rainfall on 9/26-9/27'), null);
@@ -350,6 +350,323 @@ runner.test('#3440 rejects changes to quantity associations, ratios, bounds and 
     assert(validate('시간당 30 mm', '30 mm pro Sekunde', {targetLanguage: 'de'}));
     assert.strictEqual(validate('강수량 0.5 mm', 'Niederschlag 0,5 mm', {targetLanguage: 'de'}), null);
     assert.strictEqual(validate('강수량 0.5 mm/h', 'Niederschlag 0,5 mm/h', {targetLanguage: 'de'}), null);
+});
+
+runner.test('#3446 eager worker rejects a swap and the special HTTP reader rejects a poisoned current row', async function () {
+    reset();
+    var source = '최저 -5°C, 최고 15°C';
+    seed(single(source));
+    stub.handler = function (job) {
+        return job.segments.map(function () { return 'Low 15°C, high -5°C'; });
+    };
+    var worker = create({env: env({TRANSLATION_LLM_DAILY_LIMIT: '1'})});
+    var result = await worker.kick();
+    assert.strictEqual(result.saved, 0);
+    assert.strictEqual(result.invalid, 1);
+    var store = cacheStore.create(db);
+    var old = require('crypto').createHash('sha256').update(JSON.stringify(['translation.cache', 1, 'ko', 'en', source])).digest('hex');
+    cache().push({_id: old, validationRevision: 1, sourceLanguage: 'ko', source: source, target: 'en', text: 'Low 15°C, high -5°C'});
+    assert.strictEqual(typeOf((await special('en')).body, 1).comment, '최저 \n\n-5°C, 최고 15°C');
+    await store.saveTranslation(cacheStore.validatedId('en', source), {
+        source: source, target: 'en', text: 'Low 15°C, high -5°C'
+    }, NOW);
+    assert.strictEqual(typeOf((await special('en')).body, 1).comment, '최저 \n\n-5°C, 최고 15°C');
+    var id = cacheStore.validatedId('en', source);
+    cache().find(function (row) { return row._id === id; }).text = 'Low -5°C, high 15°C';
+    assert.strictEqual(typeOf((await special('en', '?temperatureUnit=F')).body, 1).comment, 'Low 23°F, high 59°F');
+    assert.strictEqual(typeOf((await special('en', '?temperatureUnit=F&temperatureUnit=C')).body, 1).comment,
+        'Low -5°C, high 15°C');
+    assert.strictEqual((await special('en', '?temperatureUnit=F')).headers['cache-control'], 'private, no-store');
+    assert.strictEqual(await special('ko', '?temperatureUnit=F').then(function (response) { return response.body; }),
+        await special('ko').then(function (response) { return response.body; }));
+});
+
+runner.test('#3446 review 01 and 05 require a reading or a proved change before conversion', function () {
+    function render(source, output, from, to) {
+        return translations.renderTranslation(source, output, from || 'ko', to || 'en', {temperatureUnit: 'F'});
+    }
+    assert.strictEqual(render('기온 1°C', 'Temperature 1°C'), 'Temperature 33.8°F');
+    assert.strictEqual(render('최저 1°C', 'Low 1°C'), 'Low 33.8°F');
+    assert.strictEqual(render('최고 1°C', 'High 1°C'), 'High 33.8°F');
+    assert.strictEqual(render('기온이 5°C까지 상승', 'Temperature climbs to 5°C or less'), 'Temperature climbs to 41°F or less');
+    assert.strictEqual(render('기온이 5°C 상승', 'Temperature climbs by 5°C'), 'Temperature climbs by 9°F');
+    assert.strictEqual(render('기온이 최대 5°C 상승', 'Temperature climbs up to 5°C'), null);
+    assert.strictEqual(render('기온이 최대 5°C 상승', 'Temperature rises by up to 5°C'), 'Temperature rises by up to 9°F');
+    assert.strictEqual(render('기온이 5°C까지 상승', 'Temperature climbs up to 5°C'), 'Temperature climbs up to 41°F');
+    assert.strictEqual(render('기온이 5°C까지 내려감', 'Temperature drops down to 5°C or less'), 'Temperature drops down to 41°F or less');
+    assert.strictEqual(render('기온이 최대 5°C 하락', 'Temperature drops down to 5°C or less'), null);
+    assert.strictEqual(render('기온이 최대 5°C 상승', 'La temperatura asciende hasta 5 °C', 'ko', 'es'), null);
+    assert.strictEqual(render('기온이 5°C까지 상승', 'La temperatura asciende hasta 5 °C', 'ko', 'es'),
+        'La temperatura asciende hasta 41 °F');
+    assert.strictEqual(render('기온이 최대 5°C 하락', 'Temperature drop of up to 5°C'), 'Temperature drop of up to 9°F');
+    assert.strictEqual(render('평년보다 5°C 높겠음', '5°C por encima de lo habitual', 'ko', 'es'), '9°F por encima de lo habitual');
+    assert.strictEqual(render('5℃ 더 따뜻', '5°C warmer'), '9°F warmer');
+    assert.strictEqual(render('기온 차가 10℃ 이상', 'will be 10°C or more'), null);
+    assert.strictEqual(render('기온 변화폭 12℃', '12°C'), null);
+    assert.strictEqual(render('Oscilación térmica de 15 °C', '15 °C', 'es', 'en'), null);
+    assert.strictEqual(render('Les températures gagneront 6 °C', '6 °C', 'fr', 'en'), null);
+    assert.strictEqual(render("Températures plus chaudes de 5 °C qu’hier", 'Temperatures 5°C warmer than yesterday', 'fr', 'en'),
+        'Temperatures 9°F warmer than yesterday');
+    assert.strictEqual(render('흐림 5°C', 'Cloudy 5°C'), 'Cloudy 5°C');
+    assert.strictEqual(render('기온이 5°C 더', 'Temperature 5°C more'), null);
+    assert.strictEqual(render('기온 5°C', 'Temperature 5°C de plus', 'ko', 'fr'), null);
+    assert.strictEqual(render('최고 5°C', 'High of 5°C after a drop in temperature'), null);
+    assert.strictEqual(render('기온 5°C', 'Temperature 5°C with increasing rain'), null);
+    assert.strictEqual(render('부산 최고 1°C', 'Busan high 1°C'), 'Busan high 33.8°F');
+    assert.strictEqual(render('서울 최저 2°C, 부산 최고 1°C', 'Busan low 2°C, Seoul high 1°C'), null);
+    assert.strictEqual(render('수원 최고 1°C', 'Suwon high 1°C'), null);
+    assert.strictEqual(render('기온 5°C 미만', 'Temperature under 5°C'), 'Temperature under 41°F');
+    assert.strictEqual(render('기온 5°C 상승', 'Temperature climbs to 5°C'), null);
+    assert.strictEqual(render('순간풍속 10m/s', 'Gust 10 m/s'), 'Gust 10 m/s');
+    assert.strictEqual(render('순간풍속 10m/s', 'Sustained wind 10 m/s'), null);
+});
+
+runner.test('#3446 review 02 validates verbal negatives without changing their meaning in seven languages', function () {
+    var source = '최저기온 영하 10℃';
+    [
+        ['ko', '최저기온', '영하 10°C'], ['en', 'Low', 'minus 10°C'], ['fr', 'Minimale', 'moins 10 °C'],
+        ['de', 'Tiefsttemperatur', 'minus 10 °C'], ['es', 'Mínima', 'menos 10 °C'],
+        ['pt', 'Mínima', 'menos 10 °C'], ['ja', '最低気温', '氷点下10°C']
+    ].forEach(function (item) {
+        var language = item[0], label = item[1];
+        var verbal = label + ' ' + item[2];
+        var options = {sourceLanguage: 'ko', targetLanguage: language};
+        assert.strictEqual(translations.validate(source, verbal, options), null, verbal);
+        assert.strictEqual(translations.renderTranslation(source, verbal, 'ko', language, {temperatureUnit: 'F'}), verbal);
+        assert.strictEqual(translations.renderTranslation(source, label + ' -10°C', 'ko', language, {temperatureUnit: 'F'}),
+            label + ' 14°F');
+        assert(translations.validate(source, label + ' 10°C', options), language + ' drops negative sign');
+        assert(translations.validate('최저기온 10℃', verbal, options), language + ' invents negative sign');
+    });
+    assert.strictEqual(translations.validate('최저기온 영하 10℃', 'Low 10°C below zero'), null);
+    assert(translations.validate('최저기온 영하 10℃', 'Low of minus -10°C'));
+    assert(translations.validate('최저기온 10℃', 'Low below zero, reaching 10°C'));
+    assert.strictEqual(translations.validate('최저기온 10℃ 이상', 'Minimale au moins 10 °C', {targetLanguage: 'fr'}), null);
+});
+
+runner.test('#3446 review 03 and 04 bind rate idioms, time windows and AEMET degree variants', function () {
+    [
+        ['en', 'Rain 30 mm each hour'], ['en', 'Rain 30 mm hourly'], ['en', 'Hourly rain 30 mm'],
+        ['fr', "30 mm de pluie à l’heure"], ['de', '30 mm Regen stündlich'],
+        ['es', '30 mm de lluvia cada hora'], ['pt', 'Chuva de 30 mm a cada hora'], ['ja', '毎時降水量30mm']
+    ].forEach(function (item) {
+        var options = {targetLanguage: item[0]};
+        assert(translations.validate('강수량 30mm', item[1], options), item[1]);
+        assert.strictEqual(translations.validate('시간당 강수량 30mm', item[1], options), null, item[1]);
+    });
+    ['Rain 30 mm in one hour', 'Rain 30 mm today, falling hourly', 'Rain 30 mm each fortnight',
+        'Rain 30 mm/h each hour', 'Rain 30 mm for an hour', 'Rain 30 mm over the course of an hour',
+        'Rain 30 mm in the next hour', 'Rain 30 mm,in one hour', 'Rain 30 mm in two hours'].forEach(function (item) {
+        assert(translations.validate('강수량 30mm', item), item);
+    });
+    assert(translations.validate('시간당 강수량 30mm', 'Rain 30 mm/h each hour'));
+    assert(translations.validate('시간당 강수량 30mm', 'Rain 30 mm in one hour'));
+    assert.strictEqual(translations.validate('한 시간 동안 강수량 30mm', 'Rain 30 mm in one hour'), null);
+    assert(translations.validate('한 시간 동안 강수량 30mm', 'Rain 30 mm/h'));
+    assert.strictEqual(translations.validate('시간당 강수량 30mm', 'Hourly rainfall: 30 mm'), null);
+    assert.strictEqual(translations.validate('서울 강수량 30mm', 'Rain 30 mm in Seoul'), null);
+    var degrees = {sourceLanguage: 'es', targetLanguage: 'en'};
+    assert(translations.validate('máximas: 40 ºC; mínimas: 25 ºC', 'High 25°C; low 40°C', degrees));
+    assert(translations.validate('máximas: 40 ºC; mínimas: 25 ºC', 'High 25 ºC; low 40 ºC', degrees));
+    assert.strictEqual(translations.validate('máximas: 40 ºC; mínimas: 25 ºC', 'Low 25˚C; high 40°C', degrees), null);
+    assert(translations.validate('máximas: 40 ºC; mínimas: 25 ºC', 'High 40; low 25', degrees));
+});
+
+runner.test('R-3446-06 rejects unbound time nouns in seven languages and preserves parsed periods', function () {
+    [
+        ['ko', 'en', '강수량 30mm', '30 mm of rain within the hour'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain in under an hour'],
+        ['ko', 'fr', '강수량 30mm', "30 mm de pluie dans l’heure"],
+        ['ko', 'de', '강수량 30mm', '30 mm Regen binnen einer Stunde'],
+        ['ko', 'es', '강수량 30mm', 'Lluvia de 30 mm dentro de la hora'],
+        ['ko', 'pt', '강수량 30mm', 'Chuva de 30 mm dentro da hora'],
+        ['ko', 'ja', '강수량 30mm', '一時間以内に降水量30mm'],
+        ['es', 'ko', 'Lluvia 30 mm', '강수량 30mm 한 시간 안에'],
+        ['es', 'ko', 'Lluvia 30 mm', '강수량 30mm 한시간 안에'],
+        ['ko', 'en', '강풍 10m/s', 'Wind 10 m/s within the hour'],
+        ['ko', 'en', '기온 5°C', 'Temperature 5°C in under an hour'],
+        ['ko', 'en', '강수량 30mm 2시간 동안', 'Rain 30 mm for 2 hours within the hour']
+    ].forEach(function (item) {
+        assert(translations.validate(item[2], item[3], {sourceLanguage: item[0], targetLanguage: item[1]}), item[3]);
+    });
+    [
+        ['강수량 30mm 2시간 동안', 'Rain 30 mm for 2 hours'],
+        ['3시간 동안 기온 5°C', 'Temperature 5°C for 3 hours'],
+        ['시간당 강수량 30mm', 'Rain 30 mm/h'],
+        ['한 시간 동안 강수량 30mm', 'Rain 30 mm in one hour'],
+        ['15시 이후 강수량 30mm', 'After 15:00, rain 30 mm'],
+        ['강수량 30mm', 'Rain 30 mm in an hourglass-shaped region']
+    ].forEach(function (item) {
+        assert.strictEqual(translations.validate(item[0], item[1]), null, item[1]);
+    });
+});
+
+runner.test('REC-3446-07 rejects residual hour abbreviations in time context', function () {
+    [
+        ['ko', 'en', '강수량 30mm', '30 mm of rain in an hr'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain in two hrs.'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain hrly'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain hrly.'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain HRLY'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain HRLY.'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain in HRS'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain in HRS.'],
+        ['ko', 'fr', '강수량 30mm', '30 mm de pluie en HRS'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain within approximately an hr'],
+        ['ko', 'en', '강수량 30mm', '30 mm of rain within the next hrs'],
+        ['ko', 'de', '강수량 30mm', '30 mm Regen innerhalb einer Std.'],
+        ['ko', 'fr', '강수량 30mm', '30 mm de pluie dans l’h'],
+        ['ko', 'fr', '강수량 30mm', '30 mm de pluie d’ici une h.'],
+        ['ko', 'es', '강수량 30mm', 'Lluvia 30 mm en menos de una h.'],
+        ['ko', 'pt', '강수량 30mm', 'Chuva 30 mm em uma h'],
+        ['ko', 'ja', '강수량 30mm', '降水量30mm、次の h. 以内'],
+        ['es', 'ko', 'Lluvia 30 mm', '강수량 30mm 한 hr 안에'],
+        ['ko', 'en', '돌풍 90 km/h', 'Gust 90 km/h in under an hr'],
+        ['ko', 'en', '강수량 30mm 2시간 동안', 'Rain 30 mm for 2 h within an hr.']
+    ].forEach(function (item) {
+        assert(translations.validate(item[2], item[3], {sourceLanguage: item[0], targetLanguage: item[1]}), item[3]);
+    });
+    [
+        ['강수량 30mm 2시간 동안', 'Rain 30 mm for 2 h', 'en'],
+        ['15시 이후 강수량 30mm', 'Après 15 h 00, pluie 30 mm', 'fr'],
+        ['15~18시 강수량 30mm', 'Pluie 30 mm de 15 h 00 à 18 h 00', 'fr'],
+        ['시간당 강수량 30mm', 'Rain 30 mm/h', 'en'],
+        ['시간당 강수량 30mm', 'Rain 30 mm/hr', 'en'],
+        ['돌풍 90 km/h', 'Gust 90 km/h', 'en'],
+        ['서울 강수량 30mm', 'Rain 30 mm in Seoul, sector H.', 'en'],
+        ['강수량 30mm', 'Rain 30 mm near plot HR.', 'en'],
+        ['강수량 30mm', 'Rain 30 mm in HR.', 'en'],
+        ['강수량 30mm', 'Rain 30 mm in region H after sunset', 'en'],
+        ['강수량 30mm', 'Rain 30 mm; see Std. bulletin', 'en'],
+        ['강수량 30mm', 'Rain 30 mm; see Std. before departure', 'en'],
+        ['강수량 30mm', 'Rain 30 mm on an h-index grid', 'en']
+    ].forEach(function (item) {
+        assert.strictEqual(translations.validate(item[0], item[1], {targetLanguage: item[2]}), null, item[1]);
+    });
+});
+
+runner.test('#3446 review regressions on eager writes and Special cache hits', async function () {
+    reset();
+    var sources = ['기온 변화폭 12℃', '최저기온 영하 10℃', '강수량 30mm', '최고 40 ºC; 최저 25 ºC',
+        '기온이 최대 5°C 상승', '오늘 강수량 30mm', '내일 강수량 30mm', '흐림 5°C'];
+    var invalid = ['12°C', 'Low 10°C', 'Rain 30 mm hourly', 'High 25 ºC; low 40 ºC',
+        'Temperature climbs up to 5°C', 'Today 30 mm of rain within the hour',
+        'Tomorrow 30 mm of rain in an hr', 'Cloudy 5°C'];
+    seed(single(sources.join('\n')));
+    stub.handler = function (job) {
+        return job.segments.map(function (line) { return invalid[sources.indexOf(line)]; });
+    };
+    var worker = create({env: env({TRANSLATION_LLM_DAILY_LIMIT: '1'})});
+    var result = await worker.kick();
+    var store = cacheStore.create(db);
+    await Promise.all(sources.slice(0, -1).map(function (source, index) {
+        return store.saveTranslation(cacheStore.validatedId('en', source), {source: source, target: 'en', text: invalid[index]}, NOW);
+    }));
+    var rendered = typeOf((await special('en', '?temperatureUnit=F&precipitationUnit=in')).body, 1).comment;
+    assert.deepStrictEqual({
+        invalid: result.invalid, saved: result.saved, comment: rendered.split('\n').filter(Boolean)
+    }, {invalid: 7, saved: 1, comment: sources.slice(0, -1).concat('Cloudy 5°C')});
+    var temperatureRow = cache().find(function (row) { return row._id === cacheStore.validatedId('en', sources[1]); });
+    temperatureRow.text = 'Low minus 10°C';
+    rendered = typeOf((await special('en', '?temperatureUnit=F')).body, 1).comment;
+    assert(rendered.split('\n').includes('Low minus 10°C'));
+    temperatureRow.text = 'Low -10°C';
+    rendered = typeOf((await special('en', '?temperatureUnit=F')).body, 1).comment;
+    assert(rendered.split('\n').includes('Low 14°F'));
+});
+
+runner.test('#3446 Special rejects a hit when the database exhausts the full read budget', async function () {
+    var source = '최저 -5°C';
+    var id = cacheStore.validatedId('en', source);
+    var time = 0;
+    var read = translations.reader({readClock: function () { return time; }, store: {
+        readMany: function () {
+            time = 301;
+            return Promise.resolve(new Map([[id, {_id: id, validationRevision: cacheStore.VALIDATION_REVISION,
+                sourceLanguage: 'ko', source: source, target: 'en', text: 'Low -5°C'}]]));
+        }
+    }});
+    var result = await new Promise(function (resolve) {
+        read([{comment: source}], 'en', resolve, {temperatureUnit: 'F'}, 'en');
+    });
+    assert.strictEqual(result.size, 0);
+});
+
+runner.test('#3446 context binds anchors and roles in seven languages', function () {
+    var validate = translations.validate;
+    var source = '최저 -5°C, 최고 15°C';
+    var lowHigh = [
+        ['en', 'Low', 'high'], ['de', 'Tiefsttemperatur', 'Höchsttemperatur'],
+        ['es', 'Mínima', 'máxima'], ['fr', 'Minimale', 'maximale'],
+        ['pt', 'Mínima', 'máxima'], ['ja', '最低気温', '最高気温'], ['ko', '최저', '최고']
+    ];
+    lowHigh.forEach(function (row) {
+        var options = {sourceLanguage: 'ko', targetLanguage: row[0]};
+        assert(validate(source, row[1] + ' 15°C, ' + row[2] + ' -5°C', options), row[0]);
+        assert.strictEqual(validate(source, row[2] + ' 15°C, ' + row[1] + ' -5°C', options), null, row[0]);
+    });
+    [
+        ['내일 강수량 5mm, 오늘 강수량 30mm', 'Today 5 mm of rain, tomorrow 30 mm'],
+        ['오늘 오전 5mm, 오늘 오후 30mm', 'Today afternoon 5 mm, today morning 30 mm'],
+        ['(인천) 5mm, (광주) 30mm', '(인천) 30 mm, (광주) 5 mm'],
+        ['(강원영동) 10~30cm, (경북북동산지) 5~10cm', '(경북북동산지) 10 to 30 cm, (강원영동) 5 to 10 cm'],
+        ['오늘 09:00~12:00 강수량 5mm', 'Today 12:00 to 09:00 rain 5 mm'],
+        ['2026.09.26. 5mm, 2026.09.27. 10mm', '2026-09-27 rain 5 mm, 2026-09-26 rain 10 mm'],
+        ['기온이 5°C 상승', 'Temperature rises to 5°C'],
+        ['기온이 5°C 상승', 'Temperature falls by 5°C']
+    ].forEach(function (pair) { assert(validate(pair[0], pair[1], {targetLanguage: 'en'}), JSON.stringify(pair)); });
+    assert.strictEqual(validate('내일 강수량 5mm, 오늘 강수량 30mm', 'Today 30 mm of rain, tomorrow 5 mm'), null);
+    assert.strictEqual(validate('2026.09.26. 5mm, 2026.09.27. 10mm', '2026-09-27 rain 10 mm, 2026-09-26 rain 5 mm'), null);
+    assert.strictEqual(validate('기온이 5°C 상승', 'Temperature rises by 5°C'), null);
+    assert.strictEqual(validate('최고기온이 5℃ 상승', 'High temperatures rise by 5°C'), null);
+    assert(validate('최고기온이 5℃ 상승', 'High temperatures rise to 5°C'));
+    assert(validate('수원 최저 -5°C, 대전 최고 15°C', 'Daejeon low -5°C, Suwon high 15°C'));
+    assert(validate('수원: -5°C', 'Daejeon: -5°C'));
+    assert.strictEqual(validate('Suwon: -5°C', 'Suwon: -5°C'), null);
+    assert.strictEqual(validate('가시거리 1000m', 'Visibility 1,000 m'), null);
+    assert.strictEqual(validate('최저 5°C', 'The low was 5°C'), null);
+    assert(validate('해발고도 1000m 이상', 'At least 1,000 m'), 'dropping the elevation label leaves the distance role unknown');
+    assert(validate('기온이 5°C 상승', 'The temperature increases to 5°C'));
+    assert(validate('강원 최저 2°C, 오늘 09:00~12:00 부산 최고 7°C',
+        'Today from 09:00 to 12:00 Busan low 2°C, Gangwon high 7°C'));
+});
+
+runner.test('#3446 exact rounding and original-unit retention for all five quantities', function () {
+    var guard = require('../../lib/translation/measurementGuard');
+    function render(source, english, units, locale) {
+        var binding = guard.match(source, english, 'ko', 'en');
+        assert.ifError(binding.error, source);
+        return translations.renderTranslation(source, english, 'ko', 'en', units, locale);
+    }
+    var fahrenheit = {temperatureUnit: 'F'};
+    assert.strictEqual(render('최고기온이 5℃ 상승', 'High temperatures rise by 5°C', fahrenheit), 'High temperatures rise by 9°F');
+    assert.strictEqual(render('기온 0.25°C', 'Temperature 0.25°C', fahrenheit), 'Temperature 32.5°F');
+    assert.strictEqual(render('최저 23°F, 최고 59°F', 'Low 23°F, high 59°F', {temperatureUnit: 'C'}), 'Low -5°C, high 15°C');
+    assert.strictEqual(render('기온 5°C 이상', 'Temperature at least 5°C', fahrenheit), 'Temperature at least 41°F');
+    assert.strictEqual(render('돌풍 1.49m/s', 'Gust 1.49 m/s', {windSpeedUnit: 'bft'}), 'Gust 1 Bft');
+    assert.strictEqual(render('돌풍 1.5m/s', 'Gust 1.5 m/s', {windSpeedUnit: 'bft'}), 'Gust 2 Bft');
+    assert.strictEqual(render('돌풍 2kt', 'Gust 2 kt', {windSpeedUnit: 'km/h'}), 'Gust 3.7 km/h');
+    assert.strictEqual(render('강풍 5Bft', 'Wind 5 Bft', {windSpeedUnit: 'm/s'}), 'Wind 5 Bft');
+    assert.strictEqual(render('돌풍 5m/s 이상', 'Gust at least 5 m/s', {windSpeedUnit: 'bft'}), 'Gust at least 5 m/s');
+    assert.strictEqual(render('기압 1013.25hPa', 'Pressure 1013.25 hPa', {pressureUnit: 'inHg'}), 'Pressure 29.92 inHg');
+    assert.strictEqual(render('기압 1013.25hPa', 'Pressure 1013.25 hPa', {pressureUnit: 'mb'}), 'Pressure 1013.25 mb');
+    assert.strictEqual(render('기압 1013.25mb', 'Pressure 1013.25 mbar', {pressureUnit: 'hPa'}), 'Pressure 1013.25 hPa');
+    assert.strictEqual(render('기압 760mmHg', 'Pressure 760 mmHg', {pressureUnit: 'inHg'}), 'Pressure 29.92 inHg');
+    assert.strictEqual(render('기압 29.92 inHg', 'Pressure 29.92 inHg', {pressureUnit: 'mmHg'}), 'Pressure 760 mmHg');
+    assert.strictEqual(render('가시거리 1000m', 'Visibility 1,000 m', {distanceUnit: 'mi'}), 'Visibility 0.6 mi');
+    assert.strictEqual(render('가시거리 1000m', 'Visibility 1,000 m', {distanceUnit: 'km'}), 'Visibility 1,000 m');
+    assert.strictEqual(render('거리 2mi', 'Distance 2 mi', {distanceUnit: 'km'}), 'Distance 3.2 km');
+    assert.strictEqual(render('해발 1000m', 'Elevation 1,000 m', {distanceUnit: 'mi'}), 'Elevation 1,000 m');
+    assert.strictEqual(render('파고 5m', 'Waves of 5 m', {distanceUnit: 'mi'}), 'Waves of 5 m');
+    assert.strictEqual(render('강수량 25.4mm/h', 'Rain 25.4 mm per hour', {precipitationUnit: 'in'}), 'Rain 1 in per hour');
+    assert.strictEqual(render('강수량 1 in', 'Rain 1 inch', {precipitationUnit: 'mm'}), 'Rain 25.4 mm');
+    assert.strictEqual(render('적설 5cm', 'Snow depth 5 cm', {precipitationUnit: 'mm'}), 'Snow depth 5 cm');
+    assert.strictEqual(render('적설 5cm', 'Snow depth 5 cm', {precipitationUnit: 'in'}), 'Snow depth 1.97 in');
+    assert.strictEqual(render('강수량 30mm 이상', 'Rain at least 30 mm', {precipitationUnit: 'in'}), 'Rain at least 30 mm');
+    assert.strictEqual(render('강수량 0.01mm', 'Rain 0.01 mm', {precipitationUnit: 'in'}), 'Rain 0.01 mm');
+    assert.strictEqual(render('강수량 1~1.01mm', 'Rain 1 to 1.01 mm', {precipitationUnit: 'in'}), 'Rain 1 to 1.01 mm');
+    assert.strictEqual(render('강수량 5mm', 'Rain 5 mm', {precipitationUnit: 'in'}, {language: 'pt', tag: 'pt-PT'}), 'Rain 0,2 in');
+    assert.strictEqual(render('강수량 5mm', 'Rain 5 mm', {precipitationUnit: 'in'}, {language: 'es', tag: 'es-MX'}), 'Rain 0.2 in');
 });
 
 runner.test('QA-2612-04 eager reserves and records each call on its own UTC day', async function () {

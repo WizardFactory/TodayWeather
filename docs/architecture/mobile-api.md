@@ -976,6 +976,60 @@ warning text remains plain with existing whitespace and line boundaries.
 returns its existing shape without translation coverage. Its time and weather
 strings remain plain.
 
+### Units in cached translated prose (#3446)
+
+KMA Special, KMA `forecastNarrative`, France Vigilance and Spain AEMET apply
+physical unit preferences only to lines substituted from the validated translation
+cache. Native provider prose, unmatched source lines and source-only responses keep
+their original text and units. KMA Special still uses its HTML comment response
+without coverage metadata. Structured forecast values and warning push text use
+their own existing contracts.
+
+| Query key | Exact choices | Translated measurements |
+| --- | --- | --- |
+| `temperatureUnit` | `C`, `F` | Explicit Celsius and Fahrenheit readings and changes |
+| `windSpeedUnit` | `m/s`, `km/h`, `mph`, `kt`, `bft` | Recognized speeds and gusts. A point speed may map to a Beaufort class. A class cannot supply an exact speed. |
+| `pressureUnit` | `hPa`, `mb`, `mmHg`, `inHg` | Recognized pressure values |
+| `distanceUnit` | `km`, `mi` | Explicit distance and visibility. Metric visibility may remain in metres. |
+| `precipitationUnit` | `mm`, `in` | Recognized rain and snow depths or rates. Metric snow depth may remain in centimetres. |
+
+Server1 inspects the original query before applying structured defaults. An absent,
+repeated or invalid key preserves the unit for that quantity. Nation forwarding
+preserves the original occurrences. Recognized rates retain their denominator.
+Elevation, snow altitude and wave height retain their source units. Temperature
+changes use the scale factor alone. An explicit reading uses the scale factor
+and offset. An otherwise validated measurement without conclusive reading or
+change context keeps its original unit. The validator recognizes attached
+verbal temperature signs across the supported languages. When the translated
+line spells out the sign, it keeps that wording and unit together.
+Conversions round ties away from zero, to one decimal place or two for inches and
+inHg, and use the request locale's decimal separator. A threshold must be exactly
+representable at that precision. If rounding would turn a nonzero value into zero
+or merge distinct range endpoints, the measurement keeps its original unit.
+
+The validator binds measurements to their role, qualifier, direction, time and
+identifiable location. It distinguishes a rate from an amount over a stated
+time window and recognizes localized degree symbols, including AEMET's `ºC`.
+Whole clauses can move with their values. If an attribution
+is ambiguous, the line falls back to the source even on a cache hit. The cache
+stores validated source-unit text under a validator revision and shares that text
+among callers with different unit settings. The reader validates and formats each
+hit once for that request. A 300 ms budget covers the cache wait and the request's
+validation and formatting, including any source-language groups. Lines beyond the
+time and input caps keep the original text and contribute to fallback coverage.
+
+Android and iOS send effective warning settings on KMA Special and coordinate
+warning requests. WebApp sends the five effective settings on those two warning
+paths and continues to request canonical structured weather and nation values.
+Warning state and delayed results are scoped to the current request locale and
+preferences. Personalized server responses use `Cache-Control: private, no-store`
+where they could otherwise be cached, and WebApp bypasses its service worker
+cache for the warning paths. The current CDN's production behavior requires
+verification during release. Server2 parity should consume the same five original
+unit keys and preserve this source and coverage contract.
+
+[Translation unit flow](diagrams/translation-units.html) · [Diagram source](diagrams/translation-units.json)
+
 ## Spain AEMET CAP data
 
 Server1's existing `GET /weather/v000903/coord/{lat},{lon}/warnings` route selects AEMET when the exact viewed coordinate matches a qualified Spanish Meteoalerta zone. Other points can use the existing France adapter when enabled. `AEMET_WARNINGS_ENABLED` defaults to false. The public warnings feed uses no key. The separately configured OpenData key is for authorized verification and other OpenData products.

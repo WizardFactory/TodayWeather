@@ -57,14 +57,15 @@ public struct NationSource: Sendable {
 
     /// `getData(url)` of KmaSpecialCtrl: one GET with `$http`'s 3 s timeout and `responseType: 'json'`. A body that is
     /// not JSON reads as null, as the WebView gives it, and shows no card.
-    public func special(acceptLanguage: String, refresh: Bool = false) async -> PageLoad<JSONValue> {
-        guard let baseURL, let url = WeatherRequests.requestURL(Self.specialURL(base: baseURL)) else { return .failed }
+    public func special(acceptLanguage: String, refresh: Bool = false, units: UnitSettings? = nil) async -> PageLoad<JSONValue> {
+        guard let baseURL, let url = WeatherRequests.requestURL(Self.specialURL(base: baseURL, units: units)) else { return .failed }
         let http = self.http
-        let headers = refresh
-            ? ["Accept-Language": acceptLanguage, "Cache-Control": "no-cache"]
-            : ["Accept-Language": acceptLanguage]
+        var headers = ["Accept-Language": acceptLanguage]
+        if units != nil { headers["Cache-Control"] = "no-store" }
+        else if refresh { headers["Cache-Control"] = "no-cache" }
+        let requestHeaders = headers
         Self.log.info("special request")
-        let body = await withTimeout(Self.specialTimeout, clock: clock) { try await http.get(url, headers: headers) }
+        let body = await withTimeout(Self.specialTimeout, clock: clock) { try await http.get(url, headers: requestHeaders) }
         guard case .success(let data) = body else {
             Self.log.info("special response failed")
             return .failed
@@ -79,5 +80,7 @@ public struct NationSource: Sendable {
     }
 
     /// `_makeQueryUrl`: `clientConfig.serverUrl + '/v000903/kma/special'`.
-    public static func specialURL(base: String) -> String { "\(base)/\(WeatherRequests.version)/kma/special" }
+    public static func specialURL(base: String, units: UnitSettings? = nil) -> String {
+        "\(base)/\(WeatherRequests.version)/kma/special" + WeatherRequests.warningUnitsQuery(units?.warningQueryUnits ?? [])
+    }
 }
