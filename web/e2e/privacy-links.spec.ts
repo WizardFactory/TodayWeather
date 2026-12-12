@@ -5,7 +5,7 @@ for (const locale of ["ko", "en", "ja", "de", "es", "fr", "pt"]) {
     test.use({ locale });
 
     test("CP-4 CP-6 Settings and Help link to the language's policy on an ad-free build", async ({ page }) => {
-      const path = locale === "ko" ? "privacy.html" : locale === "ja" ? "privacy.ja.html" : "privacy.en.html";
+      const path = locale === "ko" ? "privacy.html" : `privacy.${locale}.html`;
       for (const view of ["/settings", "/help"]) {
         await page.goto(view);
         await expect(page.locator(`a[href="https://todayweather.ai/mobile/${path}#webapp"]`)).toBeVisible();

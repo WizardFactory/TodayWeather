@@ -204,6 +204,92 @@ export function NavItem({
   );
 }
 
+/** Workers confirmed in this window to answer `PLACE_KEYS` (#3426). */
+const confirmedWorkers = new WeakSet<ServiceWorker>();
+/** In-flight pre-confirmation probes so one worker is not queried redundantly. */
+const pendingProbes = new WeakMap<ServiceWorker, Promise<boolean>>();
+/** Containers already listening for proactive `PLACE_KEYS` announcements from activating workers. */
+const listenedContainers = new WeakSet<ServiceWorkerContainer>();
+
+function sourceWorker(event: Event): ServiceWorker | null {
+  const { data, source } = event as MessageEvent;
+  if (
+    data?.type === "PLACE_KEYS" &&
+    source &&
+    typeof (source as ServiceWorker).postMessage === "function"
+  )
+    return source as ServiceWorker;
+  return null;
+}
+
+function recordWorkerAnnouncement(event: Event) {
+  const worker = sourceWorker(event);
+  if (worker) confirmedWorkers.add(worker);
+}
+
+/**
+ * Listen for proactive `PLACE_KEYS` announcements from activating workers before they call `clients.claim()`,
+ * so a newly claiming worker of this build is already confirmed when `controllerchange` fires (#3426).
+ */
+function listenForWorkerAnnouncements(container: ServiceWorkerContainer | undefined) {
+  if (!container || listenedContainers.has(container) || typeof container.addEventListener !== "function")
+    return;
+  listenedContainers.add(container);
+  container.addEventListener("message", recordWorkerAnnouncement);
+  container.startMessages?.();
+}
+
+/**
+ * Ask a specific service worker whether its shell resolves `s_<key>` addresses.
+ * Records a confirmed worker so a subsequent `controllerchange` to it does not transiently withdraw `s_<key>` (#3426).
+ */
+export function workerKnowsKeys(
+  worker: ServiceWorker | null | undefined,
+  timeout = 1500,
+): Promise<boolean> {
+  if (!worker) return Promise.resolve(true);
+  if (confirmedWorkers.has(worker)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      channel.port1.onmessage = null;
+      channel.port1.close();
+      if (ok) confirmedWorkers.add(worker);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeout);
+    channel.port1.onmessage = (event) => finish(event.data === true);
+    try {
+      worker.postMessage({ type: "PLACE_KEYS" }, [channel.port2]);
+    } catch {
+      channel.port2.close();
+      finish(false);
+    }
+  });
+}
+
+/**
+ * Pre-confirm an installing, waiting or active worker before it claims control (#3426).
+ * Deduplicates concurrent probes for the same worker and ignores redundant workers.
+ */
+export function confirmWorker(
+  worker: ServiceWorker | null | undefined,
+  timeout = 1500,
+): Promise<boolean> {
+  if (!worker || worker.state === "redundant") return Promise.resolve(false);
+  if (confirmedWorkers.has(worker)) return Promise.resolve(true);
+  const existing = pendingProbes.get(worker);
+  if (existing) return existing;
+  const probe = workerKnowsKeys(worker, timeout)
+    .catch(() => false)
+    .finally(() => {
+      if (pendingProbes.get(worker) === probe) pendingProbes.delete(worker);
+    });
+  pendingProbes.set(worker, probe);
+  return probe;
+}
+
 /**
  * Whether the service worker that controls this page answers navigations with a shell that resolves `s_<key>`
  * addresses (CODEX-3285-9). Offline, a document load is answered from the controlling worker's cached shell; a worker
@@ -213,31 +299,15 @@ export function controllerKnowsKeys(
   container: ServiceWorkerContainer | undefined = globalThis.navigator?.serviceWorker,
   timeout = 1500,
 ): Promise<boolean> {
-  const controller = container?.controller;
-  if (!controller) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    const finish = (ok: boolean) => {
-      clearTimeout(timer);
-      channel.port1.onmessage = null;
-      channel.port1.close();
-      resolve(ok);
-    };
-    const timer = setTimeout(() => finish(false), timeout);
-    channel.port1.onmessage = (event) => finish(event.data === true);
-    try {
-      controller.postMessage({ type: "PLACE_KEYS" }, [channel.port2]);
-    } catch {
-      finish(false);
-    }
-  });
+  return workerKnowsKeys(container?.controller, timeout);
 }
 
 /**
  * Report whether the current controlling worker knows `s_<key>` addresses, now and whenever another worker takes
- * control (CODEX-3285-17). A change of controller reports `false` at once (or `true` when no worker controls the
- * page) and starts a new check; an answer is applied only while it is the latest check and its worker still
- * controls the page. Returns a function that stops watching.
+ * control (CODEX-3285-17). A change to an unconfirmed controller reports `false` at once (or `true` when no worker
+ * controls the page) and starts a new check; a worker already confirmed via `PLACE_KEYS` keeps `true` without
+ * flickering `false` (#3426). An answer is applied only while it is the latest check and its worker still controls
+ * the page. Returns a function that stops watching.
  */
 export function watchController(
   container: ServiceWorkerContainer | undefined,
@@ -250,29 +320,42 @@ export function watchController(
     report(true);
     return () => undefined;
   }
+  listenForWorkerAnnouncements(container);
   let generation = 0;
   let live = true;
   let first = true;
   const check = () => {
     const current = ++generation;
     const controller = container.controller;
-    const known = first && !!controller && controller === confirmed;
+    const known = !!controller && (confirmedWorkers.has(controller) || (first && controller === confirmed));
     first = false;
     if (known) {
+      confirmedWorkers.add(controller);
       report(true);
       return;
     }
     report(!controller);
     if (!controller) return;
-    void controllerKnowsKeys(container, timeout).then((ok) => {
+    void workerKnowsKeys(controller, timeout).then((ok) => {
       if (live && current === generation && container.controller === controller) report(ok);
     });
   };
+  const onMessage = (event: Event) => {
+    const worker = sourceWorker(event);
+    if (!worker) return;
+    confirmedWorkers.add(worker);
+    if (live && container.controller === worker) {
+      ++generation;
+      report(true);
+    }
+  };
   check();
   container.addEventListener("controllerchange", check);
+  container.addEventListener("message", onMessage);
   return () => {
     live = false;
     container.removeEventListener("controllerchange", check);
+    container.removeEventListener("message", onMessage);
   };
 }
 
@@ -289,16 +372,18 @@ export async function startController(
   container: ServiceWorkerContainer | undefined = globalThis.navigator?.serviceWorker,
   timeout = START_CHECK_TIMEOUT,
 ): Promise<ControllerAtStart> {
+  listenForWorkerAnnouncements(container);
   const controller = container?.controller ?? null;
   if (!controller) return { controller, knowsKeys: true };
-  const knowsKeys = await controllerKnowsKeys(container, timeout).catch(() => false);
+  const knowsKeys = await workerKnowsKeys(controller, timeout).catch(() => false);
   return { controller, knowsKeys: knowsKeys && container?.controller === controller };
 }
 
 /**
  * At the first render: `s_<key>` addresses only when no worker controls the page now, or when the worker in control is
- * the one the start confirmed. A worker that took control after that answer is not confirmed (CODEX-3285-35); the
- * returned `confirmed` worker is the one `watchController` does not ask again.
+ * the one the start confirmed or already confirmed via `PLACE_KEYS`. A worker that took control after that answer
+ * without confirming is not confirmed (CODEX-3285-35); the returned `confirmed` worker is the one `watchController`
+ * does not ask again.
  */
 export function knowsKeysAtRender(
   start: ControllerAtStart | undefined,
@@ -306,7 +391,7 @@ export function knowsKeysAtRender(
 ): { knowsKeys: boolean; confirmed: ServiceWorker | null } {
   const current = container?.controller ?? null;
   if (!current) return { knowsKeys: true, confirmed: null };
-  return start?.knowsKeys && start.controller === current
+  return (start?.knowsKeys && start.controller === current) || confirmedWorkers.has(current)
     ? { knowsKeys: true, confirmed: current }
     : { knowsKeys: false, confirmed: null };
 }

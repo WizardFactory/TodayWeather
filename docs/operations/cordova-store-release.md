@@ -119,7 +119,7 @@ Do not advertise push delivery before #2626 passes on physical devices. For the 
 ## Provider and privacy review
 
 Use the [policy/disclosure evidence map](store-policy-evidence.md) to reconcile the
-nine draft documents with the exact release candidate, notification storage choice,
+21 draft documents (seven `#2613` languages) with the exact release candidate, notification storage choice,
 native SDK checks and store answers. Its source review does not clear deployment,
 retention, deletion or final-document approval gates.
 
@@ -127,7 +127,7 @@ retention, deletion or final-document approval gates.
 
 AK selected the existing `todayweather.ai` landing S3/CloudFront on 2026-10-01. The public review drafts are [privacy](https://todayweather.ai/mobile/privacy.html) and [support](https://todayweather.ai/mobile/support.html). They visibly remain review drafts. AK confirmed the operator/contact and optional Analytics/no-iOS-tracking direction on2026-10-01. On 2026-10-02 the operator requested the Play URL change, which appeared in the review list at the last observation. The pages still carry draft notices; the URL change does not complete retention/deletion, international-processing or runtime review. The root landing page is a separate asset.
 
-The alias maps to a private regional S3 origin with OAC, empty origin path, HTTPS redirect and no edge navigation rewrite. The actual bucket name differs from the domain. Keep verified bucket/distribution/account identifiers in private deployment inputs. S3 versioning is enabled. The initial upload contained only `mobile/styles.css`, `mobile/support.html` and `mobile/privacy.html`. The approved continuation adds KO/EN/JA privacy, terms and support pages (`{privacy,terms,support}{,.en,.ja}.html`); never use bucket-root `sync --delete` or the PWA uploader for these documents.
+The alias maps to a private regional S3 origin with OAC, empty origin path, HTTPS redirect and no edge navigation rewrite. The actual bucket name differs from the domain. Keep verified bucket/distribution/account identifiers in private deployment inputs. S3 versioning is enabled. The initial upload contained only `mobile/styles.css`, `mobile/support.html` and `mobile/privacy.html`. The approved continuation expanded the allowlist first to KO/EN/JA (9 files) and on 2026-12-12 (`#3420`, aligned with `#2613`) to all seven supported languages (`{privacy,terms,support}{,.en,.ja,.de,.es,.fr,.pt}.html`, 21 HTML files plus `styles.css`); never use bucket-root `sync --delete` or the PWA uploader for these documents.
 
 For future updates, review the exact allowlisted document payload and set `AWS_PROFILE`, `LANDING_BUCKET`, `LANDING_ACCOUNT_ID` and `LANDING_DISTRIBUTION` from the verified landing inventory. From the repository root:
 
@@ -138,7 +138,7 @@ aws s3api put-object --bucket "$LANDING_BUCKET" --expected-bucket-owner "$LANDIN
 aws cloudfront create-invalidation --distribution-id "$LANDING_DISTRIBUTION" --paths /mobile/styles.css /mobile/support.html /mobile/privacy.html
 ```
 
-For localized updates, upload only the changed, reviewed files from the nine HTML names above and invalidate those exact `/mobile/` paths; preserve the stylesheet unless changed. Before an overwrite, preserve existing object bodies/version IDs and the root landing hash. Record source SHA256, content type, cache metadata and resulting version IDs in ignored receipts. Verify public HTTPS200/body hashes and browser navigation/styles, plus the unchanged landing root. Restore a preserved prior version/body when needed; do not change bucket ACLs, OAC, DNS or shared header policies for a document upload. Initial new review objects matched public bodies immediately, so that run needed no invalidation.
+For localized updates, upload only the changed, reviewed files from the 21 allowlisted HTML names above and invalidate those exact `/mobile/` paths; preserve the stylesheet unless changed. Before an overwrite, preserve existing object bodies/version IDs and the root landing hash. Record source SHA256, content type, cache metadata and resulting version IDs in ignored receipts. Verify public HTTPS 200/body hashes and browser navigation/styles, plus the unchanged landing root. Restore a preserved prior version/body when needed; do not change bucket ACLs, OAC, DNS or shared header policies for a document upload. Initial new review objects matched public bodies immediately, so that run needed no invalidation. On 2026-12-12 (`#3420`), all 21 localized HTML pages were uploaded, invalidated, and verified (HTTPS 200, `text/html; charset=utf-8`, matching SHA-256, unchanged root/stylesheet/`app-ads.txt` baselines).
 
 See the [current privacy/data-flow worksheet](store-privacy-review.md) and the TodayWeather-specific [privacy](../../client/fastlane/privacy/privacy.html)/[support](../../client/fastlane/privacy/support.html) drafts. These drafts retain visible unresolved fields. Do not describe them as finalized merely because a store URL has been saved or submitted. Review hosting uses the existing todayweather.ai landing S3/CloudFront, at /mobile/privacy.html and /mobile/support.html. The worksheet distinguishes SDK collection from safe custom-event fields, device linkage from account login, and candidate answers from verified declarations.
 

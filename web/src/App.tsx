@@ -13,6 +13,7 @@ import {
   NavItem,
   Redirect,
   arrived,
+  confirmWorker,
   useGo,
   watchController,
   knowsKeysAtRender,
@@ -484,6 +485,9 @@ export default function App({
       .then((reg) => {
         if (disposed) return;
         registration.current = reg;
+        void confirmWorker(reg.installing);
+        void confirmWorker(reg.waiting);
+        void confirmWorker(reg.active);
         if (reg.waiting) setUpdateReady(true);
         // Long-open tabs look for new releases hourly and when shown again.
         const check = () => void reg.update().catch(() => undefined);
@@ -492,12 +496,16 @@ export default function App({
           if (document.visibilityState === "visible") check();
         };
         document.addEventListener("visibilitychange", onVisible);
-        reg.addEventListener("updatefound", () =>
-          reg.installing?.addEventListener("statechange", () => {
+        reg.addEventListener("updatefound", () => {
+          if (disposed) return;
+          const installing = reg.installing;
+          void confirmWorker(installing);
+          installing?.addEventListener("statechange", () => {
+            if (disposed) return;
             if (reg.waiting && navigator.serviceWorker.controller)
               setUpdateReady(true);
-          }),
-        );
+          });
+        });
       })
       .catch(() => setToast(t("toast.offlineSetupFailed")));
     let controlled = navigator.serviceWorker.controller !== null;

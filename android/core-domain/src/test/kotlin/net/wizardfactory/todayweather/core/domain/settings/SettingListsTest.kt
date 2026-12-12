@@ -113,6 +113,24 @@ class SettingListsTest {
     }
 
     @Test
+    fun policyPageMapsEvery2613LanguageAndFallsBackToEnglish() {
+        val expected = mapOf(
+            "ko" to "https://todayweather.ai/mobile/privacy.html",
+            "en" to "https://todayweather.ai/mobile/privacy.en.html",
+            "ja" to "https://todayweather.ai/mobile/privacy.ja.html",
+            "de" to "https://todayweather.ai/mobile/privacy.de.html",
+            "es" to "https://todayweather.ai/mobile/privacy.es.html",
+            "fr" to "https://todayweather.ai/mobile/privacy.fr.html",
+            "pt" to "https://todayweather.ai/mobile/privacy.pt.html",
+            "zh-CN" to "https://todayweather.ai/mobile/privacy.en.html",
+        )
+        for ((lang, url) in expected) {
+            assertEquals(url, Handoffs.policyPage("privacy", lang), lang)
+            assertEquals(url.replace("/privacy", "/terms"), Handoffs.policyPage("terms", lang), "$lang terms")
+        }
+    }
+
+    @Test
     fun theAppLoadsEveryKeyThePagesShow() {
         val keys = SettingLists.KEYS.toSet()
         val shown = SettingLists.UNITS.map(SettingLists::unitName) + (SettingLists.UNITS + SettingLists.SETTINGS).flatMap { SettingLists.list(it).let { l -> listOf(l.title) + l.choices.map(Choice::label) } } +
