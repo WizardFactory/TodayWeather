@@ -8,13 +8,51 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let dbProcess,connection,scratch,logFd;
 const pending=(model,version,product,slot,coords,ms)=>new Promise((res,rej)=>Forecast.pending(model,version,product,slot,coords,(e,p)=>e?rej(e):res(p),ms));
 const key=c=>c.mx+':'+c.my;
+
+// #3442: a pooled session must not still be queued for termination by mongod.
+async function verifySessionReuse({client,db}){
+    const collection='sessionProbe';
+    let previous;
+    for(const phase of ['fresh','reused']){
+        const session=client.startSession();
+        try {
+            if(phase==='fresh')await db.collection(collection).insertMany([{x:1},{x:2}],{session});
+            if(previous)assert.deepStrictEqual(session.id.id.buffer,previous,'expected the same server session');
+            previous=Buffer.from(session.id.id.buffer);
+            const {cursor}=await db.command({aggregate:collection,pipeline:[{$group:{_id:'$x'}}],
+                cursor:{batchSize:0}},{session});
+            assert.notStrictEqual(cursor.id.toString(),'0','expected an open cursor');
+            await db.admin().command({refreshLogicalSessionCacheNow:1});
+            const result=await db.command({getMore:cursor.id,collection},{session});
+            assert.deepStrictEqual(result.cursor.nextBatch.map(row=>row._id).sort(),[1,2],phase);
+            console.log(phase+' session cursor survived refresh');
+        } finally {await session.endSession()}
+    }
+}
+
+async function verifyReadErrors(db,models){
+    for(const [version,command] of [['1.0','find'],['2.0','aggregate']]){
+        let attempts=0;
+        const collector=new Forecast({product:'short',version,model:models['short'+version],
+            coords:cb=>cb(null,[{mx:60,my:127}]),emit:()=>{},
+            collect:()=>{attempts++;throw new Error('unexpected collection after failed read')}});
+        await db.admin().command({configureFailPoint:'failCommand',mode:{times:1},
+            data:{failCommands:[command],errorCode:237}});
+        const error=await new Promise(resolve=>collector.run({date:'20261004',time:'0200'},'dummy',resolve));
+        assert.strictEqual(attempts,0,'failed read must not start HTTP or writes');
+        assert.strictEqual(error && error.code,237,command+' failure must reach the caller');
+        assert.strictEqual(collector.active,null);
+    }
+}
+
 (async()=>{
  assert.strictEqual(mongoose.version,'5.1.2','do not substitute a newer Mongoose driver');
  const binary=process.env.TW_MONGOD;assert(binary,'TW_MONGOD must identify a local Mongo4.4 binary');
  assert.match(cp.execFileSync(binary,['--version'],{encoding:'utf8'}),/v4\.4\./);
  scratch=fs.mkdtempSync(path.join(os.tmpdir(),'tw-2676-coverage-'));logFd=fs.openSync(path.join(scratch,'mongo.log'),'w');
  const port=await new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r(p))})});
- dbProcess=cp.spawn(binary,['--dbpath',scratch,'--port',String(port),'--bind_ip','127.0.0.1','--storageEngine','wiredTiger','--quiet'],{stdio:['ignore',logFd,logFd]});
+ dbProcess=cp.spawn(binary,['--dbpath',scratch,'--port',String(port),'--bind_ip','127.0.0.1','--storageEngine','wiredTiger','--quiet',
+    '--setParameter','enableTestCommands=1'],{stdio:['ignore',logFd,logFd]});
  for(let i=0;i<200;i++){
     if(dbProcess.exitCode!==null)throw new Error('Temporary Mongo exited: '+dbProcess.exitCode);
     const ready=await new Promise(r=>{const s=net.connect(port,'127.0.0.1');s.once('connect',()=>{s.destroy();r(true)});s.once('error',()=>r(false))});
@@ -22,12 +60,19 @@ const key=c=>c.mx+':'+c.my;
  }
  connection=mongoose.createConnection('mongodb://127.0.0.1:'+port+'/coverage2676',{autoIndex:false});
  await new Promise((res,rej)=>{connection.once('open',res);connection.once('error',rej)});
+ await verifySessionReuse(connection);
+ const {createRequire}=require('module');
+ const fromMongoose=createRequire(require.resolve('mongoose'));
+ const fromDriver=createRequire(fromMongoose.resolve('mongodb'));
+ assert.strictEqual(fromMongoose('mongodb/package.json').version,'3.1.13');
+ assert.strictEqual(fromDriver('mongodb-core/package.json').version,'3.1.11');
  const api={Schema:mongoose.Schema,model:connection.model.bind(connection)},models={};
  for(const product of ['short','shortest']){
     models[product+'1.0']=h.load('models/model'+product[0].toUpperCase()+product.slice(1)+'.js',{mongoose:api});
     models[product+'2.0']=h.load('models/kma/kma.town.'+product+'.model.js',{mongoose:api});
  }
  for(const model of Object.values(models))await new Promise((res,rej)=>model.ensureIndexes(e=>e?rej(e):res()));
+ await verifyReadErrors(connection.db,models);
  // 1. Differential: each grid carries one mutation; Mongo and the JS rule must select the same pending grids.
  const differential=[];
  for(const product of ['short','shortest'])for(const version of ['1.0','2.0']){
