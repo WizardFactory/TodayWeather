@@ -111,10 +111,11 @@ final class StripDecision {
         }
     }
 
-    /// The banner's last report no longer stands (CODEX-3387-8): another body's inputs arrived, or the view left its
-    /// window, and the layout that settles them is still to come. The banner hears it at once, inside SwiftUI's update
-    /// (`ShellBanner.withdraw`: nothing is decided in that call), and nothing is requested or shown on that report;
-    /// the next settle, in an attached layout, tells it again even when it is the same.
+    /// The banner's last report no longer stands (CODEX-3387-8, #3394): another body's inputs arrived, the strip's
+    /// quiet task changed `reserved` outside a body, the view left its window, or its scene left the foreground, and
+    /// the layout that settles them is still to come. The banner hears it at once (`ShellBanner.withdraw`: nothing is
+    /// decided in that call), and nothing is requested or shown on that report; the next settle, in an attached
+    /// foreground-active layout, tells it again even when it is the same.
     func withdraw(_ banner: ShellBanner?) {
         told = nil
         banner?.withdraw()

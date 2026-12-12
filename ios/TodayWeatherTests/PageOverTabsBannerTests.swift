@@ -948,7 +948,9 @@ extension HostedShellTests {
             try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
             try await hosted.settle(quiet)
             let newScroll = try BannerLayoutTests.pageScroll(hosted)
-            #expect(abs(newScroll.contentOffset.y) < 1.0, "new tab starts at 0 with no stale restore: \(newScroll.contentOffset.y)")
+            let topOffset = -newScroll.adjustedContentInset.top
+            #expect(abs(newScroll.contentOffset.y - topOffset) < 1.0,
+                    "new tab starts at top with no stale restore: \(newScroll.contentOffset.y) vs \(topOffset)")
         }
 
         /// The topmost vertical scroll view at the middle of the window: the page's.
