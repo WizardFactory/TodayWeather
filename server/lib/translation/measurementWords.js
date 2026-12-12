@@ -53,8 +53,42 @@ function suffixPeriod(text) {
 var TIME_UNIT_NOUN = /(?:^|[^\p{L}\p{M}])(?:hours?|heures?|horas?|stunden?|minutes?|minuten|minutos?|seconds?|secondes?|segundos?|sekunden?|days?|jours?|d[ií]as?|tag(?:en?)?|weeks?|fortnights?|semaines?|semanas?|wochen?)(?![\p{L}\p{M}])/iu;
 var CJK_TIME_UNIT_NOUN = /時間|分間|秒間|日間|週間|一日(?:の間|で)|(?:^|[^가-힣]|한|두|세|네|몇)(?:시간|분간|초간|일간|하루)/;
 
+// Short forms such as “h” can also be labels. Require a nearby time cue;
+// numeric durations and rates have already been removed by the binder.
+var HOUR_ABBREVIATION = /(?:^|[^\p{L}\p{M}\d])((?:hrs?|h)\.?|std\.)(?:(?![\p{L}\p{M}\d]|[-.][\p{L}\p{M}\d])|(?=이내|동안|이후|以内|以降|後))/iu;
+var TIME_PREPOSITION = /(?:within|during|before|after|under|over|for|per|since|until|in|dans|pendant|avant|après|en|sur|d[’']ici|por|dentro|durante|em|até|innerhalb|binnen|nach|vor|pro|je|bis)/i;
+var TIME_PHRASE_START = '(?:^|[^\\p{L}\\p{M}])' + TIME_PREPOSITION.source;
+var QUALIFIED_HOUR_BEFORE = new RegExp(TIME_PHRASE_START +
+    '(?:\\s+(?:de|of|the|an?|one|two|three|le|la|une?|una?|uma|der|die|dem|den|ein(?:e|er|em)?|menos|moins|less|than|under|about|approximately|next|last|prochaine?|nächste[nr]?|próxim[ao]|siguiente)){0,5}\\s+$', 'iu');
+// Lowercase hr/hrs is less ambiguous than a single h. Within a time
+// construction tolerate modifiers and spelled-out amounts before it.
+var HR_PHRASE_BEFORE = new RegExp(TIME_PHRASE_START + '(?:\\s+[\\p{L}\\p{M}]+){0,5}\\s+$', 'iu');
+var HOUR_BEFORE = /(?:^|[^\p{L}\p{M}])(?:next|last|previous|한|두|세|네|몇|次の|一)\s+$|(?:^|[^\p{L}\p{M}])(?:dans|en|sur|avant|après)\s+l[’']$/iu;
+var GERMAN_HOUR_BEFORE = /\b(?:(?:innerhalb|binnen|nach|vor|pro|je|bis)\s+(?:(?:der|die|einer?)\s+)?|(?:eine[rnm]?|nächste[nr]?|letzte[nr]?)\s+)$/i;
+var HOUR_AFTER = /^\s*(?:later\b|ago\b|plus tard\b|später\b|zuvor\b|despu[eé]s\b|depois\b|안에|이내|동안|이후|以内|以降|後)/iu;
+
+function hasUnmatchedHourAbbreviation(prose) {
+    var finder = new RegExp(HOUR_ABBREVIATION, 'giu');
+    var match;
+    while ((match = finder.exec(prose))) {
+        var abbreviation = match[1];
+        var start = match.index + match[0].length - abbreviation.length;
+        var before = prose.slice(Math.max(0, start - 60), start);
+        if (HOUR_AFTER.test(prose.slice(finder.lastIndex, finder.lastIndex + 24))) return true;
+        if (/^std\.$/i.test(abbreviation)) {
+            if (GERMAN_HOUR_BEFORE.test(before)) return true;
+        } else {
+            if (HOUR_BEFORE.test(before) || (/^hrs?\.?$/.test(abbreviation) && HR_PHRASE_BEFORE.test(before))) return true;
+            if (QUALIFIED_HOUR_BEFORE.test(before) &&
+                !(/^(?:H|HRS?)\.?$/.test(abbreviation) && /\b(?:in|en|em|dans)\s*$/i.test(before))) return true;
+        }
+    }
+    return false;
+}
+
 function unmatchedPeriod(prose) {
-    return TIME_UNIT_NOUN.test(prose) || CJK_TIME_UNIT_NOUN.test(prose) || PERIOD_HINT.test(prose);
+    return TIME_UNIT_NOUN.test(prose) || CJK_TIME_UNIT_NOUN.test(prose) || PERIOD_HINT.test(prose) ||
+        hasUnmatchedHourAbbreviation(prose);
 }
 
 module.exports = {
