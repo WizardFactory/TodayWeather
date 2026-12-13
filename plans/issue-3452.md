@@ -5,37 +5,37 @@ Consumes: [intent](../intent/issue-3452.md), [specification](../specs/issue-3452
 ## Repository facts that shape the split
 
 - The landing has no build and no shared template: three hand-written pages whose header and footer are copied. Its checks (`scripts/verification/landing-page.test.mjs`) hardcode the page set and the sitemap, forbid scripts and inline styles, and require the subset font to cover all page text.
-- Releases of the landing are manual ([runbook](../docs/operations/landing-deploy.md)); there is no uploader. The routing function rewrites two allowlisted Korean sub-pages and passes everything else to S3.
+- Releases of the landing are manual ([runbook](../docs/operations/landing-deploy.md)); there is no uploader. The runbook runs `npm run test:landing` from a source archive without Git history, and the landing workflow runs it before it installs packages. The routing function rewrites two allowlisted Korean sub-pages and passes everything else to S3.
+- Scheduled workflows of this repository start late: the runs of `web-live-smoke`, `android-release` and `ios-release` from 2026-11-29 to 2026-12-12 began 1 to 21 hours after their time, and some days have none (`gh run list --event schedule`, read on 2026-12-13).
 - `@todayweather/core` is raw TypeScript without browser dependencies and already normalizes Korean and overseas answers. The WebApp's transport and regional unit table are not loadable in Node.
 - The WebApp catalogs hold the comparison sentence, grade words, headings and all help text in seven languages.
 - `tsx`, `esbuild` and `vitest` are root devDependencies; Node is 22.12 or later.
 
 ## Decisions
 
-The selected design is D1 to D10 of the design record, restated in the specification: one site build with a page manifest; the request built in core and shared with the WebApp; `normalizeWeather` unchanged; system fonts and `/site-assets/`; the hourly job as the only publisher of the new pages, the sitemap and `404.html`; a role limited to those keys; a failed city keeps its page and the run fails on six-hour staleness; one routing rule and a `404` error response; no analytics script on new pages; a `<noscript>` block and no `robots.txt` on the WebApp host.
+The selected design is D1 to D10 of the design record, restated in the specification: one site build with a page manifest; the request built in core and shared with the WebApp; `normalizeWeather` unchanged; system fonts and `/site-assets/`; the hourly job on AWS as the only publisher of the new pages, the sitemap and `404.html`; a service role limited to those keys; a failed city keeps its page and the run fails on six-hour staleness; one routing rule and a `404` error response; no analytics script on new pages; a `<noscript>` block and no `robots.txt` on the WebApp host.
 
 Decisions taken here:
 
-- **Language of the site build.** TypeScript run by `tsx`, so it can import `@todayweather/core` and the WebApp catalogs. Unit tests run under `vitest` in Node; the built-tree checks run under `node --test` inside `npm run test:landing`.
+- **Language of the site build.** TypeScript run by `tsx`, so it can import `@todayweather/core` and the WebApp catalogs. Unit tests run under `vitest` in Node; the built-tree checks run under `node --test` as `npm run test:site`. `npm run test:landing` is not changed in what it needs: no installed package and no Git history.
 - **Content sources** are typed data modules (blocks: heading, paragraph, list, table, link), one per page and language. No Markdown dependency and no HTML in content.
-- **`lastmod` of a content page** is the commit time of the last change to its sources (`git log`); the publishing workflow checks out full history. A build without history fails; it does not fall back to the current time.
-- **Update list** comes from the `android/v*` and `ios/v*` tags at build time.
-- **Manual and PDF.** The new pages are reading pages without a task flow, so no user manual is produced. Every pull request that adds or changes a page includes screenshots of the built page at phone and desktop width, light and dark.
+- **`lastmod` of a content page** is the commit time of the last change to its sources (`git log`); the hourly job and the landing workflow read the full history. A build without history fails; it does not fall back to the current time.
+- **Update list** comes from the final `android/vX.Y.Z` and `ios/vX.Y.Z` tags at build time; the tag list is an input of the build function, so tests pass their own.
+- **The job's resources** are one CloudFormation template under `infra/landing/site-publish/`, as `infra/web/static/stack.json` is for the WebApp. The commands the build runs are a build specification file beside it.
+- **Manual and PDF.** The landing user manual (`docs/user/landing/manual.json`, its screenshots and `manual.pdf`) gains the new sections with screenshots of the public pages for S1, S2, S3 and S5. It is updated in SC-8's readiness step, when the pages are public, and its PDF is rendered and read page by page. Before that, every pull request that adds or changes a page includes screenshots of the built page at phone and desktop width, light and dark.
 
 ## User scenarios
 
-| ID | User and goal | Steps | Expected | Failure path |
-| --- | --- | --- | --- | --- |
-| S1 | A crawler or reviewer without JavaScript judges the site | Open `/` → Korean city index → Seoul page → guide index → a guide | Every page answers `200` and its text is in the HTML; each is reached within three links | A broken link or a page with empty content fails the built-tree checks, and nothing is published |
-| S2 | A reader in Tokyo arrives from search on the Tokyo page | Read the current temperature and the comparison with yesterday → check the data time → follow the WebApp link | Japanese labels, values in °C, a data time at most 90 minutes old, the WebApp opens Tokyo | If yesterday's temperature is missing the sentence is absent, with no placeholder |
-| S3 | A Spanish-speaking reader wants to know what the air grades mean | Open the fine-dust guide in Spanish → switch to Portuguese → open help | The same guide in each language, thresholds with their official source, alternates that point back | A missing translation fails the manifest test before merge |
-| S4 | A reader opens a city whose provider failed this hour | The run skips the city → the reader opens the page | The previous page, with its own data time | After six hours without a new page the run fails and the owner is notified |
-| S5 | A reader follows a wrong address | Open `/en/weather/nowhere/` | Status `404` and the not-found page with links to the city indexes | — |
-| S6 | A change to a template breaks a page and is merged | The next run builds and checks the tree | The check fails, nothing is uploaded, the published site is unchanged, the run fails | The owner reverts the merge; the following run publishes the previous content again |
-| S7 | A reader without JavaScript opens the WebApp | Open `app.todayweather.ai` | The product sentence and links to `todayweather.ai` and the city index | — |
-| S8 | AK decides whether to request the re-review | Read the readiness record in the runbook | Each item with its date and result; the request is made only after AK approves | An unmet item (for example English server text on Spanish pages) is listed for AK's decision |
-
-Scenarios S1 to S6 map to O1 and O2, S3 to O3, S7 to SC-7, S8 to O5. O4 is a check, not a scenario.
+| ID | User and goal | Steps | Expected | Failure path | Outcome · shown by |
+| --- | --- | --- | --- | --- | --- |
+| S1 | A crawler or reviewer without JavaScript judges the site | Open `/` → Korean city index → Seoul page → guide index → a guide | Every page answers `200` and its text is in the HTML; each is reached within three links | A broken link or a page with empty content fails the built-tree checks, and nothing is published | O1 · tree checks (SC-5a, SC-5b); live check command after OP-6; manual screenshots (SC-8) |
+| S2 | A reader in Tokyo arrives from search on the Tokyo page | Read the current temperature and the comparison with yesterday → check the data time → follow the WebApp link | Japanese labels, values in °C, a data time at most 90 minutes old, the WebApp opens Tokyo | If yesterday's temperature is missing the sentence is absent, with no placeholder | O2 · page and data-time tests (SC-2, SC-3); live check command; the link opened in a browser (SC-3 recorded run) |
+| S3 | A Spanish-speaking reader wants to know what the air grades mean | Open the fine-dust guide in Spanish → switch to Portuguese → open help | The same guide in each language, thresholds with their official source, alternates that point back | A missing translation fails the manifest test before merge | O3 · manifest and data tests (SC-6a, SC-6b); the language switch followed in a browser (SC-6b) |
+| S4 | A reader opens a city whose provider failed this hour | The run keeps the city's page → the reader opens it | The previous page, with its own data time | After six hours without a new page the run fails and the owner gets the alarm e-mail; a job that stops running raises the second alarm | O2 · publisher tests for kept pages and freshness (SC-4); alarm test in OP-5 |
+| S5 | A reader follows a wrong address | Open `/en/weather/nowhere/` | Status `404` and the not-found page with links to the city indexes | — | O1 · function tests (SC-5b); public check in OP-5 |
+| S6 | A change to a template breaks a page and is merged | The next run builds and checks the tree | The check fails, nothing is uploaded, the published site is unchanged, the run fails and the alarm is sent | The owner reverts the merge; the following run publishes the previous content again | O1 · publisher test "validation failure uploads nothing" (SC-4) |
+| S7 | A reader without JavaScript opens the WebApp | Open `app.todayweather.ai` | The product sentence and links to `todayweather.ai` and the city index | — | O1 · Web CI test (SC-7); public check after OP-7 |
+| S8 | AK decides whether to request the re-review | Read the readiness record in the runbook | Each item with its date and result; the request is made only after AK approves | An unmet item (for example English server text on Spanish pages) is listed for AK's decision | O4, O5 · readiness record (SC-8), including the ad-script check on the public pages |
 
 ## Tasks and PR map
 
@@ -44,59 +44,62 @@ Each row is one pull request and one SDLC task with its own brief, cut from this
 | Task | Issue | Depends on | Purpose |
 | --- | --- | --- | --- |
 | C | #3452 | — | This contract (intent, specification, plan) |
-| SC-5a | #3457 | C | Site build foundation: shell, stylesheet, manifest, built-tree checks, index and not-found templates |
+| SC-5a | #3457 | C | Site build foundation: shell, stylesheet, manifest, built-tree checks, index and not-found templates, landing workflow |
 | SC-2 | #3454 | SC-5a | City page generator on Seoul, Busan, Daegu; shared request and regional units in core |
 | SC-3 | #3455 | SC-2 | All 62 cities and seven languages |
 | SC-6a | #3458 | SC-5a | Content framework; help, about, updates in seven languages; guides in Korean and English |
 | SC-6b | #3458 | SC-6a | Guides in Japanese, German, French, Portuguese, Spanish |
 | SC-5b | #3457 | SC-5a | Routing rule, generated sitemap, structured data, links from the marketing pages |
-| SC-4 | #3456 | SC-3, SC-5b | Publishing command, scheduled workflow, role policy, runbook |
+| SC-4 | #3456 | SC-3, SC-5b | Publishing command, the AWS job's template and build commands, live check command, runbook |
 | SC-7 | #3459 | C | `<noscript>` block in the WebApp |
 | SC-1 | #3453 | C | Runbook record of the review answer and the measurement sources |
-| SC-8 | #3460 | all, owner operations | Readiness record and the answer |
+| SC-8 | #3460 | SC-1 to SC-7, OP-1 to OP-7 | Readiness record and manual; after OP-8, the answer |
 
 Critical path: C → SC-5a → SC-2 → SC-3 → SC-4. Beside it after SC-5a: SC-6a → SC-6b and SC-5b. Independent: SC-7, SC-1. The issues' dependency lines differ in two places (SC-2 and SC-6 wait for SC-5a) and are updated when this contract is accepted. The narrowing of #3459 was agreed by AK on 2026-12-13 and is in the issue text.
 
 ### SC-5a · Site build foundation
 
-- Adds `landing/site/`: `build.ts` (content build and manifest), `templates/` (shell, city index, not found), `styles/site.css` (tokens, system fonts, dark mode, phone and desktop), `catalogs/` for navigation and footer text in seven languages, and an ignored output directory. Root `package.json` gains `build:site` and extends `test:landing`; `.github/workflows/landing.yml` runs the new tests.
-- Adds `scripts/verification/landing-site.test.mjs`: the built-tree checks of the specification, reading the manifest.
-- Keeps intact: the three marketing pages and `landing-page.test.mjs`, the subset font, `/landing-assets/`.
-- Checks: `npm run test:landing` passes; the build run twice gives identical bytes; a test with a page that contains a `<script>` or a dead link fails the tree check.
+- Adds `landing/site/`: `build.ts` (content build and manifest), `templates/` (shell, city index, not found), `styles/site.css` (tokens, system fonts, dark mode, phone and desktop), `catalogs/` for navigation and footer text in seven languages, and an ignored output directory. The manifest module is this task's; later tasks add page kinds through it and do not keep lists of their own. Navigation is rendered from the manifest, so the tree is complete with whatever pages exist.
+- Root `package.json` gains `build:site` and `test:site`; `test:landing` is unchanged. `.github/workflows/landing.yml` installs the packages before the site check, fetches the full history, runs both commands, and adds `packages/weather-core/**`, `web/src/i18n/**`, `web/src/locale.ts` and `scripts/verification/landing-site.test.mjs` to its paths.
+- Adds `scripts/verification/landing-site.test.mjs`: the built-tree checks of the specification except reachability from `/`, reading the manifest.
+- Keeps intact: the three marketing pages and `landing-page.test.mjs`, the subset font, `/landing-assets/`, the runbook's offline check.
+- Checks: `npm run test:site` and `npm run test:landing` pass, the second also in a source archive without history; the build run twice gives identical bytes; a test with a page that contains a `<script>` or a dead link fails the tree check.
 - Screenshots of the shell and an index page.
 
 ### SC-2 · City page generator
 
 - Core: `weatherRequest({lat, lon, airUnit})` returns path and query; `regionalUnits(country)` holds the unit table. `web/src/direct-api.ts` and `web/src/locale.ts` call them; WebApp behaviour and tests are unchanged.
-- `landing/site/cities/`: `cities.json` with three cities, `fetch.ts` (headers, timeout, retry, size and type limits, four at a time), `page.ts` (normalization, sections, missing parts, comparison sentence, WebApp link), and recorded answers under the tests.
-- Tests first (vitest): request equality with the WebApp's for `seoul`; a page from a recorded Korean answer contains every section; a sentinel current temperature yields no page and a named failure; a missing yesterday leaves the sentence out; no number is printed for a null value.
+- `landing/site/cities.json` with three cities. `landing/site/cities/`: `fetch.ts` (headers, timeout, retry, size and type limits, four at a time), `time.ts` (data time to an instant in the city's zone), `page.ts` (normalization, sections, missing parts, comparison sentence, sources, WebApp link), and recorded answers under the tests.
+- Tests first (vitest): request equality with the WebApp's for `seoul`; a page from a recorded Korean answer contains every section and prints its mixed one-hour and three-hour rows as they are; a sentinel current temperature yields no page and a named failure; a missing yesterday leaves the sentence out; no number is printed for a null value; the data time of a Korean answer gives the same instant in `<time datetime>` and the manifest; an absent, unparseable or future data time fails the city.
 - Web CI runs because core and WebApp files change.
 - One recorded live run for the three cities (read-only `GET`), with each page's data time.
 
 ### SC-3 · All cities and languages
 
 - `cities.json` with 62 entries; coordinates from the catalog or the research record. City-page catalogs in seven languages, reusing WebApp keys where the wording exists.
-- Tests: counts per language; `Accept-Language` per city; one recorded answer per language renders with labels of that language and no key in the HTML; °F for a United States city and °C for a German one; an overseas answer without air leaves the section out; three-hour rows cover 24 hours.
-- One recorded live run for all cities. Its Visual Crossing cost is one run (at most 49 records per new overseas point).
+- Tests: counts per language; `Accept-Language` per city; one recorded answer per language renders with labels of that language and no key in the HTML; °F for a United States city and °C for a German one; an overseas answer without air leaves the section out; overseas rows are printed through 24 hours after the data time; the data time of a city in a daylight-saving zone; the Visual Crossing credit on an overseas page and none on a Korean one.
+- One recorded live run for all cities, with the WebApp link of one city opened in a browser. Its Visual Crossing cost is one run (at most 49 records per new overseas point).
 
 ### SC-6a, SC-6b · Content
 
 - `landing/site/content/<lang>/`: guides, about, updates; help rendered from the WebApp catalogs. `landing/site/data/` holds one file per standard with its official source.
-- Tests: every topic and page in seven languages (SC-6b completes the set; SC-6a asserts Korean and English and lists the pending languages explicitly, so the gap is visible and closes with SC-6b); reciprocal alternates; no key or placeholder; grade tables equal the data files; the data files equal the service thresholds; the updates page lists the tagged releases.
-- Each guide cites its official sources. Translations are reviewed against #2613's wording rule by a reader pass per language; findings are fixed before review.
+- Tests: every topic and page in seven languages (SC-6b completes the set; SC-6a asserts Korean and English and lists the pending languages explicitly, so the gap is visible and closes with SC-6b); reciprocal alternates; no key or placeholder; grade tables equal the data files; the data files equal the service thresholds; the updates page lists the final tags of a tag list that also holds candidate tags, newest first, and none of the candidates.
+- Each guide cites its official sources. Translations are reviewed against #2613's wording rule by a reader pass per language; findings are fixed before review. SC-6b follows the language links of one guide in a browser.
 
 ### SC-5b · Routing and discovery
 
 - `infra/landing/route-request.js`: the pattern rule; `landing-edge.test.mjs` covers new, existing, protected and unknown paths and the function's size.
-- Sitemap generation from the manifest with `lastmod` and alternates; structured data; links from the three marketing pages (their test's link list is extended).
+- Sitemap generation from the manifest with `lastmod` and alternates and without the not-found page; structured data; links from the three marketing pages. `landing-page.test.mjs` is changed by this task only: its link list is extended, and its script rule allows exactly one `application/ld+json` block on the home page and still rejects every other script.
+- Turns on the reachability check from `/` in `landing-site.test.mjs`, which needs the marketing links.
 - `specs/landing.md` URL contract, `landing/README.md`, and the runbook precondition on error responses.
 
 ### SC-4 · Hourly publication
 
-- `landing/site/publish.ts`: compare with published objects, upload order, cache headers, freshness check, run summary. It takes an S3 client as input; tests use an in-test double and assert the set of keys written, the skip of unchanged files, the order, and the refusal of any key outside the job's patterns.
-- `.github/workflows/site-publish.yml`: schedule, concurrency group, `if` on the role variable, OIDC, full-history checkout, Node 22.
-- `infra/landing/site-publish-role-policy.json`: the role's policy document, with a test that it allows the job's key patterns and names none of the protected ones.
-- Documents: runbook (sitemap ownership, activation, rollback, removal of a page), `specs/landing.md`, service overview and an architecture diagram for the job, `docs/development/ci-tiers.md` (the workflow is an operations job, not a check).
+- `landing/site/publish.ts`: read the published state (listing and metadata), kept pages, comparison by `content-sha256`, upload order, stop at a failed upload, cache headers and metadata, freshness check, run summary. It takes a storage client as input; tests use an in-test double and cover the cases of the specification's "Partial failure" row, the set of keys written, the skip of unchanged files, the order, and the refusal of any key outside the job's patterns.
+- `infra/landing/site-publish/stack.json`: the CodeBuild project (one build at a time, public source at `master`, full history), its service role, the hourly schedule (created disabled), the two alarms and their notification topic. `buildspec.yml` beside it holds the commands. Tests read the template: the role's statements are evaluated against every job key and every protected key; the trust statement names only CodeBuild with the project's ARN condition; no statement allows a delete or a CloudFront action.
+- `landing/site/check-live.ts` as `npm run check:site-live`: read-only `GET` of every sitemap address and each city page's `<time datetime>`; reports pages over 90 minutes and fails over six hours or on an ad script. It is run by hand in the owner operations and for SC-8.
+- No GitHub workflow is added for publication and no repository variable or secret is needed.
+- Documents: runbook (sitemap ownership, activation, alarms, stopping, rollback, removal of a page), `specs/landing.md`, service overview and an architecture diagram for the job, `docs/development/ci-tiers.md` (the job is an operations job outside CI).
 
 ### SC-7 · WebApp `<noscript>`
 
@@ -104,7 +107,8 @@ Critical path: C → SC-5a → SC-2 → SC-3 → SC-4. Beside it after SC-5a: SC
 
 ### SC-1, SC-8 · Records
 
-- SC-1: the runbook's State table and a section naming where each figure is read. SC-8: the readiness record and Google's answer.
+- SC-1: the runbook's State table (one-line dated results) and a section naming where each figure is read and for which 28 days; the coordinator collects the baseline for both hosts before OP-5 enables the schedule and stores it, with console captures, in the private GTM workspace; a source without data is recorded as such. Both consoles are read back for the submitted sitemap.
+- SC-8, first change: the readiness record and the landing user manual with its PDF. After OP-8, a second small change records Google's answer as a dated one-line result. The text of the answer stays private.
 
 ## Owner operations (AK)
 
@@ -115,33 +119,41 @@ Each needs AK's approval when it is taken; none is done by a pull request.
 | OP-1 | Search Console domain property: DNS `TXT` record in Route 53, sitemap submission | SC-1 | Any time; approved by AK on 2026-12-13 |
 | OP-2 | Naver Search Advisor registration with AK's Naver account | SC-1 | Any time; approved by AK on 2026-12-13 |
 | OP-3 | Withdrawn: AK decided on 2026-12-13 that the Visual Crossing plan and limit do not gate this work | — | — |
-| OP-4 | Landing distribution: publish the routing function; check function and headers policy on the behaviour serving the other language prefixes; add the `404` error responses | SC-5b | After SC-5b merges, before OP-5 |
-| OP-5 | Create the publishing role and the lifecycle rule; set the repository variable; watch the first run | SC-4 | After SC-4 merges and OP-4 |
-| OP-6 | Manual landing release of the marketing pages with their new links | SC-5b | After OP-5's first run |
-| OP-7 | WebApp release that carries the `<noscript>` block | SC-7 | With the next WebApp release |
-| OP-8 | AdSense re-review request | SC-8 | After the readiness record |
+| OP-4 | Landing distribution: publish the routing function; read function, headers policy and cache policy on every behaviour that serves the new prefixes and `sitemap.xml`; add behaviours only if needed | SC-5b | After SC-5b merges, before OP-5 |
+| OP-5 | Deploy the job's template with the schedule disabled; add the lifecycle rule; simulate the role's policy; start one build by hand and check a city page, an index and the sitemap on the public edge; add the two `404` error responses and check a missing address; subscribe AK's e-mail to the alarms and confirm one test notification; enable the schedule | SC-4 | After SC-3, SC-4, SC-5b and SC-6a merge, after OP-4, and after SC-1's baseline is collected |
+| OP-6 | Manual landing release of the marketing pages with their new links | SC-5b | After OP-5, when the Korean city index, guide index and help page answer `200` on the public edge |
+| OP-7 | WebApp release that carries the `<noscript>` block | SC-7 | With the next WebApp release after the Korean city index is public |
+| OP-8 | AdSense re-review request | SC-8 | After SC-8's readiness record is merged |
+
+The schedule can be enabled before SC-6b: navigation and language links follow the manifest, so the published tree is complete with the languages that exist, and SC-8's readiness needs all seven.
 
 ## Coverage
 
 | Requirement | Task | Check |
 | --- | --- | --- |
-| Page set, addresses, manifest | SC-5a | Built-tree checks |
+| Page set, addresses, manifest, navigation from the manifest | SC-5a | Built-tree checks |
+| Landing workflow and the two check commands | SC-5a | Workflow run; `test:landing` in a source archive |
 | Request equal to the WebApp's, limits | SC-2 | Request tests |
-| Page content, missing parts, failure | SC-2, SC-3 | Page tests with recorded answers |
+| Page content, missing parts, hourly rows as given, sources | SC-2, SC-3 | Page tests with recorded answers |
+| Data time | SC-2, SC-3, SC-4 | Time tests; metadata and sitemap in publisher tests |
 | 62 cities, language, units, formats | SC-3 | City list and rendering tests |
-| Guides, help, about, updates in seven languages | SC-6a, SC-6b | Manifest and data tests |
-| Navigation, sitemap, structured data, routing, not found | SC-5a, SC-5b, OP-4 | Tree checks, function tests, live check |
-| Publishing keys, order, skip, cache, freshness | SC-4, OP-5 | Publisher tests, policy test, run history |
-| Protected files untouched | SC-4, OP-5 | Policy test, hashes before and after 24 runs |
+| Guides, help, about, updates (final tags) in seven languages | SC-6a, SC-6b | Manifest, data and tag tests |
+| Sitemap, structured data, routing, reachability | SC-5b, OP-4 | Tree checks, function tests, public check |
+| Not found | SC-5a, SC-5b, OP-5 | Function tests, public check of a missing address |
+| Kept pages, never-published city, older answer, failed upload | SC-4 | Publisher tests |
+| Publishing keys, order, skip, cache, freshness, alarms | SC-4, OP-5 | Publisher and template tests, build history, test notification |
+| Protected files untouched | SC-4, OP-5 | Template tests, policy simulation, hashes before and after 24 runs |
 | WebApp block | SC-7 | Web CI |
-| Measurement, readiness, re-review | SC-1, SC-8, OP-1, OP-2, OP-8 | Runbook records |
+| Baseline, readiness, manual, re-review | SC-1, SC-8, OP-1, OP-2, OP-8 | Runbook records, private evidence, manual PDF |
 
 ## Rollback and blast radius
 
 - Before OP-5 nothing here reaches production except through the existing manual release.
-- After OP-5, a merged change to the site sources is public within the hour. Undo: revert the merge; the next run restores the earlier pages. The bucket keeps seven days of earlier versions for a manual restore. The job cannot write a protected key.
-- OP-4 changes the distribution: recorded configuration before and after, and the earlier function version, as the runbook requires. Undo: restore both.
-- Unsetting the repository variable stops the job; published pages then stay as they are and age.
+- After OP-5, a merged change to the site sources is public within the hour. Undo: revert the merge; the next run restores the earlier pages, and since every run reads `master` an earlier commit cannot be published again by mistake. A page the reverted change had added stays at its address, unlinked and out of the sitemap, until AK approves its deletion. The bucket keeps seven days of earlier versions for a manual restore. The job cannot write a protected key.
+- A manual restore: disable the schedule, wait until no build is running, restore the versions, then enable the schedule after the source is corrected. Otherwise the next run would publish the same content again.
+- A run that stops at a failed upload leaves pages that are each complete; the sitemap is not written in that run and the next run uploads the rest.
+- OP-4 and the error responses of OP-5 change the distribution: recorded configuration before and after, and the earlier function version, as the runbook requires. Undo: restore both.
+- Disabling the schedule stops the job; published pages then stay as they are and age, and the three-hour alarm is silenced for that time on purpose.
 
 ## Risks
 
@@ -149,5 +161,5 @@ Each needs AK's approval when it is taken; none is done by a pull request.
 - **Scaled-content policy.** Sixty-two pages from one template can read as generated filler. The comparison sentence, the data time, real server text and the original guides are the answer; city count stays at 62.
 - **English server text on `es`, `pt`, `fr` pages** until #2612. SC-8 checks it before the request.
 - **Visual Crossing budget** shared with app users. AK accepted this on 2026-12-13 without a gate.
-- **Late or dropped scheduled runs.** The freshness check reports them; the fallback is an AWS schedule with the same commands.
+- **The job's dependencies.** Each run needs GitHub and the package registry. An outage fails the run, keeps the published pages and raises the alarm; it cannot publish a partial tree.
 - **Translation quality** in five languages without a native reviewer. The reader pass per language reduces, and does not remove, this risk.

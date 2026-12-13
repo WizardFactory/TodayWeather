@@ -10,12 +10,12 @@ Source: AK chose this direction on 2026-12-13 over leaving web ads shelved, and 
 - Each city is requested and written in the language of the city. Spanish, Portuguese and French server text is delivered by [#2612](https://github.com/WizardFactory/TodayWeather/issues/2612); this work assumes that and does not translate server text.
 - Guide, help and about content is written in the seven languages of [#2613](https://github.com/WizardFactory/TodayWeather/issues/2613): `en`, `es`, `ja`, `de`, `pt`, `fr`, `ko`.
 - The new pages carry no ads. Ads stay in the WebApp as #3277 specifies.
-- The hourly job is a GitHub Actions scheduled workflow.
+- The hourly job runs entirely on AWS: schedule, build and publication. AK first chose a GitHub Actions scheduled workflow; the scheduled runs of this repository started 1 to 21 hours late in the two weeks to 2026-12-12, and AK moved the job to AWS on 2026-12-13.
 
 Outcomes:
 
 - **O1** Every URL in `https://todayweather.ai/sitemap.xml` returns `200` and its HTML contains its content without JavaScript.
-- **O2** Each of the 62 city pages shows a data time at most 90 minutes old.
+- **O2** Each of the 62 city pages shows a data time at most 90 minutes old in normal operation; a page older than six hours, or a job that stops running, raises an alarm to the owner.
 - **O3** Guide, help and about pages exist in all seven languages.
 - **O4** No page on `todayweather.ai` loads an ad script.
 - **O5** The re-review was requested with AK's approval and Google's answer is recorded in the [monetization runbook](../docs/operations/monetization.md#webapp-ads-3277).
@@ -24,6 +24,6 @@ This contract (spec and plan) is accepted when: **AC1** the spec fixes the page 
 
 Out of scope: ads on root-domain pages, WebApp server-side rendering or pre-rendered weather, the seven-language marketing home pages of the [landing plan](../plans/landing.md), edits to `/mobile/*`, and the privacy wording publication of #3277 (O4 there).
 
-Authority (AK, 2026-12-13): create the issues, then "do everything that can be done". Read here as: take this contract and each SC pull request to pre-merge (commit, push, PR, CI, review and correction; no merge). Merges and every production action need AK's approval when they are taken: DNS records, Search Console and Naver registration, the AWS role and bucket rule of the hourly job, landing publication, a WebApp release, and the AdSense re-review request.
+Authority (AK, 2026-12-13): create the issues, then "do everything that can be done". Read here as: take this contract and each SC pull request to pre-merge (commit, push, PR, CI, review and correction; no merge). Merges and every production action need AK's approval when they are taken: DNS records, Search Console and Naver registration, the AWS resources of the hourly job, landing publication, a WebApp release, and the AdSense re-review request.
 
 Risks and open questions: approval is not assured, because user interest cannot be produced by content alone and Google reviews tool sites strictly; pages that are a template filled with numbers can fall under Google's scaled-content spam policy, so each city page states the comparison with yesterday in words and the guides are original; Spanish, Portuguese and French server text depends on #2612 and is checked before the re-review (SC-8); the production Visual Crossing plan and daily limit are unverified; AK decided on 2026-12-13 that they do not gate this work.
