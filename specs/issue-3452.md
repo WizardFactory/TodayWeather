@@ -178,13 +178,13 @@ The existing checks of the three marketing pages stay, with their page list exte
 - **Merging is publishing.** A change to the content pages, templates or stylesheet that is merged into `master` is published by the next run. Pull requests that touch them say so, and AK's approval of the merge is the approval of that publication. A bad change is undone by reverting the merge; the bucket keeps earlier versions.
 - **Old versions.** The bucket is versioned. A lifecycle rule expires non-current versions under the job's key patterns after 7 days.
 - **Removed pages.** The job does not delete. Removing a city or a page is a manual, owner-approved deletion after the source change.
-- **Provider budget.** With hourly runs the 45 overseas cities use about 2,205 Visual Crossing records a day (49 per city, [deployment notes](../docs/operations/visual-crossing-deploy.md)); the free allowance is 1,000 a day and `VC_DAILY_RECORD_LIMIT` is shared with app users, who are served stored data when it is reached. Before the first scheduled run, the production plan and limit are confirmed and, if needed, the limit is raised. The 17 Korean cities read data the service already collects.
+- **Provider budget.** With hourly runs the 45 overseas cities use about 2,205 Visual Crossing records a day (49 per city, [deployment notes](../docs/operations/visual-crossing-deploy.md)); the free allowance is 1,000 a day and `VC_DAILY_RECORD_LIMIT` is shared with app users, who are served stored data when it is reached. AK decided on 2026-12-13 that the plan and limit do not gate this work: the cadence stays hourly for every city, and no confirmation step precedes the first scheduled run. The 17 Korean cities read data the service already collects.
 - **Activation** is an owner operation: create the role and the lifecycle rule, set the repository variable, and watch the first run.
 
 ## WebApp host (SC-7)
 
 - `web/index.html` gains a `<noscript>` block with the product name, one sentence about it, and links to `https://todayweather.ai/` and the Korean city index. It contains no script, no inline style, no `http-equiv` and no policy text, so the document policy of #3277 and its checks are unaffected.
-- `app.todayweather.ai/robots.txt` is **not** added. A missing `robots.txt` already means that crawling is allowed, and adding the file needs a change to the uploader's allowlist, the edge function, its copy in the stack template and the live function. This narrows [#3459](https://github.com/WizardFactory/TodayWeather/issues/3459), whose text asks for the file; the issue is updated when AK agrees.
+- `app.todayweather.ai/robots.txt` is **not** added. A missing `robots.txt` already means that crawling is allowed, and adding the file needs a change to the uploader's allowlist, the edge function, its copy in the stack template and the live function. This narrows [#3459](https://github.com/WizardFactory/TodayWeather/issues/3459), whose text asks for the file; AK agreed on 2026-12-13, and the issue text says the same.
 
 ## Measurement and the re-review (SC-1, SC-8)
 
@@ -209,7 +209,7 @@ No test calls a provider or the live API. Live checks are read-only `GET` reques
 
 - **Approval is not assured.** Google does not say which demand failed, and visits cannot be produced by this work.
 - **#2612** delivers Spanish, Portuguese and French server text. Until then 15 city pages mix their language's labels with English server text; SC-8 checks this before the request.
-- **Visual Crossing plan and limit** in production are unverified (AK or a read of the service host's configuration). They gate the first scheduled run with overseas cities.
+- **Visual Crossing plan and limit** in production are unverified. By AK's decision of 2026-12-13 they gate nothing in this work.
 - **Distribution behaviours.** Which behaviours of the landing distribution have the routing function and which headers policy is not recorded in the repository; SC-5 reads the live configuration before its owner operation.
 - **GitHub schedule.** Scheduled runs can start late or be dropped under load. The 90-minute freshness target leaves room; if runs are late too often the schedule moves to AWS, with the same commands.
 - **Search Console and Naver** need AK's accounts and approval (SC-1).

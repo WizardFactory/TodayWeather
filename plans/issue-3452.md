@@ -55,7 +55,7 @@ Each row is one pull request and one SDLC task with its own brief, cut from this
 | SC-1 | #3453 | C | Runbook record of the review answer and the measurement sources |
 | SC-8 | #3460 | all, owner operations | Readiness record and the answer |
 
-Critical path: C → SC-5a → SC-2 → SC-3 → SC-4. Beside it after SC-5a: SC-6a → SC-6b and SC-5b. Independent: SC-7, SC-1. The issues' dependency lines differ in two places (SC-2 and SC-6 wait for SC-5a) and are updated when this contract is accepted, together with the narrowing of #3459.
+Critical path: C → SC-5a → SC-2 → SC-3 → SC-4. Beside it after SC-5a: SC-6a → SC-6b and SC-5b. Independent: SC-7, SC-1. The issues' dependency lines differ in two places (SC-2 and SC-6 wait for SC-5a) and are updated when this contract is accepted. The narrowing of #3459 was agreed by AK on 2026-12-13 and is in the issue text.
 
 ### SC-5a · Site build foundation
 
@@ -77,7 +77,7 @@ Critical path: C → SC-5a → SC-2 → SC-3 → SC-4. Beside it after SC-5a: SC
 
 - `cities.json` with 62 entries; coordinates from the catalog or the research record. City-page catalogs in seven languages, reusing WebApp keys where the wording exists.
 - Tests: counts per language; `Accept-Language` per city; one recorded answer per language renders with labels of that language and no key in the HTML; °F for a United States city and °C for a German one; an overseas answer without air leaves the section out; three-hour rows cover 24 hours.
-- One recorded live run for all cities. Its Visual Crossing cost is one run (at most 49 records per new overseas point); it is taken after AK confirms the plan and limit, or limited to the catalog cities until then.
+- One recorded live run for all cities. Its Visual Crossing cost is one run (at most 49 records per new overseas point).
 
 ### SC-6a, SC-6b · Content
 
@@ -112,11 +112,11 @@ Each needs AK's approval when it is taken; none is done by a pull request.
 
 | # | Operation | For | When |
 | --- | --- | --- | --- |
-| OP-1 | Search Console domain property: DNS `TXT` record in Route 53, sitemap submission | SC-1 | Any time |
-| OP-2 | Naver Search Advisor registration with AK's Naver account | SC-1 | Any time |
-| OP-3 | Confirm the Visual Crossing plan and `VC_DAILY_RECORD_LIMIT`; raise the limit if needed | SC-3 live run, SC-4 | Before overseas cities are requested hourly |
+| OP-1 | Search Console domain property: DNS `TXT` record in Route 53, sitemap submission | SC-1 | Any time; approved by AK on 2026-12-13 |
+| OP-2 | Naver Search Advisor registration with AK's Naver account | SC-1 | Any time; approved by AK on 2026-12-13 |
+| OP-3 | Withdrawn: AK decided on 2026-12-13 that the Visual Crossing plan and limit do not gate this work | — | — |
 | OP-4 | Landing distribution: publish the routing function; check function and headers policy on the behaviour serving the other language prefixes; add the `404` error responses | SC-5b | After SC-5b merges, before OP-5 |
-| OP-5 | Create the publishing role and the lifecycle rule; set the repository variable; watch the first run | SC-4 | After SC-4 merges and OP-3, OP-4 |
+| OP-5 | Create the publishing role and the lifecycle rule; set the repository variable; watch the first run | SC-4 | After SC-4 merges and OP-4 |
 | OP-6 | Manual landing release of the marketing pages with their new links | SC-5b | After OP-5's first run |
 | OP-7 | WebApp release that carries the `<noscript>` block | SC-7 | With the next WebApp release |
 | OP-8 | AdSense re-review request | SC-8 | After the readiness record |
@@ -148,6 +148,6 @@ Each needs AK's approval when it is taken; none is done by a pull request.
 - **Riskiest part: the merge-is-publish coupling (D5).** A reviewer who misses a wrong sentence publishes it. Mitigations: the tree checks, the per-PR screenshots, the revert path. The alternative (manual release of the content pages) was rejected for its hand-kept page list and second sitemap writer.
 - **Scaled-content policy.** Sixty-two pages from one template can read as generated filler. The comparison sentence, the data time, real server text and the original guides are the answer; city count stays at 62.
 - **English server text on `es`, `pt`, `fr` pages** until #2612. SC-8 checks it before the request.
-- **Visual Crossing budget** shared with app users (OP-3).
+- **Visual Crossing budget** shared with app users. AK accepted this on 2026-12-13 without a gate.
 - **Late or dropped scheduled runs.** The freshness check reports them; the fallback is an AWS schedule with the same commands.
 - **Translation quality** in five languages without a native reviewer. The reader pass per language reduces, and does not remove, this risk.
