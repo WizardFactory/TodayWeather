@@ -32,6 +32,8 @@ export function renderShell(
   const { address, language, kind, title, description } = page;
   const home = homeAddress(language, manifest);
   const policySuffix = language === "ko" ? "" : `.${language}`;
+  const operator = escape(catalog.operatorName);
+  const footerOperator = language === "ko" ? operator : `<span lang="ko">${operator}</span>`;
   const sectionLinks = sections.flatMap(([section, key]) => {
     const target = findSection(manifest, language, section);
     if (!target) return [];
@@ -67,7 +69,7 @@ ${body}
   </main>
   <footer class="site-footer">
     <div class="site-inner footer-inner">
-      <p>${escape(catalog.operatorName)} · ${escape(catalog.productTeam)}<br>
+      <p>${footerOperator} · ${escape(catalog.productTeam)}<br>
       <a href="mailto:todayweather@wizardfactory.net">todayweather@wizardfactory.net</a></p>
       <nav aria-label="${escape(catalog.policyNavigation)}">
         <a href="/mobile/privacy${escape(policySuffix)}.html">${escape(catalog.privacyPolicy)}</a>

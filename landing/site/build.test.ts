@@ -53,7 +53,13 @@ describe("buildSite", () => {
     expect(page).toContain(`<html lang="${language}">`);
     expect(page).toMatch(/<header\b[\s\S]*<\/header>/);
     const footer = page.match(/<footer\b[\s\S]*<\/footer>/)?.[0];
-    expect(footer).toContain("주식회사 플라잉");
+    const markedOperator = '<span lang="ko">주식회사 플라잉</span>';
+    if (language === "ko") {
+      expect(footer).toContain("<p>주식회사 플라잉 ·");
+      expect(footer).not.toContain(markedOperator);
+    } else {
+      expect(footer).toContain(markedOperator);
+    }
     expect(page).toContain(`href="${path}">${brand}</a>`);
     expect(page).toContain(`href="/mobile/privacy${suffix}.html">${privacy}</a>`);
     expect(page).toContain(`href="/mobile/terms${suffix}.html"`);

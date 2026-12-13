@@ -12,6 +12,7 @@ export const knownSiteAddresses: ReadonlySet<string> = new Set([
 ]);
 
 const blockedHosts = ["todayweather.wizardfactory.net", "pagead2.googlesyndication.com"];
+const urlAttributes = new Set(["href", "src", "srcset", "action", "formaction", "poster", "data"]);
 const stylesheetPath = /^site-assets\/[0-9a-f]{12}\/site\.css$/;
 const placeholder = /\{\{?\s*[\p{ID_Start}_$][\p{ID_Continue}$]*\s*\}\}?/u;
 
@@ -209,6 +210,22 @@ function resolveUrl(value: string, canonical: string): URL | undefined {
   }
 }
 
+function srcsetUrls(value: string): string[] {
+  const urls: string[] = [];
+  const candidate = /[\t\n\f\r ,]*([^\t\n\f\r ,][^\t\n\f\r ]*)/y;
+  const descriptors = /(?:[^,(]|\([^)]*(?:\)|$))*,?/y;
+  for (let match = candidate.exec(value); match; match = candidate.exec(value)) {
+    // Only trailing commas delimit the URL token. Embedded commas belong to it.
+    const url = match[1].replace(/,+$/, "");
+    urls.push(url);
+    if (url !== match[1]) continue;
+    descriptors.lastIndex = candidate.lastIndex;
+    descriptors.exec(value);
+    candidate.lastIndex = descriptors.lastIndex;
+  }
+  return urls;
+}
+
 function hasFragment(target: HtmlPage, url: URL): boolean {
   try {
     return target.ids.has(decodeURIComponent(url.hash.slice(1))) && url.hash.length > 1;
@@ -292,6 +309,10 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
     if (blockedSource || text.some(referencesBlockedHost)) report("scripts-and-styles", "Forbidden host");
     for (const tag of tags) {
       if (tag.name === "style") report("scripts-and-styles", "Inline style element");
+      if (tag.name === "base") report("scripts-and-styles", "Base element");
+      if (tag.name === "meta" && matchesAttribute(tag, "http-equiv", "refresh")) {
+        report("scripts-and-styles", "Meta refresh");
+      }
       if (tag.name === "script") {
         if (attribute(tag, "type") !== "application/ld+json" || attribute(tag, "src") !== undefined) {
           report("scripts-and-styles", "Script is not an inline JSON-LD block");
@@ -301,24 +322,27 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
       }
       for (const { name, value } of tag.attributes) {
         if (name === "style") report("scripts-and-styles", "Inline style attribute");
+        if (name.startsWith("on")) report("scripts-and-styles", `Event handler attribute: ${name}`);
         if (!blockedSource && referencesBlockedHost(value)) report("scripts-and-styles", "Forbidden host in attribute");
-        if (name !== "href" && name !== "src") continue;
-        const url = resolveUrl(value, canonical);
-        if (url && blockedHosts.includes(url.hostname.replace(/\.$/, ""))) {
-          report("scripts-and-styles", `Forbidden host in ${name}: ${value}`);
-        }
-        if (!url || (url.protocol !== "https:" && url.protocol !== "mailto:")) {
-          report("links-and-assets", `Invalid URL or scheme in ${name}: ${value}`);
-          continue;
-        }
-        if (url.origin !== siteOrigin) continue;
-        if (!pages.has(url.pathname) && !tree.has(url.pathname.slice(1)) && !knownSiteAddresses.has(url.pathname)) {
-          report("links-and-assets", `Unknown site path in ${name}: ${url.pathname}`);
-          continue;
-        }
-        const target = html.get(url.pathname);
-        if (target && url.href.includes("#") && !hasFragment(target, url)) {
-          report("links-and-assets", `No target id for ${url.pathname}${url.hash || "#"}`);
+        if (!urlAttributes.has(name)) continue;
+        for (const candidate of name === "srcset" ? srcsetUrls(value) : [value]) {
+          const url = resolveUrl(candidate, canonical);
+          if (url && blockedHosts.includes(url.hostname.replace(/\.$/, ""))) {
+            report("scripts-and-styles", `Forbidden host in ${name}: ${candidate}`);
+          }
+          if (!url || (url.protocol !== "https:" && url.protocol !== "mailto:")) {
+            report("links-and-assets", `Invalid URL or scheme in ${name}: ${candidate}`);
+            continue;
+          }
+          if (url.origin !== siteOrigin) continue;
+          if (!pages.has(url.pathname) && !tree.has(url.pathname.slice(1)) && !knownSiteAddresses.has(url.pathname)) {
+            report("links-and-assets", `Unknown site path in ${name}: ${url.pathname}`);
+            continue;
+          }
+          const target = html.get(url.pathname);
+          if (target && url.href.includes("#") && !hasFragment(target, url)) {
+            report("links-and-assets", `No target id for ${url.pathname}${url.hash || "#"}`);
+          }
         }
       }
     }

@@ -86,6 +86,9 @@ describe("checkTree", () => {
     ["ordinary script", guideAddress, "scripts-and-styles", "</main>", "<script>start()</script></main>"],
     ["style element", guideAddress, "scripts-and-styles", "</main>", "<style>main { margin: 0; }</style></main>"],
     ["style attribute", guideAddress, "scripts-and-styles", "<h1>", '<h1 style="color: red">'],
+    ["mixed-case event handler", guideAddress, "scripts-and-styles", "<h1>", '<h1 OnClick="return false">'],
+    ["base element", guideAddress, "scripts-and-styles", "</head>", '<BASE href="https://example.invalid/"></head>'],
+    ["mixed-case meta refresh", guideAddress, "scripts-and-styles", "</head>", '<meta HTTP-EQUIV="ReFrEsH" content="0; url=/"></head>'],
     ["API origin in text", guideAddress, "scripts-and-styles", "</main>", "<p>https://todayweather.wizardfactory.net</p></main>"],
     ["API scheme-relative URL", guideAddress, "scripts-and-styles", "</main>", '<a href="//todayweather.wizardfactory.net/weather">API</a></main>'],
     ["API hostname via URL decoding", guideAddress, "scripts-and-styles", "</main>", '<a href="https://%74odayweather.wizardfactory.net./">API</a></main>'],
@@ -93,6 +96,13 @@ describe("checkTree", () => {
     ["dead local link", guideAddress, "links-and-assets", "</main>", '<a href="/no-page/">Missing</a></main>'],
     ["dead same-origin absolute link", guideAddress, "links-and-assets", "</main>", '<a href="https://todayweather.ai/no-page/">Missing</a></main>'],
     ["dead asset", guideAddress, "links-and-assets", "</main>", '<img src="/site-assets/dead/image.png" alt="Missing"></main>'],
+    ["dead second srcset candidate", guideAddress, "links-and-assets", "</main>", '<img srcset="/favicon.ico 1x, /missing.png 2x" alt="Missing"></main>'],
+    ["disallowed scheme in srcset", guideAddress, "links-and-assets", "</main>", '<img srcset="data:image/png;base64,AAAA 1x, /favicon.ico 2x" alt="Image"></main>'],
+    ["blocked host in srcset", guideAddress, "scripts-and-styles", "</main>", '<img srcset="/favicon.ico, //%70agead2.googlesyndication.com./image.png 2x" alt="Image"></main>'],
+    ["dead form action", guideAddress, "links-and-assets", "</main>", '<form action="/missing/"></form></main>'],
+    ["dead button formaction", guideAddress, "links-and-assets", "</main>", '<button formaction="/missing/">Submit</button></main>'],
+    ["dead video poster", guideAddress, "links-and-assets", "</main>", '<video poster="/missing.png"></video></main>'],
+    ["dead object data", guideAddress, "links-and-assets", "</main>", '<object data="/missing.png"></object></main>'],
     ["misspelled mobile page", guideAddress, "links-and-assets", "</main>", '<a href="/mobile/privasy.en.html">Privacy</a></main>'],
     ["missing fragment id", guideAddress, "links-and-assets", 'href="#main"', 'href="#absent"'],
     ["wrong fragment in another built page", guideAddress, "links-and-assets", "</main>", '<a href="/en/help/#missing">Help</a></main>'],
@@ -122,6 +132,15 @@ describe("checkTree", () => {
     const violations = inspect(tree);
     expect(violations).toContainEqual(expect.objectContaining({ address, rule }));
     expect([...new Set(violations.map((violation) => violation.address))]).toEqual([address]);
+  });
+
+  it("accepts srcset candidates with a comma in a URL and with mixed descriptors", () => {
+    const tree = new Map(clean);
+    replacePage(tree, guideAddress, (html) => html.replace("</main>",
+      '<img srcset="/favicon.ico?name=first,second 1x, /apple-touch-icon.png 2x" alt="Icons">' +
+      '<source srcset="/favicon.ico 16w, /apple-touch-icon.png 180w"></main>',
+    ));
+    expect(inspect(tree)).toEqual([]);
   });
 
   it("reports a missing manifest page file under its address", () => {

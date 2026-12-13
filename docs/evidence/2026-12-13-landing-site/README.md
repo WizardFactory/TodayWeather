@@ -1,16 +1,28 @@
 # Landing site shell and city index · 2026-12-13
 
 Playwright 1.63.0 captured these pages with headless Chromium 153.0.8010.12 on
-macOS. The capture used the SC-5a working tree based on commit `401ca0efd`.
+macOS. The retained PNGs came from the SC-5a build and correction C-1. A
+rerun on reviewed commit `ad54214f0` with correction C-2 applied produced
+byte-identical PNGs for all 12 captures.
 
-The capture command, run from the repository root after token generation, was
-`node_modules/.bin/tsx reports/sdlc/issue-3457-sc5a/verification/build-1/capture.mts`.
-The script passed fixture providers to [`buildSite`](../../../landing/site/build.ts),
-wrote the result to a temporary directory and served its files on an ephemeral
-loopback port. It used the generated tokens and the site stylesheet. The
-fixture registered all seven indexes, city pages for Seoul, Busan, Incheon,
-London, New York and Tokyo, and Korean and English guide index, help, about
-and updates pages. The source provider supplied the English 404.
+With Playwright Chromium installed, run these commands from the repository root.
+
+```sh
+npm run generate:tokens
+node_modules/.bin/tsx scripts/verification/landing-site-capture.mts
+```
+
+The [capture script](../../../scripts/verification/landing-site-capture.mts)
+prints a fresh output directory under `reports/verification/landing-site/`.
+You can also pass an empty output directory as the first argument. Inside
+the checkout, it must be under `reports/`.
+
+The script passes fixture providers to [`buildSite`](../../../landing/site/build.ts),
+writes the result to a temporary directory and serves its files on an
+ephemeral loopback port. The fixture uses the generated tokens and the
+site stylesheet. It registers all seven indexes, city pages for Seoul,
+Busan, Incheon, London, New York and Tokyo, and Korean and English guide
+index, help, about and updates pages. It uses the site's English 404 template.
 
 The browser opened the Korean index, the English index and `/404.html`.
 Playwright emulated both color schemes at 390 × 720 and 1280 × 760 CSS pixels.
@@ -21,7 +33,7 @@ the English alternate from the Korean index and the London link from the
 English index.
 
 Correction C-1 recaptured the eight English-index and 404 images with the
-same command after the footer adopted the legal operator name
+same fixture after the footer adopted the legal operator name
 `주식회사 플라잉`. All eight were reopened and checked for legibility,
 clipping and overlap.
 
