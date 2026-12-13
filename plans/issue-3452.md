@@ -37,6 +37,7 @@ Decisions taken here:
 | S6 | A change to a template breaks a page and is merged | The next run builds and checks the tree | The check fails, nothing is uploaded, the published site is unchanged, the run fails and the alarm is sent | The owner reverts the merge; the following run publishes the previous content again | O1 · publisher test "validation failure uploads nothing" (SC-4) |
 | S7 | A reader without JavaScript opens the WebApp | Open `app.todayweather.ai` | The product sentence and links to `todayweather.ai` and the city index | — | O1 · Web CI test (SC-7); public check after OP-7 |
 | S8 | AK decides whether to request the re-review | Read the readiness record in the runbook | Each item with its date and result; the request is made only after AK approves | An unmet item (for example English server text on Spanish pages) is listed for AK's decision | O4, O5 · readiness record (SC-8), including the ad-script check on the public pages |
+| S9 | The builder of an SC task starts from this contract | Read the task's row and detail in this plan → read the specification sections it names | Every rule the task needs is in the specification; the contract passed the independent design review and the repository's document checks | A missing or contradictory rule goes back to this contract as a change of the specification before code is written | Contract criteria AC1, AC3, AC4 of the intent · design review record; document and artifact checks of this pull request |
 
 ## Tasks and PR map
 
