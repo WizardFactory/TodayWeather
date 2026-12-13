@@ -66,7 +66,7 @@ a {
   background: var(--bg);
 }
 .noscript a {
-  color: var(--accent);
+  color: var(--tw-accent-text);
   text-decoration: underline;
 }
 button {
