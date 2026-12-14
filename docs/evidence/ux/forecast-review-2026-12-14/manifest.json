@@ -1,0 +1,353 @@
+[
+  {
+    "file": "busan-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "ko-KR",
+    "city": "부산",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "52e2f178d23ab48f0fcf27b45241b9c5e4c2fd8fe5aa344c62d53ec88261f499",
+    "responseSha256": "c086ccb16dfa8a31a8923bac9721f6e210792c88b73b824d6e3007d6f4832a40"
+  },
+  {
+    "file": "busan-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "ko-KR",
+    "city": "부산",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "7ddf6f4b8ea2f95f848405aa331689535fe38a725dad860e249e7f39834965e3",
+    "responseSha256": "c086ccb16dfa8a31a8923bac9721f6e210792c88b73b824d6e3007d6f4832a40"
+  },
+  {
+    "file": "busan-hourly-mock.png",
+    "kind": "mock",
+    "locale": "ko-KR",
+    "city": "부산",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "63d492db2ddef35f72e576849ad9ac447bae0809a56c572b613a65ca03c42234",
+    "responseSha256": "c086ccb16dfa8a31a8923bac9721f6e210792c88b73b824d6e3007d6f4832a40"
+  },
+  {
+    "file": "seoul-daily-baseline.png",
+    "kind": "baseline",
+    "locale": "ko-KR",
+    "city": "서울",
+    "view": "daily",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "e8e4e7f2b76fb588966a10426ba55e1b292d86653ff68c025f701d21b760e1ec",
+    "responseSha256": "5bebb44052a5da3cca8c73c309656ad1d8e0e12140d2d67f965d2b138147bdeb"
+  },
+  {
+    "file": "seoul-daily-candidate.png",
+    "kind": "candidate",
+    "locale": "ko-KR",
+    "city": "서울",
+    "view": "daily",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "607f48178ec3b2d1b2bcfcd8b48d907d33f4aabf1c130c0ffc0cc2ef7c886a2f",
+    "responseSha256": "5bebb44052a5da3cca8c73c309656ad1d8e0e12140d2d67f965d2b138147bdeb"
+  },
+  {
+    "file": "seoul-daily-mock.png",
+    "kind": "mock",
+    "locale": "ko-KR",
+    "city": "서울",
+    "view": "daily",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "8dab3a25fd2481a75e5b7c12f25d75d057e9205b6b39d64438f8bff15bf474a0",
+    "responseSha256": "5bebb44052a5da3cca8c73c309656ad1d8e0e12140d2d67f965d2b138147bdeb"
+  },
+  {
+    "file": "berlin-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "de-DE",
+    "city": "Berlin",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "ff51704b0554fe74b35e5ac6c2745c19d377f9c245125ec680552fda69020dd2",
+    "responseSha256": "aeea28934cdc6d15ac557839b52f787fc21b4de3acb6cc1899ceeb8854b2b16d"
+  },
+  {
+    "file": "berlin-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "de-DE",
+    "city": "Berlin",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "e3ba622acfb7213605880efca70caa343a8b2d376bfac6d9cb73b536b863084d",
+    "responseSha256": "aeea28934cdc6d15ac557839b52f787fc21b4de3acb6cc1899ceeb8854b2b16d"
+  },
+  {
+    "file": "berlin-hourly-mock.png",
+    "kind": "mock",
+    "locale": "de-DE",
+    "city": "Berlin",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "8adbc4b0cc30e60baadb78b9953d74d56bfd0e1b1063cac4818fa021bafbcc74",
+    "responseSha256": "aeea28934cdc6d15ac557839b52f787fc21b4de3acb6cc1899ceeb8854b2b16d"
+  },
+  {
+    "file": "dallas-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "en-US",
+    "city": "Dallas",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "c8a47be2a95c2a5b472a34c90da5a78f9e569dbb83d1b1c3c89ce89f5cff575e",
+    "responseSha256": "eb8c87dd34d97aaa07d10b87c87698d0cdd3d9c6147559deb5d070c7f2cb2ac9"
+  },
+  {
+    "file": "dallas-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "en-US",
+    "city": "Dallas",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "e26e45106b158777936ee9973e42c7437ab24a4527bf8178c09c0dbe07149164",
+    "responseSha256": "eb8c87dd34d97aaa07d10b87c87698d0cdd3d9c6147559deb5d070c7f2cb2ac9"
+  },
+  {
+    "file": "dallas-hourly-mock.png",
+    "kind": "mock",
+    "locale": "en-US",
+    "city": "Dallas",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "e5f976b605406164ddae70a479143ebb2b6845c310b69bdc35c82dd6bc5fcb26",
+    "responseSha256": "eb8c87dd34d97aaa07d10b87c87698d0cdd3d9c6147559deb5d070c7f2cb2ac9"
+  },
+  {
+    "file": "sydney-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "en-AU",
+    "city": "Sydney",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "4e8b0839259cf225c44d982738ab6fe3a714705af70b8c1856bc4bfc4761857f",
+    "responseSha256": "3c0179fdaee3b107048fd60f40e072fd6e02fdae0b8732224b63518ee6a877da"
+  },
+  {
+    "file": "sydney-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "en-AU",
+    "city": "Sydney",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "0b97619ecec86f39378b77991fbf9c5468dfe0e2002946fec2bbf5b3a5519f47",
+    "responseSha256": "3c0179fdaee3b107048fd60f40e072fd6e02fdae0b8732224b63518ee6a877da"
+  },
+  {
+    "file": "sydney-hourly-mock.png",
+    "kind": "mock",
+    "locale": "en-AU",
+    "city": "Sydney",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "394b5017681c0930fafbdaa5072ae1117383f79989206fd836f2885b3278738c",
+    "responseSha256": "3c0179fdaee3b107048fd60f40e072fd6e02fdae0b8732224b63518ee6a877da"
+  },
+  {
+    "file": "madrid-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "es-ES",
+    "city": "Madrid",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "12355d5fd3a4f9afda67e852eac6f62c25a2dcf5b356fc9be0bd4e77099f1b63",
+    "responseSha256": "449a1564649a344d6429705704a8bb91f3b3dfbd315bbaf1b694edb03891f482"
+  },
+  {
+    "file": "madrid-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "es-ES",
+    "city": "Madrid",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "41bdec9d16b812fa682e91844acad69c63b781e6ac82a3d122f2770075723561",
+    "responseSha256": "449a1564649a344d6429705704a8bb91f3b3dfbd315bbaf1b694edb03891f482"
+  },
+  {
+    "file": "madrid-hourly-mock.png",
+    "kind": "mock",
+    "locale": "es-ES",
+    "city": "Madrid",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "61d17c086836eb70bb6661d0a550761eec234b77072fe4bc11fe9f527dc74f04",
+    "responseSha256": "449a1564649a344d6429705704a8bb91f3b3dfbd315bbaf1b694edb03891f482"
+  },
+  {
+    "file": "tokyo-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "ja-JP",
+    "city": "東京",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "ff7ca24f9d3456ad12ff53f0c3ba510d02416ca62c34dd4e32212fc02f912629",
+    "responseSha256": "b822eae5bdd95d8a5a08e2e600dd48b5bc45797920348e3a693872d01e6e07f9"
+  },
+  {
+    "file": "tokyo-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "ja-JP",
+    "city": "東京",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "f15e59d43c29d9e970b8130a3c9bfdd472ee10ff3bde40a5289b21ca36961ec8",
+    "responseSha256": "b822eae5bdd95d8a5a08e2e600dd48b5bc45797920348e3a693872d01e6e07f9"
+  },
+  {
+    "file": "tokyo-hourly-mock.png",
+    "kind": "mock",
+    "locale": "ja-JP",
+    "city": "東京",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "7fda2351bd86ced3c72907dd383bca4e3c76528f37597daf1fb54755634016f7",
+    "responseSha256": "b822eae5bdd95d8a5a08e2e600dd48b5bc45797920348e3a693872d01e6e07f9"
+  },
+  {
+    "file": "montreal-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "fr-CA",
+    "city": "Montréal",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "4e243cec5b9622803b5b559eeed774af55234c99b33e0a77cb5b75942fde6c0d",
+    "responseSha256": "e489985e0c0f6fed4b242fd37ed90e23eb0db71ebf45f8474942ddee143b80b7"
+  },
+  {
+    "file": "montreal-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "fr-CA",
+    "city": "Montréal",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "3d697ec2c8a81c427284c2fb9cdfa9f3d54a0ed7f3fa00a9e67f3559c2beb34d",
+    "responseSha256": "e489985e0c0f6fed4b242fd37ed90e23eb0db71ebf45f8474942ddee143b80b7"
+  },
+  {
+    "file": "montreal-hourly-mock.png",
+    "kind": "mock",
+    "locale": "fr-CA",
+    "city": "Montréal",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "83ebf816e09207e66d295918575bf291a96a1de364e2f8b4306d92d3261e5efc",
+    "responseSha256": "e489985e0c0f6fed4b242fd37ed90e23eb0db71ebf45f8474942ddee143b80b7"
+  },
+  {
+    "file": "recife-hourly-baseline.png",
+    "kind": "baseline",
+    "locale": "pt-BR",
+    "city": "Recife",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "aeb9da13bc96c2eca2fa5034d5c115f69ae7023aeba3f578ab09a9b06f579039",
+    "responseSha256": "0b8f33214fb7efd38bc9d18ba4735d431ffe3d6930aca6732d9fdfcb8f1a40f3"
+  },
+  {
+    "file": "recife-hourly-candidate.png",
+    "kind": "candidate",
+    "locale": "pt-BR",
+    "city": "Recife",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "9153996856da54f6f17439bc9fcb685655d36d157e4f694feab1fa9691ebfafc",
+    "responseSha256": "0b8f33214fb7efd38bc9d18ba4735d431ffe3d6930aca6732d9fdfcb8f1a40f3"
+  },
+  {
+    "file": "recife-hourly-mock.png",
+    "kind": "mock",
+    "locale": "pt-BR",
+    "city": "Recife",
+    "view": "hourly",
+    "pixels": [
+      1179,
+      2556
+    ],
+    "sha256": "1c09149f52cdf9b51345f51276daf4147529ec731ba7fe9d868d479fc2f5323a",
+    "responseSha256": "0b8f33214fb7efd38bc9d18ba4735d431ffe3d6930aca6732d9fdfcb8f1a40f3"
+  }
+]
