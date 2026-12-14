@@ -106,7 +106,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
     val arrows: Boolean = (scope.cityCount ?: 0) > 1
 
     val hero: Hero? = if (!Js.truthy(scope.currentWeather)) null else Hero(
-        temperature = collapse(scope.temp(cw?.get("t1h"))),
+        temperature = collapse(texts.decimal(scope.temp(cw?.get("t1h")))),
         sky = PageImage(true, Js.display(cw?.get("skyIcon")) + ".png"),
         rankedSummary = scope.summaryExpiresAt != null,
         summary = if (scope.summaryExpiresAt != null) Js.display(scope.summary) else collapse(Js.display(scope.summary)),
@@ -127,7 +127,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
         val grade = o?.get("grade")
         val date = o?.get("date")
         AqiCell(
-            heading = if (date is JsonPrimitive && date.isString) collapse(substr(date.content, 11, 2) + texts["LOC_HOUR"]) else "",
+            heading = if (date is JsonPrimitive && date.isString) collapse(texts.hour(substr(date.content, 11, 2))) else "",
             glyph = glyph(grade), color = color(grade),
             grade = collapse(o?.get("str").let { if (!Js.present(it)) "-" else Js.display(it) }),
             action = PageAction.AirInfo("aqi"),
@@ -178,30 +178,30 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
         rows += WeatherRow(icon("temp_50.png"), runs(TextRun(scope.diffTempStr ?: "")))
         rows += WeatherRow(icon("humidity_${humidityBucket(get("reh"))}.png"),
             runs(TextRun(texts["LOC_HUMIDITY"] + " " + Js.display(get("reh"))), TextRun("%", RunStyle.SMALL)))
-        rows += WeatherRow(icon("wind.png"), runs(TextRun(texts["LOC_WIND"] + " " + Js.display(get("wdd")) + " " + Js.display(get("wsd"))),
+        rows += WeatherRow(icon("wind.png"), runs(TextRun(texts["LOC_WIND"] + " " + Js.display(get("wdd")) + " " + texts.decimal(Js.display(get("wsd")))),
             TextRun(units.windSpeed.orEmpty(), RunStyle.SMALL)))
         if (Js.greater(get("visibility"), 0.0)) {
-            rows += WeatherRow(icon("visibility.png"), runs(TextRun(texts["LOC_VISIBILITY"] + " " + Js.display(get("visibility"))),
+            rows += WeatherRow(icon("visibility.png"), runs(TextRun(texts["LOC_VISIBILITY"] + " " + texts.decimal(Js.display(get("visibility")))),
                 TextRun(units.distance.orEmpty(), RunStyle.SMALL)))
         }
         if (Js.truthy(get("hPa"))) {
-            rows += WeatherRow(icon("pressure.png"), runs(TextRun(texts["LOC_PRESSURE"] + " " + Js.display(get("hPa"))),
+            rows += WeatherRow(icon("pressure.png"), runs(TextRun(texts["LOC_PRESSURE"] + " " + texts.decimal(Js.display(get("hPa")))),
                 TextRun(units.pressure.orEmpty(), RunStyle.SMALL)))
         }
         if (Js.truthy(get("dspls")) && Js.greater(get("dspls"), 60.0)) {
             rows += WeatherRow(icon("discomport_index.png"), runs(TextRun(texts["LOC_DISCOMFORT_INDEX"] + " " + Js.display(get("dsplsStr")) + " "),
-                TextRun("(" + Js.display(get("dspls")) + ")", RunStyle.SUB)))
+                TextRun("(" + texts.decimal(Js.display(get("dspls"))) + ")", RunStyle.SUB)))
         }
         if (Js.truthy(get("sensorytem"))) {
-            rows += WeatherRow(icon("feels_like.png"), runs(TextRun(texts["LOC_FEELS_LIKE"] + " " + scope.temp(get("sensorytem")) + "˚")))
+            rows += WeatherRow(icon("feels_like.png"), runs(TextRun(texts["LOC_FEELS_LIKE"] + " " + texts.decimal(scope.temp(get("sensorytem"))) + "˚")))
         }
         if (Js.truthy(get("rn1"))) {
-            rows += WeatherRow(icon("precipitation.png"), runs(TextRun(texts["LOC_HOURLY_PRECIPITATION"] + " " + Js.display(get("rn1"))),
+            rows += WeatherRow(icon("precipitation.png"), runs(TextRun(texts["LOC_HOURLY_PRECIPITATION"] + " " + texts.decimal(Js.display(get("rn1")))),
                 TextRun(units.precipitation.orEmpty(), RunStyle.SMALL)))
         }
         if (Js.present(today?.get("ultrvGrade"))) {
             rows += WeatherRow(icon("ultrv.png"), runs(TextRun(texts["LOC_UV"] + " " + Js.display(today?.get("ultrvStr")) + " "),
-                TextRun("(" + Js.display(today?.get("ultrv")) + ")", RunStyle.SUB)))
+                TextRun("(" + texts.decimal(Js.display(today?.get("ultrv"))) + ")", RunStyle.SUB)))
         }
         if (Js.present(today?.get("pollenGrade"))) {
             rows += WeatherRow(icon("pollen.png"), runs(TextRun(texts["LOC_POLLEN_RISK"] + ": " + Js.display(today?.get("pollenStr")))),
@@ -229,7 +229,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
             if (!Js.present(a["${code}Value"])) continue
             val grade = a["${code}Grade"]
             val pm = code == "pm25" || code == "pm10"
-            val value = fixed(a["${code}Value"], if (pm) 0 else 3)
+            val value = fixed(a["${code}Value"], if (pm) 0 else 3)?.let(texts::decimal)
             val station = a["${code}StationName"].let { if (Js.truthy(it)) " " + Js.display(it) else "" }
             rows += AirRow(texts[AirQuality.codeName(code)], glyph(grade), color(grade), runs(
                 TextRun(Js.display(a["${code}Str"]) + " ", color = color(grade)),
@@ -307,23 +307,24 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
                     texts["LOC_HUMIDITY"])
             }
             if (Js.truthy(d["wsd"])) {
-                rows += DayRow(icon("wind.png"), runs(TextRun(Js.display(d["wsd"])), TextRun(units.windSpeed.orEmpty(), RunStyle.SMALL)), texts["LOC_WIND"])
+                rows += DayRow(icon("wind.png"), runs(TextRun(texts.decimal(Js.display(d["wsd"]))), TextRun(units.windSpeed.orEmpty(), RunStyle.SMALL)), texts["LOC_WIND"])
             }
             if (pop) {
                 rows += DayRow(icon("umbrella.png"), runs(TextRun(Js.display(d["pop"])), TextRun("%", RunStyle.SMALL)),
                     texts["LOC_PROBABILITY_OF_PRECIPITATION"])
             }
             if (uv) {
-                rows += DayRow(icon("ultrv.png"), runs(TextRun(Js.display(d["ultrvStr"]) + " "), TextRun("(" + Js.display(d["ultrv"]) + ")", RunStyle.SMALL)),
+                rows += DayRow(icon("ultrv.png"), runs(TextRun(Js.display(d["ultrvStr"]) + " "), TextRun("(" + texts.decimal(Js.display(d["ultrv"])) + ")", RunStyle.SMALL)),
                     texts["LOC_UV"])
             }
             if (Js.present(d["fsnGrade"])) rows += DayRow(icon("food_poisoning.png"), runs(TextRun(Js.display(d["fsnStr"]))), texts["LOC_FOOD_POISONING"])
             if (rain) {
                 val label = if (ForecastText.rainSnowFallSymbol(d) == "snow") "LOC_DAILY_SNOWFALL" else "LOC_DAILY_PRECIPITATION"
-                rows += DayRow(icon("precipitation.png"), runs(TextRun(Js.display(ForecastText.rainSnowFall(d))),
+                rows += DayRow(icon("precipitation.png"), runs(TextRun(texts.decimal(Js.display(ForecastText.rainSnowFall(d)))),
                     TextRun(units.precipitation.orEmpty(), RunStyle.SMALL)), texts[label])
             }
-            DayCell(collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows)
+            val date = texts.formats?.monthDay(Js.display(d["date"])) ?: Js.display(ForecastFormat.mmdd(d["dateObj"]))
+            DayCell(collapse(date + " " + dayLabel(d)), rows)
         }
     }
 

@@ -4,6 +4,17 @@ var hash = require('./registry').hash,
 var zones = require('../kmaWarningZones');
 var mapLimit = require('./storage').mapLimit;
 var safeReason = require('./errors').safeReason;
+var feedPolicy = require('./warningFeed');
+var fromPush = require('../i18n/locale').fromPush;
+function campaignWarningDeadline(event, observed) {
+    var latest = Object.values(event.zoneEvents || {}).reduce(function (time, zone) {
+        return Number.isFinite(zone.observedAt) ? Math.max(time, zone.observedAt) : time;
+    }, observed);
+    return feedPolicy.publicationDeadline(event, latest + 300000);
+}
+function zoneWarningDeadline(event) {
+    return feedPolicy.deadline(event, Number.isFinite(event.observedAt) ? event.observedAt + 300000 : Infinity);
+}
 function yieldTurn() {
     return new Promise(function (resolve) {
         setImmediate(resolve);
@@ -56,6 +67,7 @@ class Engine {
         this.warnings = !!o.warnings;
         this.now = o.now || Date.now;
         this.campaigns = new Map();
+        this.warningContexts = new WeakMap();
         this.seen = new Set();
         this.activeZones = {};
         this.state = {};
@@ -82,10 +94,17 @@ class Engine {
         await mapLimit(keys, 8, async function (key) {
             var c = await self.storage.get(key);
             if (!c || c.schemaVersion !== 1) throw new Error('Invalid push campaign');
+            var savedDeadline = c.deadline;
+            if (c.kind === 'warning') {
+                // Grouped manifests from before zone-specific expiry could carry
+                // the first zone's end as the campaign deadline.
+                c.deadline = c.event.zoneEvents && Number.isFinite(c.createdAt)
+                    ? campaignWarningDeadline(c.event, c.createdAt) : feedPolicy.deadline(c.event, savedDeadline);
+            }
             if (c.deadline <= self.now()) return;
             c.jobs = [];
             c.inflight = new Set();
-            c.dirty = false;
+            c.dirty = c.deadline !== savedDeadline;
             for (var i = 0; i < c.parts; i++) {
                 var part = await self.storage.get(c.path + '/parts/' + i + '.json');
                 if (!part) throw new Error('Incomplete push campaign');
@@ -104,6 +123,8 @@ class Engine {
             var existing = this.campaigns.get(id);
             if (kind === 'warning') {
                 existing.event.zones = Array.from(new Set(existing.event.zones.concat(event.zones)));
+                existing.event.zoneEvents = Object.assign(existing.event.zoneEvents || {}, event.zoneEvents);
+                existing.deadline = campaignWarningDeadline(existing.event, existing.createdAt);
                 existing.dirty = true;
                 this.changed = true;
             }
@@ -125,6 +146,7 @@ class Engine {
             inflight: new Set(),
             dirty: true
         };
+        if (kind === 'warning') c.deadline = campaignWarningDeadline(event, c.createdAt);
         var endpoints = new Set(),
             self = this;
         for (var i = 0; i < refs.length; i++) {
@@ -133,7 +155,9 @@ class Engine {
             var key = hash([r.package, r.fcmToken]);
             if (kind === 'warning' && endpoints.has(key)) continue;
             endpoints.add(key);
-            c.jobs.push({ ref: r.ref, deviceKey: r.deviceKey, endpoint: key, status: 'pending' });
+            var job = {ref: r.ref, deviceKey: r.deviceKey, endpoint: key, status: 'pending'};
+            if (kind === 'warning') job.warningCatalog = fromPush(r).catalog;
+            c.jobs.push(job);
             if (i % 256 === 255) await yieldTurn();
         }
         if (!c.jobs.length && kind !== 'warning') return null;
@@ -219,25 +243,51 @@ class Engine {
         );
         return this.flushing;
     }
+    zoneContext(event, zone) {
+        var selected = (event.zoneEvents && event.zoneEvents[zone]) || (event.areaCode === zone
+            ? event : Object.assign({}, event, {areaCode: zone}));
+        var context = this.warningContexts.get(selected);
+        if (!context) {
+            context = {event: selected, id: feedPolicy.eventId(selected), deadline: zoneWarningDeadline(selected)};
+            this.warningContexts.set(selected, context);
+        }
+        return context;
+    }
+    warningActive(event, zone) {
+        var selected = this.zoneContext(event, zone);
+        return this.now() < selected.deadline && feedPolicy.activeEvent(this.activeZones, selected.event);
+    }
+    warningMatches(event, record, zone) {
+        return record.zoneIds.indexOf(zone) >= 0 && this.warningActive(event, zone);
+    }
+    warningZone(event, record) {
+        return (event.zones || [event.areaCode]).find((zone) =>
+            this.warningMatches(event, record, zone));
+    }
+    readyWarning(event, record) {
+        for (var zone of event.zones || [event.areaCode]) {
+            if (!this.warningMatches(event, record, zone)) continue;
+            var selected = this.zoneContext(event, zone);
+            var notification = this.runtime.warning(selected.event, record, selected.id);
+            if (notification) return {zone: zone, id: selected.id, notification: notification, deadline: selected.deadline};
+        }
+        return null;
+    }
+    *warningRegistrations(record) {
+        var catalog = fromPush(record).catalog;
+        for (var member of this.registry.members.get(record.deviceKey) || []) {
+            var candidate = this.registry.get(member);
+            if (candidate && candidate.package === record.package && candidate.fcmToken === record.fcmToken &&
+                fromPush(candidate).catalog === catalog) yield candidate;
+        }
+    }
     eligible(c, r) {
         if (!r) return false;
         var state = this.state[r.ref];
         if (state && state.disabled && state.generation === r.generation) return false;
         if (c.kind === 'warning') {
-            var end = require('./warningFeed').publishedAt(c.event.endTime || c.event.allEndTime);
-            if (Number.isFinite(end) && this.now() >= end) return false;
             if (r.category !== 'alert' || !inside(r, new Date(this.now()))) return false;
-            return (c.event.zones || [c.event.areaCode]).some((z) => {
-                var active = this.activeZones[z + '|' + c.event.warnVar];
-                return (
-                    r.zoneIds.indexOf(z) >= 0 &&
-                    active &&
-                    active.active &&
-                    active.eventTmFc === c.event.tmFc &&
-                    active.eventTmSeq === c.event.tmSeq &&
-                    active.warnStress === c.event.warnStress
-                );
-            });
+            return this.warningZone(c.event, r) !== undefined;
         }
         if (c.kind === 'alarm') {
             if (r.category !== 'alarm') return false;
@@ -248,7 +298,7 @@ class Engine {
         }
         return r.category === 'alert' && inside(r, new Date(this.now()));
     }
-    async prepare(c, j, r) {
+    async prepare(c, j, r, warning) {
         if (c.kind === 'alarm')
             return {
                 notification: await this.runtime.alarm(r, { deadline: c.deadline }),
@@ -256,7 +306,7 @@ class Engine {
                 eventId: c.id
             };
         if (c.kind === 'warning')
-            return { notification: this.runtime.warning(c.event, r), record: r, eventId: c.id };
+            return { notification: warning, record: r, eventId: c.id };
         var current = this.state[r.ref];
         if (current && current.generation !== r.generation) current = null;
         // Preserve the legacy store's coupled prefilter; severe warnings do not use it.
@@ -298,20 +348,48 @@ class Engine {
             if (j.status !== 'pending' || c.inflight.has(i)) continue;
             var r = this.registry.get(j.ref);
             if (!this.eligible(c, r) && c.kind === 'warning') {
+                var preferred = r || this.registry.records.get(j.ref);
+                // Older checkpoints have only the chosen ref. A live preferred
+                // registration can also carry a legitimate locale change.
+                var catalog = preferred && hash([preferred.package, preferred.fcmToken]) === j.endpoint
+                    ? fromPush(preferred).catalog : j.warningCatalog;
+                if (!catalog) {
+                    if (j.reason !== 'waiting-catalog') {
+                        j.reason = 'waiting-catalog';
+                        c.dirty = true;
+                    }
+                    continue;
+                }
+                if (j.warningCatalog !== catalog) {
+                    j.warningCatalog = catalog;
+                    c.dirty = true;
+                }
                 if (!replacements) {
                     replacements = new Map();
                     this.registry.warningRefs(c.event.zones, new Date(this.now())).forEach(function (ref) {
                         var candidate = self.registry.get(ref);
-                        if (self.eligible(c, candidate))
-                            replacements.set(hash([candidate.package, candidate.fcmToken]), candidate);
+                        if (!self.eligible(c, candidate)) return;
+                        var endpoint = hash([candidate.package, candidate.fcmToken]);
+                        if (!replacements.has(endpoint)) replacements.set(endpoint, new Map());
+                        replacements.get(endpoint).set(fromPush(candidate).catalog, candidate);
                     });
                 }
-                r = replacements.get(j.endpoint);
-                if (r) j.ref = r.ref;
+                var matching = replacements.get(j.endpoint);
+                r = matching && matching.get(catalog);
+                if (r) {
+                    j.ref = r.ref;
+                    c.dirty = true;
+                }
             }
             if (!this.eligible(c, r)) {
+                if (j.reason === 'waiting-translation' && !(c.event.zones || [c.event.areaCode]).some(
+                    (zone) => feedPolicy.activeEvent(this.activeZones, this.zoneContext(c.event, zone).event))) {
+                    j.status = 'cancelled';
+                    c.dirty = true;
+                }
                 continue;
             }
+            var selection;
             if (c.kind === 'warning') {
                 var endpoint = hash([r.package, r.fcmToken]);
                 if (admitted.has(endpoint)) {
@@ -319,6 +397,27 @@ class Engine {
                     c.dirty = true;
                     continue;
                 }
+                selection = this.readyWarning(c.event, r);
+                if (!selection) {
+                    // Multiple saved places can share one endpoint. An alternate
+                    // eligible place may have a ready bundle for the same catalog.
+                    for (var alternate of this.warningRegistrations(r)) {
+                        if (alternate.ref === r.ref || !this.eligible(c, alternate)) continue;
+                        selection = this.readyWarning(c.event, alternate);
+                        if (selection) { r = alternate; break; }
+                    }
+                }
+                if (!selection) {
+                    if (j.reason !== 'waiting-translation') {
+                        j.reason = 'waiting-translation';
+                        c.dirty = true;
+                    }
+                    if (i % 256 === 255) await yieldTurn();
+                    continue;
+                }
+                delete j.reason;
+                j.ref = r.ref;
+                j.warningCatalog = fromPush(r).catalog;
                 j.endpoint = endpoint;
                 j.deviceKey = r.deviceKey;
                 admitted.add(endpoint);
@@ -327,13 +426,13 @@ class Engine {
             c.inflight.add(i);
             j.status = 'sending';
             c.dirty = true;
-            (function (index, job, record) {
+            (function (index, job, record, selected) {
                 var revision = record.deviceRevision;
                 self.dispatcher
                     .enqueue({
                         project: record.package,
                         priority: c.kind === 'warning' ? 'warning' : 'normal',
-                        deadline: c.deadline,
+                        deadline: selected ? Math.min(c.deadline, selected.deadline) : c.deadline,
                         preparationAttempts: job.preparationAttempts || 0,
                         preparationFailures: job.preparationFailures || 0,
                         onPreparationFailure: function (n) {
@@ -349,10 +448,12 @@ class Engine {
                         generation: record.generation,
                         guard: function () {
                             var fresh = self.registry.get(job.ref);
-                            return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh);
+                            return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh) &&
+                                (!selected || (self.warningMatches(c.event, fresh, selected.zone) &&
+                                    self.zoneContext(c.event, selected.zone).id === selected.id));
                         },
                         prepare: async function () {
-                            var payload = await self.prepare(c, job, record);
+                            var payload = await self.prepare(c, job, record, selected && selected.notification);
                             if (payload && self.runtime.authorize) {
                                 payload.authorization = await self.runtime.authorize(record.package);
                                 payload.urgent = c.kind === 'warning';
@@ -364,6 +465,20 @@ class Engine {
                         function (result) {
                             recordResult(job, result);
                             var fresh = self.registry.get(record.ref);
+                            if (result.status === 'expired' && selected && c.deadline > self.now()) {
+                                var current = fresh && fresh.fcmToken === record.fcmToken &&
+                                    fresh.package === record.package ? fresh : record;
+                                for (var candidate of self.warningRegistrations(current)) {
+                                    if (!self.eligible(c, candidate) || self.warningZone(c.event, candidate) === selected.zone)
+                                        continue;
+                                    job.ref = candidate.ref;
+                                    job.warningCatalog = fromPush(candidate).catalog;
+                                    job.status = 'pending';
+                                    delete job.stage;
+                                    delete job.reason;
+                                    break;
+                                }
+                            }
                             if (
                                 result.status === 'accepted' &&
                                 job.nextState &&
@@ -391,7 +506,7 @@ class Engine {
                             c.dirty = true;
                         }
                     );
-            })(i, j, r);
+            })(i, j, r, selection);
             if (i % 256 === 255) await yieldTurn();
         }
     }
@@ -399,13 +514,7 @@ class Engine {
         if (!this.warnings || !this.feed || this.polling) return;
         this.polling = true;
         try {
-            var items = (await this.feed.read()).filter(Boolean).sort(function (a, b) {
-                return (
-                    a.event.tmFc - b.event.tmFc ||
-                    a.event.tmSeq - b.event.tmSeq ||
-                    a.event.rank - b.event.rank
-                );
-            });
+            var items = (await this.feed.read()).filter(Boolean).sort(feedPolicy.compare);
             var retained = new Set(
                 items.map(function (item) {
                     return item.id;
@@ -431,11 +540,15 @@ class Engine {
                     if (!groups.has(key))
                         groups.set(key, {
                             id: key,
-                            event: Object.assign({}, e, { zones: [] }),
+                            event: Object.assign({}, e, {zones: [], zoneEvents: {}}),
                             at: item.observedAt,
                             ids: []
                         });
+                    var zoneEvent = Object.assign({}, e, {observedAt: item.observedAt});
+                    if (item.sourceHash !== undefined)
+                        zoneEvent.warningSourceHash = item.id === feedPolicy.eventId(e) ? item.sourceHash : null;
                     groups.get(key).event.zones.push(e.areaCode);
+                    groups.get(key).event.zoneEvents[e.areaCode] = zoneEvent;
                     groups.get(key).ids.push(item.id);
                 } else this.seen.add(item.id);
             }
@@ -500,6 +613,7 @@ class Engine {
                                 ref: ref,
                                 deviceKey: r.deviceKey,
                                 endpoint: endpoint,
+                                warningCatalog: fromPush(r).catalog,
                                 status: 'pending'
                             });
                             known.add(endpoint);
@@ -546,6 +660,13 @@ class Engine {
                 });
             }, 5000)
         ];
+        if (this.warnings && this.runtime.pollWarningReadiness) {
+            function pollReadiness() {
+                self.runtime.pollWarningReadiness().catch(function () { self.report('warning-readiness-failed'); });
+            }
+            pollReadiness();
+            this.timers.push(setInterval(pollReadiness, 5000));
+        }
     }
     report(event) {
         console.warn(JSON.stringify({ component: 'push-coordinator', event: event }));

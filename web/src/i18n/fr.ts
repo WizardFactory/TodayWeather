@@ -1,4 +1,4 @@
-import type { Catalog } from ".";
+import type { Catalog, RegionalCatalog } from ".";
 const fr: Catalog = {
   "display.am": "Matin",
   "display.pm": "Après-midi",
@@ -569,3 +569,42 @@ const fr: Catalog = {
   "wind.NNW": "NNO",
 };
 export default fr;
+
+// #2613 regional labels reuse the native catalogs where the UI wording matches.
+export const regional = {
+  "regional.officialWarnings": "Alertes météo officielles",
+  "regional.windMap": "Carte des vents",
+  "regional.warning": "Alerte météo officielle",
+  "regional.warningSource": "Source officielle",
+  "regional.warningDot": "Alerte météo en cours",
+  "regional.close": "Fermer",
+  "regional.airDetails": "Détails sur la qualité de l’air",
+  "regional.metric": "Indicateurs horaires",
+  "regional.weather": "Météo",
+  "regional.wind": "Vent et rafales",
+  "regional.feels": "Ressenti · UV · Humidité",
+  "regional.airPollen": "Air et pollens",
+  "regional.gust": "Rafales",
+  "regional.sustained": "Vent fort",
+  "regional.windSpeed": "Vitesse du vent",
+  "regional.direction": "Direction du vent",
+  "regional.wbgt": "Stress thermique (WBGT)",
+  "regional.wbgtPeak": "WBGT · maximum sur 24 h {value} · {risk}",
+  "regional.wbgtWarning": "Alerte",
+  "regional.wbgtSevereWarning": "Alerte renforcée",
+  "regional.wbgtDanger": "Danger",
+  "regional.uvWindow": "Indice UV ≥ 3 · {start}–{end}",
+  "regional.uvPeak": "maximum {value}",
+  "regional.pollen": "Pollens",
+  "regional.utcDate": "{day} (UTC)",
+  "regional.dailyMax": "Maximum quotidien",
+  "regional.referenceTime": "Heure de référence du modèle (UTC)",
+  "regional.inSeason": "En saison",
+  "regional.outOfSeason": "Hors saison",
+  "regional.nightHeat": "Nuit tropicale",
+  "regional.pollutantTime": "Heure de prévision",
+  "regional.uaqi": "Indice universel de qualité de l’air de Google",
+  "regional.owm": "Indice de qualité de l’air d’OpenWeather",
+  "regional.birch": "Bouleau",
+  "regional.japaneseCedar": "Cèdre du Japon",
+} satisfies RegionalCatalog;

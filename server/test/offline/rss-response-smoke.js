@@ -194,10 +194,16 @@ function createHarness(version, fixture, historyOptions = {}) {
   function request(query, options = {}) { return new Promise((resolve,reject)=>{
     const t=fixture.place.town;
     const url=options.addr?'/addr/'+[t.first,t.second,t.third].map(encodeURIComponent).join('/'):'/coord/'+fixture.place.gCoord.lat+','+fixture.place.gCoord.lon;
-    const req={method:'GET',url,originalUrl:'/v000903/kma'+url,baseUrl:'/v000903/kma',headers:{},query,sessionID:'synthetic-smoke'};
+    const req={method:'GET',url,originalUrl:'/v000903/kma'+url,baseUrl:'/v000903/kma',headers:options.headers || {},cookies:options.cookies,query,sessionID:'synthetic-smoke'};
     const res={__:translate,status(code){this.statusCode=code;return this;},send(body){reject(new Error('Unexpected response '+this.statusCode+': '+body));},json(body){resolve({body:JSON.parse(JSON.stringify(body)),traces,queries,logs});},redirect(url){reject(new Error('Unexpected redirect '+url));},setHeader(){}};
     if (options.locale) res.getLocale = () => options.locale;
-    router.handle(req,res,err=>reject(err||new Error('No JSON response')));
+    const handle = () => router.handle(req,res,err=>reject(err||new Error('No JSON response')));
+    if (options.headers) {
+      delete res.__;
+      require(path.join(root, 'server/lib/i18n/translation')).middleware(req, res, handle);
+    } else {
+      handle();
+    }
   }); }
   return {request,methods,router,logs};
 }

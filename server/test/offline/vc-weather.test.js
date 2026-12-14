@@ -33,6 +33,11 @@ const logText = () => logs.map(l => l.args.map(a => a && a.stack || String(a)).j
 
 function Stub() {}
 function load(relative, dependencies = {}, globals = {}) {
+    dependencies = Object.assign({
+        '../lib/i18n/locale': require('../../lib/i18n/locale'),
+        '../lib/i18n/kmaWarning': require('../../lib/i18n/kmaWarning'),
+        '../lib/i18n/translation': require('../../lib/i18n/translation')
+    }, dependencies);
     const module = {exports: {}};
     const sandbox = Object.assign({module, exports: module.exports, console, log, Date, Buffer, setTimeout, clearTimeout, setImmediate,
         require: name => {

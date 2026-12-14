@@ -59,6 +59,26 @@ Text assembly, alert parse/send rules and worked examples: [server push text and
 
 Sources: [alarm controller](../../server/controllers/controllerPush.js), especially `getPushByTime`, `requestDailySummary`, `_filterByDayOfWeek`, `sendPush` and `start`; [alert controller](../../server/controllers/alert.push.controller.js), especially `_makeRequestUrl`, `_getAlertPushByTime`, `_compareWithLastInfo`, `_sendAlertPush` and `start`.
 
+### Registration and formatting locale (#2613 step 2)
+
+Both POST routes derive primary `lang` and nullable `region` from the
+`Accept-Language` header and override same-named body fields. This includes the
+S3 IPC path. A primary-only POST clears the old region. The token-only PUT
+preserves settings. Same-key registration without `units` keeps the
+saved settings in all three stores. Defaults are assigned when an omitted
+units object belongs to a new record. MongoDB and SQLite accept the additive field without a
+registration migration or SQLite schema version change. S3 retains the current
+device object version. In historical records an absent `lang` still means
+Korean; unsupported or malformed stored values resolve to English. Stored
+primary and regional tags are both accepted. Units stay in registration
+settings and location/provider selection stays independent of locale region.
+Alarm and conditional workers send the reconstructed tag and unit queries to
+weather and format notifications with a per-recipient catalog.
+
+For the optional regional KMA warning campaign, see the
+[source-first admission and dependency](push-s3-design.md#localized-warning-admission-2613)
+in the S3 design.
+
 ## SQLite store on tw-svc
 
 Issue [#2626](https://github.com/WizardFactory/TodayWeather/issues/2626). With `PUSH_STORE=sqlite` and `PUSH_DB_PATH`, the push routes and workers use a SQLite file on tw-svc instead of MongoDB. The default (unset) stays MongoDB and is the rollback path. [Store selection](../../server/lib/pushStore/index.js) is resolved on first use.
@@ -134,6 +154,27 @@ steps succeed. During recovery, a socket health probe and valid registration com
 receive HTTP 503. Once ready, the socket returns HTTP 200 to health probes. The fixed-IP,
 geocoder and delivery checks are described in the [operations guide](../operations/push-s3.md#spot-replacement-and-recovery).
 
+### Regional warning languages (#2612)
+
+The opt-in S3 coordinator polls the raw regional warning feed and a separate
+translation readiness manifest. Korean content can enter dispatch as soon as
+the raw campaign is eligible. A foreign-language job waits for an acknowledged
+complete Mongo bundle exported by the collector. The in-memory lookup uses the
+matching event, zone, source hash, and recipient catalog. If the recipient
+matches multiple places or zones, the coordinator coalesces them into one job
+per endpoint within the campaign. A ready matching bundle can release that job.
+If FCM accepts the send and the worker exits before recording acceptance, the
+restored job can submit again before the original deadline.
+[Checkpoint recovery](push-s3-design.md#9-checkpoints-recovery-and-failures)
+describes this replay window.
+
+An in-flight checkpoint retains the selected catalog for reselection after
+restart. Each zone expires independently within the original five-minute
+publication window. The send transport applies a 3,584-byte UTF-8 limit to the
+serialized warning content and platform fields before handing the message to FCM.
+[Durable warning readiness](push-s3-design.md#durable-warning-readiness-2612)
+covers publication, recovery and configuration.
+
 ### Scheduled alarm preparation retry (#2677, 2026-10-04)
 
 A rejected weather fetch used to end alarm preparation as a terminal failure although
@@ -142,9 +183,10 @@ shared weather source (`PUSH_WEATHER_CONCURRENCY`, default 16). A typed retryabl
 is retried with backoff before any FCM call until `PUSH_PREPARE_ATTEMPTS` (default 4)
 preparations of that recipient have failed, counted apart from transport attempts. The counts
 are checkpointed while a job is in flight, so a coordinator restart cannot reset the bound.
-Retries repeat the registration revision and eligibility checks; an ambiguous or failed
-FCM send is still never resent. Each campaign job stores a `stage` (`preparation` or
-`transport`), a reason from a closed list of codes, and both attempt counts, and the
+Retries repeat the registration revision and eligibility checks. A running coordinator
+treats ambiguous or failed FCM sends as terminal for the original job. Each campaign
+job stores a `stage` (`preparation` or `transport`), a reason from a closed list of codes,
+and both attempt counts, and the
 campaign manifest carries a `summary` built from the same part snapshot. Tokens,
 credentials, positions and provider payloads are never persisted. The origin-side cause
 of the 2026-10-02 cancelled weather requests is not established; this change bounds
@@ -156,9 +198,10 @@ The #2677 update of [the S3 diagram](diagrams/push-s3-proposal.html) (weather so
 ## Transport recovery (#2683, 2026-10-06)
 
 The S3 coordinator distinguishes registration readiness from transport readiness.
-Ambiguous original sends are never replayed; their unfinished physical slots remain
-charged. New eligible jobs probe recovery after 30s, with eligible same-project warning preference, at most
-two probes while ambiguous requests remain unresolved. HTTP abort/close at 15s precedes
+A running coordinator treats ambiguous sends as terminal for the original job and keeps
+their unfinished physical slots charged. New eligible jobs probe recovery after 30s,
+with eligible same-project warning preference and at most two probes while ambiguous
+requests remain unresolved. HTTP abort/close at 15s precedes
 the 20s watchdog. Bounded queue cleanup expires or supersedes unsent work independently
 of occupied physical slots, preserving live FIFO order and submitted requests.
 Late auth/429 still protects project admission; authentication never

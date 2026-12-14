@@ -60,7 +60,7 @@ assert.throws(()=>require('net').connect({host:'127.0.0.1',port:1}), /Oracle net
 for(const probe of [()=>require('net').connect({host:'provider.invalid',port:443}),()=>require('dns').lookup('provider.invalid',()=>{}),()=>require('dns').resolve4('provider.invalid',()=>{}),()=>require('https').get('https://provider.invalid'),()=>require('dgram').createSocket('udp4'),()=>require('child_process').execFileSync('echo',['denied'])])assert.throws(probe,/Oracle .* denied/);
 const express = require('express'), cors = require('cors'), session = require('express-session');
 const bodyParser = require('body-parser'), cookieParser = require('cookie-parser'), i18n = require('i18n');
-const locales = ['en','ko','ja','zh-CN','de','zh-TW'];
+const locales = ['en','es','ja','de','pt','fr','ko'];
 i18n.configure({locales,cookie:'twcookie',directory:path.join(server,'locales'),register:global,updateFiles:false});
 let now = '2026-09-24T00:10:00.000Z';
 const RealDate = Date;

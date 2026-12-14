@@ -7,6 +7,7 @@
 'use strict';
 
 var async = require('async');
+var UnitConverter = require('../unitConverter');
 
 var PushInfo = require('../../models/modelPush');
 var AlertPush = require('../../models/alert.push.model');
@@ -119,7 +120,13 @@ module.exports = {
     kind: 'mongo',
 
     upsertAlarm: function (pushInfo, callback) {
-        PushInfo.update(keyQuery(pushInfo), pushInfo, {upsert: true}, function (err, result) {
+        var update = pushInfo;
+        if (pushInfo.units === undefined) {
+            var fields = Object.assign({}, pushInfo);
+            delete fields.units;
+            update = {$set: fields, $setOnInsert: {units: UnitConverter.initUnits()}};
+        }
+        PushInfo.update(keyQuery(pushInfo), update, {upsert: true}, function (err, result) {
             if (err) {
                 return callback(err);
             }
@@ -155,7 +162,10 @@ module.exports = {
                     return callback(err);
                 }
                 if (list.length === 0) {
-                    (new AlertPush(alertPush)).save(callback);
+                    var created = alertPush.units === undefined
+                        ? Object.assign({}, alertPush, {units: UnitConverter.initUnits()})
+                        : alertPush;
+                    (new AlertPush(created)).save(callback);
                 }
                 else {
                     if (list.length > 1) {

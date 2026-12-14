@@ -60,8 +60,8 @@ struct WeatherColors: Equatable {
 /// Sizes of the Cordova iOS weather pages in points at the default text size, measured in the captures
 /// (Core/Tests/TWDomainTests/ForecastReference) where the SCSS does not give them directly.
 enum WeatherMetrics {
-    static func temperatureRuns(_ value: String, size: CGFloat) -> [CssRun] {
-        let split = value.firstIndex(of: ".") ?? value.endIndex
+    static func temperatureRuns(_ value: String, size: CGFloat, decimalSeparator: String) -> [CssRun] {
+        let split = value.range(of: decimalSeparator)?.lowerBound ?? value.endIndex
         return [
             CssRun(text: String(value[..<split]), size: size, weight: .light),
             CssRun(text: String(value[split...]), size: size * 0.7, weight: .light),

@@ -94,20 +94,20 @@ struct BannerLayoutTests {
         try #require(hosted.element(identifier), "\(identifier)").accessibilityFrame
     }
 
-    static func tabFrames(_ hosted: HostedView) throws -> [CGRect] {
-        try ShellTab.allCases.map { try frame(hosted, "shell-tab-\($0.rawValue)") }
+    static func tabFrames(_ hosted: HostedView, tabs: [ShellTab] = ShellTab.allCases) throws -> [CGRect] {
+        try tabs.map { try frame(hosted, "shell-tab-\($0.rawValue)") }
     }
 
     /// The rounded menu's surface: the tabs with the surface's inset around them (the surface itself is a container
     /// inside the menu block, which accessibility does not report as an element of its own).
-    static func menuSurface(_ hosted: HostedView) throws -> CGRect {
-        try tabFrames(hosted).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -ShellMetrics.menuInset, dy: -ShellMetrics.menuInset)
+    static func menuSurface(_ hosted: HostedView, tabs: [ShellTab] = ShellTab.allCases) throws -> CGRect {
+        try tabFrames(hosted, tabs: tabs).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -ShellMetrics.menuInset, dy: -ShellMetrics.menuInset)
     }
 
     /// The menu block: the surface with its top padding, across the window (derived from the tabs: the floating
     /// block's accessibility container reaches down to the window's edge over the bottom offset).
-    static func menuBlock(_ hosted: HostedView) throws -> CGRect {
-        let surface = try menuSurface(hosted)
+    static func menuBlock(_ hosted: HostedView, tabs: [ShellTab] = ShellTab.allCases) throws -> CGRect {
+        let surface = try menuSurface(hosted, tabs: tabs)
         return CGRect(x: 0, y: surface.minY - BottomArea.menuTopPadding, width: hosted.window.bounds.width,
                       height: surface.height + BottomArea.menuTopPadding)
     }

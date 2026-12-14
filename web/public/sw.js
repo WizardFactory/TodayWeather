@@ -94,7 +94,8 @@ self.addEventListener("fetch", (event) => {
   if (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
-    url.pathname.startsWith("/api/")
+    url.pathname.startsWith("/api/") ||
+    /^\/(?:v000903\/kma\/special|weather\/v000903\/coord\/[^/]+\/warnings|weather\/warnings|warnings\/KR)\/?$/.test(url.pathname)
   )
     return;
   if (request.mode === "navigate") {

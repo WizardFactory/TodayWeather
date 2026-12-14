@@ -69,22 +69,30 @@ enum TabLabelMetrics {
         return Double((room * scale + 1e-9).rounded(.down) / scale)
     }
 
-    /// Each tab's computed room in Cordova order for the menu's `placement` (one menu, or two of two tabs on a divided
-    /// window).
-    static func rooms(_ placement: FoldDivision.MenuPlacement, scale: CGFloat) -> [Double] {
+    /// Each tab's computed room in Cordova order for the menu's `placement` (one menu of `count` tabs, or two menus on
+    /// a divided window matching `MenuBlock`'s `prefix(2)` / `dropFirst(2)` split).
+    static func rooms(_ placement: FoldDivision.MenuPlacement, count: Int = ShellTab.allCases.count,
+                      scale: CGFloat) -> [Double] {
         let scale = max(1, scale)
-        return switch placement {
+        let count = max(0, count)
+        switch placement {
         case .single(let bounds):
-            Array(repeating: available(menu: bounds.upperBound - bounds.lowerBound, count: 4, scale: scale), count: 4)
+            return Array(repeating: available(menu: bounds.upperBound - bounds.lowerBound, count: count, scale: scale),
+                         count: count)
         case .split(let first, let last):
-            Array(repeating: available(menu: first.upperBound - first.lowerBound, count: 2, scale: scale), count: 2)
-                + Array(repeating: available(menu: last.upperBound - last.lowerBound, count: 2, scale: scale), count: 2)
+            let leading = min(2, count)
+            let trailing = count - leading
+            return Array(repeating: available(menu: first.upperBound - first.lowerBound, count: leading, scale: scale),
+                         count: leading)
+                + Array(repeating: available(menu: last.upperBound - last.lowerBound, count: trailing, scale: scale),
+                        count: trailing)
         }
     }
 
     /// The form for `rooms` when a label's single-line width in a weight is `width(text, selected)`.
-    static func form(catalog: Catalog, rooms: [Double], width: (String, Bool) -> Double) -> TabLabelForm {
-        let fits = zip(ShellTab.allCases, rooms).map { tab, room in
+    static func form(catalog: Catalog, rooms: [Double], tabs: [ShellTab] = ShellTab.allCases,
+                     width: (String, Bool) -> Double) -> TabLabelForm {
+        let fits = zip(tabs, rooms).map { tab, room in
             TabLabelFit(available: room,
                         full: [false, true].map { width(catalog(tab.textKey), $0) },
                         short: [false, true].map { width(catalog(tab.shortTextKey), $0) })
@@ -93,33 +101,36 @@ enum TabLabelMetrics {
     }
 
     /// The menu's label form in `catalog` at the chrome's text size `textSize`, with or without Bold Text, for the
-    /// menu's `placement` on a screen of `scale` pixels per point.
+    /// menu's `placement` and visible `tabs` on a screen of `scale` pixels per point.
     @MainActor
     static func form(catalog: Catalog, textSize: DynamicTypeSize, bold: Bool, locale: Locale = .current,
-                     placement: FoldDivision.MenuPlacement, scale: CGFloat) -> TabLabelForm {
-        layout(catalog: catalog, textSize: textSize, bold: bold, locale: locale, placement: placement, scale: scale).form
+                     placement: FoldDivision.MenuPlacement, scale: CGFloat,
+                     tabs: [ShellTab] = ShellTab.allCases) -> TabLabelForm {
+        layout(catalog: catalog, textSize: textSize, bold: bold, locale: locale, placement: placement, scale: scale,
+               tabs: tabs).form
     }
 
     /// The menu's labels as one body of the shell decides them (CODEX-3397-1, -2, -3): the form, and the height of the
-    /// label's line in every tab, using cached SwiftUI `TabLabel` measurements keyed solely by `Texts` (one-way,
+    /// label's line in every visible tab, using cached SwiftUI `TabLabel` measurements keyed solely by `Texts` (one-way,
     /// independent of form and window width). Label widths round up and tab rooms round down to whole pixels so every
     /// chosen label fits its equal-width slot without truncation from the very first layout pass.
     @MainActor
     static func layout(catalog: Catalog, textSize: DynamicTypeSize, bold: Bool, locale: Locale = .current,
-                       placement: FoldDivision.MenuPlacement, scale: CGFloat, probe: TabLabelProbe? = nil) -> TabLabelLayout {
+                       placement: FoldDivision.MenuPlacement, scale: CGFloat,
+                       tabs: [ShellTab] = ShellTab.allCases, probe: TabLabelProbe? = nil) -> TabLabelLayout {
         let scale = max(1, scale)
         let texts = TabLabelMeasures.Texts(catalog: catalog.code, textSize: textSize, bold: bold,
                                            locale: locale.identifier, scale: Double(scale))
         let sizes = swiftUISizes(catalog: catalog, texts: texts, locale: locale, probe: probe)
         probe?.measures.texts = texts
         probe?.measures.sizes = sizes
-        let form = form(catalog: catalog, rooms: rooms(placement, scale: scale)) { text, selected in
+        let form = form(catalog: catalog, rooms: rooms(placement, count: tabs.count, scale: scale), tabs: tabs) { text, selected in
             let width = sizes[.init(text: text, selected: selected)]?.width ?? 0
             return Double((width * scale - 1e-9).rounded(.up) / scale)
         }
         let shown: [String] = switch form {
-        case .full: ShellTab.allCases.map { catalog($0.textKey) }
-        case .short: ShellTab.allCases.map { catalog($0.shortTextKey) }
+        case .full: tabs.map { catalog($0.textKey) }
+        case .short: tabs.map { catalog($0.shortTextKey) }
         case .none: []
         }
         var tallest = line(textSize)

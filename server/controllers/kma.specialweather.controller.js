@@ -7,26 +7,37 @@
 const async = require('async');
 const KmaSpecialWeatherSituation = require('../models/modelKmaSpecialWeatherSituation');
 const KmaSpecialWeatherZone = require('../models/modelKmaSpecialWeatherZone');
+const warningText = require('../lib/i18n/kmaWarning');
 const kmaWarningZones = require('../lib/kmaWarningZones');
 
 class KmaSpecialWeatherController {
-    constructor() {
+    /**
+     * @param {{translationReader?: function}} [options] translationReader replaces the translation.cache reader
+     *        (null disables it); by default the non-Korean request path reads lib/translation/warningTranslations.
+     */
+    constructor(options) {
+        if (options && options.translationReader !== undefined) {
+            this.translationReader = options.translationReader;
+        }
     }
 
     /**
      * <, o, *, -, ※ 앞 \n\n, [ 앞 \n, 특보명 앞에 \n
+     * Korean comment line structure. The warning translation collector (#2612) splits the same result into
+     * lines, so both sides see identical segments.
      * @param strSituationList
      * @param string
      * @returns {string}
-     * @private
      */
-    _insertLineChange(strSituationList, string) {
+    static formatKoreanComment(strSituationList, string, preserveMeasurements) {
         let result = '';
         for (let i=0;i<string.length;i++) {
             let findIt = ['<', '*', 'o', '-','※'].find(char => {
                return string[i] === char;
             });
-            if (findIt && i !== 0) {
+            // The '-' in a signed value or range belongs to its line for prose validation.
+            const measurementDash = preserveMeasurements && string[i] === '-' && /\d/.test(string[i + 1] || '');
+            if (findIt && i !== 0 && !measurementDash) {
                 result+='\n\n';
             }
             findIt = ['['].find(function(char) {
@@ -48,18 +59,28 @@ class KmaSpecialWeatherController {
         return result;
     }
 
-    _parseSpecialWeatherSituation(specialWeatherSituation, trans) {
-        if (specialWeatherSituation.type == 1) {
-            specialWeatherSituation.name = trans.__('LOC_TYPE_SPECIAL_WEATHER');
-        }
-        else if (specialWeatherSituation.type == 2) {
-            specialWeatherSituation.name = trans.__('LOC_TYPE_PRELIMINARY_SPECIAL');
-        }
-        else if (specialWeatherSituation.type == 3) {
-            specialWeatherSituation.name = trans.__('LOC_TYPE_WEATHER_INFORMATION');
-        }
-        else if (specialWeatherSituation.type == 4) {
-            specialWeatherSituation.name = trans.__('LOC_TYPE_WEATHER_FLASH');
+    /**
+     * @param strSituationList
+     * @param string
+     * @returns {string}
+     * @private
+     */
+    _insertLineChange(strSituationList, string, preserveMeasurements) {
+        return KmaSpecialWeatherController.formatKoreanComment(strSituationList, string, preserveMeasurements);
+    }
+
+    /**
+     * Korean structure shared by every language: type name (when trans is given), announcement instant and the
+     * Korean comment line structure. Returns null for an expired weather flash.
+     * @param specialWeatherSituation
+     * @param [trans] the translation collector prepares without one
+     * @private
+     */
+    _prepareSpecialWeatherSituation(specialWeatherSituation, trans, preserveMeasurements) {
+        const names = {1: 'LOC_TYPE_SPECIAL_WEATHER', 2: 'LOC_TYPE_PRELIMINARY_SPECIAL',
+            3: 'LOC_TYPE_WEATHER_INFORMATION', 4: 'LOC_TYPE_WEATHER_FLASH'};
+        if (trans && names[specialWeatherSituation.type]) {
+            specialWeatherSituation.name = trans.__(names[specialWeatherSituation.type]);
         }
 
         // announcement holds KST wall-clock time as UTC (lib/kmaWarningCollector.js).
@@ -89,12 +110,52 @@ class KmaSpecialWeatherController {
         }
 
         specialWeatherSituation.comment =
-            this._insertLineChange(strSituationList, specialWeatherSituation.comment || '');
+            this._insertLineChange(strSituationList, specialWeatherSituation.comment || '', preserveMeasurements);
         return specialWeatherSituation;
+    }
+
+    /**
+     * Persisted prose translations first (non-Korean requests with a cache hit), then catalog words.
+     * @param specialWeatherSituation prepared document
+     * @param trans
+     * @param translated {apply: function}|null from the translation.cache reader
+     * @private
+     */
+    _localizeSpecialWeatherSituation(specialWeatherSituation, trans, translated) {
+        if (translated) {
+            translated.apply(specialWeatherSituation);
+        }
+        if (Array.isArray(specialWeatherSituation.situationList)) {
+            specialWeatherSituation.situationList.forEach(situation => warningText.localizeSituation(situation, trans));
+        }
+        return specialWeatherSituation;
+    }
+
+    _parseSpecialWeatherSituation(specialWeatherSituation, trans) {
+        const prepared = this._prepareSpecialWeatherSituation(specialWeatherSituation, trans);
+        return prepared ? this._localizeSpecialWeatherSituation(prepared, trans, null) : null;
+    }
+
+    /**
+     * Read-only translation.cache reader for non-Korean requests, or null when it cannot load.
+     * @private
+     */
+    _translationReader() {
+        if (this.translationReader !== undefined) {
+            return this.translationReader;
+        }
+        try {
+            return require('../lib/translation/warningTranslations').reader();
+        }
+        catch (err) {
+            return null;
+        }
     }
 
     getCurrent(trans, callback) {
         let queryList = [4,1,2,3];
+        // Korean responses never read the translation cache and stay byte-identical.
+        const reader = warningText.shouldLocalize(trans) ? this._translationReader() : null;
         async.map(queryList,
             (type, callback) => {
                 KmaSpecialWeatherSituation
@@ -112,7 +173,8 @@ class KmaSpecialWeatherController {
                         }
                         let specialWeatherSituation;
                         try {
-                            specialWeatherSituation = this._parseSpecialWeatherSituation(list[0], trans);
+                            specialWeatherSituation = reader ? this._prepareSpecialWeatherSituation(list[0], trans, true) :
+                                this._parseSpecialWeatherSituation(list[0], trans);
                         }
                         catch (e) {
                             return callback(e);
@@ -127,7 +189,19 @@ class KmaSpecialWeatherController {
                 results = results.filter(obj => {
                     return obj != null;
                 });
-                callback(null, results);
+                if (!reader) {
+                    return callback(null, results);
+                }
+                // One bounded cache read for every segment; a miss, timeout or error keeps the Korean text.
+                reader(results, trans.localeInfo.language, translated => {
+                    try {
+                        results.forEach(obj => this._localizeSpecialWeatherSituation(obj, trans, translated));
+                    }
+                    catch (e) {
+                        return callback(e);
+                    }
+                    callback(null, results);
+                }, trans.proseUnits, trans.localeInfo);
             });
     }
 

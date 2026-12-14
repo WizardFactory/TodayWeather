@@ -120,7 +120,11 @@ public enum CordovaMigration {
 
         let places = places(parse("cities"), &report)
         let placeIndex = placeIndex(parse("cityIndex"), places, &report)
-        let units = units(parse("units"), region: region, &report)
+        let savedUnits = parse("units")
+        let units = units(savedUnits, region: region, &report)
+        let automaticUnitKeys = Set(UnitSettings.keys.filter { key in
+            choice(savedUnits?[key]?.stringValue, UnitSettings.options[key]!) == nil
+        })
         let settings = settings(parse("settingsInfo"), local: sources.local, &report)
         let push = push(parse("pushData2"), parse("pushData"), places, now: now, zone: zone, &report)
         let expand = parse("expandShortChart")?.boolValue
@@ -143,7 +147,8 @@ public enum CordovaMigration {
             expandShortChart: expand ?? false, cordovaExtras: extras,
             migration: MigrationInfo(source: sourceOrder.map { "\($0.0)=\($0.1)" }.joined(separator: ","),
                                      migratedAtMillis: millis(now), keys: report,
-                                     localStorageFile: sources.localStorageFile))
+                                     localStorageFile: sources.localStorageFile),
+            automaticUnitKeys: automaticUnitKeys)
     }
 
     // MARK: - Views of stored values (the kotlinx `JsonPrimitive` accessors of the Android port)

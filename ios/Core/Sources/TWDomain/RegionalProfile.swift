@@ -15,6 +15,7 @@ public struct RegionalWeather: Codable, Equatable, Sendable {
     public let airKoreaGrade: Double?
     public let epaAqi: Double?
     public let owm: Double?
+    public let windBeaufort: Double?
 
     public init(
         atMs: Double? = nil,
@@ -28,7 +29,8 @@ public struct RegionalWeather: Codable, Equatable, Sendable {
         humidity: Double? = nil,
         airKoreaGrade: Double? = nil,
         epaAqi: Double? = nil,
-        owm: Double? = nil
+        owm: Double? = nil,
+        windBeaufort: Double? = nil
     ) {
         self.atMs = atMs
         self.tempC = tempC
@@ -42,6 +44,7 @@ public struct RegionalWeather: Codable, Equatable, Sendable {
         self.airKoreaGrade = airKoreaGrade
         self.epaAqi = epaAqi
         self.owm = owm
+        self.windBeaufort = windBeaufort
     }
 }
 
@@ -178,7 +181,7 @@ public enum RegionalPolicy {
         "PT": "https://www.ipma.pt/en/otempo/prev-sam/",
         "AR": "https://www.smn.gob.ar/alertas",
         "CL": "https://www.meteochile.gob.cl/PortalDMC-web/index.xhtml",
-        "CO": "https://www.ideam.gov.co/web/pronosticos-y-alertas",
+        "CO": "https://www.ideam.gov.co/pronosticos-y-alertas",
         "UY": "https://www.inumet.gub.uy/alerta",
     ]
 
@@ -269,7 +272,7 @@ public struct ViewedCityProfile: Sendable {
         let keys = Array(priority.filter { triggers[$0] == true }.prefix(2))
         var pills: [HourlyPill] = [.weather]
         if hourly.contains(where: {
-            inRange($0.windMps, 0) || inRange($0.windGustMps, 0) || inRange($0.windDegrees, 0, 360)
+            inRange($0.windMps, 0) || integerInRange($0.windBeaufort, 0, 12) || inRange($0.windGustMps, 0) || inRange($0.windDegrees, 0, 360)
         }) { pills.append(.wind) }
         if hourly.contains(where: {
             inRange($0.feelsLikeC, -273.15) || inRange($0.wbgtC, -273.15) ||
@@ -307,7 +310,11 @@ private func thermalDelta(_ sample: RegionalWeather) -> Bool {
 
 private func windTrigger(_ hourly: [RegionalWeather]) -> WindKind? {
     if hourly.contains(where: { inRange($0.windGustMps, 10.8) }) { return .gust }
-    return hourly.contains { !inRange($0.windGustMps, 0) && inRange($0.windMps, 10.8) } ? .sustained : nil
+    // KMA's legacy response can carry only the Beaufort category. Force 6 starts at 10.8 m/s.
+    return hourly.contains {
+        !inRange($0.windGustMps, 0) && (inRange($0.windMps, 10.8) ||
+            ($0.windMps == nil && integerInRange($0.windBeaufort, 6, 12)))
+    } ? .sustained : nil
 }
 
 /// UV samples cover one hour. Select the first remaining contiguous ≥3 daylight window.

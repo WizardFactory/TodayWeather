@@ -1,8 +1,14 @@
 import SwiftUI
+import TWDomain
+#if WIDGET_PRESENTATION_TEST
+@testable import TodayWeather
+#endif
 
 struct TemperatureCurve: View {
     let items: [WidgetForecast]
     let hourly: Bool
+    let strings: Bundle
+    let locale: NativeLocale
 
     static let warm = Color(red: 1, green: 0.75, blue: 0.43)
     static let cool = Color(red: 0.63, green: 0.86, blue: 0.96)
@@ -43,17 +49,22 @@ struct TemperatureCurve: View {
                 }
                 HStack(spacing: 0) {
                     ForEach(samples.indices, id: \.self) { i in
-                        Text(verbatim: samples[i].label).frame(maxWidth: .infinity)
+                        Text(verbatim: samples[i].label).lineLimit(2).frame(maxWidth: .infinity)
                     }
                 }.font(.system(size: 10, weight: .medium))
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(items.map { item in
-                let forecast = "\(item.label) \(item.temperature)"
-                guard hourly, let previous = item.previousTemperature else { return forecast }
-                return "\(forecast), \(String(localized: "Previous day")) \(previous)"
+            .accessibilityLabel(samples.map { sample in
+                let range = [sample.upper, sample.lower].compactMap { $0 }.map(degreeLabel).joined(separator: "/")
+                let forecast = "\(sample.label) \(range)"
+                guard let previous = sample.previous else { return forecast }
+                return "\(forecast), \(String(localized: "Previous day", bundle: strings)) \(degreeLabel(previous))"
             }.joined(separator: ", "))
         }
+    }
+
+    private func degreeLabel(_ value: Double) -> String {
+        locale.number(value, maximumFractionDigits: 1) + "°"
     }
 
     private func legend(_ label: LocalizedStringKey, color: Color, stroke: StrokeStyle) -> some View {
@@ -62,7 +73,7 @@ struct TemperatureCurve: View {
                 line.move(to: CGPoint(x: 0, y: 2))
                 line.addLine(to: CGPoint(x: 15, y: 2))
             }.stroke(color, style: stroke).frame(width: 15, height: 4)
-            Text(label).font(.system(size: 10, weight: .medium))
+            Text(label, bundle: strings).font(.system(size: 10, weight: .medium))
         }
     }
 
@@ -83,7 +94,7 @@ struct TemperatureCurve: View {
                     Circle().strokeBorder(Self.lavender, lineWidth: 1)
                         .frame(width: 4.5, height: 4.5).position(p)
                     if value != samples[i].upper {
-                        Text(verbatim: "\(Int(value.rounded()))°")
+                        Text(verbatim: degreeLabel(value))
                             .font(.system(size: 9, weight: .medium)).foregroundStyle(Self.lavender)
                             .position(x: p.x, y: p.y + (value > samples[i].upper ? -8 : 8))
                     }
@@ -103,7 +114,7 @@ struct TemperatureCurve: View {
             ForEach(values.indices, id: \.self) { i in
                 let p = point(i, values[i])
                 Circle().fill(color).frame(width: 4, height: 4).position(p)
-                Text(verbatim: "\(Int(values[i].rounded()))°")
+                Text(verbatim: degreeLabel(values[i]))
                     .font(.system(size: 10, weight: .bold)).foregroundStyle(color)
                     .position(x: p.x, y: p.y + (labelAbove(i) ? -8 : 8))
             }

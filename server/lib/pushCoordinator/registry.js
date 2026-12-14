@@ -3,6 +3,7 @@ var crypto = require('crypto');
 var EventEmitter = require('events');
 var RegionError = require('./errors').RegionError;
 var validTown = require('./region').validTown;
+var UnitConverter = require('../unitConverter');
 var mapLimit = require('./storage').mapLimit;
 function hash(value) {
     return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -257,7 +258,10 @@ class Registry extends EventEmitter {
                             acceptedSequence: self.sequence
                         };
                 }
-                d.registrations[groupKey(r)] = Object.assign({}, d.registrations[groupKey(r)], r);
+                var key = groupKey(r);
+                var existing = d.registrations[key];
+                if (!existing && r.units === undefined) r.units = UnitConverter.initUnits();
+                d.registrations[key] = Object.assign({}, existing, r);
                 changed.set(id, d);
             });
             await self.persist(

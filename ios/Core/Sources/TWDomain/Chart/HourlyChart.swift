@@ -5,13 +5,39 @@ import TWModel
 public struct ChartTexts: Sendable {
     private let strings: [String: String]
 
-    public init(_ strings: [String: String]) { self.strings = strings }
+    public let localization: NativeLocale?
+
+    public init(_ strings: [String: String], localization: NativeLocale? = nil) {
+        self.strings = strings
+        self.localization = localization
+    }
+
+    func hour(_ row: JSONValue) -> String {
+        if let localization, let hour = Int(Js.display(row["time"])),
+           let date = NativeLocale.wallClock(date: row["date"]?.stringValue ?? "20000101", hour: hour) {
+            return localization.timestamp(date, zone: .gmt, style: .hour)
+        }
+        return (row["time"].map { Js.string($0) } ?? "") + self["LOC_HOUR"]
+    }
+
+    func shortDate(_ raw: String, fallback: String) -> String {
+        guard let localization, let date = NativeLocale.wallClock(date: raw) else { return fallback }
+        return localization.timestamp(date, zone: .gmt, style: .shortDate)
+    }
+
+    /// A number as the response or `toFixed` wrote it, in the app's number format: the same digits (trailing zeros
+    /// included, as `0.600`), with the locale's separator. Anything but a finite number stays as it is.
+    func decimal(_ raw: String) -> String {
+        guard let localization, let value = Double(raw), value.isFinite else { return raw }
+        let digits = min(8, raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0)
+        return localization.number(value, minimumFractionDigits: digits, maximumFractionDigits: digits)
+    }
 
     public subscript(key: String) -> String { strings[key] ?? key }
 
     /// The keys the charts show.
     public static let keys = [
-        "LOC_HOUR", "LOC_THIS_DAY_TEMP", "LOC_PREVIOUS_DAY_TEMP",
+        "LOC_HOUR", "LOC_NATIVE_EXPAND_HOURLY", "LOC_NATIVE_COLLAPSE_HOURLY", "LOC_THIS_DAY_TEMP", "LOC_PREVIOUS_DAY_TEMP",
         "LOC_A_COUPLE_OF_DAYS_AGO", "LOC_THE_DAY_BEFORE_YESTERDAY", "LOC_YESTERDAY", "LOC_TODAY", "LOC_TOMORROW",
         "LOC_THE_DAY_AFTER_TOMORROW", "LOC_TWO_DAYS_AFTER_TOMORROW", "LOC_FROM_TODAY",
         "LOC_SUN", "LOC_MON", "LOC_TUE", "LOC_WED", "LOC_THU", "LOC_FRI", "LOC_SAT",
@@ -44,12 +70,18 @@ public struct HourlyChart: Sendable {
     /// Builds the chart for a converted place (WeatherConverter: `timeTable`, `timeChart`, `currentWeather`), with the
     /// unit labels of the units settings. Nil when the place has no `timeChart` with a today series (the Cordova
     /// directive throws there and draws nothing).
+    ///
+    /// `hourLabelWidth` measures an hour label as the app draws it; with it, columns too narrow for the widest label
+    /// widen to fit it (``fittedColumnWidth(_:bodyWidth:labels:labelWidth:)``). Nil keeps the Cordova column.
     public static func build(place: JSONObject, metrics: ChartMetrics, texts: ChartTexts, precipUnit: String,
-                             windUnit: String) -> HourlyChart? {
+                             windUnit: String, hourLabelWidth: ((String) -> Double)? = nil) -> HourlyChart? {
         let timeTable = place["timeTable"]?.arrayValue ?? []
         guard let timeChart = place["timeChart"]?.arrayValue, timeChart.count > 1 else { return nil }
         let current = place["currentWeather"]?.objectValue ?? JSONObject()
-        let c = metrics.columnWidth
+        // Angular's `value.time + strHour` drops an undefined operand.
+        let hourLabels = timeTable.map(texts.hour)
+        let c = fittedColumnWidth(metrics.columnWidth, bodyWidth: metrics.bodyWidth, labels: hourLabels,
+                                  labelWidth: hourLabelWidth)
         let width = c * Double(timeTable.count)
         let today = timeChart[1].objectValue ?? JSONObject()
         let dic = Js.number(today["displayItemCount"])
@@ -57,13 +89,36 @@ public struct HourlyChart: Sendable {
             columnWidth: c,
             width: width,
             dayLabels: dayLabels(timeTable, c, texts),
-            // Angular's `value.time + strHour` drops an undefined operand.
-            hourLabels: timeTable.map { t in (t["time"].map { Js.string($0) } ?? "") + texts["LOC_HOUR"] },
-            chart: chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit),
-            detail: detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit),
+            hourLabels: hourLabels,
+            chart: chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit, texts),
+            detail: detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit, texts),
             legendToday: texts["LOC_THIS_DAY_TEMP"],
             legendYesterday: texts["LOC_PREVIOUS_DAY_TEMP"],
-            openingOffset: ChartPosition.todayOffset("short", bodyWidth: metrics.bodyWidth, city: place))
+            openingOffset: ChartPosition.todayOffset("short", bodyWidth: metrics.bodyWidth, city: place, columnWidth: c))
+    }
+
+    /// The narrowest gap between neighbouring hour labels, in points (the Web chart's `rem / 4`, dcb757e9a).
+    public static let minimumHourLabelGap = 4.0
+
+    /// IOS-HOURLY-KO-01 (#2613): the locale's hour pattern (CLDR `j`) can be wider than the Cordova column, such as
+    /// `오후 12시` at 17 pt in a 56 pt column. The columns then widen so that each is at least the widest label plus
+    /// ``minimumHourLabelGap``, and the chart scrolls further; text size, pattern and data stay as they are.
+    ///
+    /// IOS-HOURLY-KO-03/05: the column is `bodyWidth` (the visible chart) divided by the whole number of columns of at
+    /// least the Cordova column and the widest label plus the gap that fit in it, as the Android chart does (#3351), so
+    /// the opening scroll, a whole number of columns, shows whole columns and no label is cut at either edge. Up to
+    /// 420 pt, labels that fit keep the Cordova column (a seventh of the body) exactly; above it, the 60 pt Cordova
+    /// column, which left a partial column at the right edge, becomes the body over its whole number of columns. Only a
+    /// body narrower than one such column takes the needed width. Without a measurer the Cordova column stays.
+    public static func fittedColumnWidth(_ column: Double, bodyWidth: Double, labels: [String],
+                                         labelWidth: ((String) -> Double)?) -> Double {
+        guard let labelWidth else { return column }
+        let needed = max(column, (labels.map(labelWidth).max() ?? 0) + minimumHourLabelGap)
+        let columns = (bodyWidth / needed + 1e-9).rounded(.down)
+        guard columns >= 1 else { return needed }
+        // Already whole columns that fit (every body up to 420 pt): the Cordova column itself.
+        if needed == column && abs(bodyWidth / columns - column) < 1e-9 { return column }
+        return bodyWidth / columns
     }
 
     /// `isNextDay` and `getDayPosition` (controller.forecastctrl.js), not in the last two columns.
@@ -82,7 +137,8 @@ public struct HourlyChart: Sendable {
             let d = Js.string(date)
             let column = Js.greater(value["time"], 0) ? index - 1 : index
             let left = c / 2 + Double(column) * c
-            labels.append(DayLabel(text: texts[key] + " " + substr(d, 4, 2) + "." + substr(d, 6, 2), left: left))
+            let shortDate = texts.shortDate(d, fallback: substr(d, 4, 2) + "." + substr(d, 6, 2))
+            labels.append(DayLabel(text: texts[key] + " " + shortDate, left: left))
         }
         return labels
     }
@@ -94,7 +150,7 @@ public struct HourlyChart: Sendable {
 
     /// `ngShortChart`.
     private static func chart(_ timeChart: [JSONValue], _ current: JSONObject, _ metrics: ChartMetrics, _ width: Double,
-                              _ height: Double, _ precipUnit: String) -> Svg {
+                              _ height: Double, _ precipUnit: String, _ texts: ChartTexts) -> Svg {
         let series = timeChart.map { $0.objectValue ?? JSONObject() }
         let today = series[1]
         var dic = Js.number(today["displayItemCount"])
@@ -137,7 +193,7 @@ public struct HourlyChart: Sendable {
                                 width: s, height: s)),
                 .text(SvgText(cls: "chart-text", x: x, y: dic >= 1 ? s + 12 : nil, dy: nil, text: text(v["pop"]),
                               tspan: Tspan(text: "%", cls: "chart-unit-text"))),
-                .text(SvgText(cls: "chart-sub-text", x: x, y: subY - 3, dy: nil, text: precipText(precip),
+                .text(SvgText(cls: "chart-sub-text", x: x, y: subY - 3, dy: nil, text: texts.decimal(precipText(precip)),
                               tspan: Tspan(text: precip != nil ? precipUnit : "", cls: "chart-unit-text"))),
             ])))
         }
@@ -191,7 +247,7 @@ public struct HourlyChart: Sendable {
 
     /// `ngShortDetailChart`.
     private static func detail(_ timeChart: [JSONValue], _ metrics: ChartMetrics, _ width: Double, _ height: Double,
-                               _ windUnit: String) -> Svg {
+                               _ windUnit: String, _ texts: ChartTexts) -> Svg {
         let margin = 12.0
         let textTop = 12.0
         let s = metrics.iconSize
@@ -218,12 +274,12 @@ public struct HourlyChart: Sendable {
             nodes.append(.group(SvgGroup(cls: "hourly-table", children: [
                 .image(SvgImage(cls: nil, href: "\(iconImages)/wind_direction.png", x: cx - s / 2, y: margin / 2, width: s, height: s,
                                 rotation: Rotation(angle: angle(v["vec"]), cx: cx, cy: (margin + s) / 2))),
-                .text(SvgText(cls: "chart-text", x: cx, y: margin / 2 + s + textTop, dy: nil, text: text(v["wsd"]),
+                .text(SvgText(cls: "chart-text", x: cx, y: margin / 2 + s + textTop, dy: nil, text: texts.decimal(text(v["wsd"])),
                               tspan: Tspan(text: windUnit, cls: "chart-unit-text"))),
                 .image(SvgImage(cls: nil, href: "\(iconImages)/humidity_\(reh).png", x: cx - s / 2,
                                 y: margin / 2 + s + textTop + margin, width: s, height: s)),
                 .text(SvgText(cls: "chart-text", x: cx, y: margin / 2 + s * 2 + textTop + margin + textTop, dy: nil,
-                              text: text(v["reh"]), tspan: Tspan(text: "%", cls: "chart-unit-text"))),
+                              text: texts.decimal(text(v["reh"])), tspan: Tspan(text: "%", cls: "chart-unit-text"))),
             ])))
         }
         return Svg(width: width, height: height, children: nodes)

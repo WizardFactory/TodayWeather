@@ -131,7 +131,7 @@
       "from": "adapter",
       "to": "gateway",
       "y": 466,
-      "label": "official area match and source state",
+      "label": "matched warning + internal Spanish prose",
       "variant": "return"
     },
     {
@@ -139,7 +139,7 @@
       "from": "gateway",
       "to": "client",
       "y": 508,
-      "label": "sources, warnings and validity",
+      "label": "native warning or per-field coverage",
       "variant": "return"
     }
   ],
@@ -186,6 +186,14 @@
       "items": [
         "Madrid, Almería and Barcelona imagery has a separate contract and rollout.",
         "The warning flow uses the direct AEMET CAP source."
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Native selection and prewarm",
+      "items": [
+        "English requests use native English. Active non-native targets can prewarm from Spanish prose in the same snapshot.",
+        "The gateway keeps alternate variants internal and reports coverage for translated fields."
       ]
     }
   ]

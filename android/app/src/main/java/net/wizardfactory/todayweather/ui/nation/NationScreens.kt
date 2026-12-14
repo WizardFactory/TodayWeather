@@ -123,21 +123,21 @@ private val PAGE = Color(0xFFF5F5F5)
  * The page covers what is under it and takes its touches.
  */
 @Composable
-fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: String, units: UnitSettings, texts: ChartTexts,
+fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: String?, units: UnitSettings, texts: ChartTexts,
                  onBack: () -> Unit) {
     val colors = ShellColors.menu(theme)
     val loading = route != NationRoutes.WARNINGS && (page == null || page == NationPageState.Loading)
     BackHandler { if (!loading) onBack() }
     Box(Modifier.fillMaxSize().background(PAGE).pointerInput(Unit) {}.testTag(NationTags.PAGE)) {
         Column(Modifier.fillMaxSize().layerFocusContainer().blockCoveredFocus { loading }) {
-            val title = if (route == NationRoutes.WARNINGS) texts["LOC_TYPE_SPECIAL_WEATHER"] else NationPages.title(region)?.let { texts[it] } ?: ""
+            val title = if (route == NationRoutes.WARNINGS) texts["LOC_TYPE_SPECIAL_WEATHER"] else texts[NationPages.title(region) ?: "LOC_KOREA"]
             // Ionic draws the header over the content, which starts on the header's last dp (S12's first card border is
             // under it).
             PlainHeader(title, colors, onBack, Modifier.zIndex(1f), backTag = NationTags.BACK)
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (route) {
                     NationRoutes.NATION -> NationWeather((page as? NationPageState.Nation), theme, units, texts)
-                    NationRoutes.NATION_AIR -> NationAir((page as? NationPageState.Nation), units)
+                    NationRoutes.NATION_AIR -> NationAir((page as? NationPageState.Nation), units, texts)
                     else -> WarningsList((page as? NationPageState.Warnings)?.cards.orEmpty(), texts)
                 }
             }
@@ -156,19 +156,19 @@ private fun NationWeather(page: NationPageState.Nation?, theme: Theme, units: Un
         ModeBar(NationPages.MODE_KEYS.map { keys -> keys.joinToString("/") { texts[it] } }) { mode = Nationwide.Mode.entries[it] }
         // `<p></p>` under the bar: its 10 px bottom margin takes in the map's 2 px.
         Spacer(Modifier.height(10.dp))
-        NationMap(NationPages.weather(page?.response, mode) { units.value(it) }, theme)
+        NationMap(NationPages.weather(page?.response, mode, texts::decimal) { units.value(it) }, theme)
     }
 }
 
 /** S11: the strip of pollutant tabs (`changeAirType`), then the map with NationAirCtrl's labels for the chosen one. */
 @Composable
-private fun NationAir(page: NationPageState.Nation?, units: UnitSettings) {
+private fun NationAir(page: NationPageState.Nation?, units: UnitSettings, texts: ChartTexts) {
     var type by rememberSaveable { mutableStateOf(Nationwide.AIR_TYPES.first()) }
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
         AirStrip(type) { type = it }
         Spacer(Modifier.height(2.dp))
-        NationMap(NationPages.air(page?.response, type, units.airUnit), Theme.LIGHT)
+        NationMap(NationPages.air(page?.response, type, units.airUnit, texts::decimal), Theme.LIGHT)
     }
 }
 

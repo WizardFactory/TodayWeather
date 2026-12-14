@@ -36,16 +36,6 @@ public enum AppLanguage {
         return "en"
     }
 
-    /// `Util.region` without the globalization plugin (the iOS build has none): the last part of the first
-    /// `navigator.languages` entry with a `-`, else KR.
-    public static func region(_ languages: [String]) -> String {
-        for tag in languages {
-            let parts = JSString.split(tag, "-")
-            if parts.count > 1 { return parts[parts.count - 1] }
-        }
-        return "KR"
-    }
-
     /// Device region from the first matching raw language tag with an ASCII region subtag.
     public static func detectRegion(_ tags: [String]) -> String? {
         func parts(_ tag: String) -> [Substring] {

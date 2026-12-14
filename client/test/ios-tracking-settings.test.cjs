@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const OVERLAY = path.join(root, 'resources/ios/tracking-settings');
-const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'de'];
+const LOCALES = ['ko', 'en', 'ja', 'de', 'es', 'fr', 'pt'];
 const KEYS = ['LOC_TRACKING_PERMISSION', 'LOC_TRACKING_ALLOWED', 'LOC_TRACKING_NOT_ALLOWED', 'LOC_TRACKING_NOTICE',
     'LOC_TRACKING_OPEN_SETTINGS'];
 const PAGES = ['tab-forecast.html', 'tab-dailyforecast.html', 'tab-air.html'];
@@ -30,7 +30,7 @@ test('the menu row shows for authorized and denied, the page notice only for den
 
 test('every locale has the five texts; the Korean notice is the one AK set; no button invites to "allow"', () => {
     const texts = strings();
-    assert.deepEqual(Object.keys(texts).sort(), [...LOCALES].sort());
+    assert.deepEqual(Object.keys(texts).filter(locale => !['zh-CN', 'zh-TW'].includes(locale)).sort(), [...LOCALES].sort());
     for (const locale of LOCALES) {
         assert.deepEqual(Object.keys(texts[locale]).sort(), [...KEYS].sort(), locale);
         for (const key of KEYS) assert.ok(texts[locale][key].trim(), `${locale} ${key}`);
@@ -245,8 +245,8 @@ test('the hook stops the build with the file and cause when an insertion point o
             const texts = JSON.parse(fs.readFileSync(file, 'utf8')); texts.de.LOC_TRACKING_NOTICE = ' ';
             fs.writeFileSync(file, JSON.stringify(texts));
         }],
-        ['zh-TW.json', 'key defined by client/www', ({dir}) => {
-            const file = path.join(dir, 'www/locales/zh-TW.json');
+        ['pt.json', 'key defined by client/www', ({dir}) => {
+            const file = path.join(dir, 'www/locales/pt.json');
             const json = JSON.parse(fs.readFileSync(file, 'utf8')); json.LOC_TRACKING_ALLOWED = 'x';
             fs.writeFileSync(file, JSON.stringify(json));
         }]

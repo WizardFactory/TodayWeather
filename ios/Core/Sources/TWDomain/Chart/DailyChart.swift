@@ -28,15 +28,19 @@ public struct DailyChart: Sendable {
                 guard !n.isNaN, n > -1, n < Double(dayNames.count) else { return "" }
                 return texts[dayNames[Int(n)]]
             },
-            dates: values.map { v in Js.present(v["date"]) ? substr(Js.string(v["date"]), 6, 2) : "" },
-            chart: chart(dayChart, values, metrics, width, height, precipUnit),
+            dates: values.map { v in
+                guard Js.present(v["date"]) else { return "" }
+                let date = Js.string(v["date"])
+                return texts.shortDate(date, fallback: substr(date, 6, 2))
+            },
+            chart: chart(dayChart, values, metrics, width, height, precipUnit, texts),
             openingOffset: ChartPosition.todayOffset("mid", bodyWidth: metrics.bodyWidth, city: place))
     }
 
     private static let dayNames = ["LOC_SUN", "LOC_MON", "LOC_TUE", "LOC_WED", "LOC_THU", "LOC_FRI", "LOC_SAT"]
 
     private static func chart(_ dayChart: JSONObject, _ values: [JSONObject], _ metrics: ChartMetrics, _ width: Double,
-                              _ height: Double, _ precipUnit: String) -> Svg {
+                              _ height: Double, _ precipUnit: String, _ texts: ChartTexts) -> Svg {
         let marginTop = 18 + metrics.midTableHeight(Js.number(dayChart["displayItemCount"]))
         let marginBottom = 18.0
         let textTop = 5.0
@@ -80,7 +84,7 @@ public struct DailyChart: Sendable {
                                           tspan: Tspan(text: popShown ? "%" : "", cls: "chart-unit-text"))))
             // The tspan's class went to a font-size attribute (app.js), so the unit is 13 px like its text.
             children.append(.text(SvgText(cls: "chart-sub-text", x: center, y: iconsBottom + 2 + (popShown ? 15 : 0) + 10, dy: nil,
-                                          text: HourlyChart.precipText(precip),
+                                          text: texts.decimal(HourlyChart.precipText(precip)),
                                           tspan: Tspan(text: precip != nil ? precipUnit : "", fontSizeAttr: "chart-unit-text"))))
             nodes.append(.group(SvgGroup(cls: "day-table", children: children)))
         }

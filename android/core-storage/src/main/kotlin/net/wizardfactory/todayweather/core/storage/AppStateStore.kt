@@ -65,11 +65,13 @@ class MigrationRunner(
 ) {
     suspend fun runIfNeeded(): AppState {
         val text = marker()
-        store.data.first().let { if (it.migration != null && claim(it, text) == null) return it }
+        val deviceRegion = region()
+        val stored = store.data.first()
+        if (stored.migration != null && claim(stored, text) == null && stored.withDeviceUnitDefaults(deviceRegion) == stored) return stored
         return store.updateData { state ->
-            if (state.migration != null && claim(state, text) == null) return@updateData state
+            if (state.migration != null && claim(state, text) == null) return@updateData state.withDeviceUnitDefaults(deviceRegion)
             val s = sources()
-            val migrated = CordovaMigration.migrate(s.local, s.suite, s.legacySuite, region(), clock(), zone())
+            val migrated = CordovaMigration.migrate(s.local, s.suite, s.legacySuite, deviceRegion, clock(), zone())
             val adopted = CordovaHandBack.cordovaClaim(text) ?: return@updateData migrated
             migrated.copy(migration = migrated.migration?.copy(handBackGeneration = adopted.generation))
         }
@@ -91,6 +93,7 @@ class CordovaMigrator(
     private val context: Context,
     store: DataStore<AppState> = AppStateStore.get(context),
     clock: () -> Long = System::currentTimeMillis,
+    deviceRegion: () -> String? = { Locale.getDefault().country.ifEmpty { null } },
 ) {
     private val runner = MigrationRunner(
         store,
@@ -103,7 +106,7 @@ class CordovaMigrator(
         },
         clock = clock,
         zone = TimeZone::getDefault,
-        region = { Locale.getDefault().country.ifEmpty { null } },
+        region = deviceRegion,
         marker = { runCatching { context.getSharedPreferences(CordovaMigration.SUITE, Context.MODE_PRIVATE).getString(CordovaHandBack.MARKER, null) }.getOrNull() },
     )
 

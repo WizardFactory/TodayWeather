@@ -1,0 +1,183 @@
+{
+  "writer": "72ee457458b864352601471529dcc196ab8f5c43",
+  "snapshots": [
+    {
+      "reverse": false,
+      "manifest": {
+        "schemaVersion": 1,
+        "id": "5936fce6d491540719e88472ac2efcfff65620724a2d039bc315c6119e82700f",
+        "path": "campaigns/2026-09-28/5936fce6d491540719e88472ac2efcfff65620724a2d039bc315c6119e82700f",
+        "kind": "warning",
+        "event": {
+          "areaCode": "37",
+          "areaName": "구역 가",
+          "warnVar": 2,
+          "warnStress": 1,
+          "command": "1",
+          "cancel": false,
+          "tmFc": 202609281700,
+          "tmSeq": 21,
+          "endTime": 0,
+          "allEndTime": 202609281704,
+          "rank": 1,
+          "zones": [
+            "37",
+            "38"
+          ],
+          "zoneEvents": {
+            "37": {
+              "areaCode": "37",
+              "areaName": "구역 가",
+              "warnVar": 2,
+              "warnStress": 1,
+              "command": "1",
+              "cancel": false,
+              "tmFc": 202609281700,
+              "tmSeq": 21,
+              "endTime": 0,
+              "allEndTime": 202609281704,
+              "rank": 1,
+              "observedAt": 1790582410000,
+              "warningSourceHash": "3ed7e45c4debba43b3df7a4108dd9b00d557c906a33edb599e356033fc460b4e"
+            },
+            "38": {
+              "areaCode": "38",
+              "areaName": "구역 나",
+              "warnVar": 2,
+              "warnStress": 1,
+              "command": "1",
+              "cancel": false,
+              "tmFc": 202609281700,
+              "tmSeq": 21,
+              "endTime": 0,
+              "allEndTime": 202609281701,
+              "rank": 1,
+              "observedAt": 1790582410000,
+              "warningSourceHash": "aad4593d2657484d910a41c4d446ac0afc9cc7c0a8e586862f5d783cfa7f2bd7"
+            }
+          }
+        },
+        "createdAt": 1790582410000,
+        "deadline": 1790582700000,
+        "parts": 1,
+        "summary": {
+          "jobs": 2,
+          "status": {
+            "sending": 1,
+            "pending": 1
+          },
+          "failures": {
+            "dispatch:waiting-translation": 1
+          },
+          "preparationAttempts": 1,
+          "transportAttempts": 0
+        }
+      },
+      "part": [
+        {
+          "ref": "1c4aac4da26765fc37965369bb6c63017759829904ddb057ec24ea4199b0c80b/[\"alert\",1,1]",
+          "deviceKey": "1c4aac4da26765fc37965369bb6c63017759829904ddb057ec24ea4199b0c80b",
+          "endpoint": "404b8243d2c3e0f6d09a4ac63850dfd30da834dc59e0ef3b766e9d674170d6b8",
+          "status": "sending",
+          "preparationAttempts": 1
+        },
+        {
+          "ref": "d6c781b925ec04e90c388a8e896f2184e88d6b4c2f9abd74158c6bc09eb62401/[\"alert\",0,1]",
+          "deviceKey": "d6c781b925ec04e90c388a8e896f2184e88d6b4c2f9abd74158c6bc09eb62401",
+          "endpoint": "5c1a139c5c93f0dd83631321923381bae8bb93c5293c18062a390980f02da912",
+          "status": "pending",
+          "reason": "waiting-translation"
+        }
+      ]
+    },
+    {
+      "reverse": true,
+      "manifest": {
+        "schemaVersion": 1,
+        "id": "5936fce6d491540719e88472ac2efcfff65620724a2d039bc315c6119e82700f",
+        "path": "campaigns/2026-09-28/5936fce6d491540719e88472ac2efcfff65620724a2d039bc315c6119e82700f",
+        "kind": "warning",
+        "event": {
+          "areaCode": "38",
+          "areaName": "구역 나",
+          "warnVar": 2,
+          "warnStress": 1,
+          "command": "1",
+          "cancel": false,
+          "tmFc": 202609281700,
+          "tmSeq": 21,
+          "endTime": 0,
+          "allEndTime": 202609281701,
+          "rank": 1,
+          "zones": [
+            "38",
+            "37"
+          ],
+          "zoneEvents": {
+            "37": {
+              "areaCode": "37",
+              "areaName": "구역 가",
+              "warnVar": 2,
+              "warnStress": 1,
+              "command": "1",
+              "cancel": false,
+              "tmFc": 202609281700,
+              "tmSeq": 21,
+              "endTime": 0,
+              "allEndTime": 202609281704,
+              "rank": 1,
+              "observedAt": 1790582410000,
+              "warningSourceHash": "3ed7e45c4debba43b3df7a4108dd9b00d557c906a33edb599e356033fc460b4e"
+            },
+            "38": {
+              "areaCode": "38",
+              "areaName": "구역 나",
+              "warnVar": 2,
+              "warnStress": 1,
+              "command": "1",
+              "cancel": false,
+              "tmFc": 202609281700,
+              "tmSeq": 21,
+              "endTime": 0,
+              "allEndTime": 202609281701,
+              "rank": 1,
+              "observedAt": 1790582410000,
+              "warningSourceHash": "aad4593d2657484d910a41c4d446ac0afc9cc7c0a8e586862f5d783cfa7f2bd7"
+            }
+          }
+        },
+        "createdAt": 1790582410000,
+        "deadline": 1790582700000,
+        "parts": 1,
+        "summary": {
+          "jobs": 2,
+          "status": {
+            "sending": 1,
+            "pending": 1
+          },
+          "failures": {
+            "dispatch:waiting-translation": 1
+          },
+          "preparationAttempts": 1,
+          "transportAttempts": 0
+        }
+      },
+      "part": [
+        {
+          "ref": "1c4aac4da26765fc37965369bb6c63017759829904ddb057ec24ea4199b0c80b/[\"alert\",1,1]",
+          "deviceKey": "1c4aac4da26765fc37965369bb6c63017759829904ddb057ec24ea4199b0c80b",
+          "endpoint": "404b8243d2c3e0f6d09a4ac63850dfd30da834dc59e0ef3b766e9d674170d6b8",
+          "status": "sending",
+          "preparationAttempts": 1
+        },
+        {
+          "ref": "d6c781b925ec04e90c388a8e896f2184e88d6b4c2f9abd74158c6bc09eb62401/[\"alert\",0,1]",
+          "deviceKey": "d6c781b925ec04e90c388a8e896f2184e88d6b4c2f9abd74158c6bc09eb62401",
+          "endpoint": "5c1a139c5c93f0dd83631321923381bae8bb93c5293c18062a390980f02da912",
+          "status": "pending",
+          "reason": "waiting-translation"
+        }
+      ]
+    }
+  ]
+}

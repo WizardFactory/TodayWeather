@@ -59,9 +59,10 @@ class TabLabelsFitTest {
     private val ko = Catalog("ko", listOf("즐겨찾기", "시간별날씨", "일별날씨", "대기정보"), listOf("즐겨찾기", "시간별", "일별", "대기"))
     private val en = Catalog("en", listOf("Locations", "Hourly", "Daily", "AQI"), listOf("Places", "Hourly", "Daily", "AQI"))
     private val ja = Catalog("ja", listOf("お気に入り", "時間ごとの天気", "日ごとの天気", "空気質指数"), listOf("お気に入り", "時間別", "日別", "大気"))
-    private val zhCN = Catalog("zh-CN", listOf("收藏夹", "每时间天气", "每日天气", "空气指数"), listOf("收藏", "逐时", "每日", "空气"))
-    private val zhTW = Catalog("zh-TW", listOf("收藏夾", "每時間天氣", "每日天氣", "空氣指數"), listOf("收藏", "逐時", "每日", "空氣"))
     private val de = Catalog("de", listOf("Favoriten", "Stündlich", "Täglich", "AQI"), listOf("Orte", "Std.", "Tage", "AQI"))
+    private val es = Catalog("es", listOf("Ubicaciones", "Por hora", "Por día", "ICA"), listOf("Lugares", "Horas", "Días", "ICA"))
+    private val fr = Catalog("fr", listOf("Lieux", "Par heure", "Par jour", "IQA"), listOf("Lieux", "Heures", "Jours", "IQA"))
+    private val pt = Catalog("pt", listOf("Locais", "Por hora", "Por dia", "IQA"), listOf("Locais", "Horas", "Dias", "IQA"))
 
     private enum class Form { FULL, SHORT, NONE }
 
@@ -69,27 +70,30 @@ class TabLabelsFitTest {
     @Test @Config(qualifiers = "ko-rKR-w320dp-h480dp-port", fontScale = 1f) fun korean100() = check(ko, 1f, Form.FULL)
     @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 1f) fun english100() = check(en, 1f, Form.FULL)
     @Test @Config(qualifiers = "ja-rJP-w320dp-h480dp-port", fontScale = 1f) fun japanese100() = check(ja, 1f, Form.SHORT)
-    @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-port", fontScale = 1f) fun simplifiedChinese100() = check(zhCN, 1f, Form.FULL)
-    @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 1f) fun traditionalChinese100() = check(zhTW, 1f, Form.FULL)
     @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 1f) fun german100() = check(de, 1f, Form.FULL)
+    @Test @Config(qualifiers = "es-rES-w320dp-h480dp-port", fontScale = 1f) fun spanish100() = check(es, 1f, Form.FULL)
+    @Test @Config(qualifiers = "fr-rFR-w320dp-h480dp-port", fontScale = 1f) fun french100() = check(fr, 1f, Form.FULL)
+    @Test @Config(qualifiers = "pt-rBR-w320dp-h480dp-port", fontScale = 1f) fun portuguese100() = check(pt, 1f, Form.FULL)
 
     // Font scale 1.3: Japanese keeps its short labels, the others their full ones.
     @Test @Config(qualifiers = "ko-rKR-w320dp-h480dp-port", fontScale = 1.3f) fun korean130() = check(ko, 1.3f, Form.FULL)
     @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 1.3f) fun english130() = check(en, 1.3f, Form.FULL)
     @Test @Config(qualifiers = "ja-rJP-w320dp-h480dp-port", fontScale = 1.3f) fun japanese130() = check(ja, 1.3f, Form.SHORT)
-    @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-port", fontScale = 1.3f) fun simplifiedChinese130() = check(zhCN, 1.3f, Form.FULL)
-    @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 1.3f) fun traditionalChinese130() = check(zhTW, 1.3f, Form.FULL)
     @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 1.3f) fun german130() = check(de, 1.3f, Form.FULL)
+    @Test @Config(qualifiers = "es-rES-w320dp-h480dp-port", fontScale = 1.3f) fun spanish130() = check(es, 1.3f, Form.SHORT)
+    @Test @Config(qualifiers = "fr-rFR-w320dp-h480dp-port", fontScale = 1.3f) fun french130() = check(fr, 1.3f, Form.FULL)
+    @Test @Config(qualifiers = "pt-rBR-w320dp-h480dp-port", fontScale = 1.3f) fun portuguese130() = check(pt, 1.3f, Form.FULL)
 
     // Font scale 2.0: short labels in English, German and Chinese; Korean's and Japanese's short ones do not fit either.
     @Test @Config(qualifiers = "ko-rKR-w320dp-h480dp-port", fontScale = 2f) fun korean200() = check(ko, 2f, Form.NONE)
     @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 2f) fun english200() = check(en, 2f, Form.SHORT)
     @Test @Config(qualifiers = "ja-rJP-w320dp-h480dp-port", fontScale = 2f) fun japanese200() = check(ja, 2f, Form.NONE)
-    @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-port", fontScale = 2f) fun simplifiedChinese200() = check(zhCN, 2f, Form.SHORT)
-    @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 2f) fun traditionalChinese200() = check(zhTW, 2f, Form.SHORT)
     @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 2f) fun german200() = check(de, 2f, Form.SHORT)
+    @Test @Config(qualifiers = "es-rES-w320dp-h480dp-port", fontScale = 2f) fun spanish200() = check(es, 2f, Form.NONE)
+    @Test @Config(qualifiers = "fr-rFR-w320dp-h480dp-port", fontScale = 2f) fun french200() = check(fr, 2f, Form.SHORT)
+    @Test @Config(qualifiers = "pt-rBR-w320dp-h480dp-port", fontScale = 2f) fun portuguese200() = check(pt, 2f, Form.SHORT)
 
-    /** German "Niederlassungen" (a company's branch offices) is "Favoriten" (#3395), also as the startup page's value. */
+    /** German Locations is "Favoriten" (#3395; the imported text is "Orte"), also as the startup page's value. */
     @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port")
     fun germanLocationsIsFavoriten() {
         assertEquals("Favoriten", forecastTexts(rule.activity)["LOC_SAVED_LOCATIONS"])

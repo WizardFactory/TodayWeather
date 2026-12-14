@@ -144,6 +144,15 @@
         "After the Korea-area guard, _findTown normalizes new lat/lon before cache, async save and callback. Mongoose casting of a separate document does not update the cache.",
         "First use, hot reuse and lean reload share numeric coordinates; makeResult retains v000901+ three-decimal location rounding. Invalid/out-of-area paths remain uncached and unsaved."
       ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Server1 localization (#2613)",
+      "items": [
+        "In-process gateway keeps the legacy geocoder language and forwards the canonical language tag to weather.",
+        "Direct route: valid twcookie, then weighted valid language tags. Seven catalogs with English fallback.",
+        "Hourly and daily use summaryWeather or summary, plus summaryAir when present. Locale region affects prose decimals."
+      ]
     }
   ]
 }

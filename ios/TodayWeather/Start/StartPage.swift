@@ -25,7 +25,7 @@ final class StartPage {
     let query: PlaceQuery
     @ObservationIgnored private let openURL: (URL) -> Void
     @ObservationIgnored private let closed: () -> Void
-    @ObservationIgnored private let catalog: Catalog
+    private var catalog: Catalog { Catalog(locale: shell.locale) }
     @ObservationIgnored private var addTask: Task<Void, Never>?
     @ObservationIgnored private var noticeShown = false
     /// Google's predictions arrive 300 ms after the last change (AN-10; the Cordova page asked at every change).
@@ -53,7 +53,6 @@ final class StartPage {
         query = PlaceQuery(search: search, towns: towns, scansTowns: search == nil, keepsLastTowns: true)
         self.openURL = openURL
         self.closed = closed
-        catalog = Catalog(code: shell.locale.catalog)
     }
 
     /// Whether this build searches with Google's predictions.

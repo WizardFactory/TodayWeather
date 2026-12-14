@@ -4,6 +4,15 @@ import nation from "../src/demo/nation.json" with { type: "json" };
 import warnings from "../src/demo/warnings.json" with { type: "json" };
 import { PLACES } from "@todayweather/core";
 import { isAdHost } from "../../scripts/web-live-smoke.mjs";
+const apiOrigin = "https://todayweather.wizardfactory.net";
+
+/** Match an API endpoint even when the caller adds query parameters. */
+export function legacyApiPath(pathname: string | RegExp) {
+  return (url: URL) =>
+    url.origin === apiOrigin &&
+    (typeof pathname === "string" ? url.pathname === pathname : pathname.test(url.pathname));
+}
+
 export const test = base.extend({
   page: async ({ page }, use) => {
     const forbidden: string[] = [],

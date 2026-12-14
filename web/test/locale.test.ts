@@ -45,7 +45,9 @@ describe("default units by country (#2613)", () => {
   it("reads the country from the device language only", () => {
     expect(detectRegion(["pt-BR"])).toBe("BR");
     expect(detectRegion(["ko", "ko-KR", "en-US"])).toBe("KR");
-    expect(detectRegion(["zh-Hant-TW"])).toBe("TW");
+    expect(detectRegion(["zh-Hant-TW"])).toBeNull();
+    expect(detectRegion(["en-SG", "en-GB"])).toBeNull();
+    expect(detectRegion(["de", "de-AT"])).toBe("AT");
     expect(detectRegion(["fr"])).toBeNull();
     // Another language's region is not the user's country.
     expect(detectRegion(["ko", "en-US", "en"])).toBeNull();

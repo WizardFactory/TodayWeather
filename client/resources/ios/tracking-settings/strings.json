@@ -40,5 +40,26 @@
         "LOC_TRACKING_NOT_ALLOWED": "Nicht erlaubt",
         "LOC_TRACKING_NOTICE": "TodayWeather finanziert sich durch Werbung. Wenn Sie Werbung nach Ihren Interessen bevorzugen, können Sie das Tracking in den iOS-Einstellungen erlauben. Alle Funktionen bleiben in beiden Fällen gleich.",
         "LOC_TRACKING_OPEN_SETTINGS": "Einstellungen öffnen"
+    },
+    "es": {
+        "LOC_TRACKING_PERMISSION": "Permiso de seguimiento",
+        "LOC_TRACKING_ALLOWED": "Permitido",
+        "LOC_TRACKING_NOT_ALLOWED": "No permitido",
+        "LOC_TRACKING_NOTICE": "TodayWeather se financia con anuncios. Si prefieres ver anuncios que se ajusten a tus intereses, puedes permitir el seguimiento en los ajustes de iOS. Todas las funciones están disponibles elijas lo que elijas.",
+        "LOC_TRACKING_OPEN_SETTINGS": "Abrir ajustes"
+    },
+    "fr": {
+        "LOC_TRACKING_PERMISSION": "Autorisation de suivi",
+        "LOC_TRACKING_ALLOWED": "Autorisé",
+        "LOC_TRACKING_NOT_ALLOWED": "Non autorisé",
+        "LOC_TRACKING_NOTICE": "TodayWeather est financée par la publicité. Si vous préférez voir des annonces adaptées à vos centres d’intérêt, vous pouvez autoriser le suivi dans les réglages d’iOS. Toutes les fonctionnalités restent disponibles dans les deux cas.",
+        "LOC_TRACKING_OPEN_SETTINGS": "Ouvrir les réglages"
+    },
+    "pt": {
+        "LOC_TRACKING_PERMISSION": "Permissão de rastreamento",
+        "LOC_TRACKING_ALLOWED": "Permitido",
+        "LOC_TRACKING_NOT_ALLOWED": "Não permitido",
+        "LOC_TRACKING_NOTICE": "O TodayWeather é financiado por anúncios. Se preferir receber anúncios de acordo com seus interesses, você pode permitir o rastreamento nos Ajustes do iOS. Todos os recursos continuam disponíveis em qualquer caso.",
+        "LOC_TRACKING_OPEN_SETTINGS": "Abrir ajustes"
     }
 }

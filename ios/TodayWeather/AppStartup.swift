@@ -1,6 +1,7 @@
 import Foundation
 import os
 import TWData
+import TWDomain
 import TWStorage
 import UIKit
 
@@ -93,7 +94,7 @@ final class AppStartup {
                 let suite = try CordovaSources.suiteValues(defaults, groupContainer: group)
                 return try CordovaSources.read(dataContainer: home, suite: suite)
             },
-            region: { CordovaRegion.from(preferredLanguages: Locale.preferredLanguages) },
+            region: { NativeLocale.system.region },
             // IN-17: a fallback Cordova build's claim makes the start migrate its storage again.
             marker: { AppHandBack.marker() })
         return try runner.runIfNeeded()

@@ -123,7 +123,8 @@ class ChartZoomedParityTest {
     fun airInsideZoomedAtFontScale13MatchesPreChangeReference() {
         val converted = seoulConverted()
         val metrics = ChartMetrics(384.0, 832.0)
-        val texts = forecastTexts(rule.activity)
+        // The Cordova images record the historical date and number formats.
+        val texts = forecastTexts(rule.activity).copy(formats = null)
         val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
         val city = cityRecord(seoul, WeatherEntry(WeatherRepository.merge(null, converted), 0))
         val scope = AirScope(metrics, "airkorea", TimeZone.getTimeZone("Asia/Seoul"))

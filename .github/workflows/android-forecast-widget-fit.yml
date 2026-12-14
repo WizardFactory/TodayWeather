@@ -1,0 +1,58 @@
+name: Android Forecast widget fit
+run-name: Android Forecast widget fit ${{ github.sha }}
+
+# Separate opt-in evidence for #3313. The coordinator's #3318 capture has its own workflow.
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/2613-android-forecast-widget-fit]
+    paths:
+      - ".github/workflows/android-forecast-widget-fit.yml"
+      - "android/app/src/main/java/net/wizardfactory/todayweather/widget/WeatherWidgets.kt"
+      - "android/tools/release-ci/run-forecast-widget-fit.sh"
+      - "android/app/src/androidTest/java/net/wizardfactory/todayweather/ForecastWidgetFitDeviceTest.kt"
+
+permissions:
+  contents: read
+
+jobs:
+  compact-phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug and instrumentation APKs
+        run: android/gradlew -p android :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify the French launcher widget with default and large text
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_8
+          avd-name: tw_forecast_widget_fit
+          cores: 4
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash android/tools/release-ci/run-forecast-widget-fit.sh "$RUNNER_TEMP/android-forecast-widget-fit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-forecast-widget-fit-${{ github.sha }}
+          path: ${{ runner.temp }}/android-forecast-widget-fit/
+          retention-days: 30

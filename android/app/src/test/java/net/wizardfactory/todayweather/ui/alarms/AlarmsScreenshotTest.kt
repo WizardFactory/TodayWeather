@@ -299,7 +299,8 @@ class AlarmsScreenshotTest {
             val loading by repository.loading.collectAsState()
             val retry by session.retry.collectAsState()
             val context = LocalContext.current
-            val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
+            // The Cordova images record the historical date and number formats.
+            val host = WeatherTabHost(forecastTexts(context).copy(formats = null), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
             Box(Modifier.size(bodySize().first.dp, bodySize().second.dp).testTag(ROOT)) {
                 AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, startTab = Tab.HOURLY, alarms = alarms,
                     messages = messages, alertIntro = alertIntro)

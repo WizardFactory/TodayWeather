@@ -15,18 +15,21 @@ public enum ShareMessage {
         public var highest: String
         public var lowest: String
         public var app: String
+        /// The app's number format for the temperatures (IOS-NUM-04); nil writes them as JavaScript does.
+        public var localization: NativeLocale?
 
-        public init(current: String, highest: String, lowest: String, app: String) {
+        public init(current: String, highest: String, lowest: String, app: String, localization: NativeLocale? = nil) {
             self.current = current
             self.highest = highest
             self.lowest = lowest
             self.app = app
+            self.localization = localization
         }
 
         /// The texts from a catalog lookup (`key` → translation).
-        public init(_ translate: (String) -> String) {
+        public init(_ translate: (String) -> String, localization: NativeLocale? = nil) {
             self.init(current: translate("LOC_CURRENT"), highest: translate("LOC_HIGHEST"), lowest: translate("LOC_LOWEST"),
-                      app: translate("LOC_TODAYWEATHER"))
+                      app: translate("LOC_TODAYWEATHER"), localization: localization)
         }
     }
 
@@ -75,8 +78,18 @@ public enum ShareMessage {
         } else {
             summary = nil
         }
-        var message = texts.current + " " + concat(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n"
-        message += texts.highest + " " + concat(tmx) + "˚, " + texts.lowest + " " + concat(tmn) + "˚\n"
+        func temperature(_ value: JSONValue?) -> String {
+            guard let localization = texts.localization, case .number(let n)? = value, n.double.isFinite else {
+                return concat(value)
+            }
+            // The digits JavaScript writes, with the locale's separator; the sign stays an ASCII minus.
+            let raw = concat(value)
+            let digits = min(8, raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0)
+            let magnitude = localization.number(abs(n.double), minimumFractionDigits: digits, maximumFractionDigits: digits)
+            return (n.double < 0 ? "-" : "") + magnitude
+        }
+        var message = texts.current + " " + temperature(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n"
+        message += texts.highest + " " + temperature(tmx) + "˚, " + texts.lowest + " " + temperature(tmn) + "˚\n"
         if Js.truthy(summary) { message += concat(summary) + "\n" }
         return message
     }

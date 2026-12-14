@@ -59,8 +59,14 @@ public enum WeatherRequests {
         return query + "&airForecastSource=kaq"
     }
 
-    public static func coordinateForecastURL(base: String, lat: Double, long: Double, product: String) -> URL? {
-        requestURL("\(base)/weather/\(version)/coord/\(Js.numberToString(lat)),\(Js.numberToString(long))/\(product)")
+    public static func warningUnitsQuery(_ units: [(String, String)]) -> String {
+        let parameters = units.map { "\($0.0)=\($0.1)" }
+        return parameters.isEmpty ? "" : "?" + parameters.joined(separator: "&")
+    }
+
+    public static func coordinateForecastURL(base: String, lat: Double, long: Double, product: String,
+                                             warningUnits: [(String, String)] = []) -> URL? {
+        requestURL("\(base)/weather/\(version)/coord/\(Js.numberToString(lat)),\(Js.numberToString(long))/\(product)" + warningUnitsQuery(warningUnits))
     }
 
     /// The URL WebKit requests for `text`, which `$http` passes as written: the path and query keep their characters

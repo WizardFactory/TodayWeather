@@ -25,6 +25,15 @@ function create(options) {
                         android: { ttl: '300s', priority: payload.urgent ? 'HIGH' : 'NORMAL' },
                         apns: { headers: { 'apns-expiration': String(Math.floor(Date.now() / 1000) + 300) } }
                     };
+                if (payload.urgent) {
+                    var visible = {notification: message.notification, data: message.data, android: message.android, apns: message.apns};
+                    if (Buffer.byteLength(JSON.stringify(visible), 'utf8') > 3584) {
+                        var oversize = new Error('Warning payload exceeds byte budget');
+                        oversize.statusCode = 400;
+                        reject(oversize);
+                        return;
+                    }
+                }
                 var body = JSON.stringify({ message: message }),
                     done = false,
                     timer,

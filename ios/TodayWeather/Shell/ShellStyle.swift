@@ -136,13 +136,23 @@ enum Glyphs {
 /// (`fallbackLanguage('en')`), then the key itself.
 struct Catalog {
     let code: String
+    let localization: NativeLocale
     private let bundle: Bundle?
     private let english: Bundle?
 
-    init(code: String) {
+    init(code: String, localization: NativeLocale = .system) {
         self.code = code
+        self.localization = localization
         bundle = TWResources.strings(catalog: code)
         english = TWResources.strings(catalog: "en")
+    }
+
+    init(locale: ShellLocale) {
+        self.init(code: locale.catalog, localization: locale.resolved)
+    }
+
+    func number(_ value: Double, digits: Int = 1) -> String {
+        localization.number(value, maximumFractionDigits: digits)
     }
 
     func callAsFunction(_ key: String) -> String {

@@ -28,6 +28,12 @@ enum NationPage: String, Equatable {
 @MainActor
 @Observable
 final class NationScreens {
+    private struct WarningPreferences: Equatable {
+        let language: String
+        let units: UnitSettings
+        let formattingLocale: NativeLocale
+    }
+
     /// The page shown; nil: the tabs.
     private(set) var page: NationPage?
     /// S10 and S11's answer; nil while loading and after a failure.
@@ -43,7 +49,11 @@ final class NationScreens {
 
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let source: NationSource
-    @ObservationIgnored let catalog: Catalog
+    var warningUnits: UnitSettings { shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion) }
+    private var warningPreferences: WarningPreferences {
+        WarningPreferences(language: shell.locale.acceptLanguage, units: warningUnits, formattingLocale: shell.locale.resolved)
+    }
+    var catalog: Catalog { Catalog(locale: shell.locale) }
     /// The rows this does not handle: the shell's hook as it was before.
     @ObservationIgnored private let otherRows: (MenuRow) -> Void
     /// Counts the openings: an answer counts only for the opening that sent it.
@@ -51,12 +61,12 @@ final class NationScreens {
     /// The open page's request; cancelled when the page closes or another opens (the Android `NationLoads` cancels its
     /// job, CODEX-IN13-1).
     @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var requestedWarningPreferences: WarningPreferences?
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "nation")
 
     init(shell: ShellModel, source: NationSource) {
         self.shell = shell
         self.source = source
-        catalog = Catalog(code: shell.locale.catalog)
         otherRows = shell.onMenuRow
         shell.onMenuRow = { [weak self] row in self?.menuRow(row) }
     }
@@ -83,7 +93,7 @@ final class NationScreens {
     }
 
     /// Opens `page` (`$location.path('/' + menu)`): a new controller, which requests its answer.
-    func open(_ page: NationPage) {
+    func open(_ page: NationPage, refresh: Bool = false) {
         request?.cancel()
         visit += 1
         let visit = self.visit
@@ -97,24 +107,42 @@ final class NationScreens {
         let source = self.source
         switch page {
         case .nation, .nationAir:
-            let units = shell.holder.state?.units ?? .defaults(region: locale.region)
+            let units = shell.holder.state?.units ?? .defaults(region: locale.unitRegion)
             request = Task { [weak self] in
-                let load = await source.nation(region: locale.region, units: units, acceptLanguage: locale.acceptLanguage)
+                let load = await source.nation(region: locale.deviceRegion, units: units, acceptLanguage: locale.acceptLanguage)
                 guard let self, self.visit == visit else { return }
                 if case .loaded(let response) = load { self.response = response }
                 loading = false
             }
         case .warnings:
+            let preferences = warningPreferences
+            requestedWarningPreferences = preferences
             request = Task { [weak self] in
-                let load = await source.special(acceptLanguage: locale.acceptLanguage)
-                guard let self, self.visit == visit else { return }
-                // `toLocaleDateString()` and `toLocaleTimeString()` in the WebView's language and the device's zone.
+                let load = await source.special(acceptLanguage: preferences.language, refresh: refresh, units: preferences.units)
+                guard let self, self.visit == visit, !Task.isCancelled, self.warningPreferences == preferences else { return }
                 if case .loaded(let list) = load {
-                    cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.webLanguage,
-                                                              timeZoneId: TimeZone.current.identifier))
+                    cards = WarningCards.cards(Warnings.parse(list, languageTag: preferences.language,
+                                                              timeZoneId: "Asia/Seoul", localization: preferences.formattingLocale))
                 }
             }
         }
+    }
+
+    func localizationChanged() {
+        guard let page else { return }
+        if shell.locale.deviceRegion != "KR" {
+            closePage()
+        } else if page == .warnings {
+            warningPreferencesChanged()
+        } else {
+            open(page, refresh: true)
+        }
+    }
+
+    /// A locale update can arrive here through both the shell and the mounted page's unit observer.
+    func warningPreferencesChanged() {
+        guard page == .warnings, requestedWarningPreferences != warningPreferences else { return }
+        open(.warnings, refresh: true)
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is
@@ -129,6 +157,7 @@ final class NationScreens {
         loading = false
         request?.cancel()
         request = nil
+        requestedWarningPreferences = nil
         visit += 1
         page = nil
     }
@@ -141,12 +170,12 @@ final class NationScreens {
 
     /// What the page shows now.
     var content: NationContent {
-        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.region)
+        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion)
         switch page {
         case .nation?, nil:
-            return .weather(response, mode: mode, units: units, region: shell.locale.region, catalog: catalog)
+            return .weather(response, mode: mode, units: units, region: shell.locale.deviceRegion, catalog: catalog)
         case .nationAir?:
-            return .air(response, type: airType, units: units, region: shell.locale.region, catalog: catalog)
+            return .air(response, type: airType, units: units, region: shell.locale.deviceRegion, catalog: catalog)
         case .warnings?:
             return .warnings(cards, catalog: catalog)
         }
@@ -165,7 +194,7 @@ struct NationContent: Equatable {
     var note: String = ""
 
     /// S10 (nation.html): `getNationName`, the mode buttons, the labels in `mode` with the stored units.
-    static func weather(_ response: NationResponse?, mode: Nationwide.Mode, units: UnitSettings, region: String,
+    static func weather(_ response: NationResponse?, mode: Nationwide.Mode, units: UnitSettings, region: String?,
                         catalog: Catalog) -> NationContent {
         NationContent(title: NationPages.title(region).map { catalog($0) } ?? "",
                       modes: NationPages.modeKeys.map { $0.map { catalog($0) }.joined(separator: "/") },
@@ -173,7 +202,7 @@ struct NationContent: Equatable {
     }
 
     /// S11 (nation-air.html): `getNationName`, the labels of `type` in the stored air standard.
-    static func air(_ response: NationResponse?, type: String, units: UnitSettings, region: String,
+    static func air(_ response: NationResponse?, type: String, units: UnitSettings, region: String?,
                     catalog: Catalog) -> NationContent {
         NationContent(title: NationPages.title(region).map { catalog($0) } ?? "", airType: type,
                       labels: NationPages.air(response, type: type, airUnit: units.airUnit))

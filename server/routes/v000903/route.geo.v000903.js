@@ -12,9 +12,9 @@ var async = require('async');
 
 var router = require('express').Router();
 
-function _request(url, callback) {
+function _request(url, language, callback) {
     log.info({_request:{url:url}});
-    request(url, {json: true, timeout: 3000}, (err, response, body) => {
+    request(url, {json: true, timeout: 3000, headers: language ? {'Accept-Language': language} : {}}, (err, response, body) => {
         if (err) {
             return callback(err);
         }
@@ -26,10 +26,10 @@ function _request(url, callback) {
     });
 }
 
-function _retryRequest(url, callback) {
+function _retryRequest(url, language, callback) {
     async.retry(3,
         (cb) => {
-            _request(url, (err, result) => {
+            _request(url, language, (err, result) => {
                 if (err) {
                     return cb(err);
                 }
@@ -51,7 +51,7 @@ function coord2addr(req, res, next) {
     }
 
     var url = config.apiServer.url + '/geocode/v000903/coord/'+loc;
-    _retryRequest(url, (err, geoInfo)=> {
+    _retryRequest(url, req.headers['accept-language'], (err, geoInfo)=> {
         if (err) {
             return next(err);
         }

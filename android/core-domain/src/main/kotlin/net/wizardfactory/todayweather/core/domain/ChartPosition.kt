@@ -13,10 +13,9 @@ object ChartPosition {
 
     /**
      * Offset in dp for [chartType] "short" (hourly: one column before the current hour) or "mid"
-     * (daily: today in the third column) for a converted place weather [city].
+     * (daily: today in the third column) for a converted place weather [city], in columns of [colWidth].
      */
-    fun todayOffset(chartType: String, bodyWidth: Double, city: JsonObject): Double {
-        val colWidth = columnWidth(bodyWidth)
+    fun todayOffset(chartType: String, bodyWidth: Double, city: JsonObject, colWidth: Double = columnWidth(bodyWidth)): Double {
         var index = 0.0
         if (chartType == "short") {
             val timeChart = city["timeChart"] as? JsonArray ?: return 0.0

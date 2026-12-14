@@ -33,7 +33,10 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "ios"
-LOCALES = ["ko", "en", "ja", "zh-Hans", "zh-Hant"]
+CORDOVA_LOCALES = ["ko", "en", "ja", "zh-Hans", "zh-Hant"]
+LOCALES = ("en", "es", "ja", "de", "pt", "fr", "ko")
+NATIVE_STRINGS = IOS / "Support" / "permission-strings.json"
+LOCATION = "NSLocationWhenInUseUsageDescription"
 TRACKING = "client/resources/ios/tracking"
 CONFIG = "client/config.xml"
 LOCK = "client/package-lock.json"
@@ -61,20 +64,23 @@ def commit_of(path: str) -> str:
 
 
 def strings_value(path: Path) -> str:
-    """The purpose string of an InfoPlist.strings file, parsed by plutil as iOS reads it."""
-    out = subprocess.run(["plutil", "-convert", "json", "-o", "-", str(path)], check=True, capture_output=True).stdout
-    table = json.loads(out)
-    if set(table) != {KEY} or not isinstance(table[KEY], str) or not table[KEY].strip():
+    """Read the repository's single JSON-escaped tracking value from the Cordova strings file."""
+    text = path.read_text(encoding="utf-8-sig")
+    match = re.fullmatch(r'\s*"([^"]+)"\s*=\s*("(?:[^"\\]|\\.)*")\s*;\s*', text)
+    if not match or match[1] != KEY:
         sys.exit(f"{path.relative_to(ROOT)}: expected exactly one non-empty {KEY}")
-    return table[KEY]
+    value = json.loads(match[2])
+    if not value.strip():
+        sys.exit(f"{path.relative_to(ROOT)}: {KEY} is empty")
+    return value
 
 
 def check_config():
     """config.xml copies exactly these locale folders into the Cordova app."""
     text = (ROOT / CONFIG).read_text(encoding="utf-8")
     found = re.findall(r'<resource-file src="resources/ios/tracking/([^"]+)\.lproj" target="([^"]+)\.lproj" />', text)
-    if sorted(found) != sorted((l, l) for l in LOCALES):
-        sys.exit(f"{CONFIG} lists other tracking folders than {LOCALES}: {found}")
+    if sorted(found) != sorted((l, l) for l in CORDOVA_LOCALES):
+        sys.exit(f"{CONFIG} lists other tracking folders than {CORDOVA_LOCALES}: {found}")
 
 
 def plugin_lock():
@@ -153,14 +159,31 @@ def main():
     check_config()
     changed = []
     locales = []
+    native = json.loads(NATIVE_STRINGS.read_text(encoding="utf-8"))
+    native_source = NATIVE_STRINGS.relative_to(ROOT).as_posix()
+    native_sha = sha256(NATIVE_STRINGS.read_bytes())
+    if set(native) != set(LOCALES):
+        sys.exit(f"{native_source} must cover the seven native languages")
     for locale in LOCALES:
-        src = f"{TRACKING}/{locale}.lproj/InfoPlist.strings"
-        data = (ROOT / src).read_bytes()
+        values = native[locale]
+        location = values[LOCATION]
+        if locale in CORDOVA_LOCALES:
+            src = f"{TRACKING}/{locale}.lproj/InfoPlist.strings"
+            source_sha = sha256((ROOT / src).read_bytes())
+            commit = commit_of(src)
+            value = strings_value(ROOT / src)
+        else:
+            src, source_sha, commit = native_source, native_sha, None
+            value = values[KEY]
+        scope = [(LOCATION, location), (KEY, value)]
+        data = "".join(f"{json.dumps(key)} = {json.dumps(text, ensure_ascii=False)};\n"
+                       for key, text in scope).encode("utf-8")
         out = IOS / "TodayWeather" / f"{locale}.lproj" / "InfoPlist.strings"
         write(out, data, changed)
-        locales.append({"locale": locale, "source": src, "commit": commit_of(src), "source_sha256": sha256(data),
-                        "output": str(out.relative_to(IOS)), "output_sha256": sha256(out.read_bytes()),
-                        "value": strings_value(ROOT / src)})
+        locales.append({"locale": locale, "source": src, "commit": commit, "source_sha256": source_sha,
+                        "native_source": native_source, "native_sha256": native_sha,
+                        "output": str(out.relative_to(IOS)), "output_sha256": sha256(data),
+                        "value": value, "location_value": location})
     english = next(l["value"] for l in locales if l["locale"] == "en")
 
     entry = plugin_lock()

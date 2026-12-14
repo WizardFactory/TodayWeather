@@ -103,7 +103,8 @@ abstract class AirFitTest(private val lang: String) {
             val loading by repository.loading.collectAsState()
             val context = LocalContext.current
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
-            AppContent(state, entries, loading, false, session, host, "test", onExit = {})
+            // The dedicated Air page belongs to Korean devices, including devices using English.
+            AppContent(state, entries, loading, false, session, host, "test", onExit = {}, deviceRegion = "KR")
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()

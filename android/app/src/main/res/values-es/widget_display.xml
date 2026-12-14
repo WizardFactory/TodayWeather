@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_display_current">Tiempo actual</string>
+    <string name="widget_display_forecast">Pronóstico</string>
+    <string name="widget_display_clock">Reloj y tiempo</string>
+    <string name="widget_display_air">Calidad del aire</string>
+    <string name="widget_display_expired">Abre la aplicación para consultar el tiempo</string>
+    <string name="widget_display_no_place">Elige un lugar guardado en los ajustes del widget</string>
+    <string name="widget_display_no_weather">Abre la aplicación para cargar el tiempo</string>
+    <string name="widget_display_expired_compact">Tiempo en la aplicación</string>
+    <string name="widget_style_title">Estilo del widget</string>
+    <string name="widget_style_classic">Negro clásico</string>
+    <string name="widget_style_paper">Papel matutino</string>
+    <string name="widget_style_blue">Hora azul</string>
+    <string name="widget_style_open">Abrir TodayWeather</string>
+    <string name="widget_refresh_mode">Actualizaciones del tiempo</string>
+    <string name="widget_refresh_auto">Automática · cada hora</string>
+    <string name="widget_refresh_manual">Manual · tocar para actualizar</string>
+    <string name="widget_refresh_stamp">Actualizado: %1$s</string>
+    <string name="widget_refresh_action">Actualizar el tiempo</string>
+    <string name="widget_refresh_empty">Actualizar</string>
+</resources>

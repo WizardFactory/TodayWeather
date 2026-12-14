@@ -1,1 +1,2 @@
+"NSLocationWhenInUseUsageDescription" = "TodayWeather uses your location only while you use the app, to show the current weather and forecast where you are. For example, it shows the hourly forecast and air quality for your current neighborhood.";
 "NSUserTrackingUsageDescription" = "TodayWeather uses your device's advertising identifier to show you personalized ads and to measure how ads perform. If you do not allow tracking, you still see ads, but they are not personalized.";

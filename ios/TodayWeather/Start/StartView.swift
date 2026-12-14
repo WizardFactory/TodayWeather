@@ -113,7 +113,7 @@ struct StartFrame: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             if page.loading {
-                IonicLoadingView().padding(.top, insets.statusBar).environment(\.shellInsets, insets)
+                IonicLoadingView(label: Catalog(locale: page.shell.locale)("LOC_NATIVE_LOADING")).padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
             if let popup = page.shell.popups.first {
                 IonicPopupView(popup: popup, onTap: page.shell.tapPopupButton, scrolls: scrolls, insets: insets).padding(.top, insets.statusBar)
@@ -525,10 +525,12 @@ struct IonicLoadingView: View {
     @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
 
+    var label = ""
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
-            BubblesSpinner(color: CssColor(0xF8F8F8))
+            BubblesSpinner(color: CssColor(0xF8F8F8), label: label)
                 .padding(20)
                 .background(Color.black.opacity(0.7))
                 .clipShape(RoundedRectangle(cornerRadius: 5))

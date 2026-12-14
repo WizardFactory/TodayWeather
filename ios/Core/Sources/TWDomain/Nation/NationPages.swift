@@ -43,7 +43,7 @@ public enum NationPages {
                               "LOC_WIND_DIRECTION", "LOC_WIND_SPEED"]
 
     /// `getNationName` for the region; nil leaves the title empty, as the translate filter of undefined does.
-    public static func title(_ region: String) -> String? {
+    public static func title(_ region: String?) -> String? {
         switch region {
         case "KR": "LOC_KOREA"
         case "JP", "CN": "LOC_CHINA" // JP shows China in the Cordova app too

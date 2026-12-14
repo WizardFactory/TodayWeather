@@ -173,10 +173,11 @@ class TwAds(
     }
 
     /**
-     * The activity's resume in its order (MainActivity's onResume, after the banner view's `resume()`; CODEX-3375-5):
-     * [entry], App Open's registration and entry, runs first, so a presentation it starts (synchronously, PR-2) holds the
-     * banner before the activity counts as resumed here; a request held back while paused then waits for the ad's end,
-     * and an entry without a presentation requests in this same resume.
+     * The activity's resume in its order (MainActivity's onResume; CODEX-3375-1, -5): [entry] runs App Open's
+     * registration and entry first (so a presentation it starts synchronously, PR-2, starts before AdView/widget IPC
+     * and holds the banner first) and resumes the banner view before this marks the activity resumed; a request held
+     * back while paused then waits for the ad's end, and an entry without a presentation requests after the view
+     * resumed in this same resume.
      */
     fun resumeAfter(entry: () -> Unit) {
         entry()

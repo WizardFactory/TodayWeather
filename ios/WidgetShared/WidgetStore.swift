@@ -11,6 +11,7 @@ struct WidgetForecast: Codable, Equatable, Sendable {
     let temperature: String
     let symbol: String
     var previousTemperature: String? = nil
+    var wallTime: Date? = nil
 }
 
 struct WidgetWeather: Codable, Equatable, Sendable {
@@ -23,6 +24,8 @@ struct WidgetWeather: Codable, Equatable, Sendable {
     let daily: [WidgetForecast]
     let hourly: [WidgetForecast]
     var airGrade: Double? = nil
+    var timeZoneId: String? = nil
+    var requestLanguage: String? = nil
 }
 
 enum WidgetVisit {

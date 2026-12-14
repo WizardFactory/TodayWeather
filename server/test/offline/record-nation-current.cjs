@@ -43,10 +43,10 @@ new Collector().saveAvgSidoArpltn('서울',observationApi.parseRows({list:items,
 
 const model=run('server/models/sido.arpltn.keco.model.js',n=>{if(n==='mongoose')return mongoose;throw Error(n);},{Date});
 function document(avg){const q=model.update(avg.query,avg.set,{upsert:true});const cast=q._castUpdate(q._update);const out={...avg.query,...cast.$setOnInsert};for(const k of Object.keys(cast.$set))out[k]=cast.$set[k];delete out._id;delete out.__v;return out;}
-// Execute the application's actual i18n configuration; disable locale file updates in this offline recorder.
-const i18n=require('i18n'),appSource=source('server/app.js');
-const configure=appSource.slice(appSource.indexOf('i18n.configure({'),appSource.indexOf('});',appSource.indexOf('i18n.configure({'))+3);
-vm.runInNewContext(configure,{i18n:{configure(options){i18n.configure({...options,updateFiles:false});}},__dirname:path.join(root,'server'),global:{}});
+// Use the runtime middleware for the child response under the recorded header.
+source('server/lib/i18n/locale.js');
+source('server/lib/i18n/translation.js');
+const translation=require(path.join(root,'server/lib/i18n/translation.js'));
 let stored=[],fallbacks={},cityError=null,cityCalls=[],echoContract=false;
 Keco.getSidoArpltn=cb=>cb(null,stored,[]);
 const fallback={getArpltn(coord,time,cb){
@@ -78,7 +78,7 @@ run('server/routes/v000803/route.nation.js',n=>{
   if(echoContract){
    // The internal HTTP child receives only the header forwarded by the actual nation route, never the parent cookie.
    const child={headers:{'accept-language':opts.headers['Accept-Language']}};
-   i18n.init(child,{},()=>{});
+   translation.middleware(child,{},()=>{});
    call.locale=child.getLocale();body.childVersion=parsed.pathname.split('/')[1];body.childLocale=child.getLocale();
   }
   cityCalls.push(call);process.nextTick(()=>cb(null,{statusCode:cityError||200},body));

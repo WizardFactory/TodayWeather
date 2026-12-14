@@ -13,8 +13,8 @@ import {
 } from "@todayweather/core";
 import { coordinateIdPoint } from "./deeplink";
 import { isKeySegment, savedPlaceForSegment, type Salt } from "./addresses";
-import { isLanguage, language, t, type Language } from "./i18n";
-import { autoUnits } from "./locale";
+import { isLanguage, t, type Language } from "./i18n";
+import { autoUnits, requestLocale } from "./locale";
 export type Settings = {
   units: Units;
   theme: "light" | "dark" | "photo" | "classic";
@@ -180,14 +180,14 @@ export function saveState(
 export function weatherKey(
   place: Place,
   units: Units,
-  lang: string = language(),
+  lang: string = requestLocale(),
 ): string {
   return JSON.stringify([
     place.id,
     place.lat,
     place.lon,
     ...Object.keys(DEFAULT_UNITS).map((k) => units[k as keyof Units]),
-    lang, // Server text (names, summaries) follows the request language.
+    lang, // Server text may vary with the request language and region.
     "v4", // Complete API daily history and numeric wind direction for PWA charts.
   ]);
 }
@@ -651,6 +651,31 @@ export async function readSnapshot(key: string): Promise<Weather | undefined> {
     weather = validateSnapshot(value, key);
   if (value && !weather) await snapshots("readwrite", (s) => s.delete(key));
   return weather;
+}
+
+/** The newest usable locale variant, including legacy primary-language keys. */
+export function latestSnapshotVariant(
+  entries: readonly { key: string; value: unknown }[],
+  key: string,
+  now = Date.now(),
+): Weather | undefined {
+  let newest: Weather | undefined;
+  let newestAt = -Infinity;
+  for (const entry of entries) {
+    if (entry.key === key || !sameWeatherExceptLanguage(entry.key, key)) continue;
+    const weather = validateSnapshot(entry.value, entry.key, now);
+    if (!weather) continue;
+    const fetchedAt = Date.parse(weather.fetchedAt);
+    if (fetchedAt > newestAt) {
+      newest = weather;
+      newestAt = fetchedAt;
+    }
+  }
+  return newest;
+}
+
+export async function readLatestSnapshotVariant(key: string): Promise<Weather | undefined> {
+  return latestSnapshotVariant(await snapshotEntries(), key);
 }
 
 /*

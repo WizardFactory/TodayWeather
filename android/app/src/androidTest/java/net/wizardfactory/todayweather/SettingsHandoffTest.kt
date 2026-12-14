@@ -99,10 +99,9 @@ class SettingsHandoffTest {
 
     @Test
     fun nullschoolOpensTheBrowserOnTheWindMap() {
-        assumeTrue("the row shows in region KR only", AppLocale.region() == "KR")
         val browser = fresh("https://earth.nullschool.net/")
         menu(MenuRow.NULLSCHOOL_WIND)
-        intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(Uri.parse(Handoffs.NULLSCHOOL)), hasExtra(Browser.EXTRA_APPLICATION_ID, pkg)))
+        intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(Uri.parse("https://earth.nullschool.net/")), hasExtra(Browser.EXTRA_APPLICATION_ID, pkg)))
         front(browser ?: pkg, if (browser != null) "nullschool" else "nullschool-no-browser")
     }
 

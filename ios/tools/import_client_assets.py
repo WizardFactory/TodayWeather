@@ -23,7 +23,7 @@ committed copy after checking it against the Android provenance record, and reco
 Native strings: ios/Support/native-strings.json holds texts of the native app that client/ does not have or has
 differently (2026-11-24: the usage analytics row and popup, which is on by default outside the EEA, the UK and
 Switzerland; 2026-12-09, #3395: the tab menu's short labels and the German Locations label "Favoriten" in place of the
-client's "Niederlassungen", which client/ keeps). They are applied after the client catalog and the tracking texts, so they replace a client text of the
+client's "Orte"). They are applied after the client catalog and the tracking texts, so they replace a client text of the
 same key, and every run applies them again: the generated catalogs never lose them. The provenance record of each
 catalog names the file, its hash and the client keys it replaces. Edit that file, never the generated catalogs.
 
@@ -48,9 +48,8 @@ ANDROID_IONICONS = ROOT / "android" / "app" / "src" / "main" / "res" / "font" / 
 ANDROID_FONT_PROVENANCE = ROOT / "android" / "app" / "provenance" / "cordova-fonts.json"
 NATIVE_STRINGS = IOS / "Support" / "native-strings.json"
 
-# Cordova registers these catalogs and falls back to English (client/www/js/app.js); must match
-# TWResources.catalogs.
-LOCALES = {"en": "en", "ko": "ko", "ja": "ja", "de": "de", "zh-CN": "zh-Hans", "zh-TW": "zh-Hant"}
+# Canonical catalog codes and their bundle directories (also listed in TWResources).
+LOCALES = {code: code for code in ("en", "ko", "ja", "de", "es", "fr", "pt")}
 
 
 def sha256(data: bytes) -> str:

@@ -9,8 +9,10 @@ import type { DisplayPreferences } from "./display";
 import type { SavedState } from "./state";
 import type { Capabilities } from "./api";
 import type { Salt } from "./addresses";
+export type ViewedPlace = { routeKey: string; place: Pick<Place, "lat" | "lon" | "country"> | undefined };
 export type AppContextValue = {
   state: SavedState;
+  setViewedPlace: (viewed: ViewedPlace) => void;
   display: DisplayPreferences;
   setDisplay: Dispatch<SetStateAction<DisplayPreferences>>;
   setState: Dispatch<SetStateAction<SavedState>>;

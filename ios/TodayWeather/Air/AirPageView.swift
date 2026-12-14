@@ -1,5 +1,6 @@
 import CoreText
 import SwiftUI
+import TWData
 import TWDomain
 import TWModel
 
@@ -11,6 +12,8 @@ struct AirPageContent {
     let series: AirSeries?
     let standard: AirStandard?
     let hour: String
+    let chartLabel: String
+    let localization: NativeLocale?
     /// The cell taps so far (`AirScope.scrolls`): each brings the page to the top.
     var scrolls = 0
 
@@ -20,6 +23,8 @@ struct AirPageContent {
         series = scope.airChart
         standard = scope.standard
         hour = texts["LOC_HOUR"]
+        chartLabel = texts["LOC_NATIVE_AIR_CHART"]
+        localization = texts.localization
         scrolls = scope.scrolls
     }
 
@@ -62,6 +67,8 @@ struct AirPageView: View {
     /// False: the blocks at the top without a scroll view (the screenshot tests render it).
     var scrolls = true
     var trackingNotice: TrackingNotice?
+    var regional: RegionalForecast?
+    var regionalCatalog: Catalog?
     @Environment(\.shellInsets) private var shellInsets
 
     var body: some View {
@@ -72,7 +79,8 @@ struct AirPageView: View {
             VStack(spacing: 0) {
                 AirBlockView(block: .header, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
-                AirBlockView(block: .gauge, content: content, theme: theme, actions: actions)
+                AirBlockView(block: .gauge, content: content, theme: theme, actions: actions,
+                             wrappingGaugeLegend: regionalCatalog != nil)
                 Spacer().frame(height: WeatherMetrics.cardPadding)
             }
             .background(colors.page.card.color)
@@ -81,6 +89,18 @@ struct AirPageView: View {
             ForEach(content.blocks.dropFirst(2), id: \.self) { block in
                 AirBlockView(block: block, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
+            }
+            if let regional, let regionalCatalog {
+                if regional.hasAir {
+                    RegionalAirDetails(forecast: regional, catalog: regionalCatalog)
+                        .modifier(RegionalContentColumn())
+                        .foregroundStyle(colors.page.text.color)
+                } else if regional.country != "KR" {
+                    Text(regionalCatalog("LOC_REGIONAL_AIR_UNAVAILABLE"))
+                        .foregroundStyle(colors.page.text.color)
+                        .padding(12)
+                        .modifier(RegionalContentColumn())
+                }
             }
             trackingNotice
         }
@@ -114,6 +134,7 @@ struct AirBlockView: View {
     var actions = AirPageActions()
     /// The cards' sideways scroll views; false renders them at their start without a scroll view.
     var scrolls = true
+    var wrappingGaugeLegend = false
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
@@ -128,19 +149,20 @@ struct AirBlockView: View {
             AirHeader(page: page, metrics: content.metrics, theme: theme, colors: colors, actions: actions)
                 .modifier(CordovaChromeTextSize())
         case .gauge:
-            AirGaugeView(gauge: page.gauge, colors: colors, s: s)
+            AirGaugeView(gauge: page.gauge, colors: colors, s: s, wrappingLegend: wrappingGaugeLegend)
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("air-gauge")
                 .padding(.leading, insets.leading)
                 .padding(.trailing, division.map { $0.size.width - $0.x.firstPane.upperBound } ?? insets.trailing)
         case .chart:
-            Card(title: page.chartTitle, colors: colors.page, s: s) {
+            Card(title: page.chartTitle, colors: colors.page, s: s,
+                 accessibility: .init(identifier: "air-chart", label: content.chartLabel, value: page.chartTitle ?? "")) {
                 if let series = content.series {
-                    AirChartView(series: series, standard: content.standard, hour: content.hour, colors: colors)
+                    AirChartView(series: series, standard: content.standard, hour: content.hour, colors: colors,
+                                 localization: content.localization)
                 }
             }
-            .accessibilityIdentifier("air-chart")
         case .daily:
             Card(title: page.dailyTitle, colors: colors.page, s: s) {
                 AirDailyCells(cells: page.daily ?? [], colors: colors, s: s)
@@ -440,8 +462,26 @@ struct AirGaugeView: View {
     let gauge: AirGauge
     let colors: AirColors
     let s: TextScale
+    var wrappingLegend = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            scale
+            if wrappingLegend {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), alignment: .leading)], alignment: .leading) {
+                    ForEach(Array(gauge.bands.enumerated()), id: \.offset) { _, band in
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Circle().fill((WeatherColors.grade(band.color) ?? colors.page.text).color)
+                                .frame(width: 8, height: 8).accessibilityHidden(true)
+                            Text(band.label).font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }.accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private var scale: some View {
         GeometryReader { g in
             let layout = Self.layout(gauge, s: s, width: g.size.width)
             let color = AirColors.css(gauge.color) ?? CssColor(0xFFFFFF)
@@ -453,8 +493,10 @@ struct AirGaugeView: View {
                         let inner = g.size.width / CGFloat(max(gauge.bands.count, 1)) - 2
                         VStack(alignment: .leading, spacing: 0) {
                             (WeatherColors.grade(band.color) ?? colors.page.text).color.frame(height: 2)
-                            CssLine(runs: [CssRun(text: Self.fit(band.label, size: s(15), width: inner), size: s(15))],
-                                    color: colors.page.text)
+                            if !wrappingLegend {
+                                CssLine(runs: [CssRun(text: Self.fit(band.label, size: s(15), width: inner), size: s(15))],
+                                        color: colors.page.text)
+                            }
                             CssLine(runs: [CssRun(text: Self.fit(band.bound, size: s(15), width: inner), size: s(15))],
                                     color: colors.page.text)
                         }
@@ -466,7 +508,7 @@ struct AirGaugeView: View {
                 .offset(y: layout.row)
             }
         }
-        .frame(height: Self.layout(gauge, s: s, width: 0).height)
+        .frame(height: Self.layout(gauge, s: s, width: 0).height - (wrappingLegend ? s(15) : 0))
     }
 
     /// `#aqistd-label`: the bordered value (10 pt each side) and, under it, the `.line` whose 1 pt right border ends half

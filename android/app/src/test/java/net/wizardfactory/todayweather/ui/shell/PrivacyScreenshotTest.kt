@@ -128,9 +128,9 @@ class PrivacyScreenshotTest {
         rule.setContent {
             val texts = forecastTexts(LocalContext.current)
             Box(Modifier.size(bodySize(lang).first.dp, bodySize(lang).second.dp).testTag(ROOT)) {
-                SideMenu(ShellState(Theme.LIGHT, region, Tab.HOURLY, "1.1.2", mapOf(MenuRow.STARTUP_PAGE to texts["LOC_HOURLY_FORECAST"],
+                CordovaReferenceMenu(ShellState(Theme.LIGHT, region, Tab.HOURLY, "1.1.2", mapOf(MenuRow.STARTUP_PAGE to texts["LOC_HOURLY_FORECAST"],
                     MenuRow.REFRESH_INTERVAL to texts["LOC_MANUAL"], MenuRow.THEME to texts["LOC_LIGHT_THEME"],
-                    MenuRow.ANALYTICS to stringResource(if (allowed) R.string.analytics_on else R.string.analytics_off)))) {}
+                    MenuRow.ANALYTICS to stringResource(if (allowed) R.string.analytics_on else R.string.analytics_off))))
                 // The Cordova capture is the consent popup the opt-in regions keep (analytics default-on, 2026-11-24).
                 if (popup) AnalyticsPopup(optIn = true, onChoose = {}, onBack = {})
             }

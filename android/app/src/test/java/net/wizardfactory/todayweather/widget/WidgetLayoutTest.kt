@@ -3,6 +3,7 @@ package net.wizardfactory.todayweather.widget
 import android.app.Activity
 import android.appwidget.AppWidgetHostView
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -19,10 +20,15 @@ import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import net.wizardfactory.todayweather.DeviceWeatherFormats
+import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.domain.YesterdayText
@@ -61,6 +67,20 @@ class WidgetLayoutTest {
             YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY)))
     }
     private val display get() = Display("current", "회현동", readings = readings, updated = "11. 8. 오전 9:00", shortTime = "09:07", timeZoneId = java.util.TimeZone.getDefault().id)
+
+    @Test fun frenchTemperaturesPreserveTheDecimalInCurrentHourlyAndDailyReadings() {
+        val weather = Json.parseToJsonElement("""
+            {"currentWeather":{"date":"20260416","time":9,"t1h":19.5},
+             "timeTable":[{"date":"20260416","time":10,"t3h":19.5}],
+             "dayChart":[{"values":[{"date":"20260416","fromToday":0,"tmn":7.5,"tmx":19.5}]}]}
+        """).jsonObject
+        val french = WidgetReadings(weather, "C", YesterdayText("", ""), DeviceWeatherFormats(listOf("fr-CA")))
+        assertEquals("19,5°C", french.degrees)
+        assertEquals("19,5°C", french.current)
+        assertEquals("19,5°", french.compact)
+        assertEquals("19,5°", french.hours.single().value)
+        assertEquals("7,5 / 19,5°", french.days.single().value)
+    }
 
     @Test fun automaticHeaderShowsWhenTheCachedWeatherWasUpdated() {
         val host = render("auto-update-time", Kind.CURRENT, display, 172, 160)
@@ -148,6 +168,118 @@ class WidgetLayoutTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "ko-rKR-420dpi")
+    fun koreanForecastShowsAllFourCompleteHourLabelsAtTheDefaultLauncherSize() {
+        val tags = listOf("ko-KR")
+        val localized = AppLocale.wrap(context, tags)
+        val hourly = hourlyFixture(tags)
+        val summary = display.copy(title = "서울", readings = hourly)
+        // The 768 × 458 px launcher card selects the 245 × 150 dp Glance layout.
+        val host = render("ko-kr-hourly-forecast", Kind.FORECAST, summary, 293, 174,
+            localized, DpSize(245.dp, 150.dp))
+        val expected = listOf("오전 3시", "오전 6시", "오전 9시", "오후 12시")
+        for (text in expected) assertCompleteHour(host.labels().single { it.text.toString() == text })
+        assertEquals(expected, hourly.hours.take(4).map { it.label })
+    }
+
+    @Test
+    @Config(qualifiers = "ko-rKR-420dpi")
+    fun localizedHourlyForecastKeepsNaturalCompleteLabelsAtDefaultAndLargeText() {
+        val expectedNoon = mapOf("ko-KR" to "오후 12시", "en-US" to "12 PM", "ja-JP" to "12時", "fr-FR" to "12 h",
+            "es-ES" to "12", "de-DE" to "12 Uhr", "pt-BR" to "12")
+        for ((tag, noon) in expectedNoon) {
+            val tags = listOf(tag)
+            val hourly = hourlyFixture(tags)
+            val expected = hourly.hours.take(4).map { it.label }
+            assertEquals("$tag native default hour convention", noon, expected.last().replace('\u202f', ' ').replace('\u00a0', ' '))
+            for (scale in listOf(1f, 1.3f)) {
+                val config = Configuration(context.resources.configuration).apply { fontScale = scale }
+                val localized = AppLocale.wrap(context.createConfigurationContext(config), tags)
+                val host = render("localized-hourly-$tag-$scale", Kind.FORECAST,
+                    display.copy(title = "Seoul", readings = hourly), 293, 174, localized, DpSize(245.dp, 150.dp))
+                val hours = host.labels().filter { it.text.toString() in expected }
+                val seen = hours.map { it.text.toString() }
+                assertEquals("$tag $scale keeps consecutive forecast hours", expected.take(seen.size), seen)
+                if (scale == 1f) assertEquals("$tag default size keeps four hours", expected, seen)
+                else assertTrue("$tag large text keeps a forecast row", hours.size >= 2)
+                hours.forEach(::assertCompleteHour)
+            }
+        }
+    }
+
+    private fun assertCompleteHour(view: TextView) {
+        val text = view.text
+        val layout = view.layout
+        assertEquals("$text is on one line", 1, layout.lineCount)
+        assertEquals("$text has no drawn ellipsis", 0, layout.getEllipsisCount(0))
+        assertEquals("$text reaches the last character", text.length, layout.getLineEnd(0))
+        val visible = Rect()
+        assertTrue("$text has a visible text line", view.getLocalVisibleRect(visible))
+        val drawn = Rect(
+            view.compoundPaddingLeft + floor(layout.getLineLeft(0)).toInt(),
+            view.totalPaddingTop,
+            view.compoundPaddingLeft + ceil(layout.getLineRight(0)).toInt(),
+            view.totalPaddingTop + layout.height,
+        )
+        assertTrue("$text fits its column: visible=$visible drawn=$drawn", visible.contains(drawn))
+    }
+
+    private fun hourlyFixture(tags: List<String>): WidgetReadings {
+        val weather = Json.parseToJsonElement("""{
+            "currentWeather":{"date":"20261205","time":0,"t1h":3.3},
+            "timeTable":[
+                {"date":"20261205","time":3,"t3h":3},
+                {"date":"20261205","time":6,"t3h":2},
+                {"date":"20261205","time":9,"t3h":4},
+                {"date":"20261205","time":12,"t3h":8},
+                {"date":"20261205","time":15,"t3h":9}
+            ]}
+        """).jsonObject
+        return WidgetReadings(weather, "C", YesterdayText("", ""), DeviceWeatherFormats(tags))
+    }
+
+    @Test fun frenchForecastShowsTheFirstTwoDayLabelsAndRangesTogetherAtLargeText() {
+        val french = listOf("fr-FR")
+        val body = File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()
+        val weather = WidgetReadings(WeatherConverter.convert(Json.parseToJsonElement(body))!!, "C",
+            YesterdayText("", ""), DeviceWeatherFormats(french))
+        val expectedRanges = weather.days.filter { it.offset in 0..1 }.map { it.value.replace(" / ", "/") }
+        val daily = display.copy(title = "Séoul", daily = true, readings = weather, shortTime = "06:21")
+        for (fontScale in listOf(1.3f, 1f)) {
+            val config = Configuration(context.resources.configuration).apply { this.fontScale = fontScale }
+            val localized = AppLocale.wrap(context.createConfigurationContext(config), french)
+            // The launcher gives the panel 319×150 dp and selects Glance's 300×150 dp layout.
+            val host = render("fr-fr-daily-forecast-$fontScale", Kind.FORECAST, daily, 319, 150,
+                localized, DpSize(300.dp, 150.dp))
+            val labels = host.labels()
+            val dates = listOf("Aujourd’hui", "Demain").map { label -> labels.single { it.text.toString() == label } }
+            val ranges = expectedRanges.map { value -> labels.first { it.text.toString() == value } }
+            for ((date, range) in dates.zip(ranges)) {
+                for (label in listOf(date, range)) {
+                    val layout = label.layout
+                    val visible = Rect()
+                    val drawn = Rect(
+                        label.compoundPaddingLeft + floor((0 until layout.lineCount).minOf(layout::getLineLeft)).toInt(),
+                        label.totalPaddingTop,
+                        label.compoundPaddingLeft + ceil((0 until layout.lineCount).maxOf(layout::getLineRight)).toInt(),
+                        label.totalPaddingTop + layout.height,
+                    )
+                    assertTrue("'${label.text}' is clipped by its ancestors: drawn=$drawn visible=$visible",
+                        label.getLocalVisibleRect(visible) && visible.contains(drawn))
+                }
+                if (fontScale > 1f) assertEquals("keep the compact large-text date on one line", 1, date.layout.lineCount)
+                val dateBounds = host.boundsOf(date)
+                val rangeBounds = host.boundsOf(range)
+                assertTrue("${range.text} must stay below ${date.text}", rangeBounds.top > dateBounds.bottom)
+                assertTrue("align the date and temperature in the same column", dateBounds.intersects(
+                    rangeBounds.left, dateBounds.top, rangeBounds.right, dateBounds.bottom))
+            }
+            if (fontScale == 1f) assertEquals("default text still shows five days", 5,
+                labels.count { Regex("[-–0-9,]+/[-–0-9,]+°").matches(it.text) })
+        }
+    }
+
     @Test fun liveFacesShowEachCityAtTheSameInstantAndFollowItsCalendar() {
         android.provider.Settings.System.putString(context.contentResolver, android.provider.Settings.System.TIME_12_24, "24")
         fun checkClock(city: String, zone: String, instant: String, expectedTime: String, expectedDate: String): AppWidgetHostView {
@@ -222,10 +354,13 @@ class WidgetLayoutTest {
     private fun AppWidgetHostView.boundsOf(view: View) = Rect(0, 0, view.width, view.height).also { offsetDescendantRectToMyCoords(view, it) }
     private fun AppWidgetHostView.labels() = descendants.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.toList()
 
-    private fun render(name: String, kind: Kind, data: Display, width: Int, height: Int): AppWidgetHostView {
+    private fun render(
+        name: String, kind: Kind, data: Display, width: Int, height: Int,
+        context: Context = this.context, layoutSize: DpSize = DpSize(width.dp, height.dp),
+    ): AppWidgetHostView {
         val remote = runBlocking {
             withTimeout(15_000) {
-                GlanceRemoteViews().compose(context, DpSize(width.dp, height.dp)) { Panel(context, kind, data) }.remoteViews
+                GlanceRemoteViews().compose(context, layoutSize) { Panel(context, kind, data) }.remoteViews
             }
         }
         val host = AppWidgetHostView(context)

@@ -17,6 +17,11 @@ const sprintf = (fmt, ...args) => args.reduce((s, v) => s.replace('%s', v), fmt)
 
 // Unlisted dependencies resolve to an inert constructor; only listed ones are real.
 function load(relative, dependencies) {
+    dependencies = Object.assign({
+        '../lib/i18n/locale': require('../../lib/i18n/locale'),
+        '../lib/i18n/kmaWarning': require('../../lib/i18n/kmaWarning'),
+        '../lib/i18n/translation': require('../../lib/i18n/translation')
+    }, dependencies);
     const module = {exports: {}};
     vm.runInNewContext(fs.readFileSync(path.join(root, relative), 'utf8'), {
         module, exports: module.exports, console, log,

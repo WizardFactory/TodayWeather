@@ -58,7 +58,13 @@ server.listen(0, '127.0.0.1', async function () {
                 }
             }
         });
-        runtime = require('../../lib/pushCoordinator/runtime').create();
+        var bundle = require('../../lib/pushCoordinator/warningBundle');
+        var warningFeed = require('../../lib/pushCoordinator/warningFeed');
+        var warningContent = require('../../lib/pushCoordinator/warningContent');
+        var warningObjects = new Map();
+        runtime = require('../../lib/pushCoordinator/runtime').create({warningStorage: {
+            get: async function (name) { return warningObjects.get(name); }
+        }});
         var r = {
             type: 'android',
             cityIndex: 0,
@@ -101,17 +107,21 @@ server.listen(0, '127.0.0.1', async function () {
         assert(alert.state.precipAlerts);
         assert.equal(requests, 2, 'alarm and conditional evaluator share the raw weather response');
         assert(alert.notification && alert.notification.title);
-        assert(
-            runtime.warning({ warnVar: 2, warnStress: 1, zones: r.zoneIds }, r).title.indexOf('호우') >= 0
-        );
-        assert(
-            runtime
-                .warning(
-                    { warnVar: 2, warnStress: 1, zones: r.zoneIds },
-                    Object.assign({}, r, { lang: 'de' })
-                )
-                .title.indexOf('Heavy rain') >= 0
-        );
+        var event = {areaCode: r.zoneIds[0], warnVar: 2, warnStress: 1, command: '1', tmFc: 202610011700, tmSeq: 20};
+        var eventId = warningFeed.eventId(event);
+        var source = warningContent.source(event);
+        var german = Object.assign({}, r, {lang: 'de'});
+        assert.strictEqual(runtime.warning(event, r, eventId).title, '호우 경보');
+        assert.strictEqual(runtime.warning(event, german, eventId), null);
+        var ready = bundle.fromResult(source, 'de', ['Warnung: Starkregen', bundle.area]);
+        assert(ready);
+        warningObjects.set('warning-feed/translations/bundles/' + ready.bundleId + '.json', ready);
+        warningObjects.set('warning-feed/translations/head.json', {schemaVersion: 1, entries: [{
+            eventId: eventId, sourceHash: source.sourceHash, target: 'de', bundleId: ready.bundleId,
+            expiresAt: Date.now() + 60000
+        }]});
+        await runtime.pollWarningReadiness();
+        assert.deepStrictEqual(runtime.warning(event, german, eventId), {title: 'Warnung: Starkregen', text: source.text});
         var auth = await Promise.all([runtime.authorize('todayWeather'), runtime.authorize('todayWeather')]);
         assert.equal(tokens, 1);
         assert.equal(auth[0].projectId, 'synthetic-project');
@@ -122,7 +132,7 @@ server.listen(0, '127.0.0.1', async function () {
                     'real runtime geocode mapping',
                     'shared legacy alarm formatter',
                     'conditional rain formatter',
-                    'warning fallback',
+                    'Korean source, waiting German and post-commit German readiness',
                     'single OAuth refresh'
                 ],
                 weatherAndGeocodeRequests: requests

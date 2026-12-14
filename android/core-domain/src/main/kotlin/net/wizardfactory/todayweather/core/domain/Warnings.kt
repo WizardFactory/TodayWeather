@@ -16,14 +16,18 @@ object Warnings {
      * [timeZoneId] and turns newlines in the comment into `<br>`. Like the Cordova code, it stops at the
      * first item whose comment is not a string and keeps the items processed so far.
      */
-    fun parse(list: JsonElement, languageTag: String, timeZoneId: String): JsonElement {
+    fun parse(
+        list: JsonElement, languageTag: String, timeZoneId: String,
+        format: ((Long, TimeZone) -> String)? = null,
+    ): JsonElement {
         if (list !is JsonArray) return list
         val zone = TimeZone.getTimeZone(timeZoneId)
         val out = list.toMutableList()
         for ((i, item) in list.withIndex()) {
             if (item !is JsonObject) break // special.announcement on a non-object (or comment.replace) throws
             val millis = jsDate(item["announcement"], zone)
-            val text = if (millis == null) "Invalid Date Invalid Date" else localDateTime(millis, zone, languageTag)
+            val text = if (millis == null) "Invalid Date Invalid Date"
+                else format?.invoke(millis, zone) ?: localDateTime(millis, zone, languageTag)
             var o = JsonObject(item + ("announcement" to JsonPrimitive(text)))
             out[i] = o
             val comment = item["comment"]

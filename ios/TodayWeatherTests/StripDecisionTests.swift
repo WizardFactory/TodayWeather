@@ -364,6 +364,8 @@ extension HostedShellTests {
                 ("another width", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: .single(16...484))),
                 ("a divided menu", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko",
                                          placement: .split(16...200, 280...464))),
+                ("fewer visible tabs", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single,
+                                             tabs: [.search, .forecast, .dailyforecast])),
                 // #3395: the labels' form, which those inputs and the screen's scale decide, sets the menu's height.
                 ("the short labels", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .short)),
                 ("the glyphs only", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .none)),

@@ -9,10 +9,6 @@ struct CityOptions: DynamicOptionsProvider {
     }
 }
 
-enum WidgetForecastMode {
-    case daily, hourly
-}
-
 struct WeatherConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "TodayWeather"
     static let description = IntentDescription("Choose the place and forecast shown in this widget.")

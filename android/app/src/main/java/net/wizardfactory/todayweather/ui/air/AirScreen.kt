@@ -140,6 +140,7 @@ fun AirScreen(
     onAction: (PageAction) -> Unit,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    regionalDetails: @Composable () -> Unit = {},
 ) {
     val colors = AirColors.of(theme)
     val page = content.page
@@ -152,6 +153,7 @@ fun AirScreen(
             Spacer(Modifier.height(10.dp))
         }
         Spacer(Modifier.height(5.dp))
+        regionalDetails()
         var block = 2
         val series = content.series
         page.chartTitle?.let { title ->

@@ -285,9 +285,7 @@ UnitConverter.getDefaultValue = function (name) {
 };
 
 UnitConverter.wdd2Str = function (data, ts) {
-    data = data.replace(/N/g, ts.__('LOC_N')).replace(/S/g, ts.__('LOC_S'));
-    data = data.replace(/E/g, ts.__('LOC_E')).replace(/W/g, ts.__('LOC_W'));
-    return data;
+    return data.replace(/[NSEW]/g, function (direction) { return ts.__('LOC_' + direction); });
 };
 
 /**

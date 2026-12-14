@@ -38,12 +38,13 @@ struct ShareTests {
         return (shell, WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852)))
     }
 
-    /// The message the Cordova code builds for the selected place's record in the shell's catalog, ending with the link
-    /// of the tab shared from (#3097).
+    /// The message the Cordova code builds for the selected place's record in the shell's catalog and number format,
+    /// ending with the link of the tab shared from (#3097).
     static func expected(_ screens: WeatherScreens, view: WeatherView = .hourly, pollutant: String? = nil) throws -> String {
         let place = try #require(screens.session.selected)
-        let catalog = Catalog(code: screens.shell.locale.catalog)
-        return try #require(ShareMessage.build(screens.session.record(place), texts: ShareMessage.Texts { catalog($0) },
+        let catalog = Catalog(locale: screens.shell.locale)
+        return try #require(ShareMessage.build(screens.session.record(place),
+                                               texts: ShareMessage.Texts({ catalog($0) }, localization: catalog.localization),
                                                view: view, pollutant: pollutant))
     }
 

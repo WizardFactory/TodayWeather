@@ -925,7 +925,7 @@ describe('unit test - alert push controller', function() {
         });
     });
 
-    ['en', 'ja', 'zh-CN', 'de', 'zh-TW'].forEach(function (lang) {
+    ['en', 'es', 'ja', 'de', 'pt', 'fr'].forEach(function (lang) {
         let temp = JSON.parse(JSON.stringify(pushInfo1));
         temp.lang = lang;
         pushInfoList.push(temp);

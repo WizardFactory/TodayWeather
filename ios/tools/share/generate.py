@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-LOCALES = ["ko", "en", "ja", "de", "zh-CN", "zh-TW"]
+LOCALES = ["ko", "en", "ja", "de", "es", "fr", "pt"]
 SOURCES = ["client/www/js/service.weatherutil.js", "client/www/js/controller.tabctrl.js",
            *(f"client/www/locales/{code}.json" for code in LOCALES)]
 OUT = ROOT / "ios" / "Core" / "Tests" / "TWDataTests" / "Golden" / "share.json"
@@ -42,7 +42,7 @@ def main():
         sys.exit(f"no JavaScriptCore shell at {args.jsc}")
     env = {"PATH": "/usr/bin:/bin", "TZ": "Asia/Seoul", "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"}
     proc = subprocess.run([args.jsc, str(HERE / "cases.js"), "--", str(ROOT / SOURCES[0]), str(ROOT / SOURCES[1]),
-                           str(ROOT / "client" / "www" / "locales")],
+                           str(ROOT / "client" / "www" / "locales"), *LOCALES],
                           env=env, capture_output=True, text=True, cwd=str(ROOT))
     if proc.returncode != 0 or not proc.stdout.strip():
         sys.exit(f"jsc run failed (exit {proc.returncode}):\n{proc.stdout[-2000:]}{proc.stderr[-2000:]}")

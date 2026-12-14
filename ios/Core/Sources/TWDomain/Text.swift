@@ -22,13 +22,16 @@ public struct Town: Hashable, Sendable {
     }
 }
 
-/// Translated LOC_SAME_AS_YESTERDAY and LOC_THAN_YESTERDAY (with one `%s`).
+/// Translated LOC_SAME_AS_YESTERDAY and LOC_THAN_YESTERDAY (with one `%s`), and the app's number format for the
+/// difference (nil: the Cordova form, a JavaScript number).
 public struct YesterdayText: Hashable, Sendable {
     public let same: String
     public let than: String
-    public init(same: String, than: String) {
+    public let localization: NativeLocale?
+    public init(same: String, than: String, localization: NativeLocale? = nil) {
         self.same = same
         self.than = than
+        self.localization = localization
     }
 }
 
@@ -97,7 +100,13 @@ public enum ForecastText {
         let raw = Js.number(currentT1h) - Js.number(yesterdayT1h)
         let diff = fahrenheit ? Js.round(raw) : Js.toFixedNumber(raw, 1)
         if diff == 0 { return text.same }
-        let str = (diff > 0 ? "+" : "") + Js.numberToString(diff)
+        let number: String
+        if let localization = text.localization, diff.isFinite {
+            number = (diff < 0 ? "-" : "") + localization.number(abs(diff), maximumFractionDigits: 1)
+        } else {
+            number = Js.numberToString(diff)
+        }
+        let str = (diff > 0 ? "+" : "") + number
         return JSString.replaceFirst(text.than, "%s", str)
     }
 

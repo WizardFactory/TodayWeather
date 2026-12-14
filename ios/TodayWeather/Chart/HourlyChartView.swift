@@ -133,6 +133,7 @@ struct HourlyChartView: View {
     let expanded: Bool
     var applyCount = 0
     var colors: ChartColors = .light
+    var toggleLabel = ""
     var onToggleExpanded: () -> Void = {}
 
     var body: some View {
@@ -145,14 +146,13 @@ struct HourlyChartView: View {
             }
             HourlyChartPinned(chart: chart, expanded: expanded, colors: colors)
             // The whole 24 pt row is the expander, as the Cordova `ng-click` element.
-            Color.clear
-                .frame(height: 24)
-                .contentShape(Rectangle())
-                .offset(y: layout.expanderTop)
-                .onTapGesture(perform: onToggleExpanded)
-                .accessibilityElement()
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("chart-expander")
+            Button(action: onToggleExpanded) {
+                Color.clear.frame(height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .offset(y: layout.expanderTop)
+            .accessibilityLabel(toggleLabel)
+            .accessibilityIdentifier("chart-expander")
         }
         .frame(height: layout.wrapperHeight, alignment: .topLeading)
         .clipped()

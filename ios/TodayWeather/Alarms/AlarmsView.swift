@@ -129,7 +129,7 @@ struct AlarmsPageFrame: View {
             BarFrame(colors: bar, title: content.title, insets: insets, titleIdentifier: "alarms-title",
                      titleOffset: SettingsMetrics.titleBaseline) {
                 BarButton(glyph: Glyphs.arrowBack, colors: bar, width: SettingsMetrics.backWidth, action: actions.back)
-                    .accessibilityLabel("back")
+                    .accessibilityLabel(catalog("LOC_NATIVE_BACK"))
                     .accessibilityIdentifier("alarms-back")
             } trailing: {
                 EmptyView()

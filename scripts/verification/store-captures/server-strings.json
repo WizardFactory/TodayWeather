@@ -1,0 +1,284 @@
+{
+ "provenance": "Copied from server/locales/<language>.json at 80cdd7b5a63fe39be6946d3c4b731a1dc82084da. Keep each value equal to that catalog; test_capture.py checks it.",
+ "strings": {
+  "LOC_LOW": {
+   "en": "Low",
+   "es": "Baja",
+   "ja": "低い",
+   "de": "niedrig",
+   "pt": "Baixa",
+   "fr": "Faible",
+   "ko": "낮음"
+  },
+  "LOC_NORMAL": {
+   "en": "Normal",
+   "es": "Normal",
+   "ja": "普通",
+   "de": "Normal",
+   "pt": "Normal",
+   "fr": "Normal",
+   "ko": "보통"
+  },
+  "LOC_HIGH": {
+   "en": "High",
+   "es": "Alta",
+   "ja": "高い",
+   "de": "hoch",
+   "pt": "Alta",
+   "fr": "Élevé",
+   "ko": "높음"
+  },
+  "LOC_VERY_HIGH": {
+   "en": "Very high",
+   "es": "Muy alto",
+   "ja": "非常に高い",
+   "de": "Sehr hoch",
+   "pt": "Muito alto",
+   "fr": "Très élevé",
+   "ko": "매우 높음"
+  },
+  "LOC_HAZARD": {
+   "en": "Hazard",
+   "es": "Peligro",
+   "ja": "危険",
+   "de": "Gefahr",
+   "pt": "Perigo",
+   "fr": "Danger",
+   "ko": "위험"
+  },
+  "LOC_ATTENTION": {
+   "en": "Attention",
+   "es": "Atención",
+   "ja": "関心",
+   "de": "Interesse",
+   "pt": "Atenção",
+   "fr": "Attention",
+   "ko": "관심"
+  },
+  "LOC_CAUTION": {
+   "en": "Caution",
+   "es": "Precaución",
+   "ja": "注意",
+   "de": "Vorsicht",
+   "pt": "Cuidado",
+   "fr": "Prudence",
+   "ko": "주의"
+  },
+  "LOC_WARNING": {
+   "en": "Warning",
+   "es": "Aviso",
+   "ja": "警告",
+   "de": "Warnung",
+   "pt": "Aviso",
+   "fr": "Alerte",
+   "ko": "경고"
+  },
+  "LOC_LIGHT_WIND": {
+   "en": "Light wind",
+   "es": "Viento flojo",
+   "ja": "弱い風",
+   "de": "Wind, leicht",
+   "pt": "Vento fraco",
+   "fr": "Vent faible",
+   "ko": "바람약함"
+  },
+  "LOC_MODERATE_WIND": {
+   "en": "Moderate wind",
+   "es": "Viento moderado",
+   "ja": "やや強い風",
+   "de": "Wind, mittel",
+   "pt": "Vento moderado",
+   "fr": "Vent modéré",
+   "ko": "바람약간강함"
+  },
+  "LOC_STRONG_WIND": {
+   "en": "Strong wind",
+   "es": "Viento fuerte",
+   "ja": "強風",
+   "de": "Wind, stark",
+   "pt": "Vento forte",
+   "fr": "Vent fort",
+   "ko": "바람강함"
+  },
+  "LOC_VERY_STRONG_WIND": {
+   "en": "Very strong wind",
+   "es": "Viento muy fuerte",
+   "ja": "非常に強い風",
+   "de": "Wind, sehr stark",
+   "pt": "Vento muito forte",
+   "fr": "Vent très fort",
+   "ko": "바람매우강함"
+  },
+  "LOC_PRECIPITATION": {
+   "en": "Precipitation",
+   "es": "Precipitación",
+   "ja": "降水量",
+   "de": "Niederschlag",
+   "pt": "Precipitação",
+   "fr": "Précipitations",
+   "ko": "강수량"
+  },
+  "LOC_SNOWFALL": {
+   "en": "Snowfall",
+   "es": "Nevada",
+   "ja": "積雪量",
+   "de": "Schneehöhe",
+   "pt": "Queda de neve",
+   "fr": "Chute de neige",
+   "ko": "적설량"
+  },
+  "LOC_N": {
+   "en": "N",
+   "es": "N",
+   "ja": "北",
+   "de": "N",
+   "pt": "N",
+   "fr": "N",
+   "ko": "북"
+  },
+  "LOC_E": {
+   "en": "E",
+   "es": "E",
+   "ja": "東",
+   "de": "O",
+   "pt": "E",
+   "fr": "E",
+   "ko": "동"
+  },
+  "LOC_S": {
+   "en": "S",
+   "es": "S",
+   "ja": "南",
+   "de": "S",
+   "pt": "S",
+   "fr": "S",
+   "ko": "남"
+  },
+  "LOC_W": {
+   "en": "W",
+   "es": "O",
+   "ja": "西",
+   "de": "W",
+   "pt": "O",
+   "fr": "O",
+   "ko": "서"
+  },
+  "LOC_GOOD": {
+   "en": "Good",
+   "es": "Buena",
+   "ja": "よい",
+   "de": "Gut",
+   "pt": "Boa",
+   "fr": "Bonne",
+   "ko": "좋음"
+  },
+  "LOC_MODERATE": {
+   "en": "Moderate",
+   "es": "Moderada",
+   "ja": "普通",
+   "de": "Mäßig",
+   "pt": "Moderada",
+   "fr": "Moyenne",
+   "ko": "보통"
+  },
+  "LOC_UNHEALTHY_FOR_SENSITIVE_GROUPS": {
+   "en": "Unhealthy for sensitive groups",
+   "es": "Mala para grupos sensibles",
+   "ja": "乳幼児やお年寄りは注意",
+   "de": "Ungesund für empfindliche Gruppen",
+   "pt": "Ruim para grupos sensíveis",
+   "fr": "Mauvaise pour les personnes sensibles",
+   "ko": "민감군주의"
+  },
+  "LOC_UNHEALTHY": {
+   "en": "Unhealthy",
+   "es": "Mala",
+   "ja": "悪い",
+   "de": "Ungesund",
+   "pt": "Ruim",
+   "fr": "Mauvaise",
+   "ko": "나쁨"
+  },
+  "LOC_VERY_UNHEALTHY": {
+   "en": "Very unhealthy",
+   "es": "Muy mala",
+   "ja": "非常に悪い",
+   "de": "Sehr ungesund",
+   "pt": "Muito ruim",
+   "fr": "Très mauvaise",
+   "ko": "매우나쁨"
+  },
+  "LOC_HAZARDOUS": {
+   "en": "Hazardous",
+   "es": "Peligrosa",
+   "ja": "危険",
+   "de": "Gefahr",
+   "pt": "Perigosa",
+   "fr": "Dangereuse",
+   "ko": "위험"
+  },
+  "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES": {
+   "en": "No worries about outdoor activities",
+   "es": "Puedes hacer actividades al aire libre.",
+   "ja": "屋外活動心配ありません。",
+   "de": "Keine Sorgen über Outdoor-Aktivitäten.",
+   "pt": "Você pode fazer atividades ao ar livre.",
+   "fr": "Vous pouvez pratiquer des activités en plein air.",
+   "ko": "실외활동 걱정 없어요"
+  },
+  "LOC_SENSITIVE_PEOPLE_SHOULD_BE_CAREFUL": {
+   "en": "Sensitive people should be careful",
+   "es": "Las personas sensibles deben tener precaución.",
+   "ja": "敏感な人は、外出時に注意してください。",
+   "de": "Sensible Menschen sollten vorsichtig sein.",
+   "pt": "Pessoas sensíveis devem ter cuidado.",
+   "fr": "Les personnes sensibles doivent rester prudentes.",
+   "ko": "민감군 주의하세요"
+  },
+  "LOC_MOSTLY_CLOUDY": {
+   "en": "Mostly cloudy",
+   "es": "Mayormente nublado",
+   "ja": "雲の多い",
+   "de": "Viel Wolken",
+   "pt": "Predomínio de nuvens",
+   "fr": "Très nuageux",
+   "ko": "구름많음"
+  },
+  "LOC_THAN_YESTERDAY": {
+   "en": "%s˚ from yesterday",
+   "es": "%s° respecto a ayer",
+   "ja": "昨日より %s˚",
+   "de": "%s˚ als gestern",
+   "pt": "%s° em relação a ontem",
+   "fr": "%s° par rapport à hier",
+   "ko": "어제보다 %s˚"
+  },
+  "LOC_SIMILAR_TO_YESTERDAY": {
+   "en": "Similar to yesterday",
+   "es": "Parecido a ayer",
+   "ja": "昨日と似てい",
+   "de": "Ähnlich wie gestern",
+   "pt": "Parecido com ontem",
+   "fr": "Semblable à hier",
+   "ko": "어제와 비슷"
+  },
+  "LOC_AIR_QUALITY_IS_GOOD": {
+   "en": "Air quality is good",
+   "es": "Aire de buena calidad",
+   "ja": "大気の状態が良いです",
+   "de": "Die Luftqualität wird als gut bewertet",
+   "pt": "Qualidade do ar boa",
+   "fr": "Bonne qualité de l’air",
+   "ko": "대기상태가 좋아요"
+  },
+  "LOC_AIR_QUALITY_IS_MODERATE": {
+   "en": "Air quality is moderate",
+   "es": "Calidad del aire moderada",
+   "ja": "大気の状態は普通です",
+   "de": "Die Luftqualität wird als befriedigend bewertet",
+   "pt": "Qualidade do ar moderada",
+   "fr": "Qualité de l’air moyenne",
+   "ko": "대기상태는 보통입니다"
+  }
+ }
+}

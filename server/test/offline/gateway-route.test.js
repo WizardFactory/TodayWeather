@@ -469,7 +469,8 @@ test('RT-1/RT-2 weather responses equal the Lambda goldens for every version, qu
             const lambda = golden.backend[0];
             assert.equal(hit.url.split('?')[0], lambda.url.split('?')[0], key + ' backend path');
             assert.deepEqual(queryPairs(hit.url), queryPairs(lambda.url), key + ' backend query pairs');
-            assert.equal(hit.acceptLanguage, lambda.acceptLanguage, key + ' backend Accept-Language');
+            const expected = require('../../lib/i18n/locale').resolve(c.acceptLanguage).tag;
+            assert.equal(hit.acceptLanguage, expected, key + ' backend Accept-Language');
             checked++;
         }
         assert.ok(checked >= 90, 'checked ' + checked);
@@ -504,21 +505,38 @@ test('RT-4 query forwarding', async () => {
         const res = await request(app.port, 'GET', '/weather/coord/37.5665,126.9780?temperatureUnit=F&a=1&a=2&x=%ED%95%9C&p=a+b&flag&bad=%E0%A4', {'Accept-Language': 'ko'});
         assert.equal(res.status, 200);
         assert.equal(state.backendHits[0].url.split('?')[1], 'temperatureUnit=F&a=2&x=%ED%95%9C&p=a%20b&flag=');
+        const query = 'temperatureUnit=F&temperatureUnit=C&constructor=one&toString=two&__proto__=three';
+        const legacyKeys = 'constructor=one&toString=two&__proto__=three';
+        reset(realGeocoder({kakao: ['kakao.coord.seoul']}));
+        const domestic = await request(app.port, 'GET', '/weather/coord/37.5665,126.9780?' + query, {'Accept-Language': 'ko'});
+        assert.equal(domestic.status, 200);
+        assert.equal(state.backendHits[0].url.split('?')[1], 'temperatureUnit=F&temperatureUnit=C&' + legacyKeys);
+        reset({coord: () => Promise.resolve({name: 'n', country: 'US', address: 'a', location: {lat: 40.713, long: -74.006}})});
+        const overseas = await request(app.port, 'GET', '/weather/coord/40.713,-74.006?' + query);
+        assert.equal(overseas.status, 200);
+        assert.equal(state.backendHits[0].url.split('?')[1], 'temperatureUnit=C&' + legacyKeys);
     }
     finally { await app.close(); }
 });
 
-test('RT-5 language forms reach the geocoder and the backend unchanged', async () => {
+test('RT-5 D5 preserves the geocoder input and canonicalizes the backend tag', async () => {
     const app = await startApp();
     try {
-        const forms = [[undefined, 'en'], ['ko-KR,ko;q=0.9', 'ko'], ['ko,en-US;q=0.9,en;q=0.8', 'ko,en'], ['KO-KR', 'KO'], ['ko&key=x', 'ko&key=x'], ['y'.repeat(70), 'en']];
-        for (const [header, lang] of forms) {
+        const forms = [
+            [undefined, 'en', 'en'], ['ko-KR,ko;q=0.9', 'ko', 'ko-KR'],
+            ['ko,en-US;q=0.9,en;q=0.8', 'ko,en', 'ko'], ['KO-KR', 'KO', 'ko-KR'],
+            ['ko&key=x', 'ko&key=x', 'en'], ['y'.repeat(70), 'en', 'en'],
+            ['es-MX,es;q=0.9', 'es', 'es-MX'], ['es-ES', 'es', 'es-ES'],
+            ['fr-CA', 'fr', 'fr-CA'], ['pt-BR', 'pt', 'pt-BR'],
+            ['ja-JP', 'ja', 'ja-JP'], ['de-CH', 'de', 'de-CH'], ['zh-TW', 'zh', 'en']
+        ];
+        for (const [header, lang, backendLang] of forms) {
             let seen;
             reset({coord: (loc, l) => { seen = l; return Promise.resolve({name: 'n', country: 'US', address: 'a', location: {lat: loc[0], long: loc[1]}}); }});
             const res = await request(app.port, 'GET', '/weather/coord/40.7128,-74.0060', header === undefined ? {} : {'Accept-Language': header});
             assert.equal(res.status, 200, String(header));
             assert.equal(seen, lang);
-            assert.equal(state.backendHits[0].acceptLanguage, lang);
+            assert.equal(state.backendHits[0].acceptLanguage, backendLang);
             assert.equal(state.backendHits[0].url, '/v000901/dsf/coord/40.713,-74.006');
         }
     }

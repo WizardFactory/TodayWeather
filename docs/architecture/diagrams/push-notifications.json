@@ -273,6 +273,14 @@
         "Existing Mongo records are not imported; clients re-post on launch.",
         "SQLite worker deployment is not established by this diagram."
       ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Registration locale (#2613)",
+      "items": [
+        "POST derives lang and nullable region from Accept-Language. Token-only PUT preserves both fields.",
+        "Same-key POST without units preserves them. A new record with omitted units gets defaults."
+      ]
     }
   ]
 }

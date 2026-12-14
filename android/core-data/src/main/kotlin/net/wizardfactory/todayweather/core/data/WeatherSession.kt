@@ -22,6 +22,7 @@ import net.wizardfactory.todayweather.core.domain.start.TabLocation
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
+import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.core.storage.PlaceList
 
 /** The saved state the weather pages read and change: [change] applies at once and is saved. */
@@ -154,7 +155,7 @@ class WeatherSession(
         val s = state.current() ?: return
         val place = s.places.getOrNull(s.placeIndex) ?: return
         when (sender) {
-            Sender.RESUME, Sender.SEARCH -> if (!repository.canLoad(place)) return
+            Sender.RESUME, Sender.SEARCH -> if (!canFetch(place, s.units, languages())) return
             Sender.LOCATION_ON -> if (!place.currentPosition) return
             Sender.REFRESH_INTERVAL -> {
                 restartTimer(s)
@@ -263,8 +264,7 @@ class WeatherSession(
      */
     suspend fun refresh(place: Place, force: Boolean = false): Boolean {
         val s = state.current() ?: return false
-        if (!force && !repository.canLoad(place)) return false
-        val result = repository.load(place, s.units, languages(), force = true)
+        val result = repository.load(place, s.units, languages(), force)
         if (result !is LoadResult.Loaded) return false
         save(result)
         return true
@@ -302,11 +302,12 @@ class WeatherSession(
         restartTimer(s)
         applyEvents.update { it + 1 }
         val place = s.places.getOrNull(s.placeIndex) ?: return
-        if (!repository.canLoad(place)) return
+        val tags = languages()
         val units = s.units
+        if (!canFetch(place, units, tags)) return
         scope.launch {
             val started = clock()
-            val result = repository.load(place, units, languages(), force = false)
+            val result = repository.load(place, units, tags, force = false)
             // An answer a later request replaced applies nowhere, so it is no load.
             val outcome = when (result) {
                 is LoadResult.Loaded -> "success"
@@ -333,6 +334,12 @@ class WeatherSession(
         }
         // After the saved place's request, as TabCtrl started them.
         if (place.currentPosition) lookupCurrentPosition(place)
+    }
+
+    private fun canFetch(place: Place, units: UnitSettings, tags: List<String>): Boolean {
+        if (repository.canLoad(place, units, tags)) return true
+        scope.launch { repository.selectCached(place, units, tags) }
+        return false
     }
 
     /**

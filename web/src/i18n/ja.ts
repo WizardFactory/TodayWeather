@@ -1,4 +1,4 @@
-import type { Catalog } from ".";
+import type { Catalog, RegionalCatalog } from ".";
 const ja: Catalog = {
   "display.am": "午前",
   "display.pm": "午後",
@@ -549,3 +549,42 @@ const ja: Catalog = {
   "wind.NNW": "北北西",
 };
 export default ja;
+
+// #2613 regional labels reuse the native catalogs where the UI wording matches.
+export const regional = {
+  "regional.officialWarnings": "気象機関の警報・注意報",
+  "regional.windMap": "風の地図",
+  "regional.warning": "公式の気象警報",
+  "regional.warningSource": "公式情報源",
+  "regional.warningDot": "発表中の気象警報",
+  "regional.close": "閉じる",
+  "regional.airDetails": "大気質の詳細",
+  "regional.metric": "時間別予報の項目",
+  "regional.weather": "天気",
+  "regional.wind": "風と突風",
+  "regional.feels": "体感温度・紫外線・湿度",
+  "regional.airPollen": "大気質と花粉",
+  "regional.gust": "突風",
+  "regional.sustained": "強い風",
+  "regional.windSpeed": "風速",
+  "regional.direction": "風向",
+  "regional.wbgt": "暑さ指数（WBGT）",
+  "regional.wbgtPeak": "WBGT · 24時間の最高値 {value} · {risk}",
+  "regional.wbgtWarning": "警戒",
+  "regional.wbgtSevereWarning": "厳重警戒",
+  "regional.wbgtDanger": "危険",
+  "regional.uvWindow": "紫外線指数 ≥ 3 · {start}–{end}",
+  "regional.uvPeak": "最高 {value}",
+  "regional.pollen": "花粉",
+  "regional.utcDate": "{day}（UTC）",
+  "regional.dailyMax": "日最高値",
+  "regional.referenceTime": "モデルの基準時刻（UTC）",
+  "regional.inSeason": "飛散時期",
+  "regional.outOfSeason": "飛散時期外",
+  "regional.nightHeat": "熱帯夜",
+  "regional.pollutantTime": "予報時刻",
+  "regional.uaqi": "Google ユニバーサル大気質指数",
+  "regional.owm": "OpenWeather 大気質指数",
+  "regional.birch": "カバノキ",
+  "regional.japaneseCedar": "スギ",
+} satisfies RegionalCatalog;

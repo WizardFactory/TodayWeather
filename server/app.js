@@ -63,20 +63,10 @@ else {
 
 var app = express();
 var session = require('express-session');
-var i18n = require('i18n');
-
-i18n.configure({
-    // setup some locales - other locales default to en silently
-    locales: ['en', 'ko', 'ja', 'zh-CN', 'de', 'zh-TW'],
-
-    // sets a custom cookie name to parse locale settings from
-    cookie: 'twcookie',
-
-    // where to store json files - defaults to './locales'
-    directory: __dirname + '/locales',
-
-    register: global
-});
+var translation = require('./lib/i18n/translation');
+var locale = require('./lib/i18n/locale');
+// Helpers used outside a request have a stable default.
+global.__ = translation.translator(locale.resolve()).__;
 
 app.use(cors());
 require('./routes/solarTerms')(app);
@@ -104,7 +94,7 @@ app.use(bodyParser.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.use(i18n.init);
+app.use(translation.middleware);
 
 app.use('/', require('./routes/v000001'));
 app.use('/v000001', require('./routes/v000001'));

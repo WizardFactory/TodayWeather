@@ -103,7 +103,7 @@ struct SettingsScreenshotTests {
         print("SETTINGS-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }
 
-    /// About (O10) over the menu, in Korean and English: the menu at its top under the popup and its backdrop.
+    /// About (O10) over the menu at its top, including the native English regional menu under the backdrop.
     @Test(arguments: ["ko-KR", "en-US"])
     func aboutMatchesTheCordovaPopup(language: String) throws {
         let tolerances = try References.json("settings-tolerances.json")
@@ -118,7 +118,8 @@ struct SettingsScreenshotTests {
         }
         .frame(width: 393, height: 798)
         var report: [String] = []
-        try compare("\(language)-about", render(view), "settings-\(language)-about.png", tolerances, &report)
+        let reference = language == "en-US" ? "rx4-settings-en-US-about.png" : "settings-\(language)-about.png"
+        try compare("\(language)-about", render(view), reference, tolerances, &report)
         print("SETTINGS-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }
 

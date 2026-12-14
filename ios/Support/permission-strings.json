@@ -1,0 +1,27 @@
+{
+  "en": {
+    "NSLocationWhenInUseUsageDescription": "TodayWeather uses your location only while you use the app, to show the current weather and forecast where you are. For example, it shows the hourly forecast and air quality for your current neighborhood."
+  },
+  "ko": {
+    "NSLocationWhenInUseUsageDescription": "오늘날씨는 앱을 사용하는 동안에만 위치를 사용해 현재 위치의 날씨와 예보를 표시합니다. 예를 들어 현재 동네의 시간별 예보와 대기질을 보여 줍니다."
+  },
+  "ja": {
+    "NSLocationWhenInUseUsageDescription": "TodayWeatherは、アプリの使用中にのみ位置情報を使い、現在地の天気と予報を表示します。たとえば、近くの1時間ごとの予報や大気質を確認できます。"
+  },
+  "de": {
+    "NSLocationWhenInUseUsageDescription": "TodayWeather verwendet deinen Standort nur bei der Nutzung der App, um das aktuelle Wetter und die Vorhersage vor Ort anzuzeigen. Dazu gehören die stündliche Vorhersage und die Luftqualität in deiner Umgebung.",
+    "NSUserTrackingUsageDescription": "TodayWeather verwendet die Werbekennung deines Geräts, um dir personalisierte Werbung zu zeigen und deren Leistung zu messen. Ohne deine Zustimmung siehst du weiterhin Werbung, die nicht personalisiert ist."
+  },
+  "es": {
+    "NSLocationWhenInUseUsageDescription": "TodayWeather usa tu ubicación solo mientras utilizas la app para mostrarte el tiempo actual y el pronóstico de donde estás. Por ejemplo, muestra el pronóstico por hora y la calidad del aire de tu zona.",
+    "NSUserTrackingUsageDescription": "TodayWeather usa el identificador publicitario de tu dispositivo para mostrarte anuncios personalizados y medir su rendimiento. Si no permites el seguimiento, seguirás viendo anuncios sin personalizar."
+  },
+  "fr": {
+    "NSLocationWhenInUseUsageDescription": "TodayWeather utilise votre position uniquement pendant l’utilisation de l’app pour afficher la météo actuelle et les prévisions près de vous, par exemple les prévisions heure par heure et la qualité de l’air de votre quartier.",
+    "NSUserTrackingUsageDescription": "TodayWeather utilise l’identifiant publicitaire de votre appareil pour vous montrer des publicités personnalisées et en mesurer les performances. Sans votre autorisation de suivi, les publicités restent visibles sans être personnalisées."
+  },
+  "pt": {
+    "NSLocationWhenInUseUsageDescription": "O TodayWeather usa sua localização apenas enquanto você usa o app para mostrar o tempo atual e a previsão de onde você está. Por exemplo, mostra a previsão por hora e a qualidade do ar no seu bairro.",
+    "NSUserTrackingUsageDescription": "O TodayWeather usa o identificador de publicidade do seu dispositivo para mostrar anúncios personalizados e medir seu desempenho. Se você não permitir o rastreamento, continuará vendo anúncios sem personalização."
+  }
+}

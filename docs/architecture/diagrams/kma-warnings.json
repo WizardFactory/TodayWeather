@@ -6,12 +6,12 @@
     "quality_profile": "showcase",
     "viewBox": [
       1230,
-      600
+      760
     ],
     "title": "KMA warnings and weather forecast narratives",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "4cb913c864700786054aebe0546ca354587d88ba",
+      "revision": "36711f8e2a62615a98e5b4cc613df207999774ea",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -19,13 +19,71 @@
   },
   "components": [
     {
+      "id": "openai",
+      "type": "external",
+      "label": "OpenAI Responses",
+      "sublabel": "Shared REST client (gpt-6-luna)",
+      "pos": [
+        35,
+        70
+      ],
+      "size": [
+        185,
+        70
+      ]
+    },
+    {
+      "id": "prose-translator",
+      "type": "backend",
+      "label": "Prose translator",
+      "sublabel": "Eager + 28d pre-warm · 100k/d",
+      "pos": [
+        355,
+        70
+      ],
+      "size": [
+        185,
+        70
+      ],
+      "sources": [
+        {
+          "path": "server/lib/translation/warningTranslations.js"
+        },
+        {
+          "path": "server/lib/translation/demandTranslations.js"
+        },
+        {
+          "path": "server/lib/openaiTranslator.js"
+        }
+      ]
+    },
+    {
+      "id": "translation-cache",
+      "type": "database",
+      "label": "Translation store",
+      "sublabel": "validated cache + receipts",
+      "pos": [
+        685,
+        70
+      ],
+      "size": [
+        185,
+        70
+      ],
+      "sources": [
+        {
+          "path": "server/lib/translation/warningCacheStore.js"
+        }
+      ]
+    },
+    {
       "id": "timer",
       "type": "backend",
       "label": "Scrape schedule",
       "sublabel": "Existing 3-minute enqueue",
       "pos": [
         35,
-        70
+        250
       ],
       "size": [
         185,
@@ -44,7 +102,7 @@
       "sublabel": "Existing work, then dispatch",
       "pos": [
         355,
-        70
+        250
       ],
       "size": [
         185,
@@ -56,6 +114,9 @@
         },
         {
           "path": "server/lib/kmaScraper.js"
+        },
+        {
+          "path": "server/lib/translation/warningPush.js"
         }
       ]
     },
@@ -66,7 +127,7 @@
       "sublabel": "Types 1–4 and active zones",
       "pos": [
         685,
-        70
+        250
       ],
       "size": [
         185,
@@ -88,7 +149,7 @@
       "sublabel": "Special API & sub-zone match",
       "pos": [
         1020,
-        70
+        250
       ],
       "size": [
         185,
@@ -113,7 +174,7 @@
       "sublabel": "Warning + notification services",
       "pos": [
         35,
-        270
+        430
       ],
       "size": [
         185,
@@ -127,7 +188,7 @@
       "sublabel": "10 offices · no warning wait",
       "pos": [
         355,
-        270
+        430
       ],
       "size": [
         185,
@@ -152,7 +213,7 @@
       "sublabel": "Immutable office/publication",
       "pos": [
         685,
-        270
+        430
       ],
       "size": [
         185,
@@ -171,7 +232,7 @@
       "sublabel": "National / resolved province",
       "pos": [
         1020,
-        270
+        430
       ],
       "size": [
         185,
@@ -196,7 +257,7 @@
       "sublabel": "New field needs future parser",
       "pos": [
         1020,
-        450
+        610
       ],
       "size": [
         185,
@@ -210,6 +271,30 @@
     }
   ],
   "connections": [
+    {
+      "id": "warning-prose-dispatch",
+      "from": "warnings",
+      "to": "prose-translator",
+      "label": "Detached translate"
+    },
+    {
+      "id": "prose-openai",
+      "from": "prose-translator",
+      "to": "openai",
+      "label": "6-lang REST batch"
+    },
+    {
+      "id": "prose-cache-write",
+      "from": "prose-translator",
+      "to": "translation-cache",
+      "label": "Pre-warm & drain"
+    },
+    {
+      "id": "special-cache-read",
+      "from": "special",
+      "to": "translation-cache",
+      "label": "300ms read / touch"
+    },
     {
       "id": "timer-warning",
       "from": "timer",
@@ -285,11 +370,28 @@
     },
     {
       "dot": "cyan",
-      "title": "Optional response extension (#2798)",
+      "title": "Optional response extension (#2798, #2612)",
       "items": [
-        "forecastNarrative: original plain text, trueUTC publication and expiry.",
-        "DB-only read ≤2s; age <24h; cache lifetime ends at expiry.",
-        "No new endpoint or client edits; mobile display/localization is #2803."
+        "forecastNarrative: plain text, trueUTC publication and expiry; DB-only read ≤2s, age <24h.",
+        "Native text keeps its original shape. Non-native requests read validated cache (300 ms) and report translated, partial or fallback coverage."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Localized warning response (#2613, #2612)",
+      "items": [
+        "Seven catalogs format warning type, coded hazard, level, recognized times and overseas daily[].desc.",
+        "GET /v000903/kma/special sets Vary: Accept-Language; ko skips cache; non-ko reads translation.cache (300ms, HTML-escaped).",
+        "Overseas warnings keep native provider tags and report coverage per prose field. Source-only mode bypasses cache and enqueue."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Warning translation & push (#2612)",
+      "items": [
+        "Both prose workers validate quantities before writing revisioned cache entries. Prewarming uses the current activity window. Calls reserve from the shared UTC-day limit.",
+        "Raw warning feed releases Korean push immediately; detached push task validates title and official area in Mongo before S3 readiness.",
+        "Later cycles reconcile ready bundles within each zone's validity and warning window; immutable keys allow recovery from older copies."
       ]
     }
   ]

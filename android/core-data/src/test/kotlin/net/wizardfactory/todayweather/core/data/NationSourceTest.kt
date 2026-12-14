@@ -57,8 +57,29 @@ class NationSourceTest {
             .replace("<server>", "https://server")
         assertEquals(sent("open nation-air"), nation.requests.single().first)
         assertEquals(sent("open warnings"), special.requests.single().first)
-        assertEquals("ko-KR,ko;q=0.9", nation.requests.single().second["Accept-Language"])
-        assertEquals("ko-KR,ko;q=0.9", special.requests.single().second["Accept-Language"])
+        assertEquals("ko-KR", nation.requests.single().second["Accept-Language"])
+        assertEquals("ko-KR", special.requests.single().second["Accept-Language"])
+    }
+
+    @Test
+    fun warningRequestsCarryCurrentPhysicalUnitsAndLanguage() = runTest {
+        val special = Fake { specialBody }
+        val source = NationSource("https://server", Fake { "" }, special)
+        val imperial = kr.copy(temperatureUnit = "F", windSpeedUnit = "mph", pressureUnit = "inHg",
+            distanceUnit = "mi", precipitationUnit = "in")
+        source.special(listOf("en-US"), units = imperial)
+        source.special(listOf("en-US"), units = imperial.copy(temperatureUnit = "C"))
+        assertEquals(
+            listOf(
+                "https://server/v000903/kma/special?temperatureUnit=F&windSpeedUnit=mph&pressureUnit=inHg&distanceUnit=mi&precipitationUnit=in",
+                "https://server/v000903/kma/special?temperatureUnit=C&windSpeedUnit=mph&pressureUnit=inHg&distanceUnit=mi&precipitationUnit=in",
+            ),
+            special.requests.map { it.first },
+        )
+        special.requests.forEach { (_, headers) ->
+            assertEquals("en-US", headers["Accept-Language"])
+            assertEquals("no-store", headers["Cache-Control"])
+        }
     }
 
     @Test

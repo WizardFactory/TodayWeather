@@ -27,7 +27,8 @@ var server_access_key = config.push.gcmAccessKey;
 
 var sender = new gcm.Sender(server_access_key);
 
-var i18n = require('i18n');
+var locale = require('../lib/i18n/locale');
+const translation = require('../lib/i18n/translation');
 
 function ControllerPush() {
     this.timeInterval = 60*1000; //1min
@@ -540,7 +541,7 @@ ControllerPush.prototype._makeKmaPushWeatherMessage = function (pushInfo, weathe
         hourlyArray.push(weather);
     }
     if (current.t1h) {
-        var str = current.t1h+"˚";
+        var str = locale.formatNumber(current.t1h, trans.localeInfo)+"˚";
         hourlyArray.push(str);
     }
 
@@ -553,7 +554,7 @@ ControllerPush.prototype._makeKmaPushWeatherMessage = function (pushInfo, weathe
 
     if (current.pty && current.pty > 0 && current.rn1 != undefined) {
         current.ptyStr = cTown._convertKmaPtyToStr(current.pty, trans);
-        hourlyArray.push(current.ptyStr+" "+ current.rn1 + pushInfo.units.precipitationUnit);
+        hourlyArray.push(current.ptyStr+" "+ locale.formatNumber(current.rn1, trans.localeInfo) + pushInfo.units.precipitationUnit);
     }
     hourlySummary += hourlyArray.toString();
     //불쾌지수
@@ -573,16 +574,7 @@ ControllerPush.prototype._makeKmaPushWeatherMessage = function (pushInfo, weathe
 ControllerPush.prototype._makeKmaPushMessage = function (pushInfo, weatherInfo) {
     var pushMsg;
 
-    var trans = {};
-    i18n.configure({
-        // setup some locales - other locales default to en silently
-        locales: ['en', 'ko', 'ja', 'zh-CN', 'de', 'zh-TW'],
-        // where to store json files - defaults to './locales'
-        directory: __dirname + '/../locales',
-        register: trans
-    });
-
-    trans.setLocale(pushInfo.lang);
+    var trans = translation.translator(locale.fromPush(pushInfo));
 
     var location = "";
     if (pushInfo.name) {
@@ -657,7 +649,7 @@ ControllerPush.prototype._requestKmaDailySummary = function (pushInfo, callback)
     var options = {
         url : url,
         headers: {
-            'Accept-Language': pushInfo.lang
+            'Accept-Language': locale.fromPush(pushInfo).tag
         },
         json:true
     };
@@ -790,7 +782,7 @@ ControllerPush.prototype._makeDsfPushWeatherMessage = function(pushInfo, worldWe
 
     var str;
     if (current.hasOwnProperty('t1h')) {
-        str = current.t1h+"˚";
+        str = locale.formatNumber(current.t1h, trans.localeInfo)+"˚";
         hourlyArray.push(str);
     }
 
@@ -803,7 +795,7 @@ ControllerPush.prototype._makeDsfPushWeatherMessage = function(pushInfo, worldWe
 
     if (current.pty && current.pty > 0 && current.hasOwnProperty('rn1')) {
         current.precStr = self._pty2str(current.pty, trans);
-        hourlyArray.push(current.precStr+" "+ current.rn1 + pushInfo.units.precipitationUnit);
+        hourlyArray.push(current.precStr+" "+ locale.formatNumber(current.rn1, trans.localeInfo) + pushInfo.units.precipitationUnit);
     }
 
     hourlySummary += hourlyArray.toString();
@@ -814,15 +806,7 @@ ControllerPush.prototype._makeDsfPushWeatherMessage = function(pushInfo, worldWe
 
 ControllerPush.prototype._makeDsfPushMessage = function(pushInfo, worldWeatherData) {
     var pushMsg;
-    var trans = {};
-    i18n.configure({
-        // setup some locales - other locales default to en silently
-        locales: ['en', 'ko', 'ja', 'zh-CN', 'de', 'zh-TW'],
-        // where to store json files - defaults to './locales'
-        directory: __dirname + '/../locales',
-        register: trans
-    });
-    trans.setLocale(pushInfo.lang);
+    var trans = translation.translator(locale.fromPush(pushInfo));
 
     var location = "";
     if (pushInfo.name) {
@@ -866,7 +850,7 @@ ControllerPush.prototype._requestDsfDailySummary = function (pushInfo, callback)
     var options = {
         url : url,
         headers: {
-            'Accept-Language': pushInfo.lang
+            'Accept-Language': locale.fromPush(pushInfo).tag
         },
         json:true
     };
@@ -989,9 +973,6 @@ ControllerPush.prototype._requestDailySummaryByGeo = function(pushInfo, callback
 ControllerPush.prototype.requestDailySummary = function (pushInfo, callback) {
     var self = this;
 
-    if (pushInfo.lang == undefined) {
-        pushInfo.lang = 'ko';
-    }
 
     pushInfo.units = UnitConverter.initUnits(pushInfo.units);
     pushInfo.package = pushInfo.package || 'todayWeather';
@@ -1262,7 +1243,7 @@ ControllerPush.prototype.updatePushInfoList = function (language, pushList, call
     async.map(pushList,
         function (pushInfo, callback) {
             try {
-                pushInfo.lang = language;
+                locale.setRegistrationLocale(pushInfo, locale.resolve(language));
                 if (pushInfo.location && pushInfo.location.hasOwnProperty('lat')) {
                     pushInfo.geo = [pushInfo.location.long, pushInfo.location.lat];
                 }

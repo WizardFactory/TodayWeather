@@ -62,7 +62,9 @@ internal class ScreenFitWalk(private val rule: AndroidComposeTestRule<*, MainAct
                 rule.waitForIdle()
             }
         }
-        for (tab in listOf(Tab.HOURLY, Tab.DAILY, Tab.AIR, Tab.LOCATIONS)) {
+        val koreanShell = AppLocale.deviceRegion() == "KR"
+        val weatherTabs = if (koreanShell) listOf(Tab.HOURLY, Tab.DAILY, Tab.AIR) else listOf(Tab.HOURLY, Tab.DAILY)
+        for (tab in weatherTabs + Tab.LOCATIONS) {
             rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
             settleWeather()
             check("tab-${tab.state}")
@@ -91,7 +93,8 @@ internal class ScreenFitWalk(private val rule: AndroidComposeTestRule<*, MainAct
             check("settings-$row")
             rule.onNodeWithTag(SettingsTags.BACK).performClick()
         }
-        for (row in listOf(MenuRow.NATIONAL_WEATHER, MenuRow.NATIONAL_AIR, MenuRow.SPECIAL_WEATHER)) {
+        val nationwideRows = if (koreanShell) listOf(MenuRow.NATIONAL_WEATHER, MenuRow.NATIONAL_AIR, MenuRow.SPECIAL_WEATHER) else emptyList()
+        for (row in nationwideRows) {
             rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
             rule.onNodeWithTag(ShellTags.row(row)).performScrollTo().performClick()
             rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(NationTags.LOADING)).fetchSemanticsNodes().isEmpty() }

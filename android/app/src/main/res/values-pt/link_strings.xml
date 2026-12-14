@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_add_favorite">Adicionar aos favoritos</string>
+    <string name="link_added_favorite">Adicionado aos favoritos</string>
+    <string name="header_search">Pesquisar locais</string>
+</resources>

@@ -56,12 +56,21 @@ test('each available type carries its own description and grade-specific precaut
         flowerPineGrade: 1, flowerPineStr: 'Normal'});
     assert.deepEqual(Array.from(h.calls[0].scope.pollenTypes, row => [row.infoKey, row.adviceKey]),
         [['LOC_POLLEN_OAK_INFO', 'LOC_POLLEN_ADVICE_3'], ['LOC_POLLEN_PINE_INFO', 'LOC_POLLEN_ADVICE_1']]);
+    const expectedFiles = ['de', 'en', 'es', 'fr', 'ja', 'ko', 'pt'].map(locale => locale + '.json');
+    const pollenKeys = [
+        'LOC_POLLEN_RISK', 'LOC_POLLEN_OAK', 'LOC_POLLEN_PINE', 'LOC_POLLEN_WEEDS',
+        'LOC_POLLEN_OAK_INFO', 'LOC_POLLEN_PINE_INFO', 'LOC_POLLEN_WEEDS_INFO',
+        'LOC_POLLEN_ADVICE_0', 'LOC_POLLEN_ADVICE_1', 'LOC_POLLEN_ADVICE_2', 'LOC_POLLEN_ADVICE_3',
+        'LOC_POLLEN_SOURCE'
+    ];
     for (const folder of ['client/www/locales', 'server/locales']) {
-        for (const lang of ['de','en','ja','ko','zh-CN','zh-TW']) {
-            const data = JSON.parse(fs.readFileSync(path.resolve(root, '..', folder, lang + '.json')));
-            for (const key of ['LOC_POLLEN_OAK_INFO','LOC_POLLEN_PINE_INFO','LOC_POLLEN_WEEDS_INFO',
-                'LOC_POLLEN_ADVICE_0','LOC_POLLEN_ADVICE_1','LOC_POLLEN_ADVICE_2','LOC_POLLEN_ADVICE_3','LOC_POLLEN_SOURCE']) {
-                assert.ok(data[key], folder + '/' + lang + ' missing ' + key);
+        const directory = path.resolve(root, '..', folder);
+        const actualFiles = fs.readdirSync(directory).filter(name => name.endsWith('.json')).sort();
+        assert.deepStrictEqual(actualFiles, expectedFiles, folder + ' must ship exactly seven locales');
+        for (const filename of expectedFiles) {
+            const catalog = JSON.parse(fs.readFileSync(path.join(directory, filename), 'utf8'));
+            for (const key of pollenKeys) {
+                assert.ok(typeof catalog[key] === 'string' && catalog[key].trim(), folder + '/' + filename + ' missing ' + key);
             }
         }
     }

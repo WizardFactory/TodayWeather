@@ -63,7 +63,7 @@ test('IC-2 controllerTown24h.coord2addr requests the versioned path and sets the
     assert.ok(nextArg instanceof Error);
 });
 
-test('IC-2 route.geo.v000903 requests the versioned path and redirects as before', () => {
+test('IC-2 route.geo.v000903 forwards the header to the versioned path and preserves redirects', () => {
     const src = slice(read('routes/v000903/route.geo.v000903.js'), 'function coord2addr(req, res, next) {', '\n}');
     for (const [geo, expected] of [
         [seoul, '../kma/addr/' + encodeURIComponent('서울특별시') + '/' + encodeURIComponent('중구') + '/' + encodeURIComponent('명동')],
@@ -71,12 +71,13 @@ test('IC-2 route.geo.v000903 requests the versioned path and redirects as before
     ]) {
         const seen = [];
         const ctx = {config: {apiServer: {url: API}}, Error, encodeURIComponent,
-            _retryRequest: (url, cb) => { seen.push(url); cb(null, JSON.parse(JSON.stringify(geo))); }};
+            _retryRequest: (url, lang, cb) => { seen.push({url, lang}); cb(null, JSON.parse(JSON.stringify(geo))); }};
         vm.runInNewContext(src + '\nthis.fn = coord2addr;', ctx);
         const loc = geo.country === 'KR' ? '37.5665,126.9780' : '40.7128,-74.0060';
         let redirected;
-        ctx.fn({params: {loc}}, {redirect: url => { redirected = url; }}, () => assert.fail('next'));
-        assert.equal(seen[0], API + '/geocode/v000903/coord/' + loc);
+        const headers = geo.country === 'KR' ? {'accept-language': 'fr-CA,fr;q=0.9'} : {};
+        ctx.fn({params: {loc}, headers}, {redirect: url => { redirected = url; }}, () => assert.fail('next'));
+        assert.deepEqual(seen, [{url: API + '/geocode/v000903/coord/' + loc, lang: headers['accept-language']}]);
         assert.equal(redirected, expected);
     }
 });

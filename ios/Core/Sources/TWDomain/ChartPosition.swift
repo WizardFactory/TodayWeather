@@ -10,9 +10,11 @@ public enum ChartPosition {
     public static func columnWidth(_ bodyWidth: Double) -> Double { min(bodyWidth / 7, 60) }
 
     /// Offset in points for [chartType] "short" (hourly: one column before the current hour) or "mid" (daily: today
-    /// in the third column) for a converted place weather [city].
-    public static func todayOffset(_ chartType: String, bodyWidth: Double, city: JSONObject) -> Double {
-        let colWidth = columnWidth(bodyWidth)
+    /// in the third column) for a converted place weather [city]. `columnWidth` is the chart's own column when it
+    /// differs from the Cordova one (a widened hourly column, ``HourlyChart/fittedColumnWidth(_:bodyWidth:labels:labelWidth:)``).
+    public static func todayOffset(_ chartType: String, bodyWidth: Double, city: JSONObject,
+                                   columnWidth column: Double? = nil) -> Double {
+        let colWidth = column ?? columnWidth(bodyWidth)
         var index = 0.0
         if JSString.equal(chartType, "short") {
             guard case .array(let timeChart) = city["timeChart"], timeChart.count > 1 else { return 0 }

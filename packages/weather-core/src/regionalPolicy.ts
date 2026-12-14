@@ -26,7 +26,7 @@ const portals: ReadonlyMap<string, string> = new Map([
   ["PT", "https://www.ipma.pt/en/otempo/prev-sam/"],
   ["AR", "https://www.smn.gob.ar/alertas"],
   ["CL", "https://www.meteochile.gob.cl/PortalDMC-web/index.xhtml"],
-  ["CO", "https://www.ideam.gov.co/web/pronosticos-y-alertas"],
+  ["CO", "https://www.ideam.gov.co/pronosticos-y-alertas"],
   ["UY", "https://www.inumet.gub.uy/alerta"],
 ]);
 

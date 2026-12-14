@@ -1,0 +1,26 @@
+{
+  "source_commit": "34c990723058a8bb52ceb1a5ab06abffabd41913",
+  "source_artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47422041203/artifacts/15895092195",
+  "files": [
+    {
+      "name": "rx4-matrix-375x667-en-US-settings-about.png",
+      "sha256": "cd9797097505d4b3a006a018cdad7489f14c050b337d79abcaefe7f180693421"
+    },
+    {
+      "name": "rx4-matrix-375x667-en-US-shell-menu.png",
+      "sha256": "629737035cbf84b950056159162dafdb8555638891de7f7ac2cc7f7d732fe780"
+    },
+    {
+      "name": "rx4-matrix-440x956-en-US-settings-about.png",
+      "sha256": "7d2dc971373f64bd5844e40c149850a6d0a1d4e0bf66f701307ea41401cfb292"
+    },
+    {
+      "name": "rx4-matrix-440x956-en-US-shell-menu.png",
+      "sha256": "d6e116f933f4908327a5b9bfdaa2a6206996e57ee6ce5c1d1faedfb9b3c910cb"
+    },
+    {
+      "name": "rx4-settings-en-US-about.png",
+      "sha256": "eda13da69538a5fe3fbacc5befc723d19dd6c0a175aa06eaf7fb6e7182352088"
+    }
+  ]
+}

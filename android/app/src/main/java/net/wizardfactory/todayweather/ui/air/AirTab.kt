@@ -2,7 +2,15 @@ package net.wizardfactory.todayweather.ui.air
 
 import net.wizardfactory.todayweather.ui.forecast.HeaderSearch
 import net.wizardfactory.todayweather.ui.forecast.HeaderActions
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.res.stringResource
+import net.wizardfactory.todayweather.R
+import net.wizardfactory.todayweather.ui.forecast.ForecastColors
+import net.wizardfactory.todayweather.ui.forecast.RegionalAirContent
+import net.wizardfactory.todayweather.ui.forecast.RegionalForecast
+import net.wizardfactory.todayweather.ui.forecast.RegionalText
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,10 +60,10 @@ import net.wizardfactory.todayweather.ui.shell.line
  * weather pages'. A new air standard chosen on S08 goes to the visit as it is (`changeAirUnitEvent`).
  */
 @Composable
-fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme, host: WeatherTabHost,
+internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme, host: WeatherTabHost,
                    code: String?, applies: Int, onWeather: () -> Unit, onUnits: () -> Unit = {}, locating: Boolean = false,
                    /** The pollutant shown ([AirScope.aqiCode]) after each apply or tap: what a share from S05 sends. */
-                   onShown: (String?) -> Unit = {}): TabContent {
+                   onShown: (String?) -> Unit = {}, regional: RegionalForecast? = null): TabContent {
     val metrics = rememberScreenMetrics()
     val texts = host.texts
     val airUnit = state.units.airUnit
@@ -129,7 +137,16 @@ fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading:
                         else -> {}
                     }
                 },
-                scrollState = scroll)
+                scrollState = scroll,
+                regionalDetails = {
+                    if (regional != null && place?.disable == false) {
+                        val color = ForecastColors.of(theme, daily = false).text
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (regional.hasAir) RegionalAirContent(regional, shown ?: "aqi", color)
+                            else RegionalText(stringResource(R.string.regional_air_unavailable), color)
+                        }
+                    }
+                })
         },
         popups = { source?.let { s -> SourceDialog(s, texts) { source = null } } },
     )

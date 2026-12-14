@@ -201,7 +201,7 @@ abstract class ShellScreenshotTest(private val lang: String, private val region:
                         }
                     }
                     else -> Box(Modifier.size(width, record["menu"]!!.jsonObject["rect"]!!.jsonObject["h"]!!.jsonPrimitive.double.dp)) {
-                        SideMenu(state(theme)) {}
+                        CordovaReferenceMenu(state(theme))
                     }
                 }
             }
@@ -265,3 +265,17 @@ class ShellScreenshotKoTest : ShellScreenshotTest("ko-KR", "KR")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "en-rUS-w420dp-h900dp-xhdpi")
 class ShellScreenshotEnTest : ShellScreenshotTest("en-US", "US")
+
+/** The immutable Cordova captures qualify native layout with the rows and wording present when recorded. */
+@androidx.compose.runtime.Composable
+internal fun CordovaReferenceMenu(state: ShellState) {
+    val rows = MenuRow.entries.mapNotNull { row ->
+        when {
+            row == MenuRow.OFFICIAL_WARNINGS -> null
+            row == MenuRow.NULLSCHOOL_WIND && state.region == "KR" -> MenuEntry(row, R.string.LOC_NULLSCHOOL_WIND, chevron = true)
+            row == MenuRow.NULLSCHOOL_WIND || row.krOnly && state.region != "KR" -> null
+            else -> MenuEntry(row)
+        }
+    }
+    SideMenuLayout(state, rows) {}
+}

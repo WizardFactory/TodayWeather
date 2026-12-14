@@ -33,10 +33,12 @@ public enum PlaceRows {
     public struct Texts: Sendable {
         public let current: String
         public let location: String
+        public let currentPosition: String?
 
-        public init(current: String, location: String) {
+        public init(current: String, location: String, currentPosition: String? = nil) {
             self.current = current
             self.location = location
+            self.currentPosition = currentPosition
         }
     }
 
@@ -45,6 +47,7 @@ public enum PlaceRows {
     /// zh-TU (A13 kept: zh-TW gets the space).
     public static func label(name: String?, address: String?, currentPosition: Bool, language: String, texts: Texts) -> [String] {
         if currentPosition && address == nil {
+            if let label = texts.currentPosition { return [label] }
             let joined = ["ko", "ja", "zh-CN", "zh-TU"].contains { JSString.includes(language, $0) }
             return [joined ? texts.current + texts.location : texts.current + " " + texts.location]
         }

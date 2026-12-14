@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="analytics_label">Estadísticas de uso</string>
+    <string name="analytics_on">Activadas</string>
+    <string name="analytics_off">Desactivadas</string>
+    <string name="analytics_detail">Para mejorar la aplicación, Google Firebase Analytics recopila datos sobre el uso de las pantallas, los resultados de las consultas meteorológicas, la aplicación, el dispositivo y la instalación. Los eventos personalizados excluyen la ubicación real, la dirección, los tokens de notificaciones push y los UUID del dispositivo. Las estadísticas de uso están activadas salvo que las desactives en este menú. Puedes consultar el tiempo en cualquier caso. Los datos de estadísticas no se pueden usar con fines publicitarios. La publicidad, el diagnóstico de fallos y las notificaciones se gestionan por separado.</string>
+    <string name="analytics_turn_off">Desactivar</string>
+    <string name="analytics_turn_on">Activar</string>
+    <string name="analytics_consent_detail">¿Permitir que Google Firebase Analytics recopile datos sobre el uso de las pantallas, los resultados de las consultas meteorológicas, la aplicación, el dispositivo y la instalación para mejorar la aplicación? Los eventos personalizados excluyen la ubicación real, la dirección, los tokens de notificaciones push y los UUID del dispositivo. Puedes consultar el tiempo aunque no lo permitas. Puedes retirar tu permiso en cualquier momento en este menú. Los datos de estadísticas no se pueden usar con fines publicitarios. La publicidad, el diagnóstico de fallos y las notificaciones se gestionan por separado.</string>
+    <string name="analytics_consent_deny">Rechazar o retirar el permiso</string>
+    <string name="analytics_consent_allow">Permitir</string>
+</resources>

@@ -7,10 +7,9 @@ import Foundation
 /// `data/towns.json` (the bundled town list), `fonts/*.ttf` and one `<lproj>/Localizable.strings` per
 /// Cordova catalog.
 public enum TWResources {
-    /// The Cordova catalogs (`client/www/locales/<code>.json`) and the `.lproj` each is converted to.
-    /// The Cordova app registers these and falls back to English.
+    /// The canonical mobile catalogs (`client/www/locales/<code>.json`) and their bundle directories.
     public static let catalogs: [(code: String, lproj: String)] = [
-        ("en", "en"), ("ko", "ko"), ("ja", "ja"), ("de", "de"), ("zh-CN", "zh-Hans"), ("zh-TW", "zh-Hant"),
+        ("en", "en"), ("ko", "ko"), ("ja", "ja"), ("de", "de"), ("es", "es"), ("fr", "fr"), ("pt", "pt"),
     ]
 
     /// The bundle that holds the copies.
@@ -27,7 +26,7 @@ public enum TWResources {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// The strings of one Cordova catalog, by its code (`en`, `ko`, `zh-CN`, …).
+    /// The strings of one Cordova catalog, by its code (`en`, `ko`, `fr`, …).
     public static func strings(catalog code: String) -> Bundle? {
         guard let lproj = catalogs.first(where: { $0.code == code })?.lproj else { return nil }
         return Bundle(url: root.appendingPathComponent("\(lproj).lproj", isDirectory: true))

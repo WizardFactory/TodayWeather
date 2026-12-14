@@ -1,4 +1,4 @@
-import type { Catalog } from ".";
+import type { Catalog, RegionalCatalog } from ".";
 const pt: Catalog = {
   "display.am": "Manhã",
   "display.pm": "Tarde",
@@ -561,3 +561,42 @@ const pt: Catalog = {
   "wind.NNW": "NNO",
 };
 export default pt;
+
+// #2613 regional labels reuse the native catalogs where the UI wording matches.
+export const regional = {
+  "regional.officialWarnings": "Alertas meteorológicos oficiais",
+  "regional.windMap": "Mapa de ventos",
+  "regional.warning": "Alerta meteorológico oficial",
+  "regional.warningSource": "Fonte oficial",
+  "regional.warningDot": "Alerta meteorológico em vigor",
+  "regional.close": "Fechar",
+  "regional.airDetails": "Detalhes da qualidade do ar",
+  "regional.metric": "Indicadores por hora",
+  "regional.weather": "Tempo",
+  "regional.wind": "Vento e rajadas",
+  "regional.feels": "Sensação térmica · UV · Umidade",
+  "regional.airPollen": "Ar e pólen",
+  "regional.gust": "Rajadas de vento",
+  "regional.sustained": "Vento forte",
+  "regional.windSpeed": "Velocidade do vento",
+  "regional.direction": "Direção do vento",
+  "regional.wbgt": "Estresse térmico (WBGT)",
+  "regional.wbgtPeak": "WBGT · máxima em 24 h {value} · {risk}",
+  "regional.wbgtWarning": "Alerta",
+  "regional.wbgtSevereWarning": "Alerta severo",
+  "regional.wbgtDanger": "Perigo",
+  "regional.uvWindow": "Índice UV ≥ 3 · {start}–{end}",
+  "regional.uvPeak": "máximo {value}",
+  "regional.pollen": "Pólen",
+  "regional.utcDate": "{day} (UTC)",
+  "regional.dailyMax": "Máximo diário",
+  "regional.referenceTime": "Horário de referência do modelo (UTC)",
+  "regional.inSeason": "Na temporada",
+  "regional.outOfSeason": "Fora da temporada",
+  "regional.nightHeat": "Noite tropical",
+  "regional.pollutantTime": "Horário da previsão",
+  "regional.uaqi": "Índice universal de qualidade do ar do Google",
+  "regional.owm": "Índice de qualidade do ar da OpenWeather",
+  "regional.birch": "Bétula",
+  "regional.japaneseCedar": "Cedro-japonês",
+} satisfies RegionalCatalog;

@@ -7,6 +7,8 @@ on:
       - "client/www/img/**"
       - "client/www/locales/**"
       - "client/resources/ios/tracking-settings/strings.json"
+      - "client/resources/mobile-catalog-lengths.json"
+      - "scripts/verification/mobile-catalogs.py"
       - "client/www/data/town.js"
       - "client/www/fonts/MaterialIcons-Regular.ttf"
       - "client/tw.resources/icon.png"
@@ -81,6 +83,8 @@ on:
       - "client/www/img/**"
       - "client/www/locales/**"
       - "client/resources/ios/tracking-settings/strings.json"
+      - "client/resources/mobile-catalog-lengths.json"
+      - "scripts/verification/mobile-catalogs.py"
       - "client/www/data/town.js"
       - "client/www/fonts/MaterialIcons-Regular.ttf"
       - "client/tw.resources/icon.png"
@@ -180,6 +184,7 @@ jobs:
       - name: Imported client assets, golden corpus, deep link vectors, chart scenes, push requests and S09 goldens, weather request timing, air scales, settings steps, ad privacy entries, hand-back starts and the server route table are current
         run: |
           python3 ios/tools/import_client_assets.py
+          python3 scripts/verification/mobile-catalogs.py
           python3 ios/tools/import_corpus.py
           python3 ios/tools/import_deeplink_golden.py
           python3 ios/tools/import_chart_reference.py

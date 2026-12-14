@@ -23,6 +23,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.shell.Tab
+import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 
 /**
@@ -50,7 +51,7 @@ object ShellFit {
      * Checks the shown shell and returns what does not fit, handing an image of each state to [capture]. Leaves the
      * shell as it found it: on the main screen, the menu closed and no dialog.
      */
-    fun check(rule: AndroidComposeTestRule<*, out ComponentActivity>, capture: (String, ImageBitmap) -> Unit): List<String> {
+    fun check(rule: AndroidComposeTestRule<*, out ComponentActivity>, region: String?, capture: (String, ImageBitmap) -> Unit): List<String> {
         val activity = rule.activity
         val problems = mutableListOf<String>()
         // Insets can change while a menu is opened (for example, the IME owns the navigation bar).
@@ -61,7 +62,8 @@ object ShellFit {
             if (!safe.contains(bounds)) problems += "$where: $tag at $bounds outside the safe area $safe"
         }
         problems += texts(rule, "main", currentSafeArea())
-        for (tag in listOf(ShellTags.MENU_BUTTON) + Tab.entries.map(ShellTags::tab)) inside("main", tag)
+        for (tag in listOf(ShellTags.MENU_BUTTON) + ShellCapabilities(region).visibleTabs.map(ShellTags::tab)) inside("main", tag)
+        if (region != "KR") rule.onNode(hasTestTag(ShellTags.tab(Tab.AIR))).assertDoesNotExist()
         capture("main", rule.onRoot().captureToImage())
 
         rule.onNode(hasTestTag(ShellTags.MENU_BUTTON)).performClick()

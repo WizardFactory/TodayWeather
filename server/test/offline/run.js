@@ -77,6 +77,11 @@ var commands = [
     [path.join(__dirname, 'kma-narrative.test.js')],
     [path.join(__dirname, 'push-store.test.js')],
     [path.join(__dirname, 'push-s3.test.js')],
+    [path.join(__dirname, 'warning-readiness.test.js')],
+    [path.join(__dirname, 'i18n-catalog.test.js')],
+    [path.join(__dirname, 'warning-translation.test.js')],
+    [path.join(__dirname, 'warning-translation-smoke.js')],
+    [path.join(__dirname, 'demand-translation.test.js')],
     [path.join(__dirname, 'push-transport-recovery.test.js')],
     [path.join(__dirname, 'push-preparation-retry.test.js')]
 ];

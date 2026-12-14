@@ -44,12 +44,13 @@ function requestApi(cityName, version, query, lang, callback) {
     });
 
     if (query) {
-        var count = 0;
-        for (var key in query) {
-            url += count === 0? "?":"&";
-            url += key+'='+query[key];
-            count++;
-        }
+        var encoded = [];
+        Object.keys(query).forEach(function (key) {
+            [].concat(query[key]).forEach(function (value) {
+                encoded.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));
+            });
+        });
+        if (encoded.length) url += '?' + encoded.join('&');
     }
 
     /**
@@ -126,9 +127,10 @@ function getWeather(req, res, next) {
         }
     }
 
+    var query = require('../../lib/translation/proseUnits').childQuery(req);
     async.map(cityArray,
         function (city, callback) {
-            requestApi(city, req.version, req.query, acceptLanguage, function (err, weatherInfo) {
+            requestApi(city, req.version, query, acceptLanguage, function (err, weatherInfo) {
                 if (err) {
                     return callback(err);
                 }

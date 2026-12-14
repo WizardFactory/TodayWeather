@@ -265,6 +265,29 @@ struct WeatherRequestTests {
 
     /// A02: fields a response leaves out keep their old value; the entry is cached and read back by a new repository (a
     /// cold start shows the last weather while it loads).
+    @Test func MN_8_currentPositionMoveDoesNotCarryAirStation() async throws {
+        let clock = VirtualClock()
+        let first = Data(#"{"current":{},"source":"KMA","country":"KR","airInfo":{"last":{"stationName":"Seoul","aqiValue":118}}}"#.utf8)
+        let second = Data(#"{"thisTime":[{},{}],"daily":[],"hourly":[],"country":"GB"}"#.utf8)
+        let http = ScriptedWeatherHTTP(clock: clock) { url in
+            .answer(0, url.path.contains("37.56,126.98") ? first : second)
+        }
+        let repository = WeatherRepository(baseURL: Self.server, cacheDirectory: nil, http: http, clock: clock)
+        var current = seoul
+        current.currentPosition = true
+        _ = await repository.load(current, units: koreanUnits, acceptLanguage: "en", force: true)
+        #expect(repository.regionalEntry(current)?.weather["airInfo"] != nil)
+        current.location = london.location
+        current.country = "GB"
+        #expect(repository.regionalEntry(current) == nil)
+        guard case .loaded(_, let entry, _) = await repository.load(current, units: koreanUnits, acceptLanguage: "en", force: true) else {
+            Issue.record("London forecast did not load")
+            return
+        }
+        #expect(entry.viewedCountry == "GB")
+        #expect(entry.weather["airInfo"] == nil)
+    }
+
     @Test func mergeAndCache() async throws {
         let previous = JSONObject([("currentWeather", .object(JSONObject([("t1h", 3)]))), ("source", "KMA"), ("name", "x")])
         let merged = WeatherRepository.merge(previous, JSONObject([("currentWeather", .null), ("source", "VC"), ("dayChart", .array([]))]))

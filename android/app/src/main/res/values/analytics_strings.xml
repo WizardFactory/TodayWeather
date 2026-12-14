@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Native-only usage analytics texts (analytics default-on, AK 2026-11-24). Not generated: import_client_assets.py writes
-     only client_strings.xml. The opt-in regions' consent text and buttons (analytics_consent_*) are the
-     imported LOC_ANALYTICS_DETAIL, LOC_ANALYTICS_DENY and LOC_ANALYTICS_ALLOW texts in en, ko and ja, and translations
-     of them in de, zh-CN and zh-TW, whose imported catalogs show English (AK 2026-11-24). See android/README.md, "Imported client assets". -->
+<!-- Native-only usage analytics texts. import_client_assets.py writes client_strings.xml. -->
 <resources>
     <string name="analytics_label">Usage analytics</string>
     <string name="analytics_on">On</string>

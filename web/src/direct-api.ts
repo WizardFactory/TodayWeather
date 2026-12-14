@@ -1,8 +1,8 @@
+import { rememberRegionalSource } from "./regional-weather";
 import {
   coordinates,
   exactCoordinates,
   decodeCoordinateWarnings,
-  warningsAt,
   DEFAULT_UNITS,
   normalizeWeather,
   normalizeCoordinateAirForecast,
@@ -16,7 +16,8 @@ import {
   type Place,
 } from "@todayweather/core";
 import type { TransportSettings } from "./transport-config";
-import { language, t } from "./i18n";
+import { t } from "./i18n";
+import { requestLocale } from "./locale";
 import { placeSearchText } from "./places";
 
 /** The API asked us to wait; `retryAfterMs` is the requested pause. */
@@ -140,7 +141,9 @@ export async function directApi(
     throw new Error(t("error.unsupported"));
   const route = url.pathname,
     mode = settings.mode;
-  const units = parseUnits(Object.fromEntries(url.searchParams));
+  const warning = route === "/weather/warnings" || route === "/warnings/KR";
+  const units = warning ? DEFAULT_UNITS : parseUnits(Object.fromEntries(url.searchParams));
+  const acceptLanguage = requestLocale();
   const upstream = async (p: string, options: { noStore?: boolean; singleAttempt?: boolean } = {}) => {
     // One delayed retry for gateway (502) or network failures; a CloudFront
     // 502 without CORS headers surfaces as a network failure.
@@ -151,11 +154,9 @@ export async function directApi(
           signal,
           credentials: "omit",
           redirect: "error",
-          // The selected UI language: server text follows it where the
-          // backend supports that language.
           headers: {
             Accept: "application/json",
-            "Accept-Language": language(),
+            "Accept-Language": acceptLanguage,
           },
           // Geocode results can contain the user's position; keep them out of the HTTP cache.
           ...(options.noStore ? { cache: "no-store" as const } : {}),
@@ -171,7 +172,9 @@ export async function directApi(
       if (!response)
         // CORS prevents inspecting a failed response. Never echo provider/network details.
         throw new Error(t("error.connect"));
-      return readJson(response);
+      const json = await readJson(response);
+      if (signal.aborted) throw signal.reason;
+      return json;
     }
   };
   const query = new URLSearchParams({
@@ -220,14 +223,21 @@ export async function directApi(
       }),
     );
   }
+  const warningUnits = () => {
+    const params = new URLSearchParams();
+    for (const key of ["temperatureUnit", "windSpeedUnit", "pressureUnit", "distanceUnit", "precipitationUnit"]) {
+      for (const value of url.searchParams.getAll(key)) params.append(key, value);
+    }
+    const query = params.toString();
+    return query ? "?" + query : "";
+  };
   if (route === "/weather/warnings") {
     if (mode !== "live") return undefined;
     const point = exactCoordinates(url.searchParams.get("lat"), url.searchParams.get("lon"));
-    const data = await upstream(`/weather/v000903/coord/${point.lat},${point.lon}/warnings`, {
+    const data = await upstream(`/weather/v000903/coord/${point.lat},${point.lon}/warnings${warningUnits()}`, {
       noStore: true, singleAttempt: true,
     });
-    const warnings = decodeCoordinateWarnings(data, point);
-    return warnings ? warningsAt(warnings) : undefined;
+    return decodeCoordinateWarnings(data, point);
   }
   if (mode === "live" && (route === "/weather/air-forecast" || route === "/weather/pollen-forecast")) {
     const {lat, lon} = coordinates(url.searchParams.get("lat"), url.searchParams.get("lon"));
@@ -273,7 +283,15 @@ export async function directApi(
             location: { lat: c.lat, long: c.lon },
           }
         : await upstream(`/weather/v000903/coord/${c.lat},${c.lon}?${query}`);
-    return normalizeWeather(raw, { units, mode, location: p });
+    const weather = normalizeWeather(raw, { units, mode, location: p });
+    const canonical = units.temperatureUnit === "C" && units.windSpeedUnit === "m/s"
+      ? weather
+      : normalizeWeather(raw, {
+          units: { ...units, temperatureUnit: "C", windSpeedUnit: "m/s" },
+          mode, location: p, fetchedAt: weather.fetchedAt,
+        });
+    rememberRegionalSource(weather, canonical, raw);
+    return weather;
   }
   if (route === "/nation/KR") {
     if (mode === "demo" && units.airUnit !== "airkorea")
@@ -288,7 +306,7 @@ export async function directApi(
     const raw =
       mode === "demo" && DEMO_BUILD
         ? (await import("./demo/warnings.json")).default
-        : await upstream("/v000903/kma/special");
+        : await upstream("/v000903/kma/special" + warningUnits(), { noStore: true });
     return {
       mode,
       fetchedAt: new Date().toISOString(),

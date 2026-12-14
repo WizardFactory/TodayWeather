@@ -98,19 +98,21 @@ function listen(socketPath, registry, dispatcher, isReady = () => registry.ready
         });
     });
 }
+var locale = require('../i18n/locale');
+
 function middleware(list) {
     return function (req, res, next) {
         if (process.env.PUSH_STORE !== 's3') return next();
         var body = req.body,
-            command,
-            language = (req.headers['accept-language'] || 'en').split(',')[0].split('-')[0];
+            command;
         try {
             if (req.method === 'POST') {
                 var rows = list ? body : [body];
                 if (!Array.isArray(rows) || rows.length > 256) throw new Error('Invalid push list');
                 rows.forEach(require('./registry').validate);
+                var selected = locale.fromRequest(req);
                 rows = rows.map(function (r) {
-                    var row = Object.assign({}, r, { lang: language });
+                    var row = locale.setRegistrationLocale(Object.assign({}, r), selected);
                     if (!row.uuid && req.headers['device-id']) row.uuid = req.headers['device-id'];
                     return row;
                 });

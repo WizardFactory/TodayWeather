@@ -44,11 +44,8 @@ struct ShellScreenshotTests {
                 let bottom = reference.height - 1
                 #expect(close(header.rgb(x: 300, y: bottom), reference.rgb(x: 300, y: bottom)), "\(name) header hairline")
             }
-            // The side menu, open on Hourly.
-            let shell = ShellFixture.shell(ShellFixture.state(theme: theme), languages: [language])
-            let menu = render(SideMenu(model: shell, catalog: Catalog(code: shell.locale.catalog), insets: Self.insets, scrolls: false)
-                .frame(height: 798, alignment: .top).clipped())
-            try compare("\(language)-\(theme)-menu", menu, "shell-\(language)-\(theme)-menu.png", tolerances, &report)
+            // The live regional side menu is covered by the hosted layout and handoff suites (SC-1/2/4/8).
+            // These Cordova captures still pin the header and status bar.
         }
         print("SHELL-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }

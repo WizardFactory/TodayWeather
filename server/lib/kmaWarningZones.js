@@ -430,7 +430,9 @@ function specialInfoFor(entries, areaCodes) {
         // The zone table name; provider areaName values are occasionally garbled.
         var item = {weather: weather.weather, weatherStr: weather.weatherStr, level: level.level, levelStr: level.levelStr,
                     locationName: zoneName(entry.areaCode) || entry.areaName};
-        var id = [item.weather, item.level, item.locationName].join('|');
+        // Unmapped active hazards retain the provider code. A parsed "none" bulletin has no active code.
+        if (weather.weather === 0) item.warnVar = entry.warnVar;
+        var id = [item.weather, item.warnVar, item.level, item.locationName].join('|');
         if (!seen[id]) {
             seen[id] = true;
             list.push(item);

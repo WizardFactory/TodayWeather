@@ -26,6 +26,11 @@ const REJECTED = pad('REJECTED%2FKEY');
 
 function Stub() {}
 function load(relative, dependencies = {}, clock = Date) {
+    dependencies = Object.assign({
+        '../lib/i18n/locale': require('../../lib/i18n/locale'),
+        '../lib/i18n/kmaWarning': require('../../lib/i18n/kmaWarning'),
+        '../lib/i18n/translation': require('../../lib/i18n/translation')
+    }, dependencies);
     const module = {exports: {}};
     const sandbox = {process: {env: {}}, module, exports: module.exports, console, log, Date: clock, setTimeout, clearTimeout, setImmediate, __dirname: path.dirname(path.join(root, relative)),
         require: name => /kmaForecastNarrative$/.test(name) ? function () { this.gather = cb => cb(null, false); } : /(?:^|\/)dataGoKrKeys$/.test(name) ? require('../../lib/dataGoKrKeys') : /(?:^|\/)dataGoKrRejection$/.test(name) ? require('../../lib/dataGoKrRejection') : Object.prototype.hasOwnProperty.call(dependencies, name) ? dependencies[name] : Stub};
@@ -516,6 +521,30 @@ test('specialInfo from active zones (AC6, AC7, #3084)', () => {
         [{weather: 5, weatherStr: '건조', level: 1, levelStr: '주의보', locationName: '서울서남권'}]);
     assert.deepEqual(plain(zones.specialInfoFor(seoulDry, zones.zonesForTown({first: '서울특별시', second: '강남구', third: '역삼동'}))), []);
     assert.deepEqual(plain(zones.specialInfoFor(seoulDry, zones.zonesForTown({first: '서울특별시', second: '종로구', third: '청운효자동'}))), []);
+});
+
+test('S1-002 an unmapped active hazard keeps its source code and gets a neutral label', () => {
+    const event = {areaCode: 'L1091430', areaName: '서귀포시동부', warnVar: 999, warnStress: 1, active: true};
+    const [active] = plain(zones.specialInfoFor([event], [event.areaCode]));
+    const title = require('../../lib/i18n/kmaWarning').title;
+    const none = {weather: 0, weatherStr: '없음', level: 0, levelStr: ''};
+    const locale = require('../../lib/i18n/locale');
+    const t = require('../../lib/i18n/translation');
+    const labels = [['en', 'Weather alert'], ['es', 'Aviso meteorológico'], ['de', 'Wetterwarnung'],
+        ['ja', '気象警報・注意報'], ['ko', '기상특보'], ['pt', 'Aviso meteorológico'], ['fr', 'Alerte météo']];
+    for (const [lang, text] of labels) {
+        const trans = t.translator(locale.resolve(lang));
+        assert.equal(title(active, trans), text, lang);
+    }
+    assert.equal(active.warnVar, 999);
+    assert.equal(active.weatherStr, '');
+    assert.equal(title(none, t.translator(locale.resolve('en'))), 'None');
+    const warning = require('../../lib/pushCoordinator/warningContent');
+    const unknownStress = {...event, warnStress: 999};
+    assert.equal(warning.create()(unknownStress, {lang: 'ko'}).title, '기상특보');
+    assert.equal(warning.create()(unknownStress, {lang: 'en'}), null, 'foreign delivery still needs a ready bundle');
+    assert.equal(unknownStress.warnVar, 999);
+    assert.notEqual(warning.source(unknownStress).sourceHash, warning.source({...unknownStress, warnVar: 998}).sourceHash);
 });
 
 // ---------------------------------------------------------------------------------------------

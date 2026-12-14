@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, legacyApiPath } from "./fixtures";
 import fixture from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 import { PLACES } from "@todayweather/core";
 const API = "https://todayweather.wizardfactory.net";
@@ -355,7 +355,7 @@ test("another tab's favorite changes are picked up", async ({
 });
 
 test("preliminary special reports show the note marker", async ({ page }) => {
-  await page.route(API + "/v000903/kma/special", (r) =>
+  await page.route(legacyApiPath("/v000903/kma/special"), (r) =>
     r.fulfill({
       json: [
         {

@@ -19,7 +19,18 @@ data class CoordinateWarnings(
     data class Warning(
         val issuer: String, val id: String, val event: String,
         val effectiveAt: Long, val expiresAt: Long, val endsAt: Long?, val payload: JsonObject,
-    )
+    ) {
+        val effectiveEnd: Long get() = minOf(expiresAt, endsAt ?: expiresAt)
+    }
+
+    /** Next local render boundary, including the activation of a future row. */
+    fun nextBoundary(now: Long): Long? = sequence {
+        sources.filter { it.state == State.Current }.forEach { yield(it.freshUntil) }
+        warnings.forEach {
+            yield(it.effectiveAt)
+            yield(it.effectiveEnd)
+        }
+    }.filterNotNull().filter { it > now }.minOrNull()
 
     /** Reevaluate a response on read, including after resume while offline. */
     fun current(now: Long): CoordinateWarnings {
@@ -30,7 +41,7 @@ data class CoordinateWarnings(
         }
         val issuers = available.filter { it.state == State.Current }.map { it.issuer }.toSet()
         return copy(sources = available, warnings = warnings.filter { row ->
-            row.issuer in issuers && row.effectiveAt <= now && row.expiresAt > now && (row.endsAt ?: Long.MAX_VALUE) > now
+            row.issuer in issuers && row.effectiveAt <= now && row.effectiveEnd > now
         })
     }
 

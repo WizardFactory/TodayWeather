@@ -1278,8 +1278,8 @@ extension HostedShellTests {
         /// The menu surface's own frames (BA-5): the views of the window that span a menu's width and hold its tabs (on
         /// iOS 26, the Liquid Glass view behind them). The tabs' own frames do not give it: a tab keeps its own height
         /// inside a taller row.
-        static func surfaces(_ hosted: HostedView) throws -> [CGRect] {
-            let tabs = try BannerLayoutTests.tabFrames(hosted)
+        static func surfaces(_ hosted: HostedView, tabs: [ShellTab] = ShellTab.allCases) throws -> [CGRect] {
+            let tabs = try BannerLayoutTests.tabFrames(hosted, tabs: tabs)
             var found: [CGRect] = []
             var queue: [UIView] = hosted.window.subviews
             while let view = queue.popLast() {
@@ -1300,30 +1300,35 @@ extension HostedShellTests {
         /// BA-5: the menu never moves. The selected tab's label is semibold, so at a large text size it can wrap onto
         /// more lines than the same label unselected; the menu's surface, and the menu block's height that BA-7 reads,
         /// must not follow the selection. Measured on the surface itself and through the page's bottom inset, which is
-        /// the shell's own measurement of the block.
+        /// the shell's own measurement of the block, across all seven catalogs (4-tab KR and 3-tab non-KR).
         @Test("BA-5, BA-8: the menu block is as tall whichever tab is selected, at the regular and the accessibility text sizes and in every catalog",
-              arguments: ["ko-KR", "en-US", "ja-JP", "de-DE", "zh-CN", "zh-TW"])
+              arguments: ["ko-KR", "en-KR", "ja-KR", "de-KR", "es-KR", "fr-KR", "pt-KR",
+                          "en-US", "ja-JP", "de-DE", "es-ES", "fr-FR", "pt-BR"])
         func BA_5_theMenuIsAsTallWhicheverTabIsSelected(_ language: String) async throws {
             let sizes: [DynamicTypeSize] = [.large, .accessibility1, .accessibility3, .accessibility5]
             for type in sizes {
                 let shell = ShellFixture.shell(languages: [language])
+                let visibleTabs = shell.capabilities.visibleTabs
                 let hosted = try HostedView(BannerLayoutTests.Host(model: shell, banner: nil, content: { _ in BannerLayoutTests.rows() }),
                                             size: BannerLayoutTests.size, dynamicType: type)
                 defer { hosted.close() }
                 var surfaces: [[Double]] = []
                 var blocks: [Double] = []
-                for tab in ShellTab.allCases {
+                for tab in visibleTabs {
                     shell.select(tab)
                     try await hosted.settle(80)
                     try await hosted.settle(40)
-                    let found = try Self.surfaces(hosted)
+                    let found = try Self.surfaces(hosted, tabs: visibleTabs)
                     try #require(found.count == 1, "\(language) at \(type), \(tab.rawValue) selected: one menu surface: \(found)")
                     surfaces.append([found[0].minY, found[0].height].map(Run.tenth))
                     let inset = try BannerLayoutTests.pageScroll(hosted).adjustedContentInset.bottom
                     blocks.append(Run.tenth(inset - CGFloat(BottomArea.menuBottomOffset(bottomInset: BannerLayoutTests.insets.bottom))))
                 }
+                if !shell.capabilities.hasAirTab {
+                    #expect(hosted.element("shell-tab-air") == nil, "\(language) at \(type): Air tab hidden outside KR")
+                }
                 #expect(Set(surfaces).count == 1,
-                        "\(language) at \(type): the surface's top and height with each tab selected (\(ShellTab.allCases.map(\.rawValue))): \(surfaces)")
+                        "\(language) at \(type): the surface's top and height with each tab selected (\(visibleTabs.map(\.rawValue))): \(surfaces)")
                 let surfaceBlock = (surfaces.first?[1] ?? 0) + BottomArea.menuTopPadding
                 #expect(Set(blocks).count == 1 && abs((blocks.first ?? 0) - surfaceBlock) < 0.2,
                         "\(language) at \(type): the menu block the shell measured with each tab selected: \(blocks), surfaces \(surfaces)")

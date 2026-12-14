@@ -70,7 +70,7 @@ object CordovaMigration {
 
         val places = places(parse("cities"), report)
         val placeIndex = placeIndex(parse("cityIndex"), places, report)
-        val units = units(parse("units") ?: parse("units", legacySuite)?.also { report["units"] = "legacy" }, region, report)
+        val (units, explicitUnitKeys) = units(parse("units") ?: parse("units", legacySuite)?.also { report["units"] = "legacy" }, region, report)
         val settings = settings(parse("settingsInfo"), local, report)
         val push = push(parse("pushData2"), parse("pushData"), places, nowMillis, zone, report)
         val expand = (parse("expandShortChart") as? JsonPrimitive)?.booleanOrNull
@@ -82,6 +82,7 @@ object CordovaMigration {
             places = places, placeIndex = placeIndex, units = units, settings = settings, push = push,
             expandShortChart = expand ?: false, cordovaExtras = extras,
             migration = MigrationInfo(sources.entries.joinToString(",") { "${it.key}=${it.value}" }, nowMillis, report),
+            explicitUnitKeys = explicitUnitKeys,
         )
     }
 
@@ -139,21 +140,21 @@ object CordovaMigration {
     }
 
     /** `Units.loadUnits`: missing members and the retired `aircn` take the region defaults. */
-    private fun units(saved: JsonElement?, region: String?, report: MutableMap<String, String>): UnitSettings {
+    private fun units(saved: JsonElement?, region: String?, report: MutableMap<String, String>): Pair<UnitSettings, Set<String>> {
         val defaults = UnitSettings.defaults(region)
         val obj = saved as? JsonObject
-        var replaced = false
+        val explicit = mutableSetOf<String>()
         val values = UnitSettings.KEYS.associateWith { key ->
             val v = (obj?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
-            if (v != null && v in UnitSettings.OPTIONS.getValue(key)) v else defaults.value(key).also { replaced = true }
+            if (v != null && v in UnitSettings.OPTIONS.getValue(key)) v.also { explicit += key } else defaults.value(key)
         }
         report["units"] = when {
             obj == null && saved != null -> "malformed"
             obj == null -> report["units"] ?: "default"
-            replaced -> "partial"
+            explicit.size != UnitSettings.KEYS.size -> "partial"
             else -> report["units"] ?: "migrated"
         }
-        return UnitSettings.of(values)
+        return UnitSettings.of(values) to explicit
     }
 
     private val STARTUP_PAGES = setOf("0", "1", "2", "3")

@@ -137,7 +137,12 @@ abstract class SettingsFitTest(private val lang: String) {
         rule.waitForIdle()
         for ((row, list) in listOf(MenuRow.STARTUP_PAGE to "startupPage", MenuRow.REFRESH_INTERVAL to "refreshInterval", MenuRow.THEME to "theme")) {
             menu(row)
-            page(list, SettingLists.list(list).choices.size)
+            // Only Korean devices offer Air as a startup page (TB-2). Fit the last available row in each catalog.
+            val rows = if (list == "startupPage" && lang == "en-US") 3 else SettingLists.list(list).choices.size
+            page(list, rows)
+            if (list == "startupPage" && lang == "en-US") {
+                rule.onNodeWithTag(SettingsTags.row(3)).assertDoesNotExist()
+            }
             rule.onNodeWithTag(SettingsTags.BACK).performClick()
             rule.waitForIdle()
         }

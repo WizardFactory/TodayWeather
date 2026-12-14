@@ -38,7 +38,9 @@ enum WidgetSharing {
         let id = id(place)
         guard WidgetStore.expiry(at: Date()) != nil,
               let target = WidgetStore.places().first(where: { $0.id == id && $0.request == request }),
-              let weather = WidgetWeatherProjection.make(entry.weather, updatedAt: entry.loadedAt),
+              let weather = WidgetWeatherProjection.make(entry.weather, updatedAt: entry.loadedAt,
+                                                         timeZoneId: entry.timeZoneId,
+                                                         requestLanguage: entry.requestLanguage),
               WidgetStore.save(weather, for: target) else { return }
         WidgetCenter.shared.reloadAllTimelines()
     }

@@ -49,7 +49,7 @@
     "PT": "https://www.ipma.pt/en/otempo/prev-sam/",
     "AR": "https://www.smn.gob.ar/alertas",
     "CL": "https://www.meteochile.gob.cl/PortalDMC-web/index.xhtml",
-    "CO": "https://www.ideam.gov.co/web/pronosticos-y-alertas",
+    "CO": "https://www.ideam.gov.co/pronosticos-y-alertas",
     "UY": "https://www.inumet.gub.uy/alerta"
   },
   "profiles": {
@@ -85,6 +85,7 @@
     {"id": "MN-2-Paris", "region": null, "country": "FR", "activeWarning": false, "stored": "daily", "hasAirTab": false, "tabs": ["locations", "hourly", "daily"], "menu": ["nullschoolWind", "officialWarningsLink", "settings", "about", "privacyPolicy"], "options": ["hourly", "daily", "locations"], "resolved": "daily", "side": "https://vigilance.meteofrance.fr/fr", "footer": "https://vigilance.meteofrance.fr/fr"},
     {"id": "MN-4-Tokyo", "region": "US", "country": "JP", "activeWarning": false, "stored": "locations", "hasAirTab": false, "tabs": ["locations", "hourly", "daily"], "menu": ["nullschoolWind", "officialWarningsLink", "settings", "about", "privacyPolicy"], "options": ["hourly", "daily", "locations"], "resolved": "locations", "side": "https://www.jma.go.jp/bosai/warning/", "footer": "https://www.jma.go.jp/bosai/warning/"},
     {"id": "MN-4-Madrid", "region": "US", "country": "ES", "activeWarning": false, "stored": null, "hasAirTab": false, "tabs": ["locations", "hourly", "daily"], "menu": ["nullschoolWind", "officialWarningsLink", "settings", "about", "privacyPolicy"], "options": ["hourly", "daily", "locations"], "resolved": "hourly", "side": "https://www.aemet.es/en/eltiempo/prediccion/avisos", "footer": "https://www.aemet.es/en/eltiempo/prediccion/avisos"},
+    {"id": "MN-4-Bogota", "region": "US", "country": "CO", "activeWarning": false, "stored": null, "hasAirTab": false, "tabs": ["locations", "hourly", "daily"], "menu": ["nullschoolWind", "officialWarningsLink", "settings", "about", "privacyPolicy"], "options": ["hourly", "daily", "locations"], "resolved": "hourly", "side": "https://www.ideam.gov.co/pronosticos-y-alertas", "footer": "https://www.ideam.gov.co/pronosticos-y-alertas"},
     {"id": "MN-4-KR-calm", "region": "KR", "country": "ES", "activeWarning": false, "stored": "air", "hasAirTab": true, "tabs": ["locations", "hourly", "daily", "air"], "menu": ["specialWeather", "nationalWeather", "nationalAir", "nullschoolWind", "settings", "about", "privacyPolicy"], "options": ["hourly", "daily", "locations", "air"], "resolved": "air", "side": null, "footer": "https://www.aemet.es/en/eltiempo/prediccion/avisos"},
     {"id": "MN-4-KR-active", "region": "KR", "country": "ES", "activeWarning": true, "stored": "air", "hasAirTab": true, "tabs": ["locations", "hourly", "daily", "air"], "menu": ["specialWeather", "nationalWeather", "nationalAir", "nullschoolWind", "settings", "about", "privacyPolicy"], "options": ["hourly", "daily", "locations", "air"], "resolved": "air", "side": null, "footer": null},
     {"id": "MN-4-side-active", "region": "US", "country": "ES", "activeWarning": true, "stored": "unknown", "hasAirTab": false, "tabs": ["locations", "hourly", "daily"], "menu": ["nullschoolWind", "officialWarningsLink", "settings", "about", "privacyPolicy"], "options": ["hourly", "daily", "locations"], "resolved": "hourly", "side": "https://www.aemet.es/en/eltiempo/prediccion/avisos", "footer": null},

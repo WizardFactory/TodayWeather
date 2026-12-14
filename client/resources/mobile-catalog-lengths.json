@@ -1,0 +1,49 @@
+{
+  "tab-bar": {
+    "LOC_SAVED_LOCATIONS": 15,
+    "LOC_HOURLY_FORECAST": 9,
+    "LOC_DAILY_FORECAST": 8,
+    "LOC_AIR_INFORMATION": 5
+  },
+  "chart-legend-and-hour": {
+    "LOC_THIS_DAY_TEMP": 30,
+    "LOC_PREVIOUS_DAY_TEMP": 31,
+    "LOC_HOUR": 3
+  },
+  "weekday-columns": {
+    "LOC_SUN": 4,
+    "LOC_MON": 4,
+    "LOC_TUE": 4,
+    "LOC_WED": 4,
+    "LOC_THU": 4,
+    "LOC_FRI": 4,
+    "LOC_SAT": 4
+  },
+  "air-grade-legend": {
+    "LOC_GOOD": 5,
+    "LOC_MODERATE": 8,
+    "LOC_UNHEALTHY_FOR_SENSITIVE_GROUPS": 37,
+    "LOC_UNHEALTHY": 11,
+    "LOC_VERY_UNHEALTHY": 17,
+    "LOC_HAZARDOUS": 10
+  },
+  "search-and-popup-controls": {
+    "LOC_OK": 10,
+    "LOC_CANCEL": 8,
+    "LOC_EDIT": 10,
+    "LOC_RETRY": 16,
+    "LOC_CLOSE": 9,
+    "LOC_SAVE": 11,
+    "LOC_SKIP": 12,
+    "LOC_DELETE": 9
+  },
+  "widget-daily-cells": {
+    "LOC_YESTERDAY": 9,
+    "LOC_TODAY": 11,
+    "LOC_TOMORROW": 8
+  },
+  "widget-comparison": {
+    "LOC_SAME_AS_YESTERDAY": 18,
+    "LOC_THAN_YESTERDAY": 23
+  }
+}

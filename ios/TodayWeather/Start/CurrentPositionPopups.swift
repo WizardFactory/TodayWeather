@@ -13,7 +13,7 @@ import UIKit
 final class CurrentPositionPopups {
     private let session: WeatherSession
     private let shell: ShellModel
-    private let catalog: Catalog
+    private var catalog: Catalog { Catalog(locale: shell.locale) }
     private let openURL: (URL) -> Void
     private var startPopupID: UUID?
     private var retryPopupID: UUID?
@@ -23,7 +23,6 @@ final class CurrentPositionPopups {
         self.session = session
         self.shell = shell
         self.openURL = openURL
-        catalog = Catalog(code: shell.locale.catalog)
         let previous = shell.onTabTap
         shell.onTabTap = { [weak self] tab in
             // `doTabForecast` (Hourly, Daily, Air): with no enabled place the start choice instead.

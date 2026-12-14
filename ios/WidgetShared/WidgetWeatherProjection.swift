@@ -4,7 +4,8 @@ import TWModel
 /// Both processes project the same converted v000903 weather record. All temperatures
 /// already use the units in the request. Keep local forecast dates/hours in the place's time.
 enum WidgetWeatherProjection {
-    static func make(_ record: JSONObject, updatedAt: Date) -> WidgetWeather? {
+    static func make(_ record: JSONObject, updatedAt: Date, timeZoneId: String? = nil,
+                     requestLanguage: String? = nil) -> WidgetWeather? {
         guard let current = record["currentWeather"]?.objectValue,
               let currentTemperature = degrees(current["t1h"]) else { return nil }
         let today = current["today"]
@@ -13,8 +14,10 @@ enum WidgetWeatherProjection {
             guard let offset = row["fromToday"]?.numberValue?.double, offset >= 0,
                   let date = row["date"]?.stringValue, date.count == 8,
                   let month = Int(date.dropFirst(4).prefix(2)), let day = Int(date.suffix(2)),
+                  let wallTime = localMidnight(date),
                   let high = degrees(row["tmx"]), let low = degrees(row["tmn"]) else { return nil }
-            return WidgetForecast(label: "\(month)/\(day)", temperature: "\(high)/\(low)", symbol: symbol(row["skyIcon"]))
+            return WidgetForecast(label: "\(month)/\(day)", temperature: "\(high)/\(low)",
+                                  symbol: symbol(row["skyIcon"]), wallTime: wallTime)
         }
         let hourly = hourlyForecast(record, current: current)
         let pollution = current["arpltn"]
@@ -26,7 +29,9 @@ enum WidgetWeatherProjection {
         return WidgetWeather(date: updatedAt, temperature: currentTemperature, symbol: symbol(current["skyIcon"]),
                              high: degrees(today?["tmx"]) ?? "–", low: degrees(today?["tmn"]) ?? "–",
                              air: worst?.1 ?? "", daily: Array(daily.prefix(6)), hourly: Array(hourly.prefix(6)),
-                             airGrade: worst?.0)
+                             airGrade: worst?.0,
+                             timeZoneId: timeZoneId ?? (record["source"]?.stringValue == "KMA" ? "Asia/Seoul" : nil),
+                             requestLanguage: requestLanguage)
     }
 
     // The service supplies place-local dates and hours. A fixed calendar keeps those wall-clock
@@ -37,13 +42,18 @@ enum WidgetWeatherProjection {
         return calendar
     }()
 
-    private static func localHour(_ row: JSONObject) -> Date? {
-        guard let date = row["date"]?.stringValue, date.count == 8,
+    private static func localMidnight(_ date: String) -> Date? {
+        guard date.count == 8,
               let year = Int(date.prefix(4)), let month = Int(date.dropFirst(4).prefix(2)),
-              let day = Int(date.suffix(2)), let raw = row["time"]?.numberValue?.double,
-              let hour = Int(exactly: raw), (0...24).contains(hour) else { return nil }
+              let day = Int(date.suffix(2)) else { return nil }
         let parts = DateComponents(year: year, month: month, day: day)
-        guard parts.isValidDate(in: calendar), let midnight = calendar.date(from: parts) else { return nil }
+        return parts.isValidDate(in: calendar) ? calendar.date(from: parts) : nil
+    }
+
+    private static func localHour(_ row: JSONObject) -> Date? {
+        guard let date = row["date"]?.stringValue, let midnight = localMidnight(date),
+              let raw = row["time"]?.numberValue?.double,
+              let hour = Int(exactly: raw), (0...24).contains(hour) else { return nil }
         return calendar.date(byAdding: .hour, value: hour, to: midnight)
     }
 
@@ -65,14 +75,15 @@ enum WidgetWeatherProjection {
             let label = String(format: "%02d:00", calendar.component(.hour, from: hour))
             let yesterday = calendar.date(byAdding: .day, value: -1, to: hour)
             return WidgetForecast(label: label, temperature: temperature, symbol: symbol(row["skyIcon"]),
-                                  previousTemperature: yesterday.flatMap { previous[$0] })
+                                  previousTemperature: yesterday.flatMap { previous[$0] }, wallTime: hour)
         }
     }
 
     private static func degrees(_ value: JSONValue?) -> String? {
         guard let number = value?.numberValue?.double ?? value?.stringValue.flatMap(Double.init),
               number.isFinite, (-200...250).contains(number) else { return nil }
-        return String(Int(number.rounded())) + "°"
+        let value = number.rounded(.towardZero) == number ? String(Int(number)) : String(number)
+        return value + "°"
     }
 
     private static func symbol(_ value: JSONValue?) -> String {

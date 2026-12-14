@@ -66,7 +66,7 @@ import net.wizardfactory.todayweather.ui.shell.MenuRow
 import net.wizardfactory.todayweather.ui.shell.ShellColors
 import net.wizardfactory.todayweather.ui.shell.ShellState
 import net.wizardfactory.todayweather.ui.shell.ShellTags
-import net.wizardfactory.todayweather.ui.shell.SideMenu
+import net.wizardfactory.todayweather.ui.shell.CordovaReferenceMenu
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -360,9 +360,9 @@ class SettingsScreenshotTest {
         rule.setContent {
             val texts = forecastTexts(LocalContext.current)
             Box(Modifier.size(bodySize(lang).first.dp, bodySize(lang).second.dp).testTag(ROOT)) {
-                SideMenu(ShellState(Theme.LIGHT, region, Tab.HOURLY, "1.1.2", mapOf(MenuRow.STARTUP_PAGE to texts["LOC_HOURLY_FORECAST"],
+                CordovaReferenceMenu(ShellState(Theme.LIGHT, region, Tab.HOURLY, "1.1.2", mapOf(MenuRow.STARTUP_PAGE to texts["LOC_HOURLY_FORECAST"],
                     MenuRow.REFRESH_INTERVAL to texts["LOC_MANUAL"], MenuRow.THEME to texts["LOC_LIGHT_THEME"],
-                    MenuRow.ANALYTICS to LocalContext.current.getString(R.string.analytics_off)))) {}
+                    MenuRow.ANALYTICS to LocalContext.current.getString(R.string.analytics_off))))
                 if (open) About { texts[it] }.let { a -> IonicAlert(a.title, a.lines, a.ok, onClose = {}) }
             }
         }
@@ -379,7 +379,8 @@ class SettingsScreenshotTest {
         val record = Json.parseToJsonElement(File(references, "$lang/$name/$page.json").readText()).jsonObject
         val photo = BitmapFactory.decodeFile(File(project, "src/test/resources/settings-reference/photo.png").path).asImageBitmap()
         rule.setContent {
-            val texts = forecastTexts(LocalContext.current)
+            // The Cordova images record the historical date and number formats.
+            val texts = forecastTexts(LocalContext.current).copy(formats = null)
             val metrics = ChartMetrics(dimensions[0], dimensions[1])
             val scope = ForecastScope(type, metrics, fahrenheit, theme == Theme.PHOTO,
                 YesterdayText(texts["LOC_SAME_AS_YESTERDAY"], texts["LOC_THAN_YESTERDAY"]), expandShortChart = false)

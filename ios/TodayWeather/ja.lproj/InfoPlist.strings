@@ -1,1 +1,2 @@
+"NSLocationWhenInUseUsageDescription" = "TodayWeatherは、アプリの使用中にのみ位置情報を使い、現在地の天気と予報を表示します。たとえば、近くの1時間ごとの予報や大気質を確認できます。";
 "NSUserTrackingUsageDescription" = "TodayWeatherは、デバイスの広告識別子を使用して、パーソナライズされた広告を表示し、広告の効果を測定します。トラッキングを許可しない場合も広告は表示されますが、パーソナライズされません。";
