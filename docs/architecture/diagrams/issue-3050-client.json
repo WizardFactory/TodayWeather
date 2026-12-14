@@ -2,16 +2,16 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "Korean weather summaries and annual solar terms on server1",
+    "title": "Korean weather summary flow on server1",
     "output": "docs/architecture/diagrams/issue-3050-client.html",
     "viewBox": [
       1030,
-      610
+      480
     ],
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "e70fe43e7df2e52f224fffcbc08f66684e964afb"
+      "revision": "da0f51288dca6ed6623b7a5e278d618016c8c9d9"
     }
   },
   "participants": [
@@ -22,19 +22,19 @@
       "sublabel": "WebApp · iOS · Android",
       "sources": [
         {
-          "path": "ios/Core/Sources/TWDomain/WeatherConverter.swift",
-          "line": 20,
-          "end_line": 60
+          "path": "web/src/Weather.tsx",
+          "line": 663,
+          "end_line": 679
         },
         {
-          "path": "packages/weather-core/src/index.ts",
-          "line": 662,
-          "end_line": 665
+          "path": "ios/Core/Sources/TWDomain/Forecast/ForecastScope.swift",
+          "line": 205,
+          "end_line": 218
         },
         {
           "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/forecast/ForecastScope.kt",
-          "line": 150,
-          "end_line": 157
+          "line": 162,
+          "end_line": 176
         }
       ]
     },
@@ -48,42 +48,34 @@
           "path": "server/routes/gateway.js",
           "line": 110,
           "end_line": 124
+        },
+        {
+          "path": "server/routes/gateway.js",
+          "line": 343,
+          "end_line": 357
         }
       ]
     },
     {
       "id": "weather",
       "type": "backend",
-      "label": "Server1 forecast",
+      "label": "Server1 origin",
       "sublabel": "Legacy summary calculation",
       "sources": [
         {
           "path": "server/controllers/controllerTown24h.js",
           "line": 1686,
-          "end_line": 1692
+          "end_line": 1698
         },
         {
           "path": "server/controllers/controllerTown.js",
           "line": 2288,
           "end_line": 2307
-        }
-      ]
-    },
-    {
-      "id": "catalog",
-      "type": "backend",
-      "label": "Annual calendar",
-      "sublabel": "Standalone server1 API",
-      "sources": [
+        },
         {
           "path": "server/routes/solarTerms.js",
           "line": 4,
           "end_line": 15
-        },
-        {
-          "path": "server/lib/solarTerms/calendar.js",
-          "line": 37,
-          "end_line": 51
         }
       ]
     }
@@ -93,11 +85,6 @@
       "from": 145,
       "to": 320,
       "label": "Korean v000903 forecast"
-    },
-    {
-      "from": 340,
-      "to": 475,
-      "label": "Standalone year lookup"
     }
   ],
   "messages": [
@@ -132,22 +119,6 @@
       "label": "Forecast with KST cache cap",
       "y": 292,
       "variant": "return"
-    },
-    {
-      "id": "step-6",
-      "from": "app",
-      "to": "catalog",
-      "label": "Request Korean calendar year",
-      "y": 375,
-      "variant": "emphasis"
-    },
-    {
-      "id": "step-9",
-      "from": "catalog",
-      "to": "app",
-      "label": "Year with 24 dates and revision, or 304",
-      "y": 425,
-      "variant": "return"
     }
   ],
   "cards": [
@@ -169,10 +140,10 @@
     },
     {
       "dot": "emerald",
-      "title": "Calendar response",
+      "title": "Standalone annual API",
       "items": [
-        "A complete calendar year carries Korean names, dates and correction status.",
-        "Forecast assembly makes no annual lookup."
+        "GET /calendar/v1/kr/solar-terms/{year} serves 24 Korean terms.",
+        "WebApp, iOS and Android make no annual calendar request and have no calendar screen."
       ]
     }
   ]
