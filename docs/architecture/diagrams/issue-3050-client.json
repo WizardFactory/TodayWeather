@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "Proposed Korean solar-term delivery on server1",
+    "title": "Korean weather summaries and annual solar terms on server1",
     "output": "docs/architecture/diagrams/issue-3050-client.html",
     "viewBox": [
       1030,
@@ -11,7 +11,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "b3b31011bb4e9a3aa5f839727dcf41cd35ee0831"
+      "revision": "e70fe43e7df2e52f224fffcbc08f66684e964afb"
     }
   },
   "participants": [
@@ -42,7 +42,7 @@
       "id": "api",
       "type": "backend",
       "label": "Weather gateway",
-      "sublabel": "Country routing",
+      "sublabel": "Routing and cache policy",
       "sources": [
         {
           "path": "server/routes/gateway.js",
@@ -55,7 +55,7 @@
       "id": "weather",
       "type": "backend",
       "label": "Server1 forecast",
-      "sublabel": "Domestic summary",
+      "sublabel": "Legacy summary calculation",
       "sources": [
         {
           "path": "server/controllers/controllerTown24h.js",
@@ -64,28 +64,40 @@
         },
         {
           "path": "server/controllers/controllerTown.js",
-          "line": 2286,
-          "end_line": 2306
+          "line": 2288,
+          "end_line": 2307
         }
       ]
     },
     {
       "id": "catalog",
-      "type": "database",
-      "label": "Calendar catalog",
-      "sublabel": "Proposed immutable years"
+      "type": "backend",
+      "label": "Annual calendar",
+      "sublabel": "Standalone server1 API",
+      "sources": [
+        {
+          "path": "server/routes/solarTerms.js",
+          "line": 4,
+          "end_line": 15
+        },
+        {
+          "path": "server/lib/solarTerms/calendar.js",
+          "line": 37,
+          "end_line": 51
+        }
+      ]
     }
   ],
   "segments": [
     {
       "from": 145,
-      "to": 345,
-      "label": "Korean forecast"
+      "to": 320,
+      "label": "Korean v000903 forecast"
     },
     {
-      "from": 360,
-      "to": 500,
-      "label": "Year lookup"
+      "from": 340,
+      "to": 475,
+      "label": "Standalone year lookup"
     }
   ],
   "messages": [
@@ -93,107 +105,74 @@
       "id": "step-0",
       "from": "app",
       "to": "api",
-      "label": "Normal weather GET",
-      "y": 165,
+      "label": "Weather request",
+      "y": 171,
       "variant": "emphasis"
     },
     {
       "id": "step-1",
       "from": "api",
       "to": "weather",
-      "label": "Domestic forecast",
-      "y": 196,
+      "label": "Domestic KMA request",
+      "y": 208,
       "variant": "emphasis"
-    },
-    {
-      "id": "step-2",
-      "from": "weather",
-      "to": "catalog",
-      "label": "Read KST date and KR group",
-      "y": 226,
-      "variant": "emphasis"
-    },
-    {
-      "id": "step-3",
-      "from": "catalog",
-      "to": "weather",
-      "label": "Eligible name or none",
-      "y": 257,
-      "variant": "return"
     },
     {
       "id": "step-4",
       "from": "weather",
       "to": "api",
-      "label": "Ranked current.summary",
-      "y": 289,
+      "label": "Legacy summary and separate fields",
+      "y": 247,
       "variant": "return"
     },
     {
       "id": "step-5",
       "from": "api",
       "to": "app",
-      "label": "Weather with summary text",
-      "y": 325,
+      "label": "Forecast with KST cache cap",
+      "y": 292,
       "variant": "return"
     },
     {
       "id": "step-6",
       "from": "app",
-      "to": "api",
-      "label": "Request Korean calendar year",
-      "y": 379,
-      "variant": "emphasis"
-    },
-    {
-      "id": "step-7",
-      "from": "api",
       "to": "catalog",
-      "label": "Read complete snapshot",
-      "y": 409,
+      "label": "Request Korean calendar year",
+      "y": 375,
       "variant": "emphasis"
-    },
-    {
-      "id": "step-8",
-      "from": "catalog",
-      "to": "api",
-      "label": "24 dates and provenance",
-      "y": 440,
-      "variant": "return"
     },
     {
       "id": "step-9",
-      "from": "api",
+      "from": "catalog",
       "to": "app",
-      "label": "Year or 304 if unchanged",
-      "y": 473,
+      "label": "Year with 24 dates and revision, or 304",
+      "y": 425,
       "variant": "return"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "Country policy",
+      "title": "Forecast fields",
       "items": [
-        "WebApp (PWA and desktop), native iOS and Android use the KR forecast policy.",
-        "Korean displays the term name alone."
+        "The combined text uses legacy calculation on term days and ordinary days.",
+        "Weather and air keep separate fields. Missing air text is omitted."
       ]
     },
     {
       "dot": "amber",
-      "title": "Today’s priorities",
+      "title": "Cache freshness",
       "items": [
-        "Warnings and actionable weather take precedence.",
-        "The KR group controls whether a term can enter the summary."
+        "Korean v000903 summaries expire by KST midnight and require revalidation.",
+        "The gateway strips older origin date markers and uses their dates to cap freshness."
       ]
     },
     {
       "dot": "emerald",
-      "title": "Year lookup",
+      "title": "Calendar response",
       "items": [
-        "Publish complete years atomically after validation.",
-        "Official Korean corrections apply only to Korean dates.",
-        "The future Rust server2 port preserves both public responses."
+        "A complete calendar year carries Korean names, dates and correction status.",
+        "Forecast assembly makes no annual lookup."
       ]
     }
   ]
