@@ -39,6 +39,7 @@ function controllers(Town, geocode) {
         '../controllers/airkorea.hourly.forecast.controller': Unused,
         '../controllers/kaq.hourly.forecast.controller': Unused,
         '../controllers/kma.specialweather.controller': Unused,
+        '../lib/kmaRankedSummary': require('../../lib/kmaRankedSummary'),
         '../lib/AQI/airFallback': Unused,
         // This fixture verifies coordinates; narrative response behavior has its own HTTP/Mongo smoke.
         '../lib/kmaForecastRegions': {forProvince: () => null},

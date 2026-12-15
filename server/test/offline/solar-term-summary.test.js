@@ -217,3 +217,170 @@ for (const change of [{sunset: undefined}, {sunset: '2026.04.14 16:00'}, {sunset
     assert.notEqual(newRows({...uvInput, ...change}, {now: nearSunset}).summary1stMeta.kind, 'uv');
 }
 console.log('Ranked rows passed 300 nationwide city/season/time cases, all 24 term groups and targeted edge cases');
+
+const test = require('node:test');
+const warningZones = require('../../lib/kmaWarningZones');
+
+test('ANT-1: the KMA major warning leads and repeated zones count once per hazard', () => {
+    const areaCodes = ['L1011900', 'L1010000']; // Suwon and its province.
+    const active = warningZones.specialInfoFor([
+        {active: true, areaCode: areaCodes[0], warnVar: 1, warnStress: 2},
+        {active: true, areaCode: areaCodes[1], warnVar: 1, warnStress: 2},
+        {active: true, areaCode: areaCodes[1], warnVar: 2, warnStress: 0},
+        {active: true, areaCode: areaCodes[0], warnVar: 2, warnStress: 1},
+        {active: true, areaCode: areaCodes[1], warnVar: 3, warnStress: 0}
+    ], areaCodes);
+    const major = active.filter(warning => warning.level === 4);
+    assert.equal(major.length, 2, 'the real KMA adapter retains both matched zones');
+    const until = quietNow / 1000 + 47;
+    const mixed = newRows({...quietInput, warnings: active.map(warning => warning.level === 4 ?
+        {...warning, expiresAt: until} : warning)});
+    assert.deepEqual(textRows(mixed), ['수원시 강풍중대경보 외 2건', '최고 9℃, 최저 3℃']);
+    assert.equal(mixed.summary1stMeta.id, 'kr:20260415:warning:1-4');
+    assert.equal(mixed.summary1stMeta.expiresAt, until);
+    assert.equal(mixed.summary2ndMeta.expiresAt, until);
+    assert.equal(rankedSummary.remainingSeconds(mixed, quietNow + 46500), 0);
+    assert.deepEqual(textRows(newRows({...quietInput, warnings: major})), ['수원시 강풍중대경보', '최고 9℃, 최저 3℃']);
+});
+
+test('ANT-2: a typhoon suppresses redundant land wind and retains distinct facts', () => {
+    const typhoon = {weather: 10, level: 2, weatherStr: '태풍', levelStr: '경보'};
+    const wave = {weather: 2, level: 2, weatherStr: '풍랑', levelStr: '경보'};
+    const surge = {weather: 7, level: 2, weatherStr: '폭풍해일', levelStr: '경보'};
+    const windy = {...quietInput, place: '부산', wsd: 16};
+    assert.deepEqual(textRows(newRows({...windy, warnings: [typhoon]})), ['부산 태풍경보', '최고 9℃, 최저 3℃']);
+    const dangerousWind = {...windy, weatherType: descriptions.makeWeatherType('dangerously windy'), weather: '바람매우강함'};
+    assert.equal(dangerousWind.weatherType, 63);
+    assert.deepEqual(textRows(newRows({...dangerousWind, warnings: [typhoon]})), ['부산 태풍경보', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(newRows({...dangerousWind, warnings: [wave, surge]})), ['부산 폭풍해일경보 외 1건', '바람매우강함']);
+
+    for (const [pty, label] of [[1, '비'], [3, '눈']]) {
+        const now = rainAt - 30000;
+        const out = newRows({...rainInput, observedAt: now, warnings: [typhoon, wave, surge],
+            place: '부산', wsd: 16, shortest: [shortest[0], {...shortest[1], pty}]}, {now});
+        assert.deepEqual(textRows(out), ['부산 태풍경보 외 2건', '15시부터 ' + label]);
+        assert.equal(out.summary1stMeta.expiresAt, rainAt / 1000);
+        assert.equal(out.summary2ndMeta.expiresAt, rainAt / 1000);
+    }
+    assert.deepEqual(textRows(newRows({...windy, warnings: [typhoon], weatherType: 50, weather: '뇌우'})),
+        ['부산 태풍경보', '뇌우']);
+    assert.deepEqual(textRows(newRows({...windy, warnings: [{...typhoon, expiresAt: quietNow / 1000}]})),
+        ['바람매우강함', '최고 9℃, 최저 3℃']);
+});
+
+test('ANT-3: warning labels strip city district suffixes and keep ordinary city names', () => {
+    for (const [city, label] of [
+        ['수원시장안구', '수원시'], ['성남시 분당구', '성남시'], ['시흥시', '시흥시'], ['군포시', '군포시'], ['연천군', '연천군']
+    ]) {
+        const current = {date: '20260415', time: '1300', t1h: 8, pty: 0, sky: 4, specialInfo: [warnings[1]]};
+        const req = {version: 'v000903', params: {region: '경기도', city}, gCoord: {lat: 37.3, lon: 127.0},
+            current, currentList: [current], solarTermWarningsCovered: true};
+        const out = newRows(rankedSummary.capture(req, labelsKo));
+        assert.equal(out.summary1st, label + ' 호우경보', city);
+    }
+});
+
+test('ANT-4: thermal source IDs remain stable across units and distinct across facts', () => {
+    for (const [data, key, text] of [
+        [{feels: -11}, 'feels', '체감온도 -11℃'],
+        [{t1h: 34}, 't1h', '기온 34℃'],
+        [{t1h: 29, reh: 75, dspls: 81, dsplsGrade: 3}, 'dspls', '불쾌지수 매우 높음'],
+        [{feels: 4}, 'feels', '체감온도 4℃']
+    ]) {
+        const input = {...quietInput, ...data};
+        const celsius = newRows(input);
+        const fahrenheit = newRows(input, {temperatureUnit: 'F'});
+        assert.deepEqual(textRows(celsius), [text, '최고 9℃, 최저 3℃']);
+        assert.equal(celsius.summary1stMeta.id, 'kr:20260415:temperature-risk:' + key);
+        assert.deepEqual(fahrenheit.summary1stMeta, celsius.summary1stMeta);
+        assert.equal(celsius.summary1stMeta.expiresAt, quietNow / 1000 + 600);
+        assert.equal(celsius.summary2ndMeta.expiresAt, celsius.summary1stMeta.expiresAt);
+    }
+});
+
+test('apparent temperature requires valid canonical temperature and supplied humidity', () => {
+    for (const reh of [-1, 101, NaN, null, '80']) {
+        assert.deepEqual(textRows(newRows({...quietInput, reh, feels: -11})), textRows(quiet), String(reh));
+    }
+    for (const t1h of [undefined, -50, 60, NaN]) {
+        assert.deepEqual(textRows(newRows({...quietInput, t1h, delta: undefined, feels: -11})),
+            ['흐림', '최고 9℃, 최저 3℃'], String(t1h));
+    }
+    assert.deepEqual(textRows(newRows({...quietInput, t1h: 34, reh: -1, feels: -11})),
+        ['기온 34℃', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(newRows({...quietInput, reh: undefined, feels: 4})),
+        ['체감온도 4℃', '최고 9℃, 최저 3℃']);
+});
+
+function rankedInVm(prime) {
+    const filename = require.resolve('../../lib/kmaRankedSummary');
+    const source = require('node:fs').readFileSync(filename, 'utf8');
+    const module = {exports: {}};
+    require('node:vm').runInNewContext(prime + '\n' + source, {
+        module, require: require('node:module').createRequire(filename)
+    }, {filename});
+    return module.exports;
+}
+
+test('GEM-1: preliminary notices are neither active nor counted', () => {
+    const preliminary = {weather: 1, level: 3, weatherStr: '강풍', levelStr: '예비특보'};
+    const active = warnings[1];
+    const out = newRows({...quietInput, wsd: 9, warnings: [preliminary, {...preliminary, level: 5}, active]});
+    assert.deepEqual(textRows(out), ['수원시 호우경보', '바람강함']);
+    assert.deepEqual(textRows(newRows({...quietInput, warnings: [preliminary]})), textRows(quiet));
+});
+
+test('GEM-3: cache validation uses own keys without relying on Object.hasOwn', () => {
+    const cache = rankedInVm('delete Object.hasOwn;');
+    assert.equal(cache.remainingSeconds(Object.create(quiet), quietNow), undefined);
+    assert.equal(cache.remainingSeconds(Object.assign(Object.create(null), quiet), quietNow), 600);
+    assert.equal(cache.remainingSeconds({summary2nd: '고립된 두 번째 줄'}, quietNow), 0);
+});
+
+const deadlineCases = [
+    [{...quietInput, hasStationDate: true, stationSelected: false, stationAt: quietNow - 3 * 3600000,
+        weather: '뇌우', weatherType: 50}, '뇌우'],
+    [{...rainInput, shortestPublication: '202604151000'}, '15시부터 비']
+];
+for (const [fixture, firstRow] of deadlineCases) {
+    test('GEM-5: the pair uses the source cutoff for ' + firstRow, () => {
+        const input = {...fixture, observedAt: quietNow - 3600000};
+        const now = quietNow - 23000;
+        const out = newRows(input, {now});
+        assert.deepEqual(textRows(out), [firstRow, '최고 9℃, 최저 3℃']);
+        assert.equal(rankedSummary.remainingSeconds(out, now), 23);
+        assert.equal(rankedSummary.remainingSeconds(out, quietNow), 0);
+        assert.notEqual(newRows(input, {now: quietNow}).summary1st, firstRow);
+    });
+}
+test('GEM-5: an unselected forecast issue does not shorten the pair', () => {
+    const now = quietNow - 23000;
+    const out = newRows({...rainInput, observedAt: quietNow - 3600000, shortestPublication: '202604151000',
+        warnings: [warnings[0]], weatherType: 50, weather: '뇌우'}, {now});
+    assert.deepEqual(textRows(out), ['수원시 한파주의보', '뇌우']);
+    assert.equal(rankedSummary.remainingSeconds(out, now), 600);
+});
+
+test('GEM-6: a combined province displays the resolved city label', () => {
+    for (const [city, warning] of [
+        ['북구', '광주 호우경보'], ['목포시', '목포시 호우경보'], ['신안군', '신안군 호우경보'], ['', '호우경보']
+    ]) {
+        const current = {date: '20260415', time: '1300', t1h: 8, pty: 0, sky: 4, specialInfo: [warnings[1]]};
+        const req = {version: 'v000903', params: {region: '전남광주통합특별시', city}, gCoord: {lat: 35.15, lon: 126.85},
+            current, currentList: [current], solarTermWarningsCovered: true};
+        assert.equal(newRows(rankedSummary.capture(req, labelsKo)).summary1st, warning, city);
+    }
+});
+
+test('GEM-7: equal candidates retain policy order even under an unstable sort', () => {
+    const selector = rankedInVm(`
+        const stableSort = Array.prototype.sort;
+        Array.prototype.sort = function (compare) {
+            // Equal items can arrive in reverse order on an unstable sort.
+            return stableSort.call(this.reverse(), compare);
+        };
+    `);
+    const input = {...quietInput, wsd: 9, uv: 8, sunrise: '2026.04.15 06:05', sunset: '2026.04.15 19:05'};
+    const out = selector.select(input, null, {temperatureUnit: 'C'}, null, quietNow, labelsKo);
+    assert.deepEqual(textRows(out), ['바람강함', '예상 최고 자외선 매우 높음']);
+});

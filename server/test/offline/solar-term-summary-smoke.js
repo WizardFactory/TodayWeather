@@ -215,9 +215,33 @@ async function timedRoutes() {
     console.log('Hourly onset and KST midnight rollover passed through both direct KMA DB adapters');
 }
 
+async function thermalInputs() {
+    for (const db of ['1.0', '2.0']) {
+        const fixture = makeFixture(locations[0], 'newer');
+        fixture.zoneRows = [];
+        fixture.arpltnInfo = {stnList: []};
+        const env = createHarness(db, fixture, {modules: {'./solarTerms/calendar': {readYear: () => null}}});
+        const route = env.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+        const indexLayer = route.stack[env.methods.indexOf('insertIndex')];
+        const insertIndex = indexLayer.handle;
+        indexLayer.handle = (req, res, next) => {
+            // Inject the sentinel at the index calculation boundary after upstream merges.
+            req.current.reh = -1;
+            insertIndex(req, res, next);
+        };
+        const {body: {current}} = await directRequest(env.router);
+        assert.equal(current.heatIndex, -1);
+        assert.equal(current.sensorytem, -1, 'legacy calculation still folds in the heat-index sentinel');
+        assert.equal(current.summary1st, '어제와 비슷, 맑음', db + ' suppresses the derived thermal artifact');
+        assert.equal(current.summary2nd, '최고 28℃, 최저 18℃');
+    }
+    console.log('Both domestic DB modes preserve the legacy humidity sentinel and exclude its ranked effect');
+}
+
 const criterion = process.argv[2];
-(criterion ? rankedAcceptance(criterion) : run().then(async () => {
+(criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
     await rankedAcceptance('AC1');
     await rankedAcceptance('AC2');
     await timedRoutes();
+    await thermalInputs();
 })).catch(err => { console.error(err); process.exitCode = 1; });
