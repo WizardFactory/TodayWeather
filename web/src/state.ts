@@ -7,6 +7,7 @@ import {
   coordinates,
   exactCoordinates,
   validDaySummary,
+  validateRankedSummary,
   type Place,
   type Units,
   type Weather,
@@ -628,6 +629,14 @@ export function validateSnapshot(
         !validDaySummary(w.daySummary))
     ) {
       delete snapshot.daySummary;
+    }
+    if (w.rankedSummary !== undefined) {
+      const rankedSummary = w.source === "KMA" && w.mode === "live" &&
+        w.location.country === "KR" && keyLanguage(key) === "ko"
+        ? validateRankedSummary(w.rankedSummary, now)
+        : undefined;
+      if (rankedSummary) snapshot.rankedSummary = rankedSummary;
+      else delete snapshot.rankedSummary;
     }
     // A damaged observation time falls back to current.at for the chart.
     if (

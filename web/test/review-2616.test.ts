@@ -66,6 +66,7 @@ describe("stored weather of another language", () => {
       ({
         fetchedAt,
         daySummary: { date: "2026-09-29", text: "localized summary" },
+        rankedSummary: { first: { text: "localized ranked row" } },
       }) as any;
     const stored = new Map<string, any>([
       [weatherKey(place, DEFAULT_UNITS, "ko"), snap("2026-09-28T16:00:00Z")],
@@ -79,6 +80,7 @@ describe("stored weather of another language", () => {
     );
     expect(found?.fetchedAt).toBe("2026-09-29T11:59:00Z");
     expect(found?.daySummary).toBeUndefined();
+    expect(found?.rankedSummary).toBeUndefined();
     // The current language's own snapshot still wins.
     stored.set(
       weatherKey(place, DEFAULT_UNITS, "fr"),

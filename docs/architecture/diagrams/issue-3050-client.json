@@ -11,16 +11,16 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "afe2058a18dc366c6430a845f567b06cb4712ed0"
+      "revision": "0c25321a58290923de93bdd3e34c749fe4cb9ab4"
     },
-    "subtitle": "Server1 ranking and native Hourly, Daily and share"
+    "subtitle": "Server1 ranking and display on iOS, Android and web"
   },
   "participants": [
     {
       "id": "app",
       "type": "frontend",
-      "label": "Native forecast",
-      "sublabel": "Hourly · Daily · share",
+      "label": "Forecast clients",
+      "sublabel": "iOS · Android · WebApp",
       "sources": [
         {
           "path": "ios/Core/Sources/TWDomain/Forecast/RankedForecast.swift",
@@ -35,10 +35,10 @@
           "label": "Android selection, validity and actions"
         },
         {
-          "path": "docs/architecture/mobile-api.md",
-          "line": 17,
-          "end_line": 31,
-          "label": "Native forecast, sharing, cache and screen paths"
+          "path": "web/src/Weather.tsx",
+          "line": 527,
+          "end_line": 562,
+          "label": "Web header and presentation clock"
         }
       ]
     },
@@ -142,11 +142,11 @@
     },
     {
       "dot": "amber",
-      "title": "Validate on the phone",
+      "title": "Validate in each client",
       "items": [
-        "Bind cached KR KMA rows to the same place, units and language as the forecast request.",
-        "Use the valid rows in server order on Hourly and Daily and recheck them at share time. Expiry restores the local fallback.",
-        "Air opens the AQI detail and warnings open the KMA list. Other rows are static."
+        "Match place, language and units. Show rows in server order until expiry. Native sharing rechecks on tap.",
+        "Web restores only valid dated text. Native also supports separate weather and air lines.",
+        "Air opens details and warnings open the list. Other rows are static."
       ]
     },
     {

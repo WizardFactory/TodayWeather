@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import kma from "../../docs/rewrite/examples/client-kma-response.json";
 import world from "../../docs/rewrite/examples/client-world-response.json";
-import { DEFAULT_UNITS, type Weather } from "@todayweather/core";
+import { DEFAULT_UNITS, PLACES, type Weather } from "@todayweather/core";
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
     headers: { "Content-Type": "application/json" },
@@ -45,6 +45,30 @@ describe("static browser API transport", () => {
     expect(init.credentials).toBe("omit");
     expect(init.headers).not.toHaveProperty("Content-Type");
     expect(w.mode).toBe("live");
+  });
+  it("uses the captured weather language on retry and keeps the matching air scale", async () => {
+    const { fetchWeather } = await import("../src/api");
+    const { setLanguage } = await import("../src/i18n");
+    const seoul = PLACES.find(({ id }) => id === "seoul")!;
+    const units = { ...DEFAULT_UNITS, airUnit: "airkorea_who" };
+    const validFrom = Math.floor(Date.now() / 1000);
+    const current = {
+      ...kma.response.current,
+      summary1st: "초미세먼지 나쁨",
+      summary1stMeta: { kind: "air", id: "air", validFrom, expiresAt: validFrom + 60 },
+    };
+    fetcher.mockImplementationOnce(async () => {
+      await setLanguage("en");
+      return new Response(null, { status: 502 });
+    }).mockImplementation(() => json({ ...kma.response, units, current }));
+
+    const signal = new AbortController().signal;
+    const { weather } = await fetchWeather(seoul, units, signal, false);
+    expect(fetcher.mock.calls.map(([, init]) => init.headers["Accept-Language"])).toEqual(["ko", "ko"]);
+    expect(new URL(fetcher.mock.calls[1][0]).searchParams.get("airUnit")).toBe("airkorea_who");
+    expect(weather.rankedSummary?.first.text).toBe(current.summary1st);
+    expect((await fetchWeather(seoul, units, signal, false)).weather.rankedSummary).toBeUndefined();
+    expect(fetcher.mock.calls[2][1].headers["Accept-Language"]).toBe("en");
   });
   it("normalizes world data and maps coordinate/address geocoding", async () => {
     const { api } = await import("../src/api");

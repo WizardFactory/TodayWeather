@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import {
   formatValue,
+  selectRankedSummary,
   PLACES,
   POLLUTANTS,
   type AirStation,
@@ -41,7 +42,7 @@ import {
   type Place,
 } from "@todayweather/core";
 import { useApp } from "./context";
-import { fetchWeather, readStoredWeather, withoutDaySummary } from "./api";
+import { fetchWeather, readStoredWeather, withoutLocalizedSummaries } from "./api";
 import { weatherKey, resolvePlace, sameWeatherExceptLanguage } from "./state";
 import {
   catalogOnlyRoute,
@@ -78,7 +79,7 @@ import {
   weatherStaleTime,
   windText,
 } from "./format";
-import { coreText, t, useLanguage } from "./i18n";
+import { coreText, detectLanguage, t, useLanguage } from "./i18n";
 import { placeArea, placeName } from "./places";
 import { HourlyChart, DailyChart } from "./Charts";
 import { iconKind } from "./format";
@@ -145,7 +146,7 @@ export default function WeatherPage({
   preview?: Place;
   savePreview?: () => void;
 }) {
-  useLanguage();
+  const requestLanguage = useLanguage();
   const [search] = useSearchParams();
   const linkedPollutant = linkPollutant(search.get("pollutant"));
   const { locationId, view: paramView } = useParams(),
@@ -194,7 +195,10 @@ export default function WeatherPage({
       setState((s) => ({ ...s, selectedId: place.id }));
   }, [place?.id, catalogOnly]);
   const units = state.settings.units;
-  const key = place ? weatherKey(place, units) : "none";
+  const key = place ? weatherKey(place, units, requestLanguage) : "none";
+  const allowRanked = requestLanguage === "ko" &&
+    (state.settings.language ?? detectLanguage(navigator.languages ?? [])) === "ko" &&
+    (!place?.country || place.country === "KR");
   // Render a valid stored snapshot immediately while the network request runs.
   const stored = useQuery({
     queryKey: ["stored-weather", key],
@@ -202,7 +206,7 @@ export default function WeatherPage({
     // A language change also keeps a shown snapshot while the new key is read (issue 3277, RQ-4, CODEX-3296-3).
     placeholderData: (previous, previousQuery) =>
       previous && previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
-        ? withoutDaySummary(previous)
+        ? withoutLocalizedSummaries(previous)
         : undefined,
     enabled: !!place && !preview && !redirectTo,
     staleTime: Infinity,
@@ -211,13 +215,13 @@ export default function WeatherPage({
     queryKey: preview
       ? ["weather-preview", key, preview.name]
       : ["weather", key],
-    queryFn: ({ signal }) => fetchWeather(place!, units, signal, !preview),
+    queryFn: ({ signal }) => fetchWeather(place!, units, signal, !preview, requestLanguage),
     // A language change (the key's language part) keeps the shown weather, and with it the page's ad, until the
-    // answer in the new language arrives (issue 3277, RQ-4), without the old language's day summary, as for stored
+    // answer in the new language arrives (issue 3277, RQ-4), without the old language's summaries, as for stored
     // weather of another language (CODEX-3296-4). Any other change of place or units shows the loading state.
     placeholderData: (previous, previousQuery) =>
       previous && previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
-        ? { ...previous, weather: withoutDaySummary(previous.weather) }
+        ? { ...previous, weather: withoutLocalizedSummaries(previous.weather) }
         : undefined,
     enabled: !!place && !redirectTo,
     staleTime: (q) => weatherStaleTime(q.state.data, q.state.dataUpdatedAt),
@@ -484,6 +488,7 @@ export default function WeatherPage({
               view={view}
               airPath={viewPath("air")}
               linkPlaceKind={linkPlaceKind}
+              allowRanked={allowRanked}
             />
           )}
           <footer className="data-footer">
@@ -517,18 +522,29 @@ export default function WeatherPage({
     </>
   );
 }
-function useKoreanSummary(w: Weather) {
-  const date = w.daySummary?.date;
-  const end = date ? Date.parse(date + "T00:00:00+09:00") + 86_400_000 : 0;
+const DAY_MS = 86_400_000;
+
+function useForecastSummary(w: Weather, allowRanked: boolean) {
+  const domestic = w.source === "KMA" && w.location.country === "KR";
+  const ranked = domestic && allowRanked && w.mode === "live" ? w.rankedSummary : undefined;
+  const dated = domestic ? w.daySummary : undefined;
+  const start = dated ? Date.parse(dated.date + "T00:00:00+09:00") : NaN;
+  const end = start + DAY_MS;
   const [, refresh] = useState(0);
   useEffect(() => {
-    if (!end) return;
-    const update = () => refresh((value) => value + 1);
-    const remaining = end - Date.now();
-    const timer =
-      remaining > 0 && remaining <= 86_400_000
-        ? window.setTimeout(update, remaining)
-        : undefined;
+    if (!ranked && !Number.isFinite(start)) return;
+    let timer: number | undefined;
+    const update = () => {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      const { changesAt } = selectRankedSummary(ranked, now);
+      const datedChange = now < start ? start : now < end ? end : Infinity;
+      const remaining = Math.min(changesAt ?? Infinity, datedChange) - now;
+      if (remaining > 0 && remaining <= DAY_MS)
+        timer = window.setTimeout(update, remaining);
+      refresh((value) => value + 1);
+    };
+    update();
     document.addEventListener("visibilitychange", update);
     window.addEventListener("pageshow", update);
     return () => {
@@ -536,14 +552,12 @@ function useKoreanSummary(w: Weather) {
       document.removeEventListener("visibilitychange", update);
       window.removeEventListener("pageshow", update);
     };
-  }, [end]);
+  }, [ranked, start, end]);
   const now = Date.now();
-  return w.source === "KMA" &&
-    w.location.country === "KR" &&
-    now >= end - 86_400_000 &&
-    now < end
-    ? w.daySummary?.text
-    : undefined;
+  return {
+    rows: selectRankedSummary(ranked, now).rows,
+    legacyText: now >= start && now < end ? dated?.text : undefined,
+  };
 }
 
 function WeatherDetails({
@@ -551,14 +565,16 @@ function WeatherDetails({
   view,
   airPath,
   linkPlaceKind,
+  allowRanked,
 }: {
   weather: Weather;
   view: string;
   airPath: string;
   linkPlaceKind?: "catalog" | "saved";
+  allowRanked: boolean;
 }) {
   const zone = w.source === "KMA" ? ("KST" as const) : ("local" as const);
-  const rankedSummary = useKoreanSummary(w);
+  const summary = useForecastSummary(w, allowRanked);
   const now = w.current,
     unit = w.units.precipitationUnit,
     standard = w.units.airUnit,
@@ -660,8 +676,20 @@ function WeatherDetails({
             </div>
             <WeatherIcon icon={now.icon} size={110} />
           </div>
-          {rankedSummary ? (
-            <p className="hero-ranked-summary">{rankedSummary}</p>
+          {summary.rows.length ? (
+            <div className="hero-ranked-rows">
+              {summary.rows.map(({ text, meta }) => (
+                <p key={meta.id}>
+                  {meta.kind === "air" ? (
+                    <AppLink to={airPath} state={{ linkPlaceKind }}>{text}</AppLink>
+                  ) : meta.kind === "warning" ? (
+                    <AppLink to="/warnings">{text}</AppLink>
+                  ) : text}
+                </p>
+              ))}
+            </div>
+          ) : summary.legacyText ? (
+            <p className="hero-ranked-summary">{summary.legacyText}</p>
           ) : (
             <div className="hero-bottom">
               <span>

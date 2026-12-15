@@ -4,6 +4,14 @@
 
 The manual covers display preferences, hourly comparison, daily ranges, air information, enlarged text, saved browser data and clean-checkout reproduction. Its S1–S7 scenarios match the [adoption plan](../../plans/pwa-design-adoption.md). Hourly/overview routes keep the current-conditions hero visible at the top; choose Daily to scroll to and focus the daily chart. Both charts follow the mobile apps' column counts: hourly shows the three-hour rows from yesterday 00:00 and daily shows every supplied day, seven columns per phone screen. Daily AM/PM conditions stack two icons, and their names and precipitation are available in the cursor and table; partial extrema retain the shared scale. Missing values remain dashes; timestamps and stale-data warnings remain visible. Browser text size is independent of system text size. The accepted iOS system comparison is 23pt / 17pt (about135%), while the PWA control offers exactly130%.
 
+## Read the Korean forecast summary
+
+With the interface set to Korean, open a place in Korea. The current-weather card can show up to two messages below the temperature. A priority message can appear in either position. With no priority events, look for the change since yesterday and the sky condition, followed by the daily high and low.
+
+- Select an air message to open air details for the same place. Select a weather warning to open the national warnings list. Other messages are plain text.
+- Messages expire within ten minutes and by midnight in Korea. If you are offline, you can still read the saved forecast after the messages disappear. Check the observation time and reconnect to get a new forecast.
+- The card hides messages formatted for different units or a different language. The separate air panel remains available when the forecast supplies air data.
+
 ## Reproduce
 
 Use Node >=22.12 and locked dependencies. Build before capturing:

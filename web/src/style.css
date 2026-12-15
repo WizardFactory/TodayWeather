@@ -2854,6 +2854,17 @@ textarea {
   height: 1.5rem;
 }
 
+.hero-ranked-rows {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.hero-ranked-rows p {
+  margin: 0;
+}
+.hero-ranked-rows a {
+  text-decoration: underline;
+}
 .hero-ranked-summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
