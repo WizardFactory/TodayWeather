@@ -32,7 +32,7 @@ Native screens re-evaluate on place, request settings, payload, tab, foreground 
 
 `GET /calendar/v1/kr/solar-terms/{year}` independently returns all 24 Korean terms, the active revision, calculation or verification status and any official corrections. Ranked weather may use the in-memory annual record only after verified local warning coverage. Calendar-only terms stay in the annual resource. A lookup failure omits the term and leaves the other candidates eligible. WebApp, iOS and Android require no annual request to present weather. Public routing and deployment of the annual resource require independent verification. [Calendar route](../../server/routes/solarTerms.js) · [Korean term policy](../../server/config/solar-terms/kr.json)
 
-See the [client flow diagram](diagrams/issue-3050-client.html), [delivery plan](../../plans/issue-3050.md), [calendar operations](../operations/solar-terms.md) and [illustrated forecast guide](../user/solar-terms/manual.pdf).
+See the [field usage matrix](forecast-summaries.md), [client flow diagram](diagrams/issue-3050-client.html), [delivery plan](../../plans/issue-3050.md), [calendar operations](../operations/solar-terms.md) and [illustrated forecast guide](../user/solar-terms/manual.pdf).
 
 ## Historical Cordova entry and refresh lifecycle
 

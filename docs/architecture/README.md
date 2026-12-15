@@ -49,6 +49,8 @@ consumer-specific bounds, official references and separate legacy/inactive statu
 7. [Push notifications](push-notifications.md): settings/token APIs, alarm and alert workers, provider selection and observed request errors.
 8. [EC2 SSH and AWS API access](ec2-access.md): connection commands, local credential locations, named AWS profile and CLI/SDK usage.
 
+[Forecast summary consumers](forecast-summaries.md) maps the current response fields to readers, legacy fallbacks, sharing, widgets, notifications and cache behavior.
+
 ## Interactive diagrams
 
 Open the main HTML files linked in the table below in a browser. Each contains its diagram as inline SVG and includes theme switching, zoom, search and export controls. JSON files are the editable Archify sources; do not hand-edit generated HTML.
