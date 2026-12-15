@@ -226,7 +226,8 @@ public final class WeatherRepository {
             let entry = WeatherEntry(weather: Self.merge(cached(place)?.weather, city), loadedAt: clock.now,
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
-                                     summaryRequest: marked ? Self.summaryRequest(place, units, acceptLanguage) : nil)
+                                     // The session saves the response's normalized location for subsequent cache reads.
+                                     summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil)
             let newKey = Self.key(updated)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.

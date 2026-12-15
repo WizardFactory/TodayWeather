@@ -307,6 +307,71 @@ struct WeatherRequestTests {
         }
     }
 
+    @Test(arguments: [true, false], [true, false])
+    func normalizedPlaceKeepsRequestScopedSummary(currentPosition: Bool, ranked: Bool) async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tw-normalized-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var place = seoul
+        place.currentPosition = currentPosition
+        place.location = currentPosition ? Location(lat: 37.55874, long: 126.97732) : nil
+        let normalized = Location(lat: 37.56, long: 126.98)
+        let original = try #require(try JSONValue.parse(WeatherFixtures.body("kma-seoul")).objectValue)
+        let current = try #require(original["current"]?.objectValue).setting("summaryWeather", "흐림")
+            .setting("summaryAir", "대기상태가 좋아요")
+        let clock = VirtualClock()
+        let now = clock.now.timeIntervalSince1970
+        let scoped: JSONObject
+        if ranked {
+            let timing = JSONObject([("validFrom", .number(now)), ("expiresAt", .number(now + 60))])
+            scoped = current.setting("summary1st", "15시부터 비").setting("summary2nd", "최고 9℃, 최저 3℃")
+                .setting("summary1stMeta", .object(timing.setting("id", "kr:20261114:rain:start-202611141500").setting("kind", "weather")))
+                .setting("summary2ndMeta", .object(timing.setting("id", "kr:20261114:range").setting("kind", "range")))
+        } else {
+            scoped = current.setting("summary", "입동").setting("summaryForDate", "2026-11-14")
+        }
+        let response = original.setting("current", .object(scoped)).setting("location", .object(JSONObject([
+            ("lat", .number(normalized.lat)), ("long", .number(normalized.long)),
+        ])))
+        let http = ScriptedWeatherHTTP(clock: clock, [.answer(0, Data(response.jsonValue.jsonText.utf8))])
+        let repository = WeatherRepository(baseURL: Self.server, cacheDirectory: dir, http: http, clock: clock)
+        guard case .loaded(_, _, let updated) = await repository.load(place, units: koreanUnits, acceptLanguage: "ko", force: false) else {
+            Issue.record("fixture must load successfully"); return
+        }
+        let sent = try #require(http.attempts.first?.url)
+        #expect(sent.path.contains(currentPosition ? "/coord/37.55874,126.97732" : "/kma/addr/"))
+        #expect(updated.location == normalized)
+        let request = try #require(WeatherRepository.summaryRequest(updated, koreanUnits, "ko"))
+        #expect(request != WeatherRepository.summaryRequest(place, koreanUnits, "ko"))
+
+        let offline = WeatherRepository(baseURL: nil, cacheDirectory: dir, http: http, clock: clock)
+        let memory = try #require(repository.cached(updated))
+        let disk = try #require(offline.cached(updated))
+        var moved = updated
+        moved.location = Location(lat: 37.27, long: 127.01)
+        var fahrenheit = koreanUnits
+        fahrenheit.temperatureUnit = "F"
+        for (store, entry) in [("memory", memory), ("disk", disk)] {
+            #expect(entry.summaryRequest == request, "\(store) should bind to the normalized place")
+            let record = cityRecord(updated, entry, summaryRequest: request)
+            let keys = ranked ? RankedForecast.keys : ["summary"]
+            for key in keys {
+                #expect(record["currentWeather"]?[key] == scoped[key], "\(store) should retain \(key)")
+            }
+            let mismatches = [
+                (moved, WeatherRepository.summaryRequest(moved, koreanUnits, "ko")),
+                (updated, WeatherRepository.summaryRequest(updated, fahrenheit, "ko")),
+                (updated, WeatherRepository.summaryRequest(updated, koreanUnits, "en")),
+            ]
+            for (selection, token) in mismatches {
+                let current = cityRecord(selection, entry, summaryRequest: token)["currentWeather"]
+                #expect(keys.allSatisfy { current?[$0] == nil })
+                #expect(current?["summaryWeather"] == "흐림")
+                #expect(current?["summaryAir"] == "대기상태가 좋아요")
+            }
+        }
+        #expect(http.attempts.count == 1, "normalization and cache reads send no additional requests")
+    }
+
     @Test func datedSummaryKeepsItsRequestWhenReopeningOffline() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tw-summary-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

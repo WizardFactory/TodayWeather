@@ -261,7 +261,8 @@ class WeatherRepository(
                     "KMA" -> "Asia/Seoul"
                     else -> knownZone((response?.get("timezone") as? JsonObject)?.text("timezoneId"))
                 },
-                summaryRequest = if (marked) summaryRequest(place, units, languages) else null,
+                // The session saves the response's normalized location for subsequent cache reads.
+                summaryRequest = if (marked) summaryRequest(updated, units, languages) else null,
                 coordinateAirForecastAvailable = (response?.get("airForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
                 coordinatePollenForecastAvailable = (response?.get("pollenForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
             )
