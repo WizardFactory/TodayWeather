@@ -11,7 +11,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "bc7f15e8ef3952a9fba72f4f8aabf516f803ebf2"
+      "revision": "98d102c20723eb1c1c02371da29bcf4e302ffe08"
     },
     "subtitle": "Server1 response and the #3469 native rendering contract"
   },
@@ -80,8 +80,8 @@
         },
         {
           "path": "server/lib/kmaRankedSummary.js",
-          "line": 276,
-          "end_line": 325
+          "line": 294,
+          "end_line": 345
         }
       ]
     }
