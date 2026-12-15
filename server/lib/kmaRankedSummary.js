@@ -1,0 +1,370 @@
+'use strict';
+
+const forecast = require('./midForecastPolicy');
+const history = require('./history/policy');
+const observations = require('./history/observations');
+const regions = require('./kmaForecastRegions');
+const provinceForDistrict = require('./gwangjuJeonnam');
+const UnitConverter = require('./unitConverter');
+const {POLLUTANTS} = require('./air/observation');
+const {groupOf, weatherRisks, precipitationTopics, warningTopics} = require('./solarTerms/summary');
+const HOUR = 3600000;
+const MINUTE = 60000;
+const WEATHER_FRESHNESS = 3 * HOUR;
+const AIR_FRESHNESS = 8 * HOUR;
+const MAX_LIFETIME = 600;
+const rows = ['summary1st', 'summary2nd'];
+const activeWarningLevels = new Set([1, 2, 4]);
+const kinds = new Set(['air', 'warning', 'weather', 'thermal', 'uv', 'term', 'range', 'comparison']);
+const skyKeys = ['LOC_CLEAR', 'LOC_PARTLY_CLOUDY', 'LOC_MOSTLY_CLOUDY', 'LOC_CLOUDY'];
+const precipitationLabels = ['비', '비/눈', '눈', '소나기', '빗방울', '빗방울/눈날림', '눈날림'];
+
+function clear(current) {
+    if (!current) return;
+    for (const row of rows) {
+        delete current[row];
+        delete current[row + 'Meta'];
+    }
+}
+
+function slotTime(date, time) {
+    if (typeof date !== 'string' || !/^\d{8}$/.test(date) ||
+        typeof time !== 'string' || !/^\d{4}$/.test(time)) return NaN;
+    const midnight = forecast.timestamp(date + '0000');
+    return time === '2400' ? midnight + 24 * HOUR : forecast.timestamp(date + time);
+}
+
+function wallTime(value) {
+    const parts = typeof value === 'string' &&
+        /^(\d{4})([-.])(\d{2})\2(\d{2})[ .](\d{2}):(\d{2})$/.exec(value);
+    return parts ? slotTime(parts[1] + parts[3] + parts[4], parts[5] + parts[6]) : NaN;
+}
+
+function validPty(pty) {
+    return Number.isInteger(pty) && pty >= 0 && pty <= 7;
+}
+
+function placeLabel({region, city}) {
+    const province = region.trim();
+    const locality = (city || '').trim();
+    if (province === '전남광주통합특별시') {
+        const resolved = provinceForDistrict(locality);
+        if (resolved === '광주광역시') return '광주';
+        return resolved === '전라남도' ? locality : '';
+    }
+    if (/(?:광역시|특별시|특별자치시)$/.test(province) || !locality) {
+        return province.replace(/(?:특별자치시|특별자치도|광역시|특별시)$/, '');
+    }
+    // KMA concatenates a city and its district, for example 수원시장안구.
+    return locality.replace(/^([가-힣]+시)\s*[가-힣]+구$/, '$1');
+}
+
+// Take only the canonical fields needed by the selector. convertUnits mutates
+// current, yesterday, shortest and dailyData in place.
+function capture(req, res) {
+    const current = req.current;
+    const coord = req.gCoord;
+    if (req.version !== 'v000903' || !current || !Array.isArray(req.currentList) || !req.currentList.length ||
+        !regions.forProvince(req.params.region) || (req.params.loc && req.kmaGeocodeCountry !== 'KR') ||
+        typeof res.getLocale !== 'function' || res.getLocale() !== 'ko' ||
+        !coord || !Number.isFinite(coord.lat) || Math.abs(coord.lat) > 90 ||
+        !Number.isFinite(coord.lon) || Math.abs(coord.lon) > 180) return null;
+
+    const observedAt = slotTime(current.date, current.time);
+    const date = forecast.date(observedAt);
+    // A synthesized current row may reuse a forecast. It needs a real
+    // station observation when the grid observation was overwritten.
+    const stationAt = wallTime(current.stnDateTime);
+    const grid = current.dongnae || current;
+    const stationSelected = Boolean(current.liveTime) || Boolean(current.fieldObservations &&
+        current.fieldObservations.t1h && current.fieldObservations.t1h.source === 'KMA_STATION_LIVE');
+    if (!date || (grid.overwrite && !stationSelected)) return null;
+
+    const daily = req.midData && req.midData.dailyData && req.midData.dailyData.find(row => row && row.date === date);
+    const range = forecast.complete(daily) ? {min: daily.taMin, max: daily.taMax} : null;
+    const yesterday = current.yesterday;
+    const t1h = forecast.temperature(current.t1h) ? current.t1h : undefined;
+    const comparison = t1h !== undefined && yesterday && forecast.temperature(yesterday.t1h) &&
+        slotTime(yesterday.date, yesterday.time) === observedAt - 24 * HOUR &&
+        observations.canCompare(current, yesterday);
+    return {
+        date, observedAt, stationAt, stationSelected, hasStationDate: current.stnDateTime != null,
+        currentPublication: req.currentPubDate,
+        t1h, delta: comparison ? t1h - yesterday.t1h : undefined,
+        feels: current.sensorytem, wsd: current.wsd, reh: current.reh,
+        dspls: current.dspls, dsplsGrade: current.dsplsGrade,
+        sky: current.sky, pty: current.pty, weather: current.weather, weatherType: current.weatherType,
+        range, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
+        shortestPublication: req.shortestPubDate,
+        shortest: (req.shortestList || []).filter(Boolean)
+            .map(row => ({at: slotTime(row.date, row.time), pty: row.pty, issue: row.pubDate})),
+        warningCoverage: req.solarTermWarningsCovered,
+        warnings: current.specialInfo,
+        place: placeLabel(req.params)
+    };
+}
+
+function freshOnDate(at, date, now) {
+    const age = now - at;
+    return age >= 0 && age < WEATHER_FRESHNESS && forecast.date(at) === date;
+}
+
+function eligible(input, now) {
+    if (!input || !freshOnDate(input.observedAt, input.date, now) || input.date !== forecast.date(now)) return false;
+    if (input.stationSelected && !freshOnDate(input.stationAt, input.date, now)) return false;
+    if (input.currentPublication != null) {
+        const publication = forecast.timestamp(input.currentPublication);
+        if (!(publication <= now)) return false;
+    }
+    return true;
+}
+
+function warningFact(input, now) {
+    if (input.warningCoverage !== true || !Array.isArray(input.warnings)) return null;
+    const active = input.warnings.filter(w => w && Number.isInteger(w.weather) && w.weather > 0 &&
+        activeWarningLevels.has(w.level) && w.weatherStr && w.levelStr &&
+        (w.expiresAt == null || warningExpiry(w) > now))
+        .sort((a, b) => b.level - a.level || b.weather - a.weather);
+    if (!active.length) return null;
+
+    const lead = active[0];
+    const hazards = new Set(active.map(w => w.weather));
+    const count = hazards.size - 1;
+    return {
+        kind: 'warning', topic: 'warning', key: lead.weather + '-' + lead.level,
+        render: () => [input.place, lead.weatherStr + lead.levelStr].filter(Boolean).join(' ') + (count ? ' 외 ' + count + '건' : ''),
+        // A typhoon already signals strong wind. Rain timing and marine hazards carry separate information.
+        blocks: new Set(Array.from(hazards, weather => weather === 10 ? 'wind' : warningTopics[weather])),
+        until: Math.min(...active.map(warningExpiry))
+    };
+}
+
+function warningExpiry(warning) {
+    return warning.expiresAt == null ? Infinity : typeof warning.expiresAt === 'number' ?
+        warning.expiresAt * 1000 : forecast.timestamp(warning.expiresAt);
+}
+
+function airFact(air, scale, now, res) {
+    if (!air) return null;
+    const koreaScale = scale === 'airkorea' || scale === 'airkorea_who';
+    if (!koreaScale && scale !== 'airnow' && scale !== 'aqicn') return null;
+    const observedAt = wallTime(air.dataTime);
+    const until = air.dataTime == null ? Infinity : observedAt + AIR_FRESHNESS;
+    if (air.dataTime != null && !(observedAt <= now && now < until)) return null;
+
+    const bad = koreaScale ? 3 : 4;
+    const max = koreaScale ? 4 : 6;
+    let worst;
+    for (const code of [...POLLUTANTS, 'aqi', 'khai']) {
+        const grade = air[code + 'Grade'];
+        const value = forecast.number(air[code + 'Value']);
+        if (Number.isInteger(grade) && grade >= bad && grade <= max && value >= 0 && (!worst || grade > worst.grade)) {
+            worst = {code, grade};
+        }
+    }
+    if (!worst) return null;
+    const code = worst.code === 'khai' ? 'aqi' : worst.code;
+    return {kind: 'air', topic: 'air', key: code, priority: worst.grade > bad ? 7 : 6,
+        seasonal: code === 'pm25' || code === 'pm10' ? 'pm' : 'air',
+        until, render: () => res.__('LOC_' + code.toUpperCase()) + ' ' + UnitConverter.airGrade2Str(scale, worst.grade, res)};
+}
+
+function nextTransition(input, now) {
+    const issued = forecast.timestamp(input.shortestPublication);
+    const until = issued + WEATHER_FRESHNESS;
+    if (!validPty(input.pty) || !(issued <= now && now < until)) return null;
+    const today = forecast.timestamp(input.date + '0000');
+    const hour = Math.floor((now - today) / HOUR);
+    const nightlyLimit = hour >= 18 ? today + 33 * HOUR : hour < 6 ? today + 9 * HOUR : 0;
+    const limit = Math.max(now + 6 * HOUR, nightlyLimit);
+    const forecasts = new Map();
+    for (const slot of input.shortest) {
+        if (!validPty(slot.pty) || !(slot.at > issued && slot.at % HOUR === 0) ||
+            (slot.issue != null && forecast.timestamp(slot.issue) !== issued)) continue;
+        // Conflicting duplicate slots are ambiguous. Do not bridge through them.
+        forecasts.set(slot.at, forecasts.has(slot.at) && forecasts.get(slot.at) !== slot.pty ? null : slot.pty);
+    }
+    const wet = input.pty > 0;
+    for (const at of Array.from(forecasts.keys()).sort((a, b) => a - b)) {
+        const before = forecasts.get(at - HOUR);
+        const after = forecasts.get(at);
+        if (at <= now || at > limit || !validPty(before) || !validPty(after)) continue;
+        if (wet ? precipitationTopics[before] === precipitationTopics[input.pty] && after === 0 : before === 0 && after > 0) {
+            const clock = (at >= today + 24 * HOUR ? '내일 ' : '') + Number(history.key(at).slice(8, 10)) + '시';
+            return {at, clock, pty: wet ? input.pty : after, until};
+        }
+    }
+    return null;
+}
+
+function uvFact(input, now) {
+    if (input.pty !== 0 || !Number.isFinite(input.uv) || input.uv < 6 || input.uv > 25) return null;
+    const rise = wallTime(input.sunrise);
+    const set = wallTime(input.sunset);
+    if (forecast.date(rise) !== input.date || forecast.date(set) !== input.date) return null;
+    const start = Math.max(rise, forecast.timestamp(input.date + '0900'));
+    const until = Math.min(set, forecast.timestamp(input.date + '1600'));
+    return now >= start && now < until ? {
+        kind: 'uv', topic: 'uv', until,
+        render: () => '예상 최고 자외선 ' + (input.uv >= 11 ? '위험' : input.uv >= 8 ? '매우 높음' : '높음')
+    } : null;
+}
+
+function seasonalWeight(date, topic) {
+    const month = Number(date.slice(4, 6));
+    if (month >= 6 && month <= 8) return Number(topic === 'heat' || topic === 'uv');
+    if (month >= 9 && month <= 11) return Number(topic === 'swing');
+    if (month >= 3 && month <= 5) return Number(topic === 'air' || topic === 'pm');
+    return Number(topic === 'cold' || topic === 'pm');
+}
+
+function select(input, air, units, term, now, res) {
+    if (!eligible(input, now)) return {};
+    const fahrenheit = units.temperatureUnit === 'F';
+    const symbol = fahrenheit ? '℉' : '℃';
+    const degrees = c => Math.round(fahrenheit ? c * 1.8 + 32 : c) + symbol;
+    const difference = c => Math.sign(c) * Math.round(Math.abs(c) * (fahrenheit ? 1.8 : 1));
+    const delta = input.delta === undefined ? null : {
+        kind: 'comparison', topic: 'comparison',
+        render() {
+            const change = difference(input.delta);
+            return change === 0 ? res.__('LOC_SIMILAR_TO_YESTERDAY') :
+                '어제보다 ' + (change > 0 ? '+' : '') + change + symbol;
+        }
+    };
+    const range = input.range && {kind: 'range', topic: 'range',
+        render: () => '최고 ' + degrees(input.range.max) + ', 최저 ' + degrees(input.range.min)};
+    const candidates = [];
+    const warning = warningFact(input, now);
+    function add(priority, fact) {
+        if (fact && (!warning || !warning.blocks.has(fact.topic))) {
+            candidates.push({...fact, priority, order: candidates.length});
+        }
+    }
+
+    const pollution = airFact(air, units.airUnit, now, res);
+    add(9, warning);
+    if (pollution) add(pollution.priority, pollution);
+    const danger = weatherRisks.get(input.weatherType);
+    const currentWeather = !input.hasStationDate || freshOnDate(input.stationAt, input.date, now);
+    if (danger && currentWeather && typeof input.weather === 'string' && input.weather.trim()) {
+        add(7, {kind: 'weather', topic: danger, family: ['rain', 'sleet', 'snow'].includes(danger) ? 'precipitation' : danger,
+            key: input.weatherType, until: input.hasStationDate ? input.stationAt + WEATHER_FRESHNESS : Infinity,
+            render: () => input.weather});
+    }
+    const t = forecast.temperature(input.t1h) ? input.t1h : undefined;
+    const validHumidity = history.valid('reh', input.reh);
+    // Absent humidity leaves valid wind chill. Invalid supplied humidity can fold a heat-index sentinel into feels-like.
+    const feels = t !== undefined && (input.reh === undefined || validHumidity) &&
+        forecast.temperature(input.feels) && history.valid('wsd', input.wsd) ? input.feels : undefined;
+    const thermal = (value, key, labelKey) => ({
+        kind: 'thermal', topic: 'temperature-risk', key, seasonal: value < 0 ? 'cold' : 'heat',
+        render: () => res.__(labelKey) + ' ' + degrees(value)
+    });
+    if (feels >= 33 || feels <= -10) add(7, thermal(feels, 'feels', 'LOC_FEELS_LIKE'));
+    else if (t >= 33 || t <= -12) add(7, thermal(t, 't1h', 'LOC_TEMP'));
+    else if (Math.abs(feels - t) >= 3) add(4, thermal(feels, 'feels', 'LOC_FEELS_LIKE'));
+
+    const transition = nextTransition(input, now);
+    const pty = transition ? transition.pty : input.pty;
+    if (validPty(pty) && pty > 0) {
+        const label = precipitationLabels[pty - 1];
+        add(5, {kind: 'weather', topic: precipitationTopics[pty], family: 'precipitation',
+            key: transition ? (input.pty > 0 ? 'end-' : 'start-') + history.key(transition.at) : 'ongoing',
+            until: transition ? transition.until : Infinity,
+            render: () => !transition ? label : input.pty > 0 ? label + ', ' + transition.clock + '까지' :
+                transition.clock + '부터 ' + label});
+    }
+    // The legacy wind grade is computed after unit conversion. Use the same
+    // 9 and 14 m/s cutoffs on the captured metric wind.
+    if (history.valid('wsd', input.wsd) && input.wsd >= 9) {
+        add(4, {kind: 'weather', topic: 'wind',
+            render: () => res.__(input.wsd >= 14 ? 'LOC_VERY_STRONG_WIND' : 'LOC_STRONG_WIND')});
+    }
+    add(4, uvFact(input, now));
+    if (t !== undefined && validHumidity && Number.isFinite(input.dspls) &&
+        input.dspls >= 80 && input.dspls <= 140 && input.dsplsGrade === 3) {
+        add(4, {kind: 'thermal', topic: 'temperature-risk', key: 'dspls', seasonal: 'heat',
+            render: () => res.__('LOC_DISCOMFORT_INDEX') + ' ' + res.__('LOC_VERY_HIGH')});
+    }
+    if (Math.abs(input.delta) >= 3) add(3, {...delta, family: 'temperature-risk'});
+    const swing = range && input.range.max - input.range.min;
+    if (swing >= 12) add(3, {kind: 'range', topic: 'swing', family: 'temperature-risk',
+        render: () => '일교차 ' + difference(swing) + symbol});
+    if (input.warningCoverage === true && term && term.date === isoDate(input.date) &&
+        typeof term.nameKo === 'string' && /^[가-힣]+$/.test(term.nameKo)) {
+        const group = groupOf(term.id);
+        if (group === 'featured' || group === 'spare') {
+            add(group === 'featured' ? 2 : 1, {kind: 'term', topic: 'term', key: term.id, render: () => term.nameKo});
+        }
+    }
+
+    candidates.sort((a, b) => b.priority - a.priority ||
+        seasonalWeight(input.date, b.seasonal || b.topic) - seasonalWeight(input.date, a.seasonal || a.topic) ||
+        a.order - b.order);
+    const selected = [];
+    for (const fact of candidates) {
+        if (!selected.some(other => (other.family || other.topic) === (fact.family || fact.topic))) selected.push(fact);
+        if (selected.length === 2) break;
+    }
+    if (!selected.length) {
+        const sky = Number.isInteger(input.sky) && skyKeys[input.sky - 1];
+        if (delta || sky) {
+            selected.push({kind: delta ? 'comparison' : 'weather', topic: delta ? delta.topic : 'sky',
+                render: () => [delta && delta.render(), sky && res.__(sky)].filter(Boolean).join(', ')});
+        }
+    }
+    if (selected.length < 2 && range) selected.push(range);
+    const validFrom = Math.floor(now / 1000);
+    const expiresAt = Math.min(validFrom + MAX_LIFETIME, Math.floor(Math.min(
+        forecast.timestamp(input.date + '0000') + 24 * HOUR,
+        input.observedAt + WEATHER_FRESHNESS,
+        input.stationSelected ? input.stationAt + WEATHER_FRESHNESS : Infinity,
+        transition ? transition.at : Infinity,
+        ...selected.map(fact => fact.until || Infinity)
+    ) / 1000));
+    const output = {};
+    if (expiresAt <= validFrom) return output;
+    selected.forEach((fact, index) => {
+        const row = rows[index];
+        const id = ['kr', input.date, fact.topic, fact.key].filter(Boolean).join(':');
+        output[row] = fact.render();
+        output[row + 'Meta'] = {kind: fact.kind, id, validFrom, expiresAt};
+    });
+    return output;
+}
+
+function isoDate(date) {
+    return date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6);
+}
+
+function termForDate(input, now) {
+    if (!eligible(input, now) || input.warningCoverage !== true) return null;
+    const year = require('./solarTerms/calendar').readYear(Number(input.date.slice(0, 4)));
+    return year && year.terms.find(term => term && term.date === isoDate(input.date));
+}
+
+// undefined means no ranked fields. Any malformed or expired pair is immediately stale.
+function remainingSeconds(current, now) {
+    if (!current) return undefined;
+    const present = rows.map(row => Object.prototype.hasOwnProperty.call(current, row) ||
+        Object.prototype.hasOwnProperty.call(current, row + 'Meta'));
+    if (!present.some(Boolean)) return undefined;
+    if (!present[0]) return 0;
+    const first = current.summary1stMeta;
+    for (const [i, row] of rows.entries()) {
+        if (!present[i]) continue;
+        const meta = current[row + 'Meta'];
+        if (typeof current[row] !== 'string' || !current[row].trim() ||
+            !meta || !kinds.has(meta.kind) || typeof meta.id !== 'string' || !meta.id.trim() ||
+            !Number.isSafeInteger(meta.validFrom) || !Number.isSafeInteger(meta.expiresAt) ||
+            meta.validFrom < 0 || meta.validFrom * 1000 > now || meta.expiresAt <= meta.validFrom ||
+            meta.expiresAt - meta.validFrom > MAX_LIFETIME ||
+            meta.validFrom !== first.validFrom || meta.expiresAt !== first.expiresAt) return 0;
+    }
+    const day = forecast.date(first.validFrom * 1000);
+    const midnight = forecast.timestamp(day + '0000') + 24 * HOUR;
+    return Math.max(0, Math.floor((Math.min(first.expiresAt * 1000, midnight) - now) / 1000));
+}
+
+module.exports = {capture, clear, remainingSeconds, select, termForDate};

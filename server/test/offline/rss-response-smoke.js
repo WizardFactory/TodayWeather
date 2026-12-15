@@ -55,7 +55,11 @@ function createHarness(version, fixture, historyOptions = {}) {
   for(const level of ['info','silly','debug','verbose','warn','error']) logger[level]=(...args)=>{if(level==='error'||level==='warn')logs.push({method:activeMethod,level,args:args.map(a=>a&&a.stack||a)});};
   // Optional translation (#2609 client E2E shows server-built texts); the default keeps message keys.
   const translate=historyOptions.translate || (s=>s);
-  const sandbox={console,Buffer,Date:FixedDate,setTimeout,setInterval(){throw new Error('Unexpected interval');},clearTimeout,setImmediate,log:logger,manager,__:translate};
+  const clock = historyOptions.now ? class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [historyOptions.now])); }
+    static now() { return RealDate.parse(historyOptions.now); }
+  } : FixedDate;
+  const sandbox={console,Buffer,Date:clock,setTimeout,setInterval(){throw new Error('Unexpected interval');},clearTimeout,setImmediate,log:logger,manager,__:translate};
   if (historyOptions.db) { sandbox.setTimeout=setTimeout; sandbox.clearTimeout=clearTimeout; }
   sandbox.global=sandbox;
   const context=vm.createContext(sandbox);
@@ -80,8 +84,10 @@ function createHarness(version, fixture, historyOptions = {}) {
     if(map[name]) {
       const kind=map[name],dataKey={short:'shortData',current:'currentData',shortest:'shortestData',rss:'shortData'}[kind];
       if(kind==='short' && fixture.missingShort) return [];
-      const pub={short:fixture.basePub,current:'202609240900',shortest:'202609240830',rss:fixture.rssPub || '202609240800'}[kind];
-      if(isV2) return fixture[kind].map(item=>({mCoord:fixture.place.mCoord,pubDate:kstDate(kind==='short' && fixture.shortPublications && fixture.shortPublications[item.date] || pub),fcsDate:kstDate(kind==='rss'?item.date:item.date+item.time),[dataKey]:item}));
+      const pub={short:fixture.basePub,current:fixture.currentPub || '202609240900',shortest:fixture.shortestPub || '202609240830',rss:fixture.rssPub || '202609240800'}[kind];
+      if(isV2) return fixture[kind].map(item=>({mCoord:fixture.place.mCoord,pubDate:kstDate(
+        kind==='short' && fixture.shortPublications && fixture.shortPublications[item.date] ||
+        kind==='shortest' && item.pubDate || pub),fcsDate:kstDate(kind==='rss'?item.date:item.date+item.time),[dataKey]:item}));
       return [{mCoord:fixture.place.mCoord,pubDate:pub,[dataKey]:fixture[kind],dailySource:kind==='short'?fixture.dailySource:undefined}];
     }
     const midMap={'modelMidForecast':'forecast','modelMidLand':'land','modelMidTemp':'temp','kma.town.mid.forecast.model':'forecast','kma.town.mid.land.model':'land','kma.town.mid.temp.model':'temp'};

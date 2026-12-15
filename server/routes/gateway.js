@@ -17,6 +17,7 @@ var express = require('express');
 var format = require('../lib/geocoder/format');
 var transport = require('../lib/geocoder/transport');
 var weatherUnavailable = require('../lib/weatherUnavailable');
+var rankedSummary = require('../lib/kmaRankedSummary');
 var airConfig = require('../config/air');
 
 var DEFAULT_WEATHER_VERSION = 'v000901';
@@ -215,10 +216,14 @@ function createGatewayRouter(deps) {
         // Express calculates the ETag from the final JSON after geo fields have been merged.
         var cacheControl = 'no-store';
         if (maxAge !== undefined) {
-            var dateSensitive = cacheForDate !== undefined;
-            var ttl = dateSensitive ?
-                Math.min(maxAge, require('../lib/solarTerms/summaryCache').remainingSeconds(cacheForDate, Date.now())) : maxAge;
-            cacheControl = 'max-age=' + ttl + (dateSensitive ? ', must-revalidate' : '');
+            var now = Date.now();
+            var rankedTtl = rankedSummary.remainingSeconds(body && body.current, now);
+            var ttl = rankedTtl === undefined ? maxAge : Math.min(maxAge, rankedTtl);
+            if (cacheForDate !== undefined) {
+                ttl = Math.min(ttl, require('../lib/solarTerms/summaryCache').remainingSeconds(cacheForDate, now));
+            }
+            cacheControl = 'max-age=' + ttl +
+                (cacheForDate !== undefined || rankedTtl !== undefined ? ', must-revalidate' : '');
         }
         res.set('Cache-Control', cacheControl);
         res.json(body);
