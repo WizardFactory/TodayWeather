@@ -341,11 +341,27 @@ On 2026-12-02 every check passed.
 | Step | State |
 | --- | --- |
 | AdSense account | Reactivated on 2026-12-02 after acceptance of the current AdSense Online Terms (approved by AK) |
-| Site `todayweather.ai` | Ownership verified by `ads.txt`; review requested 2026-12-02; Google's answer pending ([#3277](https://github.com/WizardFactory/TodayWeather/issues/3277)) |
+| Site `todayweather.ai` | Ownership verified by `ads.txt`; review requested 2026-12-02; answered 2026-12-12: "Needs attention: low value content" ([#3277](https://github.com/WizardFactory/TodayWeather/issues/3277)); content work and then a re-review are chosen in response ([#3452](https://github.com/WizardFactory/TodayWeather/issues/3452)) |
 | Ad units, Auto ads off, Privacy & messaging | After approval (plan O2) |
 | WebApp ad code | Not released; tasks WA-2 to WA-7 of the plan |
 
 Turning WebApp ads on or off and the production checks are part of the plan's ads release; this section gains them with WA-7.
+
+### Search and visit measurement (#3452)
+
+The baseline covers the 28 KST days that end the day before OP-5 enables the hourly schedule. The coordinator collects it before OP-5, with AK's approval, and reads it again for the SC-8 readiness record. Figures, account identifiers, console captures and the text of Google's answers stay in the private GTM workspace. A source with no data for a day or period is recorded as having none, not as zero.
+
+| Figure | Source | Where it is read | Host split |
+| --- | --- | --- | --- |
+| Indexed pages | Google Search Console, domain property `todayweather.ai` | Indexing › Pages, "Indexed"; export the page list | Count by host |
+| Indexed pages | Naver Search Advisor | The site's indexing report, if the console shows a count; otherwise none | None |
+| Impressions and clicks, Google | Google Search Console | Performance › Search results, 28 days | Filter Page by URL prefix: `https://todayweather.ai/` and `https://app.todayweather.ai/` |
+| Impressions and clicks, Naver | Naver Search Advisor | The site's search report, for the same days | If the console offers no host split, record its figure as the domain's |
+| Daily visits | CloudFront access logs (standard logging v2) of each distribution | Aggregate of the log files | By host header |
+
+A visit is one distinct pair of client address and user agent per KST day, among GET requests with status 200 and an HTML content type, excluding user agents that contain `bot`, `crawl`, `spider` or `slurp` (case-insensitive).
+
+Access logging was enabled on 2026-12-15 for both distributions. The logs are kept in a private bucket for 90 days and hold 11 fields: date, time, client address, country, method, host header, path, status, content type, edge result and user agent. No query string, cookie or referrer is kept. Days before 2026-12-15 have no log data. The bucket name, account and delivery identifiers are in the operator's private record, not here. Only aggregates leave the bucket.
 
 ## AdMob eligibility recovery (#2871)
 
