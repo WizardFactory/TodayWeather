@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,6 +16,10 @@ import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,20 +85,21 @@ class ShareTest {
     private lateinit var memory: Memory
 
     private fun show(places: List<Place>, banner: net.wizardfactory.todayweather.ui.shell.TestBanner? = null,
-                     restorer: androidx.compose.ui.test.junit4.StateRestorationTester? = null, lifecycle: androidx.lifecycle.LifecycleOwner? = null) {
+                     restorer: androidx.compose.ui.test.junit4.StateRestorationTester? = null, lifecycle: androidx.lifecycle.LifecycleOwner? = null,
+                     weatherBody: String = seoulBody, now: () -> Long = System::currentTimeMillis) {
         memory = Memory(AppState(places = places, placeIndex = 0, units = UnitSettings.defaults("KR")))
-        repository = WeatherRepository("https://server.test.invalid", null, HttpGet { _, _ -> seoulBody }, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
-        val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
+        repository = WeatherRepository("https://server.test.invalid", null, HttpGet { _, _ -> weatherBody }, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
+        val session = WeatherSession(repository, scope, memory, ::languages, { null })
         render = {
             val state by memory.flow.collectAsState()
             val entries by repository.weather.collectAsState()
             val loading by repository.loading.collectAsState()
             val retry by session.retry.collectAsState()
             val context = LocalContext.current
-            val share = WeatherShare(context, memory::current, { repository.weather.value }, session::openStartPopup)
+            val share = WeatherShare(context, memory::current, { repository.weather.value }, session::openStartPopup, now = now)
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
             val app = @androidx.compose.runtime.Composable {
-                AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, share = share::share, banner = banner?.host())
+                AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, share = share::share, banner = banner?.host(), forecastNow = now)
             }
             // A test lifecycle for the app's screens, so the window stays shown while the app is not resumed.
             if (lifecycle == null) app() else androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides lifecycle, content = app)
@@ -203,6 +209,67 @@ class ShareTest {
             assertNull(send.getStringExtra(Intent.EXTRA_SUBJECT))
             assertTrue(send.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0 && send.flags and Intent.FLAG_ACTIVITY_CLEAR_WHEN_TASK_RESET != 0)
         }
+    }
+
+    @Test
+    fun rankedShareUsesTheCurrentRequestAndTapTime() {
+        val start = 1_797_307_200L
+        var now = start * 1000
+        val first = "15시부터 비"
+        val second = "최고 9℃, 최저 3℃"
+        fun meta(kind: String, key: String) = JsonObject(mapOf(
+            "kind" to JsonPrimitive(kind), "id" to JsonPrimitive("kr:20261215:$key"),
+            "validFrom" to JsonPrimitive(start), "expiresAt" to JsonPrimitive(start + 60),
+        ))
+        val body = Json.parseToJsonElement(seoulBody).jsonObject
+        val current = JsonObject(body.getValue("current").jsonObject + mapOf(
+            "summaryWeather" to JsonPrimitive("흐림"), "summaryAir" to JsonPrimitive("기존 공기"),
+            "summary1st" to JsonPrimitive(first), "summary1stMeta" to meta("weather", "rain:start-202612151500"),
+            "summary2nd" to JsonPrimitive(second), "summary2ndMeta" to meta("range", "range"),
+        ))
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            val registry = androidx.lifecycle.LifecycleRegistry(this)
+            override val lifecycle: androidx.lifecycle.Lifecycle get() = registry
+        }
+        rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        show(listOf(seoul), lifecycle = owner, weatherBody = JsonObject(body + ("current" to current)).toString(), now = { now })
+        fun message(): String {
+            rule.onNodeWithTag(WeatherTabTags.SHARE).performClick()
+            rule.waitForIdle()
+            @Suppress("DEPRECATION")
+            return shared()!!.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.getStringExtra(Intent.EXTRA_TEXT)!!
+        }
+        fun resumeAt(time: Long) {
+            rule.runOnUiThread {
+                owner.registry.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+                now = time
+                owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+            }
+            rule.waitForIdle()
+        }
+        for (tab in listOf(Tab.HOURLY, Tab.DAILY)) {
+            rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
+            rule.onNodeWithTag("forecast-ranked-row-2").assertHasNoClickAction()
+            val text = message()
+            assertTrue(text.contains("$first\n$second\n"), text)
+            assertTrue(!text.contains("기존 공기") && !text.contains("˚, "), text)
+        }
+        rule.runOnUiThread { now = (start + 60) * 1000 }
+        val expired = message()
+        assertTrue(!expired.contains(first) && expired.contains("흐림\n기존 공기"), expired)
+        repeat(2) {
+            resumeAt(start * 1000)
+            rule.onNodeWithTag("forecast-ranked-row-2").assertExists()
+            resumeAt((start + 60) * 1000)
+            rule.onNodeWithTag("forecast-ranked-row-2").assertDoesNotExist()
+        }
+        resumeAt(start * 1000)
+        rule.runOnUiThread { memory.change { it.copy(units = it.units.copy(temperatureUnit = "F")) } }
+        rule.onNodeWithTag("forecast-ranked-row-2").assertDoesNotExist()
+        assertTrue(!message().contains(first))
+        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).performClick()
+        val air = message()
+        assertTrue(air.contains("기존 공기") && !air.contains(first) && air.contains("/air/"), air)
     }
 
     @Config(qualifiers = "en-rUS-w384dp-h832dp-xhdpi")

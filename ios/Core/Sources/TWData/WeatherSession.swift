@@ -106,6 +106,8 @@ public final class WeatherSession {
         return s.places[s.placeIndex]
     }
 
+    public var now: Date { clock.now }
+
     /// The record the pages apply for `place`: its weather (this process or the cache) with its own fields.
     public func record(_ place: Place) -> JSONObject {
         let request = holder.state.flatMap { WeatherRepository.summaryRequest(place, $0.units, acceptLanguage()) }

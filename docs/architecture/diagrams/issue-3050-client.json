@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "Korean ranked forecast rows on server1",
+    "title": "Korean ranked forecast rows",
     "output": "docs/architecture/diagrams/issue-3050-client.html",
     "viewBox": [
       1030,
@@ -11,31 +11,34 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "98d102c20723eb1c1c02371da29bcf4e302ffe08"
+      "revision": "afe2058a18dc366c6430a845f567b06cb4712ed0"
     },
-    "subtitle": "Server1 response and the #3469 native rendering contract"
+    "subtitle": "Server1 ranking and native Hourly, Daily and share"
   },
   "participants": [
     {
       "id": "app",
       "type": "frontend",
-      "label": "TodayWeather clients",
-      "sublabel": "Forecast request · #3469 target",
+      "label": "Native forecast",
+      "sublabel": "Hourly · Daily · share",
       "sources": [
         {
-          "path": "web/src/Weather.tsx",
-          "line": 663,
-          "end_line": 679
+          "path": "ios/Core/Sources/TWDomain/Forecast/RankedForecast.swift",
+          "line": 13,
+          "end_line": 68,
+          "label": "iOS selection, validity and actions"
         },
         {
-          "path": "ios/Core/Sources/TWDomain/Forecast/ForecastScope.swift",
-          "line": 205,
-          "end_line": 218
+          "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/forecast/RankedForecast.kt",
+          "line": 15,
+          "end_line": 66,
+          "label": "Android selection, validity and actions"
         },
         {
-          "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/forecast/ForecastScope.kt",
-          "line": 162,
-          "end_line": 176
+          "path": "docs/architecture/mobile-api.md",
+          "line": 17,
+          "end_line": 31,
+          "label": "Native forecast, sharing, cache and screen paths"
         }
       ]
     },
@@ -139,11 +142,11 @@
     },
     {
       "dot": "amber",
-      "title": "Native rendering in #3469",
+      "title": "Validate on the phone",
       "items": [
-        "The #3469 target uses the same pair in both tabs and in sharing, with one validity interval.",
-        "Origin and gateway cap cache freshness at the earliest validity boundary. A usable pair ends by KST midnight.",
-        "The target uses the legacy presentation when the first row is absent or unusable."
+        "Bind cached KR KMA rows to the same place, units and language as the forecast request.",
+        "Use the valid rows in server order on Hourly and Daily and recheck them at share time. Expiry restores the local fallback.",
+        "Air opens the AQI detail and warnings open the KMA list. Other rows are static."
       ]
     },
     {

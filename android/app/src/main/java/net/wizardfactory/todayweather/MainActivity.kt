@@ -326,7 +326,9 @@ class MainActivity : ComponentActivity() {
                         locationEnabled = locationGlyph::enabled,
                     )
                 }
-                val weatherShare = remember(context) { WeatherShare(this, opened.preview::current, { app.weather.weather.value }, session::openStartPopup) }
+                val weatherShare = remember(context) {
+                    WeatherShare(this, opened.preview::current, { app.weather.weather.value }, session::openStartPopup, now = app::forecastNow)
+                }
                 val handoffs = remember(context) {
                     // The user agent may load the WebView the first time: the mail is built off the main thread.
                     MenuHandoffs(openSystem = { url -> Handoff.openSystem(this, url) }, sendFeedback = {
@@ -352,7 +354,7 @@ class MainActivity : ComponentActivity() {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
-                    share = weatherShare::share, onInteraction = ::interacted,
+                    share = weatherShare::share, forecastNow = app::forecastNow, onInteraction = ::interacted,
                     onReviewOverlayChanged = { reviewOverlayBlocked = it })
             }
         }
@@ -546,6 +548,7 @@ fun AppContent(
      * over the app: the banner hides under it until the app is back in front (BA-6, CODEX-3271-4).
      */
     share: ((WeatherView, String?) -> Boolean)? = null,
+    forecastNow: () -> Long = System::currentTimeMillis,
     /** A deliberate weather interaction: a tab selected or a scroll, by any input (App Open's PR-1 and E-8, #3258). */
     onInteraction: () -> Unit = {},
     /** Reports whether an in-app Compose overlay, drawer, popup, or non-weather modal blocks in-app review (#3412). */
@@ -929,7 +932,8 @@ fun AppContent(
                     // `goAirInfoPage(code)`: /tab/air?code=.
                     airCode = code
                     navigation.selected = Tab.AIR
-                }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup)
+                }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup,
+                    onWarnings = { openNation(NationRoutes.WARNINGS) }, now = forecastNow)
                 Tab.AIR -> key(airLinks) {
                     rememberAirTab(state, entries, loading, theme, bellHost, airCode, applies, onWeather = { navigation.selected = Tab.HOURLY },
                         onUnits = openUnits, locating = locating, onShown = { airShown = it })

@@ -56,6 +56,8 @@ public struct PageImage: Sendable, Equatable {
 public enum PageAction: Sendable, Equatable {
     /// S05 for a pollutant (`goAirInfoPage(code)`).
     case airInfo(String)
+    /// The existing national KMA warnings list.
+    case warnings
     /// The units page (`goUnitsPage()`).
     case units
     /// The air forecast source's description (`popUpAirForecastInfo(source)`).
@@ -85,7 +87,8 @@ public struct PollenRow: Sendable, Equatable {
 public struct Hero: Sendable, Equatable {
     public let temperature: String
     public let sky: PageImage
-    public let rankedSummary: Bool
+    public let rankedRows: [RankedForecastRow]
+    public let datedSummary: Bool
     public let summary: String
     public let summaryAir: String?
 }
@@ -345,7 +348,8 @@ public struct ForecastPage: Sendable {
             guard Js.truthy(scope.currentWeather) else { return nil }
             return Hero(temperature: collapse(scope.temp(cw?["t1h"])),
                         sky: PageImage(weather: true, name: Js.display(cw?["skyIcon"]) + ".png"),
-                        rankedSummary: scope.summaryExpiresAt != nil,
+                        rankedRows: scope.rankedRows,
+                        datedSummary: scope.rankedRows.isEmpty && scope.summaryExpiresAt != nil,
                         summary: scope.summaryExpiresAt != nil ? scope.summary?.stringValue ?? "" : collapse(Js.display(scope.summary)),
                         summaryAir: Js.truthy(scope.summaryAir) ? collapse(Js.display(scope.summaryAir)) : nil)
         }

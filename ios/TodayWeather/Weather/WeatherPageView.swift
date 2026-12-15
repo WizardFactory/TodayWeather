@@ -354,10 +354,20 @@ struct MainBox: View {
         guard let hero = page.hero else { return 0 }
         let big = metrics.bigFontSize
         let temp = CssLine.metrics([CssRun(text: hero.temperature, size: big)])
-        let summaryLines = SummaryLines.lines(hero.summary, size: s(21), width: width).count
-        let lines = (hero.rankedSummary ? min(2, summaryLines) : summaryLines)
-            + (hero.summaryAir.map { SummaryLines.lines($0, size: s(21), width: width).count } ?? 0)
-        return temp.ascent + temp.descent + CGFloat(lines) * s(24)
+        let summaryHeight: CGFloat
+        if hero.rankedRows.isEmpty {
+            let summaryLines = SummaryLines.lines(hero.summary, size: s(21), width: width).count
+            let lines = (hero.datedSummary ? min(2, summaryLines) : summaryLines)
+                + (hero.summaryAir.map { SummaryLines.lines($0, size: s(21), width: width).count } ?? 0)
+            summaryHeight = CGFloat(lines) * s(24)
+        } else {
+            let spacing = rankedRowSpacing(hero.rankedRows, scale: s) * CGFloat(hero.rankedRows.count - 1)
+            summaryHeight = hero.rankedRows.reduce(spacing) { height, row in
+                let lines = SummaryLines.lines(row.text, size: s(21), width: width).count
+                return height + max(row.action == nil ? 0 : 44, CGFloat(lines) * s(24))
+            }
+        }
+        return temp.ascent + temp.descent + summaryHeight
     }
 
     var body: some View {
@@ -369,7 +379,13 @@ struct MainBox: View {
                             color: colors.headerText, outline: colors.headerOutline, raise: [2: WeatherMetrics.superRaise(big)])
                     ThemeImage(image: hero.sky, theme: theme, height: metrics.bigImageSize)
                 }
-                if hero.rankedSummary {
+                if !hero.rankedRows.isEmpty {
+                    VStack(spacing: Self.rankedRowSpacing(hero.rankedRows, scale: s)) {
+                        ForEach(Array(hero.rankedRows.enumerated()), id: \.offset) { index, row in
+                            rankedRow(row, index: index)
+                        }
+                    }
+                } else if hero.datedSummary {
                     Text(verbatim: hero.summary)
                         .font(.system(size: s(21)))
                         .foregroundStyle(colors.headerText.color)
@@ -390,6 +406,30 @@ struct MainBox: View {
             }
         }
     }
+
+    private static func rankedRowSpacing(_ rows: [RankedForecastRow], scale: TextScale) -> CGFloat {
+        // SwiftUI's text accessibility frame can extend beyond the 24-point line box.
+        rows.allSatisfy { $0.action == nil } ? scale(4) : 0
+    }
+
+    private func rankedRow(_ row: RankedForecastRow, index: Int) -> some View {
+        let label = SummaryLines(text: row.text, colors: colors, s: s, width: width)
+        return Group {
+            if let action = row.action {
+                Button { perform(action) } label: {
+                    label.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: row.text))
+            } else {
+                label.accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: row.text))
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .accessibilityIdentifier("forecast-ranked-row-\(index + 1)")
+    }
+
 }
 
 /// `.main-box-summary`: centered lines of 21 pt text on 24 pt lines, broken where CoreText's typesetter breaks them

@@ -107,6 +107,21 @@ ANDROID_SERIAL=emulator-5554 tools/emulator/run-production-weather.sh [out-dir]
 
 It needs a network, captures Seoul and London on both pages (`ProductionWeatherTest`) and Seoul's measuring stations on S05 (`ProductionAirTest`), and uninstalls both packages on every exit; when that cannot be confirmed it takes the emulator offline and exits 5 (`tools/upgrade/test-cleanup.sh` checks this with an adb test double).
 
+### Korean ranked rows (#3469)
+
+Hourly and Daily use the response's ordered Korean KMA rows while the saved request identity and validity interval match. Each row can wrap independently. A warning opens the KMA warnings list and an air row opens the AQI detail. Forecast sharing validates the same rows at tap time, and omits the separate high/low prefix if the selection includes a range. The header falls back locally when the first row expires or is unusable. The normal weather request schedule continues. Air sharing and widgets use their existing data and presentation. [Wire contract and cache behavior](../docs/architecture/mobile-api.md#native-wire-contract-3469)
+
+`RankedForecastTest` and `WeatherRepositoryTest` exercise parsing, expiry and cache behavior. `RankedForecastDeviceTest` uses bundled responses on an emulator.
+
+| Test method | `rankedForecast` argument | Screenshots |
+| --- | --- | --- |
+| `rankedRowsOnBothTabsOpenWarningsAndAir` | `warning-first`, `air-first` | Hourly, Daily, warnings and AQI detail for each row order |
+| `staticForecastFallbackRows` | `quiet-hourly`, `rain-daily` | Hourly comparison and range, or Daily rain onset and range |
+
+1. Build the app and instrumentation APKs with `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`.
+2. Run each argument with its test method at system font scale 1.0. Repeat at system font scale 1.3 or higher with `rankedFont=large`.
+3. Collect `ranked-standard-*.png` and `ranked-large-*.png` from the app's external files directory under `ranked-forecast/`.
+
 ## Air quality (AN-09)
 
 The Air tab, S05, from `tab-air.html`, AirCtrl, the `ngAirChart` directive and TabCtrl's air helpers (#2888):

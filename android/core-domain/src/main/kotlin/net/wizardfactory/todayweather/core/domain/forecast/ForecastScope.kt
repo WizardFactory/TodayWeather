@@ -62,6 +62,8 @@ class ForecastScope(
     var chartMidHeight: Double? = null; private set
     var showDetailWeather: Boolean = false; private set
     var summaryExpiresAt: Long? = null; private set
+    var rankedRows: List<RankedForecastRow> = emptyList(); private set
+    var summaryChangesAt: Long? = null; private set
     var summary: JsonElement? = null; private set
 
     /** Null when deleted: `delete $scope.summaryAir` for a place without one. */
@@ -81,16 +83,18 @@ class ForecastScope(
     var scrolls: Int = 0; private set
 
     /** `init`: false when no place is enabled (Cordova opens the start popup instead). */
-    fun open(city: JsonObject?, enabledCount: Int, hasPush: Boolean): Boolean {
+    fun open(city: JsonObject?, enabledCount: Int, hasPush: Boolean, now: Long = System.currentTimeMillis()): Boolean {
         if (enabledCount == 0) return false
         cityCount = enabledCount
-        apply(city, hasPush)
+        apply(city, hasPush, now)
         return true
     }
 
     /** `applyWeatherData` for the selected place's record ([city] null: no place at the selected index). */
     fun apply(city: JsonObject?, hasPush: Boolean, now: Long = System.currentTimeMillis()) {
         // Never show a previous place's dated summary while applying an incomplete replacement.
+        rankedRows = emptyList()
+        summaryChangesAt = null
         if (summaryExpiresAt != null) {
             summary = null
             summaryExpiresAt = null
@@ -162,18 +166,7 @@ class ForecastScope(
         showDetailWeather = true
         if (!isObject(currentWeather)) return
         val cw = currentWeather as? JsonObject
-        val marked = cw?.containsKey("summaryForDate") == true
-        val expiry = if (marked) summaryExpiry(cw.get("summaryForDate"), now) else null
-        val text = cw?.get("summary") as? JsonPrimitive
-        if (expiry != null && city["country"] == JsonPrimitive("KR") && city["source"] == JsonPrimitive("KMA") &&
-            text?.isString == true && text.content.isNotBlank()) {
-            summary = text
-            summaryAir = null
-            summaryExpiresAt = expiry
-        } else {
-            summary = cw?.get("summaryWeather")?.takeIf { Js.truthy(it) } ?: cw?.get("summary")?.takeUnless { marked }
-            summaryAir = cw?.get("summaryAir")?.takeIf { Js.truthy(it) }
-        }
+        refreshSummary(city, now)
         diffTempStr = ForecastText.diffTodayYesterday(cw?.get("t1h"),
             cw?.get("yesterday")?.takeIf { Js.truthy(it) }?.let { it as? JsonObject ?: JsonObject(emptyMap()) }, fahrenheit, yesterday)
         if (type == ForecastType.SHORT) {
@@ -191,18 +184,30 @@ class ForecastScope(
         scrolls++
     }
 
-    private fun summaryExpiry(marker: JsonElement?, now: Long): Long? {
-        val zone = TimeZone.getTimeZone("Asia/Seoul")
-        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }
-        if (marker != JsonPrimitive(formatter.format(Date(now)))) return null
-        return Calendar.getInstance(zone, Locale.US).apply {
-            timeInMillis = now
-            add(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+    fun refreshSummary(city: JsonObject, now: Long) {
+        val cw = city["currentWeather"] as? JsonObject
+        summaryExpiresAt = null
+        val marked = cw?.containsKey("summaryForDate") == true
+        val expiry = if (marked) summaryExpiry(cw.get("summaryForDate"), now) else null
+        val text = cw?.get("summary") as? JsonPrimitive
+        val ranked = RankedForecast.select(city, now)
+        rankedRows = ranked.rows
+        summaryChangesAt = ranked.changesAt
+        val first = rankedRows.firstOrNull()
+        if (first != null) {
+            summary = JsonPrimitive(first.text)
+            summaryAir = null
+            summaryExpiresAt = ranked.changesAt
+        } else if (expiry != null && city["country"] == JsonPrimitive("KR") && city["source"] == JsonPrimitive("KMA") &&
+            text?.isString == true && text.content.isNotBlank()) {
+            summary = text
+            summaryAir = null
+            summaryExpiresAt = expiry
+        } else {
+            summary = cw?.get("summaryWeather")?.takeIf { Js.truthy(it) } ?: cw?.get("summary")?.takeUnless { marked }
+            summaryAir = cw?.get("summaryAir")?.takeIf { Js.truthy(it) }
+        }
+        summaryExpiresAt?.let { summaryChangesAt = minOf(summaryChangesAt ?: it, it) }
     }
 
     /**
@@ -285,6 +290,20 @@ class ForecastScope(
     private fun JsonArray.at(i: Double): JsonElement? = if (i == kotlin.math.floor(i) && i >= 0 && i < size) this[i.toInt()] else null
 
     companion object {
+        internal fun summaryExpiry(marker: JsonElement?, now: Long): Long? {
+            val zone = TimeZone.getTimeZone("Asia/Seoul")
+            val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }
+            if (marker != JsonPrimitive(formatter.format(Date(now)))) return null
+            return Calendar.getInstance(zone, Locale.US).apply {
+                timeInMillis = now
+                add(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
         /** `x.length`: arrays and strings; null where reading it throws (undefined or null). */
         private fun length(value: JsonElement?): Double? = when (value) {
             null, JsonNull -> null
