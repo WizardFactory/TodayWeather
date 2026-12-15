@@ -58,6 +58,17 @@ a {
   color: inherit;
   text-decoration: none;
 }
+.noscript {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 24px 20px;
+  color: var(--text);
+  background: var(--bg);
+}
+.noscript a {
+  color: var(--tw-accent-text);
+  text-decoration: underline;
+}
 button {
   color: inherit;
 }
