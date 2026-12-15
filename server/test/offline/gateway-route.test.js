@@ -810,7 +810,7 @@ test('weather gateway caps Korean summary freshness at KST midnight and keeps co
     let now = nearMidnight;
     Date.now = () => now;
     const summary = '어제와 비슷, 맑음';
-    async function forecast(country, version, current, finishAt = nearMidnight) {
+    async function forecast(country, version, current, finishAt = nearMidnight, language = 'en') {
         now = nearMidnight;
         const kmaAddress = country === 'KR' ? {name1: '서울특별시', name2: '종로구', name3: '청운효자동'} : undefined;
         reset({coord: () => Promise.resolve({country, kmaAddress, location: {lat: 37.5665, long: 126.978}})});
@@ -819,10 +819,10 @@ test('weather gateway caps Korean summary freshness at KST midnight and keeps co
             res.json({current});
         });
         const path = '/weather/' + version + '/coord/37.5665,126.9780';
-        const response = await request(app.port, 'GET', path, {'Accept-Language': 'en'});
+        const response = await request(app.port, 'GET', path, {'Accept-Language': language});
         assert.equal(response.status, 200);
         assert.match(response.headers.vary, /Accept-Language/i);
-        assert.equal(state.backendHits[0].acceptLanguage, 'en');
+        assert.equal(state.backendHits[0].acceptLanguage, language);
         return response;
     }
     try {
@@ -837,6 +837,35 @@ test('weather gateway caps Korean summary freshness at KST midnight and keeps co
             const marked = await forecast('KR', 'v000903', {summary, summaryForDate: date});
             assert.equal(marked.headers['cache-control'], 'max-age=' + ttl + ', must-revalidate');
             assert.deepEqual(marked.json.current, {summary});
+        }
+        const validFrom = nearMidnight / 1000 - 30;
+        const first = {summary, summary1st: '비', summary1stMeta: {
+            kind: 'weather', id: 'kr:20260924:rain:ongoing', validFrom, expiresAt: validFrom + 55
+        }};
+        const second = {summary2nd: '최고 27℃, 최저 18℃', summary2ndMeta: {
+            ...first.summary1stMeta, kind: 'range', id: 'kr:20260924:range'
+        }};
+        const ranked = {...first, ...second};
+        const shortLived = await forecast('KR', 'v000903', ranked, nearMidnight + 1100, 'ko');
+        assert.equal(shortLived.headers['cache-control'], 'max-age=23, must-revalidate');
+        assert.ok(shortLived.headers.etag);
+        assert.deepEqual(shortLived.json.current, ranked);
+        const expired = await forecast('KR', 'v000903', ranked, nearMidnight + 25000, 'ko');
+        assert.equal(expired.headers['cache-control'], 'max-age=0, must-revalidate');
+        assert.equal(expired.headers.etag, shortLived.headers.etag);
+        const throughMidnight = {...first, summary1stMeta: {...first.summary1stMeta, expiresAt: validFrom + 600}};
+        assert.equal((await forecast('KR', 'v000903', throughMidnight, nearMidnight, 'ko'))
+            .headers['cache-control'], 'max-age=60, must-revalidate');
+        const malformed = [
+            {summary, ...second},
+            {...first, summary1stMeta: undefined},
+            {...first, summary1stMeta: {...first.summary1stMeta, kind: 'future'}},
+            {...first, summary1stMeta: {...first.summary1stMeta, validFrom: nearMidnight / 1000 + 1}},
+            {...ranked, summary2ndMeta: {...second.summary2ndMeta, expiresAt: validFrom + 56}}
+        ];
+        for (const invalid of malformed) {
+            assert.equal((await forecast('KR', 'v000903', invalid, nearMidnight, 'ko'))
+                .headers['cache-control'], 'max-age=0, must-revalidate');
         }
         for (const [country, version, current] of [
             ['KR', 'v000903', {}], ['KR', 'v000903', {summary: ''}],

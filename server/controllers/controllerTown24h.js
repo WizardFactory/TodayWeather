@@ -18,6 +18,7 @@ var KecoController = require('../controllers/kecoController');
 var AirkoreaHourlyForecastCtrl = require('../controllers/airkorea.hourly.forecast.controller');
 var KaqHourlyForecastCtrl = require('../controllers/kaq.hourly.forecast.controller');
 var KmaSpecialWeatherController = require('../controllers/kma.specialweather.controller');
+var rankedSummary = require('../lib/kmaRankedSummary');
 var AirFallback = require('../lib/AQI/airFallback');
 
 var config = require('../config/config');
@@ -1677,6 +1678,7 @@ function ControllerTown24h() {
 
         var current = req.current;
         if (current) delete current.summaryForDate;
+        rankedSummary.clear(current);
         try {
             if (!current || !req.currentList)  {
                 log.warn("Fail to find current weather or current list", meta);
@@ -1701,6 +1703,20 @@ function ControllerTown24h() {
             err.message += ' ' + JSON.stringify(meta);
             log.error(err);
             req.current.summary = '';
+        }
+        if (req.kmaRankedSummaryInput) {
+            var now = Date.now();
+            var term;
+            try {
+                term = rankedSummary.termForDate(req.kmaRankedSummaryInput, now);
+            } catch (err) {
+                log.warn('Korean solar-term lookup unavailable', err.message);
+            }
+            try {
+                Object.assign(current, rankedSummary.select(req.kmaRankedSummaryInput, current.arpltn, req.query, term, now, res));
+            } catch (err) {
+                log.warn('Korean ranked summary unavailable', err.message);
+            }
         }
         next();
         return this;
@@ -1817,15 +1833,20 @@ function ControllerTown24h() {
         log.info('## - ' + decodeURI(req.originalUrl) + ' sID=' + req.sessionID);
         var regions = require('../lib/kmaForecastRegions');
         var office = req.result && req.result.source === 'KMA' && regions.forProvince(req.result.regionName);
-        require('../lib/kmaForecastNarrativeResponse').attach(req.result, office && office.stationId, res, function () {
+        var narrative = require('../lib/kmaForecastNarrativeResponse');
+        narrative.attach(req.result, office && office.stationId, res, function () {
             if (req.version === 'v000903') {
                 // Direct domestic requests negotiate locale through i18n (including its cookie).
                 if (res.vary) { res.vary('Accept-Language'); res.vary('Cookie'); }
                 var date = req.kmaSummaryDate;
+                var now = Date.now();
+                var ttl = rankedSummary.remainingSeconds(req.result && req.result.current, now);
                 if (date) {
-                    var ttl = require('../lib/solarTerms/summaryCache').remainingSeconds(date, Date.now());
-                    require('../lib/kmaForecastNarrativeResponse').capCache(res, ttl);
-                    if (res.getHeader) res.setHeader('Cache-Control', res.getHeader('Cache-Control')+', must-revalidate');
+                    var legacy = require('../lib/solarTerms/summaryCache').remainingSeconds(date, now);
+                    ttl = ttl === undefined ? legacy : Math.min(ttl, legacy);
+                }
+                if (ttl !== undefined) {
+                    narrative.capCache(res, ttl, true);
                 }
             }
             res.json(req.result);
@@ -1858,6 +1879,11 @@ function ControllerTown24h() {
         meta.town = req.params.town;
         log.info(meta);
 
+        try {
+            req.kmaRankedSummaryInput = rankedSummary.capture(req, res);
+        } catch (err) {
+            log.warn('Korean ranked summary inputs unavailable', err.message);
+        }
         try {
             var current = req.current;
             var currentDate;
@@ -2042,11 +2068,12 @@ function ControllerTown24h() {
            return next();
         }
 
-        kmaSpecial.getSpecialInfo(town, stnName, function(err, list) {
+        kmaSpecial.getSpecialInfo(town, stnName, function(err, list, zonesChecked) {
             if (err) {
                 log.error(err);
                 return next();
             }
+            req.solarTermWarningsCovered = zonesChecked === true;
             req.current = req.current || {};
             if (list && list.length > 0) {
                 req.current.specialInfo = list;

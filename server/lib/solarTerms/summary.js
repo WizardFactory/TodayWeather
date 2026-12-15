@@ -139,4 +139,5 @@ function context(req, res) {
         req.solarTermRange && req.solarTermRange.date === now ? req.solarTermRange : null,res)};
 }
 
-module.exports = {activate, select, context};
+module.exports = {activate, select, context, weatherRisks, precipitationTopics, warningTopics,
+    groupOf: id => policy && policy.get(id)};
