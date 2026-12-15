@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "Korean weather summary flow on server1",
+    "title": "Korean ranked forecast rows on server1",
     "output": "docs/architecture/diagrams/issue-3050-client.html",
     "viewBox": [
       1030,
@@ -11,15 +11,16 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "da0f51288dca6ed6623b7a5e278d618016c8c9d9"
-    }
+      "revision": "bc7f15e8ef3952a9fba72f4f8aabf516f803ebf2"
+    },
+    "subtitle": "Server1 response and the #3469 native rendering contract"
   },
   "participants": [
     {
       "id": "app",
       "type": "frontend",
       "label": "TodayWeather clients",
-      "sublabel": "WebApp · iOS · Android",
+      "sublabel": "Forecast request · #3469 target",
       "sources": [
         {
           "path": "web/src/Weather.tsx",
@@ -42,17 +43,22 @@
       "id": "api",
       "type": "backend",
       "label": "Weather gateway",
-      "sublabel": "Routing and cache policy",
+      "sublabel": "Domestic routing · TTL",
       "sources": [
         {
           "path": "server/routes/gateway.js",
           "line": 110,
-          "end_line": 124
+          "end_line": 126
+        },
+        {
+          "path": "server/routes/gateway.js",
+          "line": 213,
+          "end_line": 229
         },
         {
           "path": "server/routes/gateway.js",
           "line": 343,
-          "end_line": 357
+          "end_line": 352
         }
       ]
     },
@@ -60,22 +66,22 @@
       "id": "weather",
       "type": "backend",
       "label": "Server1 origin",
-      "sublabel": "Legacy summary calculation",
+      "sublabel": "Legacy summary · ranked rows",
       "sources": [
         {
           "path": "server/controllers/controllerTown24h.js",
-          "line": 1686,
-          "end_line": 1698
+          "line": 1707,
+          "end_line": 1719
         },
         {
-          "path": "server/controllers/controllerTown.js",
-          "line": 2288,
-          "end_line": 2307
+          "path": "server/controllers/controllerTown24h.js",
+          "line": 1882,
+          "end_line": 1898
         },
         {
-          "path": "server/routes/solarTerms.js",
-          "line": 4,
-          "end_line": 15
+          "path": "server/lib/kmaRankedSummary.js",
+          "line": 276,
+          "end_line": 325
         }
       ]
     }
@@ -84,7 +90,7 @@
     {
       "from": 145,
       "to": 320,
-      "label": "Korean v000903 forecast"
+      "label": "Korean v000903 KMA forecast"
     }
   ],
   "messages": [
@@ -92,7 +98,7 @@
       "id": "step-0",
       "from": "app",
       "to": "api",
-      "label": "Weather request",
+      "label": "Coordinate forecast request",
       "y": 171,
       "variant": "emphasis"
     },
@@ -100,7 +106,7 @@
       "id": "step-1",
       "from": "api",
       "to": "weather",
-      "label": "Domestic KMA request",
+      "label": "Resolved Korean request with language and units",
       "y": 208,
       "variant": "emphasis"
     },
@@ -108,7 +114,7 @@
       "id": "step-4",
       "from": "weather",
       "to": "api",
-      "label": "Legacy summary and separate fields",
+      "label": "Legacy text and eligible ranked rows with metadata",
       "y": 247,
       "variant": "return"
     },
@@ -116,7 +122,7 @@
       "id": "step-5",
       "from": "api",
       "to": "app",
-      "label": "Forecast with KST cache cap",
+      "label": "Forecast with expiry-limited cache freshness",
       "y": 292,
       "variant": "return"
     }
@@ -124,26 +130,28 @@
   "cards": [
     {
       "dot": "cyan",
-      "title": "Forecast fields",
+      "title": "Select on server1",
       "items": [
-        "The combined text uses legacy calculation on term days and ordinary days.",
-        "Weather and air keep separate fields. Missing air text is omitted."
+        "Capture metric KMA observations, daily extrema and forecast slots before unit conversion.",
+        "Rank distinct events for fresh Korean requests. Fill vacancies with yesterday and sky, then high and low.",
+        "Keep the legacy weather and air summaries alongside the optional ranked strings."
       ]
     },
     {
       "dot": "amber",
-      "title": "Cache freshness",
+      "title": "Native rendering in #3469",
       "items": [
-        "Korean v000903 summaries expire by KST midnight and require revalidation.",
-        "The gateway strips older origin date markers and uses their dates to cap freshness."
+        "The #3469 target uses the same pair in both tabs and in sharing, with one validity interval.",
+        "Origin and gateway cap cache freshness at the earliest validity boundary. A usable pair ends by KST midnight.",
+        "The target uses the legacy presentation when the first row is absent or unusable."
       ]
     },
     {
       "dot": "emerald",
       "title": "Standalone annual API",
       "items": [
-        "GET /calendar/v1/kr/solar-terms/{year} serves 24 Korean terms.",
-        "WebApp, iOS and Android make no annual calendar request and have no calendar screen."
+        "GET /calendar/v1/kr/solar-terms/{year} serves all 24 Korean terms.",
+        "The origin may select a featured or spare term after verified warning coverage. A calendar failure only suppresses the term."
       ]
     }
   ]
