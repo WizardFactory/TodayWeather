@@ -2,9 +2,11 @@
 
 ## Korean daily forecast summary
 
-The PWA and desktop current-weather cards share the server-ranked daily summary. Weather-core accepts a complete text/date pair for Korean KMA forecasts. Snapshots keep that pair with their place, unit settings and language. A fallback to another language omits the localized summary. The card switches back to its usual weather details at midnight in Seoul, including while offline. The full term calendar has a separate annual API.
+The PWA and desktop cards display eligible Korean KMA rows in server order. The first row works without a second. A missing or invalid first row leaves only the existing dated fallback when that text is still valid. An air row links to the selected place’s air page. A warning links to the national warnings list. The separate air panel keeps its station and provider rules.
 
-See the [forecast contract](mobile-api.md#korean-daily-summary-and-annual-solar-terms) and [illustrated forecast guide](../user/solar-terms/manual.pdf).
+Weather-core validates the strings and metadata. Stored forecasts remain scoped to place, units and request language. Switching languages drops the previous localized rows while the replacement loads. The header checks the validity window on screen and on return, including offline. Rows expire within ten minutes and by Seoul midnight, even if the weather snapshot remains usable.
+
+See the [field usage matrix](forecast-summaries.md), [forecast contract](mobile-api.md#korean-ranked-forecast-rows-and-annual-solar-terms) and [WebApp guide](../webapp/user-manual.md).
 
 Repository evidence: local web implementation prepared 2026-09-24 for [#2558](https://github.com/WizardFactory/TodayWeather/issues/2558), with display, state, privacy and deploy-preflight corrections merged in `23a61491` (PR #2582, 2026-09-26) and the PWA audit fixes on this branch (`webapp-pwa-audit-fixes`, based on `b8a3c504`, 2026-09-26). This document describes executable source and a prepared hosting topology; it does not claim the web app has been released. Issue [#2646](https://github.com/WizardFactory/TodayWeather/issues/2646) changes the canonical destination to `app.todayweather.ai` and prepares reuse of existing hosting, with operator-provided resource identifiers and separate production authorization. There is no isolated staging path: the build and uploader are fixed to `app.todayweather.ai` ([release gaps](../webapp/implementation.md#release-gaps)).
 

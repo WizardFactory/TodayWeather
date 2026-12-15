@@ -47,6 +47,8 @@ public struct ForecastScope: Sendable {
     public private(set) var chartMidHeight: Double?
     public private(set) var showDetailWeather = false
     public private(set) var summaryExpiresAt: Date?
+    public private(set) var rankedRows: [RankedForecastRow] = []
+    public private(set) var summaryChangesAt: Date?
     public private(set) var summary: JSONValue?
     /// Nil when deleted: `delete $scope.summaryAir` for a place without one.
     public private(set) var summaryAir: JSONValue?
@@ -80,10 +82,10 @@ public struct ForecastScope: Sendable {
 
     /// `init`: false when no place is enabled (Cordova opens the start popup instead).
     @discardableResult
-    public mutating func open(_ city: JSONObject?, enabledCount: Int, hasPush: Bool) -> Bool {
+    public mutating func open(_ city: JSONObject?, enabledCount: Int, hasPush: Bool, now: Date = Date()) -> Bool {
         if enabledCount == 0 { return false }
         cityCount = enabledCount
-        apply(city, hasPush: hasPush)
+        apply(city, hasPush: hasPush, now: now)
         return true
     }
 
@@ -116,6 +118,8 @@ public struct ForecastScope: Sendable {
     /// `applyWeatherData` for the selected place's record (`city` nil: no place at the selected index).
     public mutating func apply(_ city: JSONObject?, hasPush: Bool, now: Date = Date()) {
         // An incomplete replacement record must never keep another place's dated prose.
+        rankedRows = []
+        summaryChangesAt = nil
         if summaryExpiresAt != nil {
             summary = nil
             summaryExpiresAt = nil
@@ -205,17 +209,7 @@ public struct ForecastScope: Sendable {
         showDetailWeather = true
         if !Self.isObject(currentWeather) { return }
         let cw = currentWeather?.objectValue
-        let marked = cw?.contains("summaryForDate") == true
-        if marked, city["country"]?.stringValue == "KR", city["source"]?.stringValue == "KMA",
-           let text = cw?["summary"]?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let expiry = Self.summaryExpiry(date: cw?["summaryForDate"]?.stringValue, now: now) {
-            summary = .string(text)
-            summaryAir = nil
-            summaryExpiresAt = expiry
-        } else {
-            summary = Js.truthy(cw?["summaryWeather"]) ? cw?["summaryWeather"] : (marked ? nil : cw?["summary"])
-            summaryAir = Js.truthy(cw?["summaryAir"]) ? cw?["summaryAir"] : nil
-        }
+        refreshSummary(city, now: now)
         let yesterdayValue = cw?["yesterday"]
         diffTempStr = ForecastText.diffTodayYesterday(
             cw?["t1h"], Js.truthy(yesterdayValue) ? (yesterdayValue?.objectValue ?? JSONObject()) : nil,
@@ -235,7 +229,33 @@ public struct ForecastScope: Sendable {
         scrolls += 1
     }
 
-    private static func summaryExpiry(date: String?, now: Date) -> Date? {
+    public mutating func refreshSummary(_ city: JSONObject, now: Date) {
+        let cw = city["currentWeather"]?.objectValue
+        summaryExpiresAt = nil
+        let marked = cw?.contains("summaryForDate") == true
+        let ranked = RankedForecast.select(city, now: now)
+        rankedRows = ranked.rows
+        summaryChangesAt = ranked.changesAt
+        if let first = rankedRows.first {
+            summary = .string(first.text)
+            summaryAir = nil
+            summaryExpiresAt = ranked.changesAt
+        } else if marked, city["country"]?.stringValue == "KR", city["source"]?.stringValue == "KMA",
+           let text = cw?["summary"]?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let expiry = Self.summaryExpiry(date: cw?["summaryForDate"]?.stringValue, now: now) {
+            summary = .string(text)
+            summaryAir = nil
+            summaryExpiresAt = expiry
+        } else {
+            summary = Js.truthy(cw?["summaryWeather"]) ? cw?["summaryWeather"] : (marked ? nil : cw?["summary"])
+            summaryAir = Js.truthy(cw?["summaryAir"]) ? cw?["summaryAir"] : nil
+        }
+        if let expiry = summaryExpiresAt {
+            summaryChangesAt = min(summaryChangesAt ?? expiry, expiry)
+        }
+    }
+
+    static func summaryExpiry(date: String?, now: Date) -> Date? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
         let parts = calendar.dateComponents([.year, .month, .day], from: now)

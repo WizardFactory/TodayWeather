@@ -17,6 +17,7 @@ var express = require('express');
 var format = require('../lib/geocoder/format');
 var transport = require('../lib/geocoder/transport');
 var weatherUnavailable = require('../lib/weatherUnavailable');
+var rankedSummary = require('../lib/kmaRankedSummary');
 var airConfig = require('../config/air');
 
 var DEFAULT_WEATHER_VERSION = 'v000901';
@@ -209,15 +210,20 @@ function createGatewayRouter(deps) {
         res.send(ERROR_TEXT[status] || ERROR_TEXT[501]);
     }
 
-    function sendJson(res, body, maxAge) {
+    function sendJson(res, body, maxAge, cacheForDate) {
         res.vary('Accept-Language');
         // Date- or edition-sensitive summaries must revalidate, including at KST midnight.
         // Express calculates the ETag from the final JSON after geo fields have been merged.
         var cacheControl = 'no-store';
         if (maxAge !== undefined) {
-            var marked = body && body.current && body.current.summaryForDate;
-            var ttl = marked ? Math.min(maxAge, require('../lib/solarTerms/summaryCache').remainingSeconds(marked, Date.now())) : maxAge;
-            cacheControl = 'max-age=' + ttl + (marked ? ', must-revalidate' : '');
+            var now = Date.now();
+            var rankedTtl = rankedSummary.remainingSeconds(body && body.current, now);
+            var ttl = rankedTtl === undefined ? maxAge : Math.min(maxAge, rankedTtl);
+            if (cacheForDate !== undefined) {
+                ttl = Math.min(ttl, require('../lib/solarTerms/summaryCache').remainingSeconds(cacheForDate, now));
+            }
+            cacheControl = 'max-age=' + ttl +
+                (cacheForDate !== undefined || rankedTtl !== undefined ? ', must-revalidate' : '');
         }
         res.set('Cache-Control', cacheControl);
         res.json(body);
@@ -253,7 +259,7 @@ function createGatewayRouter(deps) {
             }
 
             var controller = new AbortController();
-            var ctx = {signal: controller.signal, deadline: started + deadlineMs, info: info, expired: false};
+            var ctx = {signal: controller.signal, startedAt: started, deadline: started + deadlineMs, info: info, expired: false};
             var timer = setTimeout(function () {
                 ctx.expired = true;
                 controller.abort();
@@ -268,7 +274,7 @@ function createGatewayRouter(deps) {
                 if (ctx.expired) { return; }
                 clearTimeout(timer);
                 try {
-                    sendJson(res, result.body, result.maxAge);
+                    sendJson(res, result.body, result.maxAge, result.cacheForDate);
                 }
                 catch (err) {
                     logger().warn('gateway ' + route + ' 501: ' + err.message);
@@ -343,6 +349,17 @@ function createGatewayRouter(deps) {
                 noteGeo(ctx, geo);
                 return fetchBackend(backendPath(version, geo) + query, lang, ctx).then(function (body) {
                     var merged = format.mergeIntoWeather(body, geo);
+                    var current = merged.current;
+                    var cacheForDate;
+                    if (current && Object.prototype.hasOwnProperty.call(current, 'summaryForDate')) {
+                        // Older origins keep their text and use their own date to bound freshness.
+                        cacheForDate = typeof current.summaryForDate === 'string' ? current.summaryForDate : '';
+                        delete current.summaryForDate;
+                    } else if (current && version === 'v000903' && geo.country === 'KR' &&
+                        typeof current.summary === 'string' && current.summary.trim()) {
+                        cacheForDate = require('../lib/history/policy').key(ctx.startedAt, true)
+                            .replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+                    }
                     if (airForecast && version === 'v000903' && geo.country !== 'KR') {
                         merged.airForecastAvailable = true;
                     }
@@ -350,7 +367,7 @@ function createGatewayRouter(deps) {
                         pollenForecast.supports(geo.country, {lat: loc[0], lon: loc[1]})) {
                         merged.pollenForecastAvailable = true;
                     }
-                    return {body: merged, maxAge: WEATHER_MAX_AGE};
+                    return {body: merged, maxAge: WEATHER_MAX_AGE, cacheForDate: cacheForDate};
                 });
             });
         };

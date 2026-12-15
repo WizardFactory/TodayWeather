@@ -130,6 +130,7 @@ export async function directApi(
   settings: TransportSettings,
   signal: AbortSignal,
   init?: RequestInit,
+  requestLanguage = language(),
 ): Promise<unknown> {
   if ((init?.method ?? "GET") !== "GET")
     throw new Error(t("error.notificationsUnavailable"));
@@ -155,7 +156,7 @@ export async function directApi(
           // backend supports that language.
           headers: {
             Accept: "application/json",
-            "Accept-Language": language(),
+            "Accept-Language": requestLanguage,
           },
           // Geocode results can contain the user's position; keep them out of the HTTP cache.
           ...(options.noStore ? { cache: "no-store" as const } : {}),
@@ -273,7 +274,7 @@ export async function directApi(
             location: { lat: c.lat, long: c.lon },
           }
         : await upstream(`/weather/v000903/coord/${c.lat},${c.lon}?${query}`);
-    return normalizeWeather(raw, { units, mode, location: p });
+    return normalizeWeather(raw, { units, mode, location: { ...p, ...c }, language: requestLanguage });
   }
   if (route === "/nation/KR") {
     if (mode === "demo" && units.airUnit !== "airkorea")

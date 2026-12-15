@@ -18,6 +18,7 @@ var KecoController = require('../controllers/kecoController');
 var AirkoreaHourlyForecastCtrl = require('../controllers/airkorea.hourly.forecast.controller');
 var KaqHourlyForecastCtrl = require('../controllers/kaq.hourly.forecast.controller');
 var KmaSpecialWeatherController = require('../controllers/kma.specialweather.controller');
+var rankedSummary = require('../lib/kmaRankedSummary');
 var AirFallback = require('../lib/AQI/airFallback');
 
 var config = require('../config/config');
@@ -1675,35 +1676,47 @@ function ControllerTown24h() {
         meta.town = req.params.town;
         log.info(meta);
 
+        var current = req.current;
+        if (current) delete current.summaryForDate;
+        rankedSummary.clear(current);
         try {
-            if (!req.current || !req.currentList)  {
+            if (!current || !req.currentList)  {
                 log.warn("Fail to find current weather or current list", meta);
                 next();
                 return this;
             }
 
-            var current = req.current;
             current.summaryWeather = self.makeSummaryWeather(current, current.yesterday, req.query, res);
             current.summaryAir = self.makeSummaryAir(current, req.query, res);
             //앱 공유 문구가 hasOwnProperty('summaryAir')로 검사하므로 빈 값은 보내지 않음
             if (!current.summaryAir) {
                 delete current.summaryAir;
             }
-            var context;
-            if (req.version === 'v000903' && res.getLocale) {
-                try {
-                    context = require('../lib/solarTerms/summary').context(req, res);
-                } catch (err) {
-                    log.warn('Korean solar-term lookup unavailable', err.message);
-                }
+            current.summary = self.makeSummary(current, current.yesterday, req.query, res);
+            if (req.version === 'v000903' && req.gCoord && (!req.params.loc || req.kmaGeocodeCountry === 'KR') &&
+                current.summary) {
+                req.kmaSummaryDate = require('../lib/history/policy').key(Date.now(), true)
+                    .replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
             }
-            current.summary = self.makeSummary(current, current.yesterday, req.query, res, context && context.rank);
-            if (context && current.summary) current.summaryForDate = context.date;
         }
         catch (err) {
             err.message += ' ' + JSON.stringify(meta);
             log.error(err);
             req.current.summary = '';
+        }
+        if (req.kmaRankedSummaryInput) {
+            var now = Date.now();
+            var term;
+            try {
+                term = rankedSummary.termForDate(req.kmaRankedSummaryInput, now);
+            } catch (err) {
+                log.warn('Korean solar-term lookup unavailable', err.message);
+            }
+            try {
+                Object.assign(current, rankedSummary.select(req.kmaRankedSummaryInput, current.arpltn, req.query, term, now, res));
+            } catch (err) {
+                log.warn('Korean ranked summary unavailable', err.message);
+            }
         }
         next();
         return this;
@@ -1820,15 +1833,20 @@ function ControllerTown24h() {
         log.info('## - ' + decodeURI(req.originalUrl) + ' sID=' + req.sessionID);
         var regions = require('../lib/kmaForecastRegions');
         var office = req.result && req.result.source === 'KMA' && regions.forProvince(req.result.regionName);
-        require('../lib/kmaForecastNarrativeResponse').attach(req.result, office && office.stationId, res, function () {
+        var narrative = require('../lib/kmaForecastNarrativeResponse');
+        narrative.attach(req.result, office && office.stationId, res, function () {
             if (req.version === 'v000903') {
                 // Direct domestic requests negotiate locale through i18n (including its cookie).
                 if (res.vary) { res.vary('Accept-Language'); res.vary('Cookie'); }
-                var date = req.result && req.result.current && req.result.current.summaryForDate;
+                var date = req.kmaSummaryDate;
+                var now = Date.now();
+                var ttl = rankedSummary.remainingSeconds(req.result && req.result.current, now);
                 if (date) {
-                    var ttl = require('../lib/solarTerms/summaryCache').remainingSeconds(date, Date.now());
-                    require('../lib/kmaForecastNarrativeResponse').capCache(res, ttl);
-                    if (res.getHeader) res.setHeader('Cache-Control', res.getHeader('Cache-Control')+', must-revalidate');
+                    var legacy = require('../lib/solarTerms/summaryCache').remainingSeconds(date, now);
+                    ttl = ttl === undefined ? legacy : Math.min(ttl, legacy);
+                }
+                if (ttl !== undefined) {
+                    narrative.capCache(res, ttl, true);
                 }
             }
             res.json(req.result);
@@ -1861,6 +1879,11 @@ function ControllerTown24h() {
         meta.town = req.params.town;
         log.info(meta);
 
+        try {
+            req.kmaRankedSummaryInput = rankedSummary.capture(req, res);
+        } catch (err) {
+            log.warn('Korean ranked summary inputs unavailable', err.message);
+        }
         try {
             var current = req.current;
             var currentDate;
@@ -1904,7 +1927,6 @@ function ControllerTown24h() {
                 }
                 self._convertWeatherData(value, req.query);
             });
-            var rangeDate = current.time === 24 ? require('../lib/history/policy').addDays(current.date, 1) : current.date;
             req.midData.dailyData.forEach(function (value, index) {
                 value.dateObj = kmaTimeLib.convertYYYYMMDDHHMMtoYYYYoMMoDD_HHoMM(value.date+"0000");
                 value.skyAm = value.skyAmIcon;
@@ -1941,16 +1963,9 @@ function ControllerTown24h() {
                 }
                 delete value.skyAmIcon;
                 delete value.skyPmIcon;
-                // Validate native Celsius before conversion, so missing values cannot become printable.
-                var validRange = req.version === 'v000903' && value.date === rangeDate &&
-                    require('../lib/midForecastPolicy').complete(value);
-                var extreme = validRange && (value.tmn <= -12 || value.tmx >= 33);
                 delete value.taMax;
                 delete value.taMin;
                 self._convertWeatherData(value, req.query);
-                if (validRange) {
-                    req.solarTermRange = {date:value.date, min:value.tmn, max:value.tmx, extreme:extreme};
-                }
             });
             if (req.current.hasOwnProperty('arpltn')) {
                 KecoController.recalculateValue(req.current.arpltn, req.query.airUnit);
@@ -2027,7 +2042,7 @@ function ControllerTown24h() {
                 return next(new Error('Fail to get kma address loc:'+loc));
             }
 
-            req.solarTermCountry = geoInfo.country;
+            req.kmaGeocodeCountry = geoInfo.country;
             var kmaAddress = geoInfo.kmaAddress;
             req.params.region = kmaAddress.name1;
             if (kmaAddress.name2) {

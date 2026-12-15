@@ -5,6 +5,7 @@ import TWData
 import TWDomain
 import TWModel
 import TWStorage
+import UIKit
 @testable import TodayWeather
 
 /// The weather pages in the shell (IN-08, #2957): launch and manual refresh load the selected place,
@@ -44,7 +45,8 @@ struct WeatherTabTests {
         let screens: WeatherScreens
 
         @MainActor
-        init(_ behavior: @escaping @Sendable (URL) -> Server.Behavior, screenSize: CGSize = CGSize(width: 393, height: 852)) {
+        init(_ behavior: @escaping @Sendable (URL) -> Server.Behavior, screenSize: CGSize = CGSize(width: 393, height: 852),
+             clock: any AppClock = SystemClock()) {
             server = Server(behavior)
             holder = AppStateHolder(store: Memory())
             let seoul = Place(currentPosition: false, disable: false, name: "회현동", address: "대한민국 서울특별시 중구 회현동",
@@ -54,8 +56,8 @@ struct WeatherTabTests {
             holder.load(AppState(places: [.currentPositionPlaceholder, seoul, london], placeIndex: 1,
                                  units: .defaults(region: "KR"), cordovaExtras: JSONObject([("startVersion", 1)])))
             shell = ShellModel(holder: holder, locale: ShellLocale(preferredLanguages: ["ko-KR"]), version: "test")
-            let repository = WeatherRepository(baseURL: "https://server.test.invalid", cacheDirectory: nil, http: server)
-            let session = WeatherSession(repository: repository, holder: holder, acceptLanguage: { "ko-KR,ko;q=0.9" })
+            let repository = WeatherRepository(baseURL: "https://server.test.invalid", cacheDirectory: nil, http: server, clock: clock)
+            let session = WeatherSession(repository: repository, holder: holder, acceptLanguage: { "ko-KR,ko;q=0.9" }, clock: clock)
             screens = WeatherScreens(session: session, shell: shell, screenSize: screenSize)
         }
     }
@@ -197,4 +199,164 @@ struct WeatherTabTests {
         #expect(f.screens.scope?.currentWeather?["skyIcon"] == f.screens.session.record(f.holder.state!.places[2])["currentWeather"]?["skyIcon"])
         #expect(f.screens.pageContent?.page.arrows == true, "two enabled places: the arrows")
     }
+}
+
+extension HostedShellTests {
+@MainActor
+struct RankedForecastScreenTests {
+    private final class Clock: AppClock, @unchecked Sendable {
+        private let lock = NSLock()
+        private var date = Date(timeIntervalSince1970: 1_797_307_200)
+        var now: Date { lock.withLock { date } }
+        func move(by seconds: TimeInterval) { lock.withLock { date = date.addingTimeInterval(seconds) } }
+        func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration) }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func rankedRowsOnBothTabsOpenWarningsAndAir(large: Bool, airFirst: Bool) async throws {
+        let clock = Clock()
+        let start = clock.now.timeIntervalSince1970
+        let warning = "서울특별시 대설경보 외 2건"
+        let air = "초미세먼지 매우나쁨"
+        let rows = airFirst ? [(air, "air", "air:pm25"), (warning, "warning", "warning:snow")]
+                            : [(warning, "warning", "warning:snow"), (air, "air", "air:pm25")]
+        let weather = try response(rows, start: start)
+        let warnings = try NationFixtures.body("special")
+        let f = WeatherTabTests.Fixture({ url in
+            .answer(0, url.path.hasSuffix("/kma/special") ? warnings : weather)
+        }, clock: clock)
+        let nation = NationScreens(shell: f.shell, source: NationSource(baseURL: "https://server.test.invalid", http: f.server))
+        let hosted = try HostedView(ShellView(model: f.shell, content: { f.screens.content($0) }, page: nation.pageView),
+                                    size: CGSize(width: 393, height: 852), dynamicType: large ? .accessibility1 : .large)
+        defer { hosted.close() }
+        let variant = "\(large ? "large" : "standard")-\(airFirst ? "air-first" : "warning-first")"
+        f.screens.handle(.launch)
+
+        func checkRows() throws {
+            let first = try #require(hosted.element("forecast-ranked-row-1"))
+            let second = try #require(hosted.element("forecast-ranked-row-2"))
+            #expect(first.accessibilityLabel == rows[0].0)
+            #expect(second.accessibilityLabel == rows[1].0)
+            #expect(first.accessibilityTraits.contains(.button) && second.accessibilityTraits.contains(.button))
+            #expect(first.accessibilityFrame.maxY <= second.accessibilityFrame.minY + 1)
+            if large {
+                #expect((airFirst ? second : first).accessibilityFrame.height > 44, "the warning wraps at large text")
+            }
+            #expect(hosted.elements().filter { $0.accessibilityLabel == warning }.count == 1)
+            #expect(hosted.elements().filter { $0.accessibilityLabel == air }.count == 1)
+        }
+
+        for _ in 0..<80 where hosted.element("forecast-ranked-row-2") == nil { try await hosted.settle(50) }
+        try checkRows()
+        try capture(hosted, "\(variant)-hourly")
+        try hosted.tap("forecast-ranked-row-\(airFirst ? 2 : 1)")
+        for _ in 0..<80 where nation.cards.isEmpty { try await hosted.settle(50) }
+        #expect(nation.page == .warnings && !nation.cards.isEmpty)
+        #expect(hosted.element("nation-card-0") != nil)
+        try capture(hosted, "\(variant)-warnings")
+        try hosted.tap("nation-back")
+        try await hosted.settle()
+        try hosted.tap("shell-tab-dailyforecast")
+        try await hosted.settle()
+        try checkRows()
+        try capture(hosted, "\(variant)-daily")
+        try hosted.tap("forecast-ranked-row-\(airFirst ? 1 : 2)")
+        try await hosted.settle()
+        #expect(f.shell.selected == .air && f.screens.airScope?.aqiCode == "aqi")
+        #expect(hosted.element("air-gauge") != nil)
+        try capture(hosted, "\(variant)-air")
+
+        try hosted.tap("shell-tab-dailyforecast")
+        try await hosted.settle()
+        clock.move(by: 60)
+        f.screens.handle(.resume)
+        try await hosted.settle()
+        #expect(hosted.element("forecast-ranked-row-1") == nil)
+        #expect(f.screens.pageContent?.page.hero?.summary == "흐림")
+        #expect(f.server.requests.filter { $0.0.path.contains("/coord/") }.count == 1)
+        try capture(hosted, "\(variant)-expired")
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func staticForecastFallbackRows(large: Bool, rain: Bool) async throws {
+        let clock = Clock()
+        let first = rain ? "15시부터 비" : "어제보다 -1℃, 흐림"
+        let range = "최고 9℃, 최저 3℃"
+        let rows = [(first, rain ? "weather" : "comparison", rain ? "rain:start-202612151500" : "comparison"),
+                    (range, "range", "range")]
+        let data = try response(rows, start: clock.now.timeIntervalSince1970, rain: rain)
+        let f = WeatherTabTests.Fixture({ _ in .answer(0, data) }, clock: clock)
+        let hosted = try HostedView(ShellView(model: f.shell, content: { f.screens.content($0) }),
+                                    size: CGSize(width: 393, height: 852), dynamicType: large ? .accessibility1 : .large)
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        for _ in 0..<80 where hosted.element("forecast-ranked-row-2") == nil { try await hosted.settle(50) }
+        if rain {
+            try hosted.tap("shell-tab-dailyforecast")
+            try await hosted.settle()
+        }
+        #expect(f.shell.selected == (rain ? .dailyforecast : .forecast))
+        let firstRow = try #require(hosted.element("forecast-ranked-row-1"))
+        let rangeRow = try #require(hosted.element("forecast-ranked-row-2"))
+        #expect(firstRow.accessibilityLabel == first)
+        #expect(rangeRow.accessibilityLabel == range)
+        #expect(!firstRow.accessibilityTraits.contains(.button) && !rangeRow.accessibilityTraits.contains(.button))
+        let firstFrame = firstRow.accessibilityFrame
+        let rangeFrame = rangeRow.accessibilityFrame
+        #expect(!firstFrame.isEmpty && !rangeFrame.isEmpty && firstFrame.maxY <= rangeFrame.minY,
+                "Ranked rows must have nonempty, vertically disjoint accessibility frames. First: \(firstFrame), range: \(rangeFrame)")
+        let selected = try #require(f.screens.pageContent?.page.hero?.rankedRows)
+        #expect(selected.count == 2 && selected.allSatisfy { $0.action == nil })
+        try capture(hosted, "\(large ? "large" : "standard")-\(rain ? "rain-daily" : "quiet-hourly")")
+    }
+
+    private func capture(_ hosted: HostedView, _ name: String) throws {
+        let renderer = UIGraphicsImageRenderer(bounds: hosted.window.bounds)
+        let image = renderer.image { _ in hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true) }
+        Attachment.record(try #require(image.pngData()), named: "ranked-\(name).png")
+    }
+
+    private func response(_ rows: [(String, String, String)], start: Double, rain: Bool? = nil) throws -> Data {
+        var answer = try #require(try JSONValue.parse(WeatherTabTests.body("kma-seoul")).objectValue)
+        var current = try #require(answer["current"]?.objectValue)
+        current["summaryWeather"] = "흐림"
+        if let rain {
+            current["date"] = "20261215"
+            current["time"] = 13
+            current["liveTime"] = "1300"
+            current["dateObj"] = "2026.12.15 13:00"
+            current["t1h"] = 8
+            current["yesterday"] = .object(JSONObject([("t1h", 9)]))
+            current["sky"] = 4
+            current["skyIcon"] = "cloud"
+            current["night"] = false
+            current["weather"] = "흐림"
+            current["sensorytem"] = 8
+            var mid = try #require(answer["midData"]?.objectValue)
+            let daily = try #require(mid["dailyData"]?.arrayValue)
+            mid["dailyData"] = .array(daily.map { day in
+                guard var row = day.objectValue, row["fromToday"]?.numberValue?.double == 0 else { return day }
+                row["tmx"] = 9
+                row["tmn"] = 3
+                row["skyIcon"] = .string(rain ? "cloud_rain" : "cloud")
+                row["skyPm"] = .string(rain ? "cloud_rain" : "cloud")
+                row["wfPm"] = .string(rain ? "흐리고 비" : "흐림")
+                row["pty"] = rain ? 1 : 0
+                row["pop"] = rain ? 60 : 0
+                row["r06"] = .number(rain ? 1.5 : 0)
+                return .object(row)
+            })
+            answer["midData"] = .object(mid)
+        }
+        for (key, row) in zip(["summary1st", "summary2nd"], rows) {
+            current[key] = .string(row.0)
+            current[key + "Meta"] = .object(JSONObject([
+                ("kind", .string(row.1)), ("id", .string("kr:20261215:\(row.2)")),
+                ("validFrom", .number(start)), ("expiresAt", .number(start + 60)),
+            ]))
+        }
+        return Data(JSONValue.object(answer.setting("current", .object(current))).jsonText.utf8)
+    }
+
+}
 }

@@ -27,6 +27,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import net.wizardfactory.todayweather.core.domain.forecast.RankedForecast
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
@@ -252,13 +253,15 @@ class WeatherRepository(
             val responseUnits = response?.get("units") as? JsonObject
             val temperatureUnit = (responseUnits?.get("temperatureUnit") as? JsonPrimitive)?.contentOrNull ?: units.temperatureUnit
             val updated = updatePlace(place, city)
-            val country = city.text("country") ?: place.country
-            val marked = country == "KR" && (city["currentWeather"] as? JsonObject)?.containsKey("summaryForDate") == true
+            val country = city.text("country") ?: place.country ?: "KR"
+            val marked = country == "KR" && city.text("source") == "KMA" &&
+                (city["currentWeather"] as? JsonObject)?.let(::hasRequestSummary) == true
             val entry = WeatherEntry(merge(previous?.weather, city), clock(), temperatureUnit.takeIf { it == "C" || it == "F" },
                 currentLocationKey = location.takeIf { place.currentPosition }, timeZoneId = when (response?.text("source")) {
                     "KMA" -> "Asia/Seoul"
                     else -> knownZone((response?.get("timezone") as? JsonObject)?.text("timezoneId"))
                 },
+                // The session saves the response's normalized location for subsequent cache reads.
                 summaryRequest = if (marked) summaryRequest(updated, units, languages) else null,
                 coordinateAirForecastAvailable = (response?.get("airForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
                 coordinatePollenForecastAvailable = (response?.get("pollenForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
@@ -429,7 +432,7 @@ class WeatherRepository(
         /** Which place a request and its entry belong to: the current position, else its coordinates, else its address. */
         fun key(place: Place): String = if (place.currentPosition) "current" else locationKey(place)
 
-        /** Exact forecast request represented by a dated summary, including the current-position coordinates. */
+        /** Exact forecast request represented by a request-scoped summary, including the current-position coordinates. */
         fun summaryRequest(place: Place, units: UnitSettings, languages: List<String>): String? =
             WeatherRequests.url("", place, units)?.let { it + "\n" + WeatherRequests.acceptLanguage(languages) }
 
@@ -451,6 +454,10 @@ class WeatherRepository(
             val fields = LinkedHashMap<String, JsonElement>()
             previous?.forEach { (k, v) -> if (k in WEATHER_FIELDS) fields[k] = v }
             for (field in WEATHER_FIELDS) converted[field]?.takeIf(::truthy)?.let { fields[field] = it }
+            val current = fields["currentWeather"] as? JsonObject
+            if (converted["currentWeather"]?.let(::truthy) != true && current != null && hasRequestSummary(current)) {
+                fields["currentWeather"] = withoutRequestSummary(current)
+            }
             return JsonObject(fields)
         }
 
@@ -496,16 +503,28 @@ class WeatherRepository(
     }
 }
 
+private fun hasRequestSummary(current: JsonObject): Boolean =
+    "summaryForDate" in current || RankedForecast.keys.any { it in current }
+
+private fun withoutRequestSummary(current: JsonObject): JsonObject {
+    val fields = current - RankedForecast.keys
+    return JsonObject(if ("summaryForDate" in current) fields - "summary" else fields)
+}
+
 /** The weather a place shows: its entry's fields with the place's own (`cities[index]` of the Cordova app). */
 fun cityRecord(place: Place, entry: WeatherEntry?, summaryRequest: String? = null): JsonObject {
     val fields = LinkedHashMap<String, JsonElement>()
     entry?.weather?.forEach { (k, v) -> fields[k] = v }
     val current = fields["currentWeather"] as? JsonObject
-    if (current != null && "summaryForDate" in current) {
-        if (summaryRequest == null || entry?.summaryRequest != summaryRequest) {
-            fields["currentWeather"] = JsonObject(current - "summary")
+    if (current != null && hasRequestSummary(current)) {
+        if (summaryRequest != null && entry?.summaryRequest == summaryRequest &&
+            fields["source"] == JsonPrimitive("KMA") &&
+            (place.country == null || place.country == "KR") &&
+            (fields["country"] == null || fields["country"] == JsonPrimitive("KR"))
+        ) {
+            fields["country"] = JsonPrimitive("KR") // A matching domestic response verifies a saved place without a country.
         } else {
-            fields["country"] = JsonPrimitive("KR") // Verified on this request; some saved places have no country.
+            fields["currentWeather"] = withoutRequestSummary(current)
         }
     }
     place.name?.let { fields["name"] = JsonPrimitive(it) }

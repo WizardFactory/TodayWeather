@@ -153,6 +153,7 @@ export type Weather = {
   /** Provider wording only; no verified air observation time or inferred numeric grade. */
   airSummary?: string;
   daySummary?: { date: string; text: string };
+  rankedSummary?: RankedSummary;
   availability: {
     weather: "available" | "partial";
     air: "available" | "unavailable";
@@ -656,6 +657,67 @@ export function validDaySummary(
   );
 }
 
+const RANKED_KINDS = ["air", "warning", "weather", "thermal", "uv", "term", "range", "comparison"] as const;
+const RANKED_MAX_SECONDS = 600;
+type RankedRow = {
+  text: string;
+  meta: {
+    kind: (typeof RANKED_KINDS)[number];
+    id: string;
+    validFrom: number;
+    expiresAt: number;
+  };
+};
+type RankedSummary = { first: RankedRow; second?: RankedRow };
+
+const epochSeconds = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+function rankedRow(value: unknown): RankedRow | undefined {
+  const { text, meta } = record(value);
+  const { kind, id, validFrom, expiresAt } = record(meta);
+  const rowKind = RANKED_KINDS.find((candidate) => candidate === kind);
+  if (
+    typeof text !== "string" || !text.trim() || !rowKind ||
+    typeof id !== "string" || !id.trim() ||
+    !epochSeconds(validFrom) || !epochSeconds(expiresAt) ||
+    expiresAt <= validFrom || expiresAt - validFrom > RANKED_MAX_SECONDS
+  ) return;
+  return { text, meta: { kind: rowKind, id, validFrom, expiresAt } };
+}
+
+/** Match native validity and return the next presentation boundary in milliseconds. */
+export function selectRankedSummary(summary: RankedSummary | undefined, now: number) {
+  if (!summary) return { rows: [] };
+  const { first, second } = summary;
+  const { validFrom, expiresAt } = first.meta;
+  const time = now / 1000;
+  if (time < validFrom) {
+    return validFrom - time <= RANKED_MAX_SECONDS
+      ? { rows: [], changesAt: validFrom * 1000 }
+      : { rows: [] };
+  }
+  const midnight = validFrom + 86400 - ((validFrom + 32400) % 86400);
+  const expiry = Math.min(expiresAt, midnight);
+  return time < expiry
+    ? { rows: second ? [first, second] : [first], changesAt: expiry * 1000 }
+    : { rows: [] };
+}
+
+/** Both wire and stored data are untrusted. An unusable first row invalidates the pair. */
+export function validateRankedSummary(value: unknown, now: number): RankedSummary | undefined {
+  const pair = record(value);
+  const first = rankedRow(pair.first);
+  if (!first || selectRankedSummary({ first }, now).changesAt === undefined) return;
+  const second = rankedRow(pair.second);
+  const meta = first.meta;
+  return second && second.meta.validFrom === meta.validFrom &&
+    second.meta.expiresAt === meta.expiresAt && second.meta.id !== meta.id &&
+    second.text !== first.text
+    ? { first, second }
+    : { first };
+}
+
 export function normalizeWeather(
   value: unknown,
   options: {
@@ -663,6 +725,7 @@ export function normalizeWeather(
     units?: Units;
     mode?: "live" | "demo";
     location?: Place;
+    language?: string;
   } = {},
 ): Weather {
   const raw = record(value),
@@ -760,6 +823,19 @@ export function normalizeWeather(
     date: currentRaw.summaryForDate,
     text: currentRaw.summary,
   };
+  const fetchedAt = options.fetchedAt ?? new Date().toISOString();
+  const requestedPlace = options.location;
+  const rankedSummary = kma && options.language === "ko" && options.mode !== "demo" &&
+    raw.country === "KR" && summaryUnitsMatch &&
+    (!requestedPlace || (
+      (!requestedPlace.country || requestedPlace.country === "KR") &&
+      loc.lat === requestedPlace.lat && loc.lon === requestedPlace.lon
+    ))
+    ? validateRankedSummary({
+        first: { text: currentRaw.summary1st, meta: currentRaw.summary1stMeta },
+        second: { text: currentRaw.summary2nd, meta: currentRaw.summary2ndMeta },
+      }, Date.parse(fetchedAt))
+    : undefined;
   return {
     schemaVersion: 1,
     source: kma ? "KMA" : "VC",
@@ -769,7 +845,7 @@ export function normalizeWeather(
     observedAt: sourceTime(currentRaw.stnDateTime) ?? current.at,
     publishedAt: sourceTime(kma ? raw.currentPubDate : record(raw.pubDate).VC),
     forecastPublishedAt: kma ? sourceTime(raw.shortPubDate) : null,
-    fetchedAt: options.fetchedAt ?? new Date().toISOString(),
+    fetchedAt,
     current,
     yesterday,
     hourly,
@@ -797,6 +873,7 @@ export function normalizeWeather(
     validDaySummary(daySummary)
       ? { daySummary }
       : {}),
+    ...(rankedSummary ? { rankedSummary } : {}),
     ...(!kma && raw.airForecastAvailable === true ? { coordinateAirForecastAvailable: true as const } : {}),
     ...(raw.pollenForecastAvailable === true ? { coordinatePollenForecastAvailable: true as const } : {}),
     ...(typeof record(raw.timezone).timezoneId === "string"
