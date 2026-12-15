@@ -90,6 +90,8 @@ open class TodayWeatherApp : Application() {
 
     open fun serverUrl(): String = BuildConfig.SERVER_URL
     /** The weather requests' transport; device tests may hold its answers. */
+    open fun forecastNow(): Long = System.currentTimeMillis()
+
     open fun weatherHttp(): HttpGet = OkHttpGet(WeatherRequests.TIMEOUT_MS)
     /** Whether the active network reports internet capability (#3405); device tests may override it. */
     open fun isOnline(): Boolean = try {
@@ -275,7 +277,8 @@ open class TodayWeatherApp : Application() {
     val towns: Deferred<TownSearch> by lazy { appScope.async(Dispatchers.IO, CoroutineStart.LAZY) { TownSearch(BundledTowns.load(this@TodayWeatherApp)) } }
 
     /** The requests of the nationwide and warning pages (#2892). */
-    val nation: NationSource by lazy { NationSource(serverUrl()) }
+    val nation: NationSource by lazy { nationSource() }
+    open fun nationSource(): NationSource = NationSource(serverUrl())
 
     /** Push registrations (gate G1, push part), one at a time; their token is saved in turn with the screens' changes. */
     val push: PushSync by lazy {

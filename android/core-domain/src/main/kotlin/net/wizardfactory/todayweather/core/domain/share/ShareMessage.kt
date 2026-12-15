@@ -7,6 +7,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import net.wizardfactory.todayweather.core.domain.AddressFormat
 import net.wizardfactory.todayweather.core.domain.ForecastText
 import net.wizardfactory.todayweather.core.domain.Js
+import net.wizardfactory.todayweather.core.domain.forecast.ForecastScope
+import net.wizardfactory.todayweather.core.domain.forecast.RankedForecast
+import net.wizardfactory.todayweather.core.domain.forecast.RankedForecastKind
+import net.wizardfactory.todayweather.core.domain.forecast.RankedForecastRow
 
 /**
  * The share message of TabCtrl's `doTabShare` for TodayWeather (O16, V20). It ends with the `link.todayweather.ai` link
@@ -23,12 +27,18 @@ object ShareMessage {
      * Values are joined as JavaScript joins them; when building the weather lines throws (no `currentWeather`, a
      * `skyIcon` without `indexOf`), the message is the city line alone, as `.finally` shares it.
      */
-    fun build(city: JsonObject?, texts: Texts, view: WeatherView = WeatherView.HOURLY, pollutant: String? = null): String? {
+    fun build(
+        city: JsonObject?, texts: Texts, view: WeatherView = WeatherView.HOURLY, pollutant: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): String? {
         if (city == null || !Js.present(city["location"])) return null
         val name = city["name"]
         val cityName = if (Js.truthy(name)) Js.string(name) else AddressFormat.shorten((city["address"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
         val head = cityName + "\n"
-        val weather = weatherLines(city["currentWeather"], texts) ?: return head
+        val current = city["currentWeather"] as? JsonObject ?: return head
+        val ranked = if (view == WeatherView.AIR) emptyList() else RankedForecast.select(city, now).rows
+        val allowMarkedLegacy = view == WeatherView.AIR || ForecastScope.summaryExpiry(current["summaryForDate"], now) != null
+        val weather = weatherLines(current, texts, ranked, allowMarkedLegacy) ?: return head
         return head + weather + "\n" + texts.app + " " + link(city, cityName, view, pollutant)
     }
 
@@ -43,23 +53,29 @@ object ShareMessage {
     fun emoji(skyIcon: String): String = ForecastText.weatherEmoji(skyIcon)
 
     /** `_makeMessageForTodayWeather`, or null where it throws. */
-    private fun weatherLines(value: JsonElement?, texts: Texts): String? {
-        val current = value as? JsonObject ?: return null
+    private fun weatherLines(
+        current: JsonObject, texts: Texts, ranked: List<RankedForecastRow>, allowMarkedLegacy: Boolean,
+    ): String? {
         val skyIcon = (current["skyIcon"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         val today = current["today"]
         val tmx = if (Js.truthy(today)) (today as? JsonObject)?.get("tmx") else null
         val tmn = if (Js.truthy(today)) (today as? JsonObject)?.get("tmn") else null
+        val head = texts.current + " " + Js.string(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n"
+        val range = if (ranked.isEmpty() ||
+            (Js.present(tmx) && Js.present(tmn) && ranked.none { it.kind == RankedForecastKind.RANGE })
+        ) {
+            texts.highest + " " + Js.string(tmx) + "˚, " + texts.lowest + " " + Js.string(tmn) + "˚\n"
+        } else ""
+        if (ranked.isNotEmpty()) return head + range + ranked.joinToString("\n", postfix = "\n") { it.text }
         // `summary` keeps its JavaScript value: `summaryWeather` with "\n" + `summaryAir` (strings joined), else `summary`.
         val summary: JsonElement? = when {
             "summaryWeather" in current ->
                 if ("summaryAir" in current) JsonPrimitive(Js.string(current["summaryWeather"]) + "\n" + Js.string(current["summaryAir"]))
                 else current["summaryWeather"] ?: JsonNull
-            "summary" in current -> current["summary"] ?: JsonNull
+            "summary" in current && ("summaryForDate" !in current || allowMarkedLegacy) -> current["summary"] ?: JsonNull
             else -> null
         }
-        return texts.current + " " + Js.string(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n" +
-            texts.highest + " " + Js.string(tmx) + "˚, " + texts.lowest + " " + Js.string(tmn) + "˚\n" +
-            (if (Js.truthy(summary)) Js.string(summary) + "\n" else "")
+        return head + range + if (Js.truthy(summary)) Js.string(summary) + "\n" else ""
     }
 }
 

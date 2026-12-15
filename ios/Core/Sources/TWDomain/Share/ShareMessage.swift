@@ -35,12 +35,16 @@ public enum ShareMessage {
     /// instead). `view` and `pollutant` are the tab shared from. Values are joined as JavaScript joins them; when building
     /// the weather lines throws (no `currentWeather`, a `skyIcon` without `indexOf`), the message is the city line alone,
     /// which the `.finally` shares.
-    public static func build(_ city: JSONObject?, texts: Texts, view: WeatherView = .hourly, pollutant: String? = nil) -> String? {
+    public static func build(_ city: JSONObject?, texts: Texts, view: WeatherView = .hourly,
+                             pollutant: String? = nil, now: Date = Date()) -> String? {
         guard let city, Js.present(city["location"]) else { return nil }
         let name = city["name"]
         let cityName = Js.truthy(name) ? concat(name) : AddressFormat.shorten(city["address"]?.stringValue)
         let head = cityName + "\n"
-        guard let weather = weatherLines(city["currentWeather"], texts: texts) else { return head }
+        let ranked = view == .air ? [] : RankedForecast.select(city, now: now).rows
+        guard let weather = weatherLines(city["currentWeather"], texts: texts, ranked: ranked,
+                                         allowMarkedLegacy: view == .air || ForecastScope.summaryExpiry(
+                                             date: city["currentWeather"]?["summaryForDate"]?.stringValue, now: now) != nil) else { return head }
         return head + weather + "\n" + texts.app + " " + link(city, name: cityName, view: view, pollutant: pollutant)
     }
 
@@ -56,13 +60,21 @@ public enum ShareMessage {
 
     /// `_makeMessageForTodayWeather`, or nil where it throws: `currentWeather.t1h` of undefined or null, and
     /// `skyIcon.indexOf` of a value that is no string (arrays, which have `indexOf`, do not occur in responses).
-    private static func weatherLines(_ value: JSONValue?, texts: Texts) -> String? {
+    private static func weatherLines(_ value: JSONValue?, texts: Texts, ranked: [RankedForecastRow],
+                                     allowMarkedLegacy: Bool) -> String? {
         guard let value, !value.isNull else { return nil }
         // A string or number `currentWeather` has no `skyIcon`, so `getWeatherEmoji(undefined)` throws.
         guard let current = value.objectValue, let skyIcon = current["skyIcon"]?.stringValue else { return nil }
         let today = current["today"]
         let tmx = Js.truthy(today) ? today?["tmx"] : nil
         let tmn = Js.truthy(today) ? today?["tmn"] : nil
+        var message = texts.current + " " + concat(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n"
+        if ranked.isEmpty || (Js.present(tmx) && Js.present(tmn) && !ranked.contains(where: { $0.kind == .range })) {
+            message += texts.highest + " " + concat(tmx) + "˚, " + texts.lowest + " " + concat(tmn) + "˚\n"
+        }
+        if !ranked.isEmpty {
+            return message + ranked.map(\.text).joined(separator: "\n") + "\n"
+        }
         // `summary` keeps its JavaScript value: `summaryWeather` + "\n" + `summaryAir` (joined as strings), else
         // `summaryWeather` or `summary` as it is.
         let summary: JSONValue?
@@ -70,13 +82,11 @@ public enum ShareMessage {
             summary = current.contains("summaryAir")
                 ? .string(concat(current["summaryWeather"]) + "\n" + concat(current["summaryAir"]))
                 : current["summaryWeather"]
-        } else if current.contains("summary") {
+        } else if current.contains("summary"), !current.contains("summaryForDate") || allowMarkedLegacy {
             summary = current["summary"]
         } else {
             summary = nil
         }
-        var message = texts.current + " " + concat(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n"
-        message += texts.highest + " " + concat(tmx) + "˚, " + texts.lowest + " " + concat(tmn) + "˚\n"
         if Js.truthy(summary) { message += concat(summary) + "\n" }
         return message
     }

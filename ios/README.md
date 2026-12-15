@@ -254,6 +254,12 @@ After a change to `service.weatherutil.js` or `service.weatherinfo.js`, run `pyt
 
 `TW_SERVER_URL` in the ignored `ios/Private.xcconfig`, which `Support/App.xcconfig` includes; the build then sends read-only weather GETs to the legacy server. The IN-08 run used the owned `twios_dev_in07` simulator with an injected state (an unsigned build has no App Group container): 회현동 and 런던, each on Hourly and Daily, one GET per launch.
 
+### Korean ranked rows (#3469)
+
+Hourly and Daily use the response's ordered Korean KMA rows while the saved request identity and validity interval match. Each row can wrap independently. A warning opens the KMA warnings list and an air row opens the AQI detail. Forecast sharing validates the same rows at tap time, and omits the separate high/low prefix if the selection includes a range. The header falls back locally when the first row expires or is unusable. The normal weather request schedule continues. Air sharing, widgets and Watch, where supported, use their existing data and presentation. [Wire contract and cache behavior](../docs/architecture/mobile-api.md#native-wire-contract-3469)
+
+Run `RankedForecastTests` and `WeatherRequestTests` in the Core package for parsing, expiry and cache coverage. On a simulator, `HostedShellTests/RankedForecastScreenTests` captures the live SwiftUI Hourly and Daily screens and activates both ranked actions through accessibility.
+
 ## Air quality (IN-09)
 
 The Air tab, S05 (#2958): AirCtrl's scope and the template in `TWDomain` `Air/`, the SwiftUI page in `TodayWeather/Air/`, connected to IN-08's loading in `WeatherScreens`. Ported from the Android AN-09 page (`AirScope`, `AirPage`, `AirChart`, `AirScreen`) and checked against the Cordova iOS build.

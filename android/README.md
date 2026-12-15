@@ -107,6 +107,12 @@ ANDROID_SERIAL=emulator-5554 tools/emulator/run-production-weather.sh [out-dir]
 
 It needs a network, captures Seoul and London on both pages (`ProductionWeatherTest`) and Seoul's measuring stations on S05 (`ProductionAirTest`), and uninstalls both packages on every exit; when that cannot be confirmed it takes the emulator offline and exits 5 (`tools/upgrade/test-cleanup.sh` checks this with an adb test double).
 
+### Korean ranked rows (#3469)
+
+Hourly and Daily use the response's ordered Korean KMA rows while the saved request identity and validity interval match. Each row can wrap independently. A warning opens the KMA warnings list and an air row opens the AQI detail. Forecast sharing validates the same rows at tap time, and omits the separate high/low prefix if the selection includes a range. The header falls back locally when the first row expires or is unusable. The normal weather request schedule continues. Air sharing and widgets use their existing data and presentation. [Wire contract and cache behavior](../docs/architecture/mobile-api.md#native-wire-contract-3469)
+
+`RankedForecastTest` and `WeatherRepositoryTest` exercise parsing, expiry and cache behavior. On an emulator, `RankedForecastDeviceTest` accepts the `rankedForecast` instrumentation argument `warning-first` or `air-first`. Set `rankedFont=large` with a system font scale of at least 1.3 for the large-text case. It uses bundled responses and writes PNGs to the app’s external files directory under `ranked-forecast/`.
+
 ## Air quality (AN-09)
 
 The Air tab, S05, from `tab-air.html`, AirCtrl, the `ngAirChart` directive and TabCtrl's air helpers (#2888):

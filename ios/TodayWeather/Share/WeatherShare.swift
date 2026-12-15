@@ -56,7 +56,8 @@ final class WeatherShare {
         default: .hourly
         }
         guard let message = ShareMessage.build(record, texts: ShareMessage.Texts { catalog($0) }, view: view,
-                                               pollutant: view == .air ? screens.airScope?.aqiCode : nil)
+                                               pollutant: view == .air ? screens.airScope?.aqiCode : nil,
+                                               now: screens.session.now)
         else {
             onNoLocation()
             return

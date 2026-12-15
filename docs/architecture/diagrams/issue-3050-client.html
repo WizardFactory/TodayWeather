@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark light">
   <meta name="generator" content="archify 3.3.5">
   <meta name="archify-reader-contract" content="declared-wide-v1">
-  <title>Korean ranked forecast rows on server1 Diagram</title>
+  <title>Korean ranked forecast rows Diagram</title>
   <script>
     // Resolve the theme before first paint so light-preference users don't
     // see a dark flash. The toolbar script below re-applies with UI state.
@@ -6210,9 +6210,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
            data-preset-badge-blueprint="BLUEPRINT / REV 01"
            data-preset-badge-editorial="EDITORIAL / FIELD NOTE">
         <div class="pulse-dot"></div>
-        <h1>Korean ranked forecast rows on server1</h1>
+        <h1>Korean ranked forecast rows</h1>
       </div>
-      <p class="subtitle">Server1 response and the #3469 native rendering contract</p>
+      <p class="subtitle">Server1 ranking and native Hourly, Daily and share</p>
     </div>
 
 
@@ -6223,8 +6223,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
       <svg viewBox="0 0 1030 480" data-sequence-column-fit="spread" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="sequence">
-        <title id="archify-diagram-title">Korean ranked forecast rows on server1</title>
-        <desc id="archify-diagram-description">Server1 response and the #3469 native rendering contract</desc>
+        <title id="archify-diagram-title">Korean ranked forecast rows</title>
+        <desc id="archify-diagram-description">Server1 ranking and native Hourly, Daily and share</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -6298,8 +6298,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
 
         <!-- Participants -->
-        <g id="node-app" data-node-id="app" data-node-label="TodayWeather clients" tabindex="0" role="button" aria-label="Focus TodayWeather clients, Forecast request · #3469 target, Sequence participant" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Forecast request · #3469 target" data-node-context="Sequence participant">
-          <title>TodayWeather clients · Forecast request · #3469 target · Sequence participant</title>
+        <g id="node-app" data-node-id="app" data-node-label="Native forecast" tabindex="0" role="button" aria-label="Focus Native forecast, Hourly · Daily · share, Sequence participant" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Hourly · Daily · share" data-node-context="Sequence participant">
+          <title>Native forecast · Hourly · Daily · share · Sequence participant</title>
           <rect x="62" y="72" width="190" height="60" rx="6" class="c-mask"/>
           <rect x="62" y="72" width="190" height="60" rx="6" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(68 78) scale(0.6875)">
@@ -6308,8 +6308,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="157" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">TodayWeather clients</text>
-          <text data-detail="context" x="157" y="115" class="t-muted" font-size="7" text-anchor="middle">Forecast request · #3469 target</text>
+          <text data-node-label="" data-detail-anchor="" x="157" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Native forecast</text>
+          <text data-detail="context" x="157" y="115" class="t-muted" font-size="7" text-anchor="middle">Hourly · Daily · share</text>
         </g>
 
         <g id="node-api" data-node-id="api" data-node-label="Weather gateway" tabindex="0" role="button" aria-label="Focus Weather gateway, Domestic routing · TTL, Sequence participant" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Domestic routing · TTL" data-node-context="Sequence participant">
@@ -6560,12 +6560,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="card">
         <div class="card-header">
           <div class="card-dot amber"></div>
-          <h3>Native rendering in #3469</h3>
+          <h3>Validate on the phone</h3>
         </div>
         <ul>
-          <li>The #3469 target uses the same pair in both tabs and in sharing, with one validity interval.</li>
-          <li>Origin and gateway cap cache freshness at the earliest validity boundary. A usable pair ends by KST midnight.</li>
-          <li>The target uses the legacy presentation when the first row is absent or unusable.</li>
+          <li>Bind cached KR KMA rows to the same place, units and language as the forecast request.</li>
+          <li>Use the valid rows in server order on Hourly and Daily and recheck them at share time. Expiry restores the local fallback.</li>
+          <li>Air opens the AQI detail and warnings open the KMA list. Other rows are static.</li>
         </ul>
       </div>
 

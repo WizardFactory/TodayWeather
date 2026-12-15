@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -239,7 +240,18 @@ private fun MainBox(page: ForecastPage, metrics: ChartMetrics, theme: Theme, col
             Temperature(hero.temperature, metrics.bigFontSize, colors.headerText, colors.headerOutline)
             ThemeImage(hero.sky, theme, metrics.bigImageSize.dp)
         }
-        if (hero.rankedSummary) {
+        if (hero.rankedRows.isNotEmpty()) {
+            hero.rankedRows.forEachIndexed { index, row ->
+                val action = row.action
+                val tagged = Modifier.fillMaxWidth().testTag("forecast-ranked-row-${index + 1}")
+                val control = if (action == null) tagged else tagged.heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) { onAction(action) }
+                Box(control, contentAlignment = Alignment.Center) {
+                    OutlinedText(row.text, line(21.sp, 24.sp, colors.headerText).copy(textAlign = TextAlign.Center),
+                        colors.headerOutline, maxLines = Int.MAX_VALUE)
+                }
+            }
+        } else if (hero.datedSummary) {
             OutlinedText(hero.summary, line(21.sp, 24.sp, colors.headerText).copy(textAlign = TextAlign.Center),
                 colors.headerOutline, Modifier.clearAndSetSemantics { contentDescription = hero.summary }, maxLines = 2, fill = true)
         } else {

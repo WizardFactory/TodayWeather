@@ -32,6 +32,9 @@ final class WeatherScreens {
     private(set) var airLink: String?
     /// The session's `applyEvent` count the visit last applied (CODEX-IN08-1): only a new one applies the weather again.
     @ObservationIgnored private var appliedEvents = -1
+    @ObservationIgnored private var appliedWeather: JSONObject?
+    @ObservationIgnored private var appliedUnits: UnitSettings?
+    @ObservationIgnored private var canRefreshSummary = false
     /// Page visits opened so far: each is a new chart identity (CODEX-IN08-3).
     private(set) var visits = 0
     @ObservationIgnored private var retryShown = false
@@ -67,7 +70,8 @@ final class WeatherScreens {
         switch event {
         case .launch: session.reload(.initial)
         case .resume:
-            if scope?.summaryExpiresAt != nil { applySelected() }
+            update()
+            refreshSummary()
             session.reload(.resume)
         case .notification, .link: break
         }
@@ -86,7 +90,7 @@ final class WeatherScreens {
             _ = session.applies
             _ = session.retry
             _ = session.selected?.photo
-            _ = session.selected
+            _ = selectedRecord()
             _ = shell.holder.state?.units
             // The units page's air standard goes to the air visit as it is (`changeAirUnitEvent`).
             _ = shell.holder.state?.units.airUnit
@@ -116,13 +120,14 @@ final class WeatherScreens {
             airScope = nil
             if visitTab != tab || scope == nil {
                 openVisit(tab)
-            } else if session.applies != appliedEvents {
-                applySelected()
-            } else if scope?.summaryExpiresAt != nil,
-                      selectedRecord()?["currentWeather"]?["summary"]?.stringValue != scope?.summary?.stringValue {
-                applySelected()
             } else {
-                photoLoaded()
+                let record = selectedRecord()
+                if session.applies != appliedEvents || record?.removing("photo") != appliedWeather
+                    || session.state?.units != appliedUnits {
+                    applySelected(record)
+                } else {
+                    photoLoaded()
+                }
             }
         } else if tab == .air {
             scope = nil
@@ -210,20 +215,42 @@ final class WeatherScreens {
             expandShortChart: state.expandShortChart)
         let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
         // No enabled place: the start choice O02 instead (IN-10, `CurrentPositionPopups`).
-        if !visit.open(selectedRecord(), enabledCount: enabled, hasPush: hasPush(state)) { session.openStartPopup() }
-        appliedEvents = session.applies
+        let record = selectedRecord()
+        if !visit.open(record, enabledCount: enabled, hasPush: hasPush(state), now: session.now) {
+            session.openStartPopup()
+        }
+        rememberApply(record, units: state.units, complete: visit.scrolls > 0)
         visits += 1
         scope = visit
     }
 
     /// `applyEvent`: the selected place again, with the units and theme as they are now.
-    fileprivate func applySelected() {
+    private func applySelected(_ record: JSONObject?) {
         guard var visit = scope, let state = session.state else { return }
         visit.fahrenheit = state.units.temperatureUnit == "F"
         visit.photoTheme = state.settings.theme == "photo"
-        visit.apply(selectedRecord(), hasPush: hasPush(state))
-        appliedEvents = session.applies
+        let previous = visit.scrolls
+        visit.apply(record, hasPush: hasPush(state), now: session.now)
+        rememberApply(record, units: state.units, complete: visit.scrolls != previous)
         scope = visit
+    }
+
+    private func rememberApply(_ record: JSONObject?, units: UnitSettings, complete: Bool) {
+        appliedWeather = record?.removing("photo")
+        appliedUnits = units
+        appliedEvents = session.applies
+        canRefreshSummary = complete
+    }
+
+    fileprivate func refreshSummary() {
+        guard canRefreshSummary, let current = scope, let record = selectedRecord(),
+              record.removing("photo") == appliedWeather else { return }
+        var visit = current
+        visit.refreshSummary(record, now: session.now)
+        if visit.rankedRows != current.rankedRows || visit.summary != current.summary || visit.summaryAir != current.summaryAir
+            || visit.summaryChangesAt != current.summaryChangesAt || visit.summaryExpiresAt != current.summaryExpiresAt {
+            scope = visit
+        }
     }
 
     /// The page's window has a new size (it opened, rotated or was resized). Recomputes only layout-metric fields in O(1)
@@ -459,6 +486,8 @@ final class WeatherScreens {
             if shell.selected == .air { visitTab = nil }
             shell.select(.air)
             update()
+        case .warnings:
+            shell.onMenuRow(.specialWeather)
         case .units:
             // `goUnitsPage()`: the units page (IN-12).
             shell.onMenuRow(.units)
@@ -538,12 +567,15 @@ private struct WeatherTabHostView: View {
             if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
                 WeatherPageView(content: content, theme: theme, actions: actions,
                                 trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
-                    .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
-                        guard let expiry = screens?.scope?.summaryExpiresAt else { return }
-                        do {
-                            try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
-                        } catch { return }
-                        screens?.applySelected()
+                    .task(id: screens.scope?.summaryChangesAt) { [weak screens] in
+                        guard let boundary = screens?.scope?.summaryChangesAt else { return }
+                        while let now = screens?.session.now, now < boundary {
+                            do {
+                                try await Task.sleep(for: .seconds(boundary.timeIntervalSince(now)))
+                            } catch { return }
+                        }
+                        guard !Task.isCancelled else { return }
+                        screens?.refreshSummary()
                     }
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }

@@ -39,6 +39,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
+import net.wizardfactory.todayweather.core.domain.YesterdayText
+import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
+import net.wizardfactory.todayweather.core.domain.forecast.ForecastScope
+import net.wizardfactory.todayweather.core.domain.forecast.ForecastType
+import net.wizardfactory.todayweather.core.domain.forecast.RankedForecast
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
@@ -63,6 +68,85 @@ class WeatherRepositoryTest {
 
     private fun TestScope.repository(http: HttpGet, cache: File? = null, isOnline: () -> Boolean = { true }) =
         WeatherRepository("https://server.test.invalid", cache, http, { now }, compute = StandardTestDispatcher(testScheduler), isOnline = isOnline)
+
+    @Test
+    fun rankedPairSurvivesCacheAndTracksValidity() = runTest {
+        val dir = Files.createTempDirectory("ranked-cache").toFile()
+        try {
+            val body = Json.parseToJsonElement(seoulBody).jsonObject
+            val start = 1_794_614_400L
+            now = start * 1000
+            val warning = "수원시 대설경보"
+            val range = "최고 9℃, 최저 3℃"
+            fun meta(kind: String, id: String) = JsonObject(mapOf(
+                "kind" to JsonPrimitive(kind), "id" to JsonPrimitive(id),
+                "validFrom" to JsonPrimitive(start), "expiresAt" to JsonPrimitive(start + 60),
+            ))
+            val current = body.getValue("current").jsonObject + mapOf(
+                "summaryWeather" to JsonPrimitive("흐림"),
+                "summary1st" to JsonPrimitive(warning), "summary2nd" to JsonPrimitive(range),
+                "summary1stMeta" to meta("warning", "kr:20261114:snow:heavy"),
+                "summary2ndMeta" to meta("range", "kr:20261114:range"),
+            )
+            val ranked = JsonObject(body + ("current" to JsonObject(current))).toString()
+            val degraded = JsonObject(body + ("current" to JsonObject(
+                body.getValue("current").jsonObject + ("summaryWeather" to JsonPrimitive("흐림")),
+            ))).toString()
+            val live = repository({ _, _ -> if (now == start * 1000) ranked else degraded }, dir)
+            assertIs<LoadResult.Loaded>(live.load(seoul, units, listOf("ko"), true))
+            val restored = repository({ _, _ -> error("offline") }, dir)
+            val request = WeatherRepository.summaryRequest(seoul, units, listOf("ko"))
+            val entries = listOf(live.cached(seoul), restored.cached(seoul))
+            // Check every outcome even when the pre-feature implementation fails.
+            val actual = entries.map { entry ->
+                val matching = cityRecord(seoul, entry, request)
+                val mismatch = cityRecord(seoul, entry, WeatherRepository.summaryRequest(seoul, units, listOf("en")))
+                val screens = ForecastType.entries.map { type ->
+                    val scope = ForecastScope(type, ChartMetrics(375.0, 667.0), false, false, YesterdayText("", ""), false)
+                    scope.apply(matching, false, start * 1000)
+                    val shown = listOf(scope.summary, scope.summaryExpiresAt)
+                    scope.apply(matching, false, (start + 60) * 1000)
+                    shown + scope.summary
+                }
+                listOf(entry?.summaryRequest, matching["currentWeather"]!!.jsonObject["summary2nd"], screens,
+                    mismatch["currentWeather"]!!.jsonObject["summary1st"], mismatch["currentWeather"]!!.jsonObject["summary2ndMeta"],
+                    mismatch["currentWeather"]!!.jsonObject["summaryWeather"])
+            }
+            val expectedScreen = listOf(JsonPrimitive(warning), (start + 60) * 1000, JsonPrimitive("흐림"))
+            val expected = listOf(request, JsonPrimitive(range), List(2) { expectedScreen }, null, null, JsonPrimitive("흐림"))
+            assertEquals(List(2) { expected }, actual)
+            for (entry in entries) {
+                assertEquals(JsonPrimitive("KR"), cityRecord(seoul, entry, request)["country"])
+                val foreign = cityRecord(seoul.copy(country = "GB"), entry, request)
+                assertEquals(JsonPrimitive("GB"), foreign["country"])
+                assertTrue(RankedForecast.keys.none { it in foreign.getValue("currentWeather").jsonObject })
+                for ((place, key) in listOf(
+                    seoul to null, seoul to WeatherRepository.summaryRequest(seoul, units.copy(temperatureUnit = "F"), listOf("ko")),
+                    london to WeatherRepository.summaryRequest(london, units, listOf("ko")),
+                )) {
+                    val mismatch = cityRecord(place, entry, key).getValue("currentWeather").jsonObject
+                    assertTrue(RankedForecast.keys.none { it in mismatch })
+                    assertEquals(JsonPrimitive("흐림"), mismatch["summaryWeather"])
+                }
+            }
+            val inherited = WeatherRepository.merge(entries.first()?.weather, JsonObject(emptyMap())).getValue("currentWeather").jsonObject
+            assertTrue(RankedForecast.keys.none { it in inherited })
+            assertEquals(JsonPrimitive("흐림"), inherited["summaryWeather"])
+            now += 60_000
+            assertIs<LoadResult.Skipped>(live.load(seoul, units, listOf("ko"), false))
+            now += 540_001
+            assertIs<LoadResult.Loaded>(live.load(seoul, units, listOf("ko"), false))
+            val cold = repository({ _, _ -> error("offline") }, dir)
+            for (entry in listOf(live.cached(seoul), cold.cached(seoul))) {
+                assertNull(entry?.summaryRequest)
+                val refreshed = currentOf(entry)
+                assertTrue(RankedForecast.keys.none { it in refreshed })
+                assertEquals(JsonPrimitive("흐림"), refreshed["summaryWeather"])
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun datedSummaryKeepsItsRequestWhenReopeningOffline() = runTest {

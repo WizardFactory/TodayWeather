@@ -93,13 +93,13 @@ class TestTodayWeatherApp : TodayWeatherApp() {
      * `appOpen` `fixture` uses the `appopen` values.
      */
     override fun remoteConfigSource() = (TestRunner.args.getString("adFormats") ?: "appopen".takeIf { appOpenFixture() })
-        ?.let(::FixedRemoteConfig) ?: super.remoteConfigSource()
+        ?.let(::FixedRemoteConfig) ?: if (rankedForecastFixture()) FixedRemoteConfig("off") else super.remoteConfigSource()
 
     /** `appOpen` `fixture` (#3258): App Open ads come from [FixtureAppOpen]; otherwise Google's, recorded by [AppOpenRecorder]. */
     override fun appOpenRequest(): net.wizardfactory.todayweather.ads.AppOpenRequest =
         if (appOpenFixture()) FixtureAppOpen.request else AppOpenRecorder.wrap(super.appOpenRequest())
     // Manual and store captures read live data but never send analytics.
-    override fun analyticsSdk() = (if (TestRunner.args.getString("manual") == "true") SilentAnalyticsSdk else super.analyticsSdk())
+    override fun analyticsSdk() = (if (TestRunner.args.getString("manual") == "true" || rankedForecastFixture()) SilentAnalyticsSdk else super.analyticsSdk())
         .also { analyticsSdkInUse = it }
 
     /** The SDK the usage analytics of this process uses (set when it is created at the start). */
@@ -110,12 +110,23 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     override fun startAnalytics() {}
     fun startAnalyticsWithArguments() = analytics.start()
     // An ad-free capture (manual and store screenshots, #3122): no consent request, no SDK start, no ads.
-    override fun adsPlatform() = if (adsOff()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
+    override fun adsPlatform() = if (adsOff() || rankedForecastFixture()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
     // Never trigger Google Play's in-app review dialog during device tests or manual/store captures (#3412).
     override fun inAppReviewPlatform(): net.wizardfactory.todayweather.review.InAppReviewPlatform =
         net.wizardfactory.todayweather.review.NoOpInAppReviewPlatform
     /** `appOpen` `fixture`: weather answers wait for [HeldWeather], so the loading surface stays up (PR-1). */
-    override fun weatherHttp() = if (appOpenFixture()) HeldWeather else super.weatherHttp()
+    override fun weatherHttp() = when {
+        rankedForecastFixture() -> RankedForecastFixture.weather
+        appOpenFixture() -> HeldWeather
+        else -> super.weatherHttp()
+    }
+
+    override fun forecastNow() = if (rankedForecastFixture()) RankedForecastFixture.start * 1000 else super.forecastNow()
+
+    override fun nationSource() = if (rankedForecastFixture()) {
+        net.wizardfactory.todayweather.core.data.NationSource("https://weather.test.invalid",
+            nationHttp = RankedForecastFixture.warnings, specialHttp = RankedForecastFixture.warnings)
+    } else super.nationSource()
     override fun tokenSource() = TokenSource { TestRunner.args.getString("token") }
     override fun pushTransport() = net.wizardfactory.todayweather.core.data.PushTransport {
         sent += it

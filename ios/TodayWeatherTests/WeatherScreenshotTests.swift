@@ -38,11 +38,11 @@ struct WeatherScreenshotTests {
             let content = try Self.content(page, rankedSummary: text, now: now, metrics: display.metrics)
             let hero = try #require(content.page.hero)
             if now < midnight {
-                #expect(hero.rankedSummary)
+                #expect(hero.datedSummary)
                 #expect(hero.summary == text)
                 #expect(hero.summaryAir == nil)
             } else {
-                #expect(!hero.rankedSummary)
+                #expect(!hero.datedSummary)
                 #expect(hero.summary == "흐림")
             }
             let view = Self.blockView(.header, content: content, page: page, headerTop: display.top)
