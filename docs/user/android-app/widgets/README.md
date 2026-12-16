@@ -35,6 +35,7 @@ an empty area opens the air overview, and tapping PM2.5, PM10 or ozone opens
 that reading. The refresh control updates only the widget and does not open the app.
 If the widget's place was deleted or turned off, the app asks which saved place
 to open; with no enabled place it opens Locations with a note to add one.
+The [widget tap cases](../../widget-navigation/README.md) show each case on physical phones.
 
 After 120 hours since a main-app visit,
 the widget asks you to check the weather in the app and pauses its weather

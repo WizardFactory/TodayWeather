@@ -10,6 +10,7 @@ the widget is waiting for weather. A small widget, and the prompt to open the ap
 after 120 hours, open the place on the hourly forecast. If the widget's place was
 deleted or turned off, the app asks which saved place to open; with no enabled
 place it opens Locations with a note to add one.
+The [widget tap cases](../../widget-navigation/README.md) show each case on physical phones.
 
 ## Original widget walkthrough
 

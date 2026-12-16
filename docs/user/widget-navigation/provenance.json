@@ -1,0 +1,92 @@
+{
+  "capture": {
+    "date": "2026-12-17",
+    "change": "#3487 B",
+    "data": "live production weather on physical phones",
+    "composition": "Each figure crops the widget from a home-screen capture and the app screens it opened, without status bars, other widgets or icons, then scales and quantizes the composite.",
+    "manual_pdf_sha256": "b9e8b837598ac8c4c16a6d06fd9c7a39ca569c2a94cf46d23b6323e528b9787a"
+  },
+  "screenshots": {
+    "screenshots/android-air.png": {
+      "platform": "Android phone, debug build of 9ab2b1d54",
+      "scenario": "Air widget set to Seoul, tap the PM10 cell, then the panel",
+      "size": [
+        1256,
+        775
+      ],
+      "sha256": "7a0f331a602857f8ce75018aa6c397e07be1ea4fc5fbfcf2c6d822723fc172bc"
+    },
+    "screenshots/android-clock-rows.png": {
+      "platform": "Android phone, debug build of 9ab2b1d54",
+      "scenario": "Clock widget set to Daegu and Daily, resized to two rows, tap each row",
+      "size": [
+        1256,
+        775
+      ],
+      "sha256": "71509dcb0119569a8dbe19706e65226175ee9c31da0562910c3d0b4c1c8cbecb"
+    },
+    "screenshots/android-forecast-daily.png": {
+      "platform": "Android phone, debug build of 9ab2b1d54",
+      "scenario": "Forecast widget set to Daegu and Daily, app process killed, tap",
+      "size": [
+        882,
+        775
+      ],
+      "sha256": "630ca22dc40d466dd2e928dbd8bc8b0beecac25cc1d25cd193506dcb18dbf070"
+    },
+    "screenshots/android-forecast-hourly.png": {
+      "platform": "Android phone, debug build of 9ab2b1d54",
+      "scenario": "Forecast widget set to Busan and Hourly, app in the background on Daegu Daily, tap",
+      "size": [
+        882,
+        775
+      ],
+      "sha256": "c0a11d47fe61af473a5129f7631f328ec44d377025af83c8a88f34ff4091e9de"
+    },
+    "screenshots/android-place-gone.png": {
+      "platform": "Android phone, debug build of 9ab2b1d54",
+      "scenario": "Daegu deleted in the app, tap its Forecast widget, choose Busan",
+      "size": [
+        1256,
+        775
+      ],
+      "sha256": "f9e7c933ae734412b74b7cdfb5ef9bba638f5c23d9fbbdf20de96978c2905de0"
+    },
+    "screenshots/android-refresh.png": {
+      "platform": "Android phone, debug build of 9ab2b1d54",
+      "scenario": "Manual-refresh Forecast widget, tap the refresh control; the launcher stayed in front",
+      "size": [
+        700,
+        437
+      ],
+      "sha256": "93d1483f541ea73c024448298d033f47b84c8ab0e68e569b12cdf22db3acdd28"
+    },
+    "screenshots/ios-medium-daily.png": {
+      "platform": "iPhone, Debug build of 9ab2b1d54",
+      "scenario": "Medium widget set to Daegu with Hourly forecast off, app terminated, tap",
+      "size": [
+        879,
+        775
+      ],
+      "sha256": "157cf3ee4d50e61a8926e85784c6aff7503db9f6e7ca523d162fbd53bf0e4ace"
+    },
+    "screenshots/ios-medium-hourly.png": {
+      "platform": "iPhone, Debug build of 9ab2b1d54",
+      "scenario": "Medium widget set to Busan with Hourly forecast on, app open on Daegu Daily, tap",
+      "size": [
+        1250,
+        775
+      ],
+      "sha256": "b67e0feba852306e9e0e72f2f03fba6e05fdee75b22e128c55f99340e1b1a09b"
+    },
+    "screenshots/ios-place-gone.png": {
+      "platform": "iPhone, Debug build of 67c20cd5b",
+      "scenario": "Busan deleted in the app, tap its medium widget from the home screen, choose Daegu",
+      "size": [
+        1250,
+        775
+      ],
+      "sha256": "436c2cf01a31b1ced8afb54785f46b939b6755ba8121e7c6dfd4440ec51d52cd"
+    }
+  }
+}
