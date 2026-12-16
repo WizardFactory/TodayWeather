@@ -983,6 +983,58 @@ test('#3481 a remote wet flag alone cannot override a dry district or supply loc
     assert.equal(run(remote, {warnings: [rainWarning]}).summary1stMeta.kind, 'warning');
 });
 
+test('#3481 neutral hourly observations cannot establish precipitation or onset', () => {
+    const district = [{at: springHour(12), sky: 4, wet: false, pty: 0}];
+    const dry = timedMinuteRows([0, 2, 4, 6], () => ({rns: false}));
+    const shortest = [0, 1].map((pty, i) => ({at: springHour(13 + i), pty}));
+    const run = evidence => newRows({...warm, pty: 0, delta: undefined, observedWeather: evidence,
+        shortest, shortestPublication: forecastFrom}, {now: observedNow});
+    for (const raw of ['박무', '안개']) {
+        const wetFlag = observedInput(raw, stable, {near: 526, district});
+        assert.deepEqual(textRows(run(wetFlag)), ['14시부터 비', raw]);
+        const dryFlag = observedInput(raw, dry, {near: 526});
+        assert.deepEqual(textRows(run(dryFlag)), ['14시 비 예보', raw]);
+    }
+});
+
+test('#3481 only a fresh consistent local reading can bypass remote gauge isolation', () => {
+    const local = {stnId: 526, date: legacySpring(13, 7), rns: true};
+    const district = [{at: springHour(12), wet: false, pty: 0}];
+    const resolve = reading => observedWeather.resolve(observedInput('', stable,
+        {near: 526, district, local: reading}), observedNow, 0);
+    for (const reading of [
+        {...local, date: legacySpring(11, 54)}, // Exactly 75 minutes old.
+        {...local, date: legacySpring(13, 10)},
+        {...local, date: 'invalid'},
+        {...local, weather: '맑음'}
+    ]) {
+        assert.equal(resolve(reading).pty, 0);
+        assert.equal(resolve(reading).untypedWet, false);
+    }
+    assert.equal(resolve(local).untypedWet, true);
+});
+
+test('#3481 a dry header can retain UV without establishing local precipitation timing or sky', () => {
+    const input = {...warm, pty: 0, delta: undefined, uv: 9,
+        sunrise: '2026.04.15.06:00', sunset: '2026.04.15.19:00',
+        shortestPublication: forecastFrom, shortest: [0, 1].map((pty, i) => ({at: springHour(13 + i), pty}))};
+    const dry = timedMinuteRows([0, 2, 4, 6], () => ({rns: false}));
+    const remote = observedInput('', dry, {near: 526, city: {cloud: 0}});
+    const run = (evidence, extra = {}, now = observedNow) =>
+        newRows({...input, observedWeather: evidence, ...extra}, {now});
+    const out = run(remote);
+    assert.deepEqual(textRows(out), ['14시 비 예보', '예상 최고 자외선 매우 높음']);
+    assert.equal(out.summary2ndMeta.kind, 'uv');
+    assert.equal(out.summary2ndMeta.expiresAt, observedNow / 1000 + 600);
+    const sunset = '2026.04.15.13:10';
+    assert.equal(run(remote, {sunset}).summary2ndMeta.expiresAt, (observedNow + 60000) / 1000);
+    assert.equal(run(remote, {sunset}, observedNow + 60000).summary2ndMeta.kind, 'range');
+    const district = [{at: cityAt, wet: true, pty: 1, family: 'rain'}];
+    for (const wet of [observedInput('', stable, {near: 108}), observedInput('', dry, {near: 526, district})]) {
+        assert.doesNotMatch(textRows(run(wet)).join(' '), /자외선/);
+    }
+});
+
 test('#3481 a minute flag expires five minutes after the measurement even without a type', () => {
     const observed = observedInput('', timedMinuteRows([0, 1]));
     const run = offset => newRows({...warm, observedWeather: observed}, {now: cityAt + offset});
@@ -1078,6 +1130,13 @@ test('#3481 describe a future slot as a forecast when the observed precipitation
             {city: {date: legacySpring(23)}})}, {now: midnight + 59 * 60000});
     assert.equal(night.summary1st, '강수 감지, 내일 0시 눈 예보');
     assert.equal(night.summary1stMeta.expiresAt, springHour(24) / 1000);
+});
+
+test('#3481 a mixed forecast over 20 characters falls back to generic precipitation', () => {
+    const run = pty => newRows({...warm, delta: undefined, observedWeather: observedInput('', stable),
+        shortestPublication: forecastFrom, shortest: [{at: springHour(14), pty}]}, {now: observedNow});
+    assert.deepEqual(textRows(run(6)), ['강수', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(run(7)), ['강수 감지, 14시 눈날림 예보', '최고 9℃, 최저 3℃']);
 });
 
 test('#3481 missing sensor values cannot mask a rolling swing or create strength from totals', () => {

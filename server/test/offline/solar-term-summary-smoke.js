@@ -352,6 +352,16 @@ function seoulObservation(db, options = {}) {
     };
     const env = createHarness(db, fixture, {now: options.now || seoulNow, realStationObservation: true, stationModels,
         translate: key => koLabels[key] || key, modules: {'./solarTerms/calendar': {readYear: () => null}}});
+    if (options.uv !== undefined) {
+        const route = env.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+        const conversion = route.stack[env.methods.indexOf('convertUnits')];
+        const convert = conversion.handle;
+        conversion.handle = (req, res, next) => {
+            const daily = req.midData.dailyData.find(row => row.date === '20261216');
+            Object.assign(daily, {ultrv: options.uv, sunrise: '2026.12.16.07:00', sunset: '2026.12.16.17:00'});
+            convert(req, res, next);
+        };
+    }
     return {env, minuteQueries};
 }
 
@@ -563,6 +573,19 @@ async function precipitationEvidenceRoutes() {
                 yesterdayTemp: 5.5, minutes: stn => [{...stn, date: legacyDate(9, 25), rns: true}]})).body.current;
             assert.equal(missing.summary1st, '11시 빗방울 예보');
             assert.equal(missing.summary2nd, range);
+            const gap = {...remote, now: '2026-12-16T00:28:00Z', district: undefined, yesterdayTemp: 5.5,
+                minutes: stn => [{...stn, date: legacyDate(9, 25), rns: false, rs15m: 0}]};
+            const uv = (await request({...gap, uv: 9, city: {weather: '', cloud: 0}})).body.current;
+            assert.equal(uv.pty, 0);
+            assert.equal(uv.summary1st, '11시 빗방울 예보');
+            assert.equal(uv.summary2nd, '예상 최고 자외선 매우 높음');
+            assert.equal(uv.summary2ndMeta.kind, 'uv');
+            const mist = {weather: '박무', cloud: 10};
+            const fogStart = (await request({...remote, city: mist, yesterdayTemp: 5.5})).body.current;
+            assert.equal(fogStart.pty, 0);
+            assert.deepEqual([fogStart.summary1st, fogStart.summary2nd], ['11시부터 빗방울', '박무']);
+            const fogForecast = (await request({...gap, city: mist})).body.current;
+            assert.deepEqual([fogForecast.summary1st, fogForecast.summary2nd], ['11시 빗방울 예보', '박무']);
             const untyped = (await request({...remote, near: 108})).body.current;
             assert.equal(untyped.summary1st, '강수 감지, 11시 빗방울 예보');
             assert.equal(untyped.summary1stMeta.expiresAt, Date.parse('2026-12-16T00:11:01Z') / 1000);

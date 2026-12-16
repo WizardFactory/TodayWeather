@@ -378,8 +378,10 @@ function select(input, air, units, term, now, res) {
         add(4, {kind: 'weather', topic: 'wind',
             render: () => res.__(input.wsd >= 14 ? 'LOC_VERY_STRONG_WIND' : 'LOC_STRONG_WIND')});
     }
-    const uv = uvFact(evidence ? {...input, pty: evidence.pty} : input, now);
-    if (uv && evidence) uv.until = Math.min(uv.until, evidence.wetUntil);
+    // The dry header can qualify a daily UV forecast when local wetness is unknown.
+    const uvFromHeader = input.pty === 0 && evidence && evidence.forecastOnly && !evidence.untypedWet;
+    const uv = uvFact(evidence && !uvFromHeader ? {...input, pty: evidence.pty} : input, now);
+    if (uv && evidence && !uvFromHeader) uv.until = Math.min(uv.until, evidence.wetUntil);
     add(4, uv);
     if (t !== undefined && validHumidity && Number.isFinite(input.dspls) &&
         input.dspls >= 80 && input.dspls <= 140 && input.dsplsGrade === 3) {

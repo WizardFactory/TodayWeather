@@ -103,17 +103,24 @@ absent, earlier fresh district sky remains eligible.
 
 For [#3481](https://github.com/WizardFactory/TodayWeather/issues/3481),
 when the header is dry, the closest AWS differs from the city station,
-local evidence is absent and the city has no verified hourly description,
-a remote binary flag alone cannot establish local precipitation. A fresh dry
-district reading and measured sky can accompany a verified start, as in
-`흐림, 21시부터 빗방울`. Without local state, only the dated forecast is
-eligible, as in `22시 빗방울 예보`. After a break or missing reading invalidates a continuous report,
-the previous type, intensity and duration cannot supply current wording.
+and neither a fresh consistent local reading nor a verified hourly wet or dry
+observation is available, a remote binary flag cannot establish local wetness
+or dryness. Neutral reports such as fog retain their own wording. A fresh dry
+district reading can support a verified start. A fresh measured sky condition
+from the district or station, including city ASOS cloud cover, can accompany it
+as in `흐림, 21시부터 빗방울`. The sky observation caps the combined row's expiry.
+Without local state, precipitation wording is limited to a dated forecast such
+as `22시 빗방울 예보`. The dry header can still qualify the daily peak UV
+advisory in that state, subject to its normal exposure window and row expiry.
+After a break or missing reading invalidates a continuous report, the previous
+type, intensity and duration cannot supply current wording.
 With an untyped wet signal, the row can say `강수 감지, 21시 비 예보`.
 These forecast-only times use an unambiguous future PTY from a fresh
-shortest cycle within six hours. They expire by the slot or cycle cutoff.
-Without such a slot, an untyped wet signal retains `강수`. The response
-fields, legacy weather, warning precedence and row actions remain unchanged.
+shortest cycle within six hours. A conflict at the earliest candidate wet hour
+suppresses the timed forecast, including any later slot in that cycle. The row
+expires by the slot or cycle cutoff. An untyped wet signal retains `강수` if
+there is no eligible slot or the combined wording exceeds 20 characters.
+The response fields, legacy weather, warning precedence and row actions remain unchanged.
 
 Verified specific current rain takes precedence over a generic all-day or
 ongoing label. A Seoul replay for 2026-12-16 09:09 KST yields

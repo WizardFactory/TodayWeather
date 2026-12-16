@@ -206,8 +206,8 @@ function resolve(evidence, now, headerPty) {
     const intervening = sameStation.filter(sample => sample.at >= city.at && sample.at <= now)
         .sort((a, b) => a.at - b.at);
     const latestCityMinute = usable.reduce((at, sample) => Math.max(at, sample.at), -Infinity);
-    const localVeto = local && local.at > latestCityMinute &&
-        local.at > comparableAt && fresh(local.at, now) && !local.inconsistent;
+    const usableLocal = local && fresh(local.at, now) && !local.inconsistent;
+    const localVeto = usableLocal && local.at > latestCityMinute && local.at > comparableAt;
     const comparables = localVeto ? [...fromCity, local] : fromCity;
     const recentCity = fresh(city.at, now) && city.station;
     const wetClaim = city.wet === true;
@@ -226,10 +226,10 @@ function resolve(evidence, now, headerPty) {
     // reflect the rejected city label or a 20-minute OR after rain stopped.
     const real = (localVeto ? [...district, ...usable, local] : [...district, ...usable])
         .filter(sample => fresh(sample.at, now));
-    // The header ignores a remote binary gauge without a local reading.
-    // An unverified hourly cell supplies no new type or timestamp for the district.
+    // A visibility report can be corroborated without establishing wetness.
+    const corroboratedWetState = corroborated && city.wet !== undefined;
     const remoteOnly = headerPty === 0 && evidence.nearest && city.station &&
-        evidence.nearest !== city.station && !local && !corroborated;
+        evidence.nearest !== city.station && !usableLocal && !corroboratedWetState;
     const fallback = remoteOnly ? district.filter(row => fresh(row.at, now)) :
         real.filter(sample => sample.at >= comparableAt);
     const wet = latestState(fallback, 'wet');
