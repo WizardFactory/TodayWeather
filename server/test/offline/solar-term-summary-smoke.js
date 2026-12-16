@@ -727,7 +727,7 @@ async function precipitationEvidenceRoutes() {
             assert.equal(untyped.summary1stMeta.expiresAt, Date.parse('2026-12-16T00:11:01Z') / 1000);
             const warning = (await request({...remote, warningVar: 1})).body.current;
             assert.equal(warning.summary1stMeta.kind, 'warning');
-            assert.equal(warning.summary2nd, '11시부터 빗방울');
+            assert.equal(warning.summary2nd, '11시부터 빗방울, 체감온도 3℃');
         }
     }
     console.log('#3481 precipitation evidence passed in both DB modes and units');
