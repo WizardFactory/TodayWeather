@@ -1187,3 +1187,277 @@ test('#3481 rejected or expired hourly text cannot determine the next forecast o
         assert.equal(out.summary1st, '강수 감지, 15시 빗방울 예보');
     }
 });
+
+// Night outlook uses the spare row only. Compare with exactly the same
+// observations without temperature forecasts to detect displaced content.
+function nightCase(hour, value, step = 1, date = '20261231') {
+    const origin = Date.parse(date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6)+'T00:00:00+09:00');
+    const stamp = h => new Date(origin + (h + 9)*3600000).toISOString().replace(/\D/g,'').slice(0,12);
+    const now = origin + hour*3600000;
+    const dailyShort = [];
+    for (let h = hour+1; h <= (hour >= 16 ? 33 : 9); h++) {
+        if (h % step) continue;
+        dailyShort.push({date:stamp(h).slice(0,8), time:stamp(h).slice(8), pubDate:stamp(hour-1),
+            t3h: typeof value === 'function' ? value(h) : value, pty:0});
+    }
+    return {...quietInput, date, observedAt:now, dailyShort, delta:0};
+}
+function atNight(i, options = {}) { return newRows(i,{now:i.observedAt,...options}); }
+test('Night: tropical possibility requires the full hourly night, partial nights use scoped wording', () => {
+    const hot = {...nightCase(17,25,1,'20260731'),t1h:29};
+    assert.equal(atNight(hot).summary2nd,'열대야 가능성, 최저 25℃');
+    assert.equal(atNight(hot,{temperatureUnit:'F'}).summary2nd,'열대야 가능성, 최저 77℉');
+    for (const i of [nightCase(17,24.9),nightCase(17,25,3),nightCase(17,h=>h===26?24:25),
+        {...hot,dailyShort:hot.dailyShort.slice(2)}]) assert.match(atNight({...i,t1h:29}).summary2nd,/^최고/);
+    assert.equal(atNight({...nightCase(21,26),t1h:27}).summary2nd,'아침까지 26℃ 이상 예상');
+    assert.equal(atNight({...nightCase(2,25),t1h:27}).summary2nd,'아침까지 25℃ 이상 예상');
+});
+test('Night: exact KST window and wording transitions', () => {
+    const minute = 60000;
+    const evening = {...nightCase(16, 27), t1h: 24.9};
+    const morning = {...nightCase(5, 27), t1h: 27};
+    for (const [input, offset, expected] of [
+        [evening, -1, /^최고/], [evening, 0, /^열대야 가능성, 최저 27℃$/],
+        [evening, 119, /^열대야 가능성, 최저 27℃$/],
+        [morning, 59, /^아침까지 27℃ 이상 예상$/], [morning, 60, /^최고/]
+    ]) {
+        const now = input.observedAt + offset * minute;
+        assert.match(atNight({...input, observedAt: Math.min(input.observedAt, now)}, {now}).summary2nd, expected);
+    }
+    const after = {...nightCase(18, hour => hour === 19 ? 24 : 27), t1h: 27};
+    const now = after.observedAt + 60 * minute;
+    assert.equal(atNight({...after, observedAt: now}).summary2nd, '아침까지 27℃ 이상 예상');
+});
+
+test('Night: 18:00 hour requires a qualifying observation from that hour', () => {
+    const base = nightCase(18, 27);
+    const opening = {...base.dailyShort[0], time: '1800', t3h: 24};
+    const input = {...base, dailyShort: [opening, ...base.dailyShort]};
+    const at = input.observedAt;
+    for (const minute of [0, 30, 59]) {
+        const now = at + minute * 60000;
+        assert.match(atNight({...input, temperatureReadings: [{at, value: 24.9}]}, {now}).summary2nd, /^최고/);
+        assert.equal(atNight({...input, temperatureReadings: [{at, value: 25}]}, {now}).summary2nd,
+            '열대야 가능성, 최저 25℃');
+    }
+    for (const temperatureReadings of [[], [{at: at - 1, value: 27}], [{at: at + 1, value: 27}], [{at, value: -50}]]) {
+        assert.match(atNight({...input, t1h: 27, temperatureReadings}).summary2nd, /^최고/);
+    }
+    assert.equal(atNight({...input, temperatureReadings: [{at: at + 1, value: 27}, {at, value: 25}]}).summary2nd,
+        '열대야 가능성, 최저 25℃');
+});
+
+test('Night: a forecast-overwritten district cannot supply the 18:00 temperature', () => {
+    const input = nightCase(18, 27);
+    const grid = {date: input.date, time: '1800', t1h: 27, pty: 0, sky: 4};
+    const current = {...grid, dongnae: {...grid, overwrite: true}, liveTime: '1803', stnDateTime: '2026.12.31.18:03'};
+    const req = {version: 'v000903', params: {region: '경기도'}, gCoord: {lat: 37.3, lon: 127},
+        current, currentList: [grid], _dailyShort: input.dailyShort,
+        midData: {dailyData: [{date: input.date, taMin: 18, taMax: 27}]}};
+    const now = input.observedAt + 5 * 60000;
+    assert.match(atNight(rankedSummary.capture(req, labelsKo), {now}).summary2nd, /^최고/);
+    const measured = {...current, t1h: 25, cityMinAws: {date: current.stnDateTime, t1h: 25},
+        fieldObservations: {t1h: {source: 'KMA_STATION_LIVE'}}};
+    assert.equal(atNight(rankedSummary.capture({...req, current: measured}, labelsKo), {now}).summary2nd,
+        '열대야 가능성, 최저 25℃');
+});
+
+test('Night: before 18:00 a known cool 18:00 forecast rules out full-night warmth', () => {
+    const input = {...nightCase(17, hour => hour === 18 ? 24.9 : 27), t1h: 27};
+    assert.match(atNight(input).summary2nd, /^최고/);
+    const [first, ...remaining] = input.dailyShort;
+    assert.equal(atNight({...input, dailyShort: remaining}).summary2nd, '열대야 가능성, 최저 27℃');
+    assert.equal(atNight({...input, dailyShort: [{...first, t3h: 25}, ...remaining]}).summary2nd,
+        '열대야 가능성, 최저 25℃');
+    assert.match(atNight({...input, dailyShort: [{...first, t3h: null}, ...remaining]}).summary2nd, /^최고/);
+    assert.match(atNight({...input, dailyShort: [first, {...first, t3h: 27}, ...remaining]}).summary2nd, /^최고/);
+    assert.equal(atNight({...input, dailyShort: [{...first, pubDate: '202612311500'}, ...remaining]}).summary2nd,
+        '열대야 가능성, 최저 27℃');
+});
+
+test('Night: direct calls reject clocks outside the input date', () => {
+    const outlook = require('../../lib/kmaNightOutlook');
+    const after = nightCase(0, -11, 3, '20270101');
+    after.dailyShort.unshift({...after.dailyShort[0], time: '0000'});
+    const before = nightCase(23, -11, 3);
+    assert.equal(outlook(after, after.observedAt - 3600000, String, Math.round, '℃'), null);
+    assert.equal(outlook(before, before.observedAt + 3600000, String, Math.round, '℃'), null);
+});
+
+test('Night: Fahrenheit comparison suppresses a second baseline', () => {
+    const input = {...nightCase(21, 1, 3), delta: 0.4};
+    assert.equal(atNight(input).summary2nd, '내일 0시 1℃, 7℃ 하락');
+    const imperial = atNight(input, {temperatureUnit: 'F'});
+    assert.match(imperial.summary1st, /어제보다 \+1℉/);
+    assert.equal(imperial.summary2nd, '내일 0시 34℉ 예상');
+});
+
+test('Night: floor the warm lower bound in the displayed unit', () => {
+    const input = {...nightCase(21, 26), t1h: 27};
+    assert.equal(atNight(input, {temperatureUnit: 'F'}).summary2nd, '아침까지 78℉ 이상 예상');
+});
+
+test('Night: freezing, deep cold and drop respect KST date, slot, units and thresholds', () => {
+    const cold = nightCase(21,h=>h===30?-12:1,3);
+    assert.equal(atNight(cold).summary2nd,'내일 6시 -12℃ 예상');
+    assert.equal(atNight(cold,{temperatureUnit:'F'}).summary2nd,'내일 6시 10℉ 예상');
+    assert.equal(atNight(nightCase(21, -10, 3)).summary2nd, '내일 0시 -10℃ 예상');
+    assert.equal(atNight(nightCase(1,-11,3)).summary2nd,'3시 -11℃ 예상');
+    assert.equal(atNight({...nightCase(21,-1,3),t1h:2}).summary2nd,'내일 0시 -1℃ 예상');
+    assert.equal(atNight(nightCase(21,1,3)).summary2nd,'내일 0시 1℃, 7℃ 하락');
+    assert.equal(atNight(nightCase(21,1,3),{temperatureUnit:'F'}).summary2nd,'내일 0시 34℉, 13℉ 하락');
+    for (const i of [nightCase(21,2),nightCase(8,-12),{...nightCase(21,0),t1h:2}])
+        assert.match(atNight(i).summary2nd,/^최고/);
+});
+test('Night: reject gaps, sentinels, conflicts, stale and mixed cycles and expire together', () => {
+    const i=nightCase(21,-11,3), rows=i.dailyShort;
+    const change = patch => [{...rows[0],...patch},...rows.slice(1)];
+    for(const dailyShort of [rows.slice(1),change({t3h:-99}),change({t3h:null}),change({t3h:'-11'}),
+        change({pubDate:'202612311700'}),rows.map(r=>({...r,pubDate:'202612311500'})),
+        rows.map(r=>({...r,pubDate:'202612312200'})),[...rows,{...rows[0],t3h:5}]])
+        assert.match(atNight({...i,dailyShort}).summary2nd,/^최고/);
+    const midnight = change({date:i.date,time:'2400'});
+    const out=atNight({...i,dailyShort:midnight.map(r=>({...r,pubDate:'202612311505'}))});
+    assert.equal(out.summary2nd,'내일 0시 -11℃ 예상');
+    assert.equal(out.summary2ndMeta.expiresAt,i.observedAt/1000+300);
+    assert.equal(out.summary1stMeta.expiresAt,out.summary2ndMeta.expiresAt);
+});
+
+test('Night: canonical midnight aliases deduplicate or fail closed across the year boundary', () => {
+    const halfMinute = 30000;
+    const input = nightCase(23, hour => hour === 24 ? -12 : hour === 30 ? -10 : 1);
+    const midnight = input.observedAt + 3600000;
+    const [point, ...remaining] = input.dailyShort;
+    const alias = {...point, date: input.date, time: '2400'};
+    const select = dailyShort => atNight({...input, dailyShort}, {now: midnight - halfMinute});
+    const expected = select(input.dailyShort);
+    assert.equal(expected.summary2nd, '내일 0시 -12℃ 예상');
+    assert.equal(expected.summary1stMeta.expiresAt, midnight / 1000);
+    assert.equal(expected.summary2ndMeta.expiresAt, midnight / 1000);
+    assert.deepEqual(select([alias, ...remaining]), expected);
+    assert.deepEqual(select([point, alias, ...remaining]), expected);
+    const conflict = {...alias, t3h: 20};
+    const older = {...point, pubDate: '202612312100'};
+    for (const pair of [[point, conflict], [conflict, point]]) {
+        assert.deepEqual(select([...pair, older, ...remaining]), select([]));
+    }
+    assert.deepEqual(atNight(input, {now: midnight}), {});
+    const next = atNight({...input, date: '20270101', observedAt: midnight,
+        dailyShort: [point, conflict, ...remaining]});
+    assert.equal(next.summary2nd, '6시 -10℃ 예상');
+    assert.match(next.summary2ndMeta.id, /^kr:20270101:night:/);
+});
+
+test('Night: newest eligible publication and observation deadlines cap both rows', () => {
+    const input = nightCase(21, -11, 3);
+    const issue = input.observedAt - 6 * 3600000 + 1000;
+    const recent = input.dailyShort.map(row => ({...row, pubDate: new Date(issue)}));
+    const older = recent.map(row => ({...row, pubDate: '202612311459', t3h: -12}));
+    const future = recent.map(row => ({...row, pubDate: '202612312200', t3h: -13}));
+    for (const dailyShort of [[...older, ...recent, ...future], [...future, ...recent, ...older]]) {
+        const eligible = {...input, dailyShort};
+        const out = atNight(eligible);
+        assert.equal(out.summary2nd, '내일 0시 -11℃ 예상');
+        assert.equal(out.summary1stMeta.expiresAt, input.observedAt / 1000 + 1);
+        assert.equal(out.summary2ndMeta.expiresAt, out.summary1stMeta.expiresAt);
+        assert.match(atNight(eligible, {now: input.observedAt + 1000}).summary2nd, /^최고/);
+    }
+    const newer = {...recent[0], pubDate: '202612312100'};
+    assert.match(atNight({...input, dailyShort: [...recent, newer]}).summary2nd, /^최고/);
+    const eligibleOlder = older.map(row => ({...row, pubDate: '202612311600'}));
+    const eligibleNewer = recent.map(row => ({...row, pubDate: new Date('2026-12-31T20:00:00+09:00')}));
+    for (const dailyShort of [[...eligibleOlder, ...eligibleNewer], [...eligibleNewer, ...eligibleOlder]]) {
+        assert.equal(atNight({...input, dailyShort}).summary2nd, '내일 0시 -11℃ 예상');
+    }
+    const now = input.observedAt + 59 * 60000;
+    const normal = atNight(input, {now});
+    assert.equal(normal.summary1stMeta.expiresAt, now / 1000 + 60);
+    assert.equal(normal.summary2ndMeta.expiresAt, normal.summary1stMeta.expiresAt);
+    const observation = atNight({...input, observedAt: now - (3 * 3600000 - 2000)}, {now});
+    assert.equal(observation.summary2ndMeta.kind, 'thermal');
+    assert.equal(observation.summary1stMeta.expiresAt, now / 1000 + 2);
+    assert.equal(observation.summary2ndMeta.expiresAt, observation.summary1stMeta.expiresAt);
+});
+
+test('Night: thermal warnings, discomfort and large daily swings keep the default range', () => {
+    const base = nightCase(21, -12);
+    for (const change of [
+        {warnings: [{weather: 9, weatherStr: '한파', level: 2, levelStr: '경보'}]},
+        {warnings: [{weather: 12, weatherStr: '폭염', level: 2, levelStr: '경보'}]},
+        {feels: -15}, {dspls: 88, dsplsGrade: 3, reh: 85}, {range: {min: 1, max: 18}}
+    ]) {
+        const input = {...base, ...change};
+        const withoutForecast = atNight({...input, dailyShort: []});
+        assert.match(withoutForecast.summary2ndMeta.id, /:range$/);
+        assert.deepEqual(atNight(input), withoutForecast);
+    }
+});
+
+test('Night: real observation vocabulary never repeats or displaces existing ranked facts', () => {
+    const terms = {id:'solar-0',nameKo:'춘분',date:'2026-04-15'};
+    const air = {pm25Value:200,pm25Grade:4};
+    const stamp = minute => new Date(Date.UTC(2026,3,15,21,minute));
+    const minutes = [0,2,4,6].map(m=>({stnId:108,date:stamp(m),rns:true,rs15m:0.1}));
+    const now = springHour(21)+9*60000;
+    for (const raw of [...Object.keys(sampledTypes), '강한눈연속적', '번개']) {
+        const wet = /비|눈|소나기|얼음싸라기/.test(raw) && !raw.endsWith('끝');
+        const cityMinAws = {};
+        observedWeather.rememberMinutes(cityMinAws,minutes.map(m=>({...m,rns:wet})));
+        const evidence = observedWeather.capture({cityHourAws:{date:stamp(0),stnId:108,weather:raw},cityMinAws},[]);
+        const input = {...nightCase(21,h=>h>=24?-12:2,1,'20260415'),observedAt:now,observedWeather:evidence};
+        for (const opts of [{},{air},{term:terms}]) {
+            const before = atNight({...input,dailyShort:[]},opts);
+            const after = atNight(input,opts);
+            assert.equal(after.summary1st,before.summary1st,raw);
+            assert.deepEqual(after.summary1stMeta,before.summary1stMeta);
+            if (before.summary2ndMeta?.id.endsWith(':range')) {
+                assert.equal(after.summary2nd,'내일 0시 -12℃ 예상');
+            } else assert.deepEqual(after,before);
+            assert.notEqual(after.summary1st,after.summary2nd);
+        }
+    }
+});
+test('Night: all months, hours, units and priority combinations preserve primary and protected rows', () => {
+    let cases=0, changes=0;
+    for (let month=1; month<=12; month++) for (let hour=0; hour<24; hour++) {
+        const date='2026'+String(month).padStart(2,'0')+'15';
+        const summer=month>=6 && month<=8;
+        const base={...nightCase(hour,summer?26:-12,1,date),t1h:summer?27:3};
+        for (const temperatureUnit of ['C','F']) for (const variant of [
+            {}, {pty:1}, {pty:3}, {wsd:15}, {delta:-4}, {range:{min:1,max:18}},
+            {warnings:[rainWarning]}, {warnings:[snowWarning],pty:1},
+            {warnings:[{weather:12,weatherStr:'폭염',level:2,levelStr:'경보'}]},
+            {warnings:[rainWarning,snowWarning],wsd:15}, {feels:-15}, {pty:1,wsd:15},
+            {uv:11}, {dspls:88,dsplsGrade:3,reh:85}, {range:null}, {delta:1,pty:2}
+        ]) for (const air of [null,{pm25Value:200,pm25Grade:4}]) {
+            const i={...base,...variant}, opts={temperatureUnit,air};
+            const old=atNight({...i,dailyShort:[]},opts), out=atNight(i,opts);
+            assert.equal(out.summary1st,old.summary1st);
+            assert.deepEqual(out.summary1stMeta,old.summary1stMeta);
+            if (old.summary2nd !== out.summary2nd) {
+                changes++;
+                assert.ok(!old.summary2nd || old.summary2ndMeta.id.endsWith(':range'));
+                assert.ok(hour<6 || hour>=16);
+                assert.equal(out.summary2ndMeta.kind,'thermal');
+                assert.equal(out.summary2ndMeta.expiresAt,out.summary1stMeta.expiresAt);
+                assert.ok(Array.from(out.summary2nd).length<=20);
+                assert.doesNotMatch(out.summary2nd,/오늘|해요|비|안개|눈|황사|흐림|어제/);
+                assert.ok(!variant.feels && !variant.dspls && !variant.warnings?.some(w=>w.weather===12));
+            } else assert.deepEqual(out,old);
+            cases++;
+        }
+    }
+    assert.equal(cases,18432);
+    assert.ok(changes>1000);
+});
+
+test('Night: an earlier forecast expiry never unlocks a new first-row sky or repeats comparison', () => {
+    const i = nightCase(21,1,3);
+    const districtSky = {sky:4, at:i.observedAt-69*60000};
+    const input = {...i, districtSky, delta:1, dailyShort:i.dailyShort.map(r=>({...r,pubDate:'202612311505'}))};
+    const before = atNight({...input,dailyShort:[]});
+    const out = atNight(input);
+    assert.equal(out.summary1st,before.summary1st);
+    assert.equal(out.summary2nd,'내일 0시 1℃ 예상');
+    assert.deepEqual(out.summary1stMeta, {...before.summary1stMeta, expiresAt: i.observedAt / 1000 + 300});
+});
