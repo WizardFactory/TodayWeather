@@ -43,13 +43,13 @@ enum WidgetSharing {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    struct Link {
-        let placeID: String?
+    /// The widget's tap (`WidgetLink`, shared with the widget).
+    typealias Link = WidgetLink
 
-        init?(_ url: URL) {
-            guard let link = URLComponents(url: url, resolvingAgainstBaseURL: false), link.scheme == "todayweather",
-                  link.host == "widget", link.path.isEmpty else { return nil }
-            placeID = link.queryItems?.first(where: { $0.name == "place" })?.value
-        }
+    /// The enabled saved place of the widget's `id`, named when the app takes the tap (#3487); nil when none or more
+    /// than one has it.
+    static func index(of id: String, in state: AppState) -> Int? {
+        let matches = state.places.indices.filter { !state.places[$0].disable && Self.id(state.places[$0]) == id }
+        return matches.count == 1 ? matches[0] : nil
     }
 }

@@ -71,9 +71,19 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.widget.WidgetAccess
+import net.wizardfactory.todayweather.widget.WidgetEntry
+import net.wizardfactory.todayweather.widget.WidgetOutcome
+import net.wizardfactory.todayweather.widget.WidgetTarget
+import net.wizardfactory.todayweather.ui.shell.WidgetPrompt
+import net.wizardfactory.todayweather.ui.shell.WidgetPromptPopup
 import net.wizardfactory.todayweather.widget.WidgetRefresh
 import net.wizardfactory.todayweather.ads.AdsConsent
 import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
@@ -292,6 +302,7 @@ class MainActivity : ComponentActivity() {
             val previewPlace = unsaved?.place
             val state = saved?.let { LinkPreview.overlay(it, unsaved) }
             val link by opened.links.requests.collectAsState()
+            val widgetPrompt by opened.widgetPrompt.collectAsState()
             // The start page closed in this app open: the tabs open on Hourly (`close()`).
             var afterStart by rememberSaveable { mutableStateOf(false) }
             val s = state ?: return@setContent
@@ -353,6 +364,7 @@ class MainActivity : ComponentActivity() {
                     alarms = opened.alarms, messages = app.foreground.messages, alertIntro = opened.alertIntro,
                     link = link, onLinkHandled = opened.links::handled, preview = previewPlace != null,
                     onRegional = { entry -> lifecycleScope.launch { opened.links.openRegional(entry) } },
+                    widgetPrompt = widgetPrompt, onWidgetChoice = opened::chooseWidgetPlace,
                     onAddPreview = {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
@@ -541,6 +553,10 @@ fun AppContent(
     link: LinkRequest? = null,
     onLinkHandled: (Long) -> Unit = {},
     onRegional: ((RegionalEntry) -> Unit)? = null,
+    /** A widget tap whose place is gone (#3487): the choice of an enabled saved place, or the note that none is enabled. */
+    widgetPrompt: WidgetPrompt? = null,
+    /** The place key chosen in [widgetPrompt]; null: closed without a choice. */
+    onWidgetChoice: (String?) -> Unit = {},
     /**
      * The last place of [state] is shown without being saved. While it is selected a star stands in the bell's position
      * and saves it ([onAddPreview]); S02 does not list it.
@@ -578,6 +594,8 @@ fun AppContent(
     var airLinks by rememberSaveable { mutableIntStateOf(0) }
     var focusDate by remember { mutableStateOf<String?>(null) }
     var regionalAir by remember { mutableStateOf<RegionalEntry.Air?>(null) }
+    // A widget's pollutant (#3487) stays selected, showing unavailable when the place has no reading of it.
+    var widgetMetric by remember { mutableStateOf(false) }
     var regionalTab by remember { mutableStateOf<Tab?>(null) }
     var regionalPlace by remember { mutableStateOf<String?>(null) }
     var regionalVisit by remember { mutableIntStateOf(0) }
@@ -734,6 +752,7 @@ fun AppContent(
                 is LinkRoute.Weather -> {
                     closeForLink()
                     airCode = if (route.view == WeatherView.AIR) route.pollutant else null
+                    widgetMetric = link.widget && airCode != null
                     if (route.view == WeatherView.AIR) airLinks++
                     val tab = when (route.view) {
                         WeatherView.HOURLY -> Tab.HOURLY
@@ -766,6 +785,13 @@ fun AppContent(
                 LinkRoute.App -> closeForLink()
             }
             onLinkHandled(link.id)
+        }
+    }
+    // A widget tap with no enabled place (#3487): what covers the tabs closes and Locations opens under the note.
+    if (widgetPrompt == WidgetPrompt.NoPlace) {
+        LaunchedEffect(widgetPrompt) {
+            closeForLink()
+            openLocations()
         }
     }
     val screen = pages.lastOrNull()?.let(::screenName) ?: "tab.${navigation.selected.state}"
@@ -897,6 +923,7 @@ fun AppContent(
             },
             popups = {
                 if (shareSheet.value) CoverBanner()
+                widgetPrompt?.let { WidgetPromptPopup(it, state, onWidgetChoice) }
                 if (about) About { texts[it] }.let { a -> IonicAlert(a.title, a.lines, a.ok, onClose = { about = false }) }
                 if (intro && alertIntro != null) {
                     // `showAlertInfoEvent`: Close keeps the migrated alerts off, OK turns them on; back answers nothing (A22).
@@ -983,7 +1010,7 @@ fun AppContent(
                 Tab.AIR -> key(airLinks) {
                     rememberAirTab(state, entries, loading, theme, bellHost, airCode, applies, onWeather = { navigation.selected = Tab.HOURLY },
                         onUnits = openUnits, locating = locating, onShown = { airShown = it },
-                        regional = regionalAir.takeIf { regionalTab == tab })
+                        regional = regionalAir.takeIf { regionalTab == tab }, retainMetric = widgetMetric)
                 }
                 else -> placesPage?.let { page ->
                     // A new visit gets a new tab: its state and its opening run again.
@@ -1163,6 +1190,52 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** The open nationwide and warning pages' requests, kept across configuration changes while a page is open. */
     val nation = NationLoads(twApp.nation, viewModelScope, { twApp.appState.current()?.units }, ::languages)
 
+    /** A widget tap whose place is gone (#3487), until the user chooses or closes it. */
+    private val widgetChoice = MutableStateFlow<WidgetOutcome.Choose?>(null)
+    private val widgetNote = MutableStateFlow(false)
+    val widgetPrompt: StateFlow<WidgetPrompt?> = combine(widgetChoice, widgetNote) { choice, note ->
+        choice?.let { WidgetPrompt.Choose(it.choices) } ?: WidgetPrompt.NoPlace.takeIf { note }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * A widget's place (#3487) opens as a saved place's link does: an earlier load's failure no longer opens the retry
+     * confirmation over it.
+     */
+    private fun openWidget(index: Int, target: WidgetTarget) {
+        session.beginWidgetEntry()
+        links.openSaved(index, target.view, target.metric)
+    }
+
+    /** The place chosen for a widget tap whose place is gone, by key at the choice; null closes the choice or the note. */
+    fun chooseWidgetPlace(key: String?) {
+        val choice = widgetChoice.value
+        widgetChoice.value = null
+        widgetNote.value = false
+        val state = twApp.appState.current() ?: return
+        val index = key?.let { WidgetTarget.uniqueIndex(state, it) } ?: return
+        if (choice != null) openWidget(index, choice.target)
+    }
+
+    /**
+     * A widget tap (#3487): the newest one waits for the saved state and S01's close, and for an edited S09 to go back;
+     * then its place is named by key. One that waited through S01 opens only its own place.
+     */
+    private suspend fun takeWidget(entry: WidgetEntry) {
+        val held = twApp.appState.state.first { it != null }!!.startShows
+        twApp.appState.state.first { it != null && !it.startShows }
+        val leave = alarms.leave()
+        if (!twApp.widgetEntries.consume(entry) || !leave) return
+        widgetChoice.value = null
+        widgetNote.value = false
+        val state = twApp.appState.current() ?: return
+        when (val outcome = entry.target.outcome(state, held)) {
+            is WidgetOutcome.Open -> openWidget(outcome.index, entry.target)
+            is WidgetOutcome.Choose -> widgetChoice.value = outcome
+            WidgetOutcome.NoPlace -> widgetNote.value = true
+            WidgetOutcome.Stay -> {}
+        }
+    }
+
     init {
         twApp.onOpened()
         twApp.analytics.onOpened()
@@ -1177,6 +1250,7 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             twApp.notificationTaps.deliver(twApp.appState.state, ready = { !it.startShows }) { session.openPlace(savedOnly(it), WeatherSession.Sender.PUSH) }
         }
+        viewModelScope.launch { twApp.widgetEntries.entries.filterNotNull().collectLatest(::takeWidget) }
         loadPhotos()
         connectivity.registerDefaultNetworkCallback(online)
         viewModelScope.launch {

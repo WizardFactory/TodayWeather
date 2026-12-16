@@ -46,10 +46,24 @@
     },
     {
       "title": "Refresh a widget manually",
-      "instruction": "Tap the refresh control beside the last update time. Tap elsewhere on the widget to open its place in TodayWeather.",
+      "instruction": "Tap the refresh control beside the last update time. It updates only the widget and does not open the app.",
       "caption": "The Blue Hour clock shows the refresh control in its upper-right corner.",
       "expected": "Widgets sharing this place reuse its reading. Within one hour of a widget request, another tap keeps the cached weather. A failed refresh also keeps the previous reading.",
       "screenshot": "screenshots/manual-refresh.png"
+    },
+    {
+      "title": "Open the widget's place and forecast",
+      "instruction": "Tap a forecast widget to open its place on the hourly or daily forecast it shows. A clock widget does the same where its forecast row is visible. On the air-quality widget, tap PM2.5, PM10 or ozone to open that reading.",
+      "caption": "An hourly widget for 대구 opens 대구 on 시간별날씨 although the app starts on 일별날씨. Captured on the Android emulator with sample weather.",
+      "expected": "The widget's own place opens even after you reorder your places. Other clock layouts and 현재 날씨 open the place on the app's current tab.",
+      "screenshot": "screenshots/widget-open-forecast.png"
+    },
+    {
+      "title": "Choose a place when the widget's place is gone",
+      "instruction": "If you deleted or turned off the widget's place, the app asks which saved place to open. Tap a place, or tap 닫기 to stay where you are.",
+      "caption": "The widget showed 대구, which was deleted. The app offers the enabled places 서울, 부산 and 대전.",
+      "expected": "Nothing is saved or turned on. With no enabled place, 즐겨찾기 opens with a note to add or turn on a place.",
+      "screenshot": "screenshots/widget-choose-place.png"
     },
     {
       "title": "Read local air quality",

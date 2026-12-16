@@ -4,6 +4,13 @@ Classic Color, Morning Sky and Temperature Curve are available in small and medi
 
 The [three medium widgets](screenshots/styles-medium.png) and the [small widgets with the hourly curve](screenshots/styles-hourly.png) were captured on the iPhone 16 simulator Home Screen on 19 November 2026 using the native app, its embedded WidgetKit extension and synthetic weather for Seoul. The colored weather icons are adapted from the legacy TodayWeather widget.
 
+Tap a widget to open TodayWeather on the place it shows. A medium widget opens the
+daily or hourly forecast it is set to, even when the app starts on the other one or
+the widget is waiting for weather. A small widget, and the prompt to open the app
+after 120 hours, open the place on the hourly forecast. If the widget's place was
+deleted or turned off, the app asks which saved place to open; with no enabled
+place it opens Locations with a note to add one.
+
 ## Original widget walkthrough
 
 [Widget guide (Korean PDF)](manual.pdf) · [Editable steps](manual.json)

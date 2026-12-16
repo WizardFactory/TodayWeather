@@ -166,6 +166,15 @@ class WeatherSession(
         loadWeatherData()
     }
 
+    private var widgetVisit = 0L
+
+    /** A widget destination owns its retry state even if an older place request is still in flight. */
+    fun beginWidgetEntry() {
+        widgetVisit++
+        closeRetry()
+        closePositionRetry()
+    }
+
     /**
      * `branchInit` for `todayweather://N` (A20) and a notification tap (`_notificationCallback`, AN-14): `setCityIndex`
      * selects [index] when it is within the places, then `reloadEvent` ([sender]) loads the selected place at once, unless
@@ -304,6 +313,7 @@ class WeatherSession(
         val place = s.places.getOrNull(s.placeIndex) ?: return
         if (!repository.canLoad(place)) return
         val units = s.units
+        val visit = widgetVisit
         scope.launch {
             val started = clock()
             val result = repository.load(place, units, languages(), force = false)
@@ -323,7 +333,7 @@ class WeatherSession(
                     onWeatherLoadSettled(false)
                     // One confirmation at a time: a new one closes the open one (`showRetryConfirm`).
                     // Skip tripping `retry` if the app moved to the background before the failure settled (#3403).
-                    if (foreground) {
+                    if (foreground && visit == widgetVisit) {
                         positionConfirm.value = null
                         retryShown.value = true
                     }

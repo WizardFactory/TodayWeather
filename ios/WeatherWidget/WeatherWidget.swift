@@ -11,15 +11,29 @@ struct WeatherWidgetEntry: TimelineEntry {
     let date: Date
     let placeID: String?
     let content: Content
+    /// The forecast the widget is configured for; its unavailable entry keeps it (#3487).
+    var mode: WidgetForecastMode = .daily
 
-    var url: URL? {
-        var parts = URLComponents()
-        parts.scheme = "todayweather"
-        parts.host = "widget"
-        if let placeID {
-            parts.queryItems = [URLQueryItem(name: "place", value: placeID)]
+    /// The tap's link (#3487): a medium widget's weather and unavailable entries open their configured forecast.
+    func link(family: WidgetFamily) -> WidgetLink {
+        let opensForecast: Bool
+        switch content {
+        case .weather, .unavailable: opensForecast = true
+        case .openApp: opensForecast = false
         }
-        return parts.url
+        return .entry(placeID: placeID, view: mode == .hourly ? .hourly : .daily, medium: family == .systemMedium,
+                      opensForecast: opensForecast)
+    }
+}
+
+/// The widget's view with its tap's link, which depends on the family it shows in.
+private struct WeatherWidgetLinkedView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: WeatherWidgetEntry
+    let design: WeatherDesign
+
+    var body: some View {
+        WeatherWidgetView(entry: entry, design: design).widgetURL(entry.link(family: family).url)
     }
 }
 
@@ -72,9 +86,9 @@ struct WeatherProvider: AppIntentTimelineProvider {
     private func entry(for place: WidgetPlace?, weather: WidgetWeather?, mode: WidgetForecastMode,
                        date: Date) -> WeatherWidgetEntry {
         guard let place, let weather else {
-            return .init(date: date, placeID: place?.id, content: .unavailable)
+            return .init(date: date, placeID: place?.id, content: .unavailable, mode: mode)
         }
-        return .init(date: date, placeID: place.id, content: .weather(place.name, weather, mode))
+        return .init(date: date, placeID: place.id, content: .weather(place.name, weather, mode), mode: mode)
     }
 }
 
@@ -121,7 +135,7 @@ private struct CurveWeatherWidget: Widget {
 
 @MainActor private func weatherConfiguration(_ design: WeatherDesign) -> some WidgetConfiguration {
     AppIntentConfiguration(kind: design.kind, intent: WeatherConfiguration.self, provider: WeatherProvider()) { entry in
-        WeatherWidgetView(entry: entry, design: design).widgetURL(entry.url)
+        WeatherWidgetLinkedView(entry: entry, design: design)
     }
     .configurationDisplayName(design.title)
     .description("Current conditions and forecasts for your place.")

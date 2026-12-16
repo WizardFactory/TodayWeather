@@ -4,4 +4,8 @@
     <string name="link_add_favorite">加入收藏</string>
     <string name="link_added_favorite">已加入收藏</string>
     <string name="header_search">搜尋地點</string>
+    <!-- A widget tap whose place is no longer an enabled saved place (#3487). -->
+    <string name="widget_entry_title">開啟其他地點</string>
+    <string name="widget_entry_place_gone">此小工具的地點已不在已儲存的地點中。請選擇要開啟的地點。</string>
+    <string name="widget_entry_no_place">請在%1$s中新增或開啟一個地點，以便從小工具開啟。</string>
 </resources>

@@ -25,7 +25,18 @@ one widget request per hour, including failed attempts. A recent reading from th
 main app also satisfies the widget. A manual widget can therefore show newer
 weather after you use the app or another widget updates that place.
 
-Tap the body of the widget to open TodayWeather. After 120 hours since a main-app visit,
+Tap a widget to open TodayWeather on the place it shows. A forecast widget opens
+the hourly or daily forecast it is set to, even when the app starts on the other
+one or the widget has no cached reading yet. A clock widget opens its forecast
+where that forecast row is visible; in the tallest layout the second row opens
+the other forecast. Other clock layouts and the current-weather widget open the
+place on the app's current tab. On the air-quality widget, tapping the grade or
+an empty area opens the air overview, and tapping PM2.5, PM10 or ozone opens
+that reading. The refresh control updates only the widget and does not open the app.
+If the widget's place was deleted or turned off, the app asks which saved place
+to open; with no enabled place it opens Locations with a note to add one.
+
+After 120 hours since a main-app visit,
 the widget asks you to check the weather in the app and pauses its weather
 requests. Widget setup and background refresh do not extend this interval. On
 first use, open TodayWeather to activate the widget. While Android defers work

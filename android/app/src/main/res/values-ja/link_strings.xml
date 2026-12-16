@@ -4,4 +4,8 @@
     <string name="link_add_favorite">お気に入りに追加</string>
     <string name="link_added_favorite">お気に入りに追加しました</string>
     <string name="header_search">地域を検索</string>
+    <!-- A widget tap whose place is no longer an enabled saved place (#3487). -->
+    <string name="widget_entry_title">別の地点を開く</string>
+    <string name="widget_entry_place_gone">このウィジェットの地点は保存済みの地点にありません。開く地点を選択してください。</string>
+    <string name="widget_entry_no_place">ウィジェットから開くには、%1$sで地点を追加するか、オンにしてください。</string>
 </resources>

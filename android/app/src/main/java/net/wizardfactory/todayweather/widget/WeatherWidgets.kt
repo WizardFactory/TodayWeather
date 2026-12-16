@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.first
 import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.TodayWeatherApp
+import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 
 internal enum class Kind { CURRENT, FORECAST, CLOCK, AIR }
@@ -110,7 +111,7 @@ private suspend fun loadDisplay(context: Context, id: Int): Display {
     val place = WidgetOptions.resolve(state, options.placeKey) ?: return Display(style = options.style, message = R.string.widget_display_no_place)
     val entry = app.weather.cachedForWidget(place)
     val title = place.name?.takeIf(String::isNotBlank) ?: place.address ?: context.getString(R.string.app_name)
-    if (entry == null) return Display(WidgetOptions.key(place), title, style = options.style, message = R.string.widget_display_no_weather,
+    if (entry == null) return Display(WidgetOptions.key(place), title, daily = options.daily, style = options.style, message = R.string.widget_display_no_weather,
         manualRefresh = options.manualRefresh)
     val labels = YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY))
     val loaded = Date(entry.loadedAt)
@@ -181,7 +182,19 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
         roomy -> 12.dp
         else -> 6.dp
     }
-    val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey))
+    // The tab a tap on the widget opens (#3487): a forecast widget's configured mode, also before its weather is cached; a
+    // clock's only where its first forecast row shows; Air's overview. Setup, expired and loading keep the plain open.
+    val panelView = if (data?.placeKey == null || (data.message != null && data.message != R.string.widget_display_no_weather)) {
+        null
+    } else when (kind) {
+        Kind.FORECAST -> forecastView(data.daily)
+        Kind.CLOCK -> if (wide && !strip && data.readings?.forecastCells(data.daily, data.yesterday)?.isNotEmpty() == true) {
+            forecastView(data.daily)
+        } else null
+        Kind.AIR -> WeatherView.AIR
+        Kind.CURRENT -> null
+    }
+    val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey, kind, panelView))
     val frame = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp).background(style.background).clickable(action)
         .padding(horizontal = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp },
             vertical = verticalPadding)
@@ -263,7 +276,9 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                             if (style != WidgetStyle.BLUE) WeatherBlock(weather, roomy, wide)
                         }
                         Cells(context, weather, data.daily, data.yesterday, true, inlineIcon = size.height < 180.dp, dense = true)
-                        if (size.height >= 270.dp) Cells(context, weather, !data.daily, data.yesterday, true, dense = true)
+                        if (size.height >= 270.dp) Cells(context, weather, !data.daily, data.yesterday, true, dense = true,
+                            modifier = GlanceModifier.clickable(actionStartActivity(
+                                WidgetOptions.openIntent(context, data.placeKey, kind, forecastView(!data.daily)))))
                     } else {
                         Clock(context, data.timeZoneId, if (roomy) 25 else 18)
                         Row(verticalAlignment = Alignment.CenterVertically) { Reading(weather, if (roomy) 20 else 15, 28) }
@@ -295,7 +310,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                     if (!wide && roomy) {
                         for ((code, title) in codes) {
                             val value = weather.pollutant(code) ?: continue
-                            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(GlanceModifier.fillMaxWidth().openAirMetric(context, data, code), verticalAlignment = Alignment.CenterVertically) {
                                 Column(GlanceModifier.defaultWeight()) { Label(title, 13, secondary) }
                                 Label(value, 14, bold = true)
                             }
@@ -304,7 +319,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                         Row(GlanceModifier.fillMaxWidth()) {
                             for ((code, title) in codes) {
                                 val value = weather.pollutant(code) ?: continue
-                                Column(GlanceModifier.defaultWeight()) {
+                                Column(GlanceModifier.defaultWeight().openAirMetric(context, data, code)) {
                                     Label(title, 12, secondary)
                                     Label(value, if (wide) 15 else 13, bold = true)
                                 }
@@ -436,9 +451,19 @@ private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetRe
     }
 }
 
+private fun forecastView(daily: Boolean): WeatherView = if (daily) WeatherView.DAILY else WeatherView.HOURLY
+
+private fun WidgetReadings.forecastCells(daily: Boolean, yesterday: Boolean) =
+    if (daily) days.filter { yesterday || it.offset != -1 } else hours
+
+private fun GlanceModifier.openAirMetric(context: Context, data: Display, code: String): GlanceModifier =
+    if (data.placeKey == null) this else clickable(actionStartActivity(
+        WidgetOptions.openIntent(context, data.placeKey, Kind.AIR, WeatherView.AIR, code)))
+
 @Composable
-private fun Cells(context: Context, weather: WidgetReadings, daily: Boolean, yesterday: Boolean, wide: Boolean, inlineIcon: Boolean = false, dense: Boolean = false) {
-    val cells = if (daily) weather.days.filter { yesterday || it.offset != -1 } else weather.hours
+private fun Cells(context: Context, weather: WidgetReadings, daily: Boolean, yesterday: Boolean, wide: Boolean,
+                  inlineIcon: Boolean = false, dense: Boolean = false, modifier: GlanceModifier = GlanceModifier) {
+    val cells = weather.forecastCells(daily, yesterday)
     if (cells.isEmpty()) {
         Label("–", 13)
         return
@@ -449,7 +474,7 @@ private fun Cells(context: Context, weather: WidgetReadings, daily: Boolean, yes
     val band = if (style == WidgetStyle.BLUE && !inlineIcon)
         GlanceModifier.fillMaxWidth().cornerRadius(12.dp).background(style.surface).padding(vertical = if (short) 0.dp else 3.dp)
         else GlanceModifier.fillMaxWidth()
-    Row(band) {
+    Row(band.then(modifier)) {
         cells.take(when { LocalSize.current.width >= 300.dp -> 5; wide -> 4; else -> 2 }).forEach { cell ->
             Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val label = when (cell.offset) {

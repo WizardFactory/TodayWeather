@@ -56,7 +56,7 @@ import net.wizardfactory.todayweather.ui.shell.line
 fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme, host: WeatherTabHost,
                    code: String?, applies: Int, onWeather: () -> Unit, onUnits: () -> Unit = {}, locating: Boolean = false,
                    /** The pollutant shown ([AirScope.aqiCode]) after each apply or tap: what a share from S05 sends. */
-                   onShown: (String?) -> Unit = {}, regional: RegionalEntry.Air? = null): TabContent {
+                   onShown: (String?) -> Unit = {}, regional: RegionalEntry.Air? = null, retainMetric: Boolean = false): TabContent {
     val metrics = rememberScreenMetrics()
     val texts = host.texts
     val airUnit = state.units.airUnit
@@ -76,7 +76,7 @@ fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading:
         val last = seen[0]
         seen[0] = applies
         when {
-            last == null -> visit.open(record, code, enabled, hasPush, retainMetric = regional != null)
+            last == null -> visit.open(record, code, enabled, hasPush, retainMetric = regional != null || retainMetric)
             last != applies -> visit.applyEvent(record, enabled, hasPush)
             else -> visit.apply(record, enabled, hasPush)
         }
