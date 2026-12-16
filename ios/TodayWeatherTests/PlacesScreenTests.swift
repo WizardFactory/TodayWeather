@@ -361,12 +361,12 @@ struct PlacesScreenTests {
         try await app.settle()
         #expect(f.places.focusRequest == requests + 1)
         #expect(f.unsaved.unsaved == nil && f.shell.selected == .search, "first tap only dismisses keyboard")
-        // PlacesHeader resyncs inputFocused when focused is already false, so the next tap opens the town.
+        // PlacesHeader resyncs inputFocused when focused is already false, so the next tap saves the town.
         try app.tap("places-town-0")
         await f.settle()
         try await app.settle()
-        #expect(f.unsaved.unsaved?.place.name == "부산광역시")
-        #expect(f.shell.selected == .forecast)
+        #expect(f.state.places.last?.name == "부산광역시")
+        #expect(f.shell.selected == .search)
     }
 
     /// #3435 (CODEX-3436-3): cancelling a weather-header search before `takeFocusRequest()` is consumed clears
@@ -439,8 +439,8 @@ struct PlacesScreenTests {
         #expect(!f.places.editing)
     }
 
-    /// Search mode: the bundled towns for 부산; a town opens unsaved on the startup page (#3180: not saved).
-    @Test func aTownIsSearchedAndOpenedUnsaved() async throws {
+    /// Search mode: the bundled towns for 부산; a town is saved without leaving Favorites.
+    @Test func aTownIsSearchedAndSaved() async throws {
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
         let app = try await f.hosted()
         defer { app.close() }
@@ -454,9 +454,9 @@ struct PlacesScreenTests {
         try app.tap("places-town-0")
         await f.settle()
         try await app.settle()
-        #expect(f.unsaved.unsaved?.place.name == "부산광역시" && f.unsaved.unsaved?.selected == true)
-        #expect(f.state.places.count == 2 && f.state.placeIndex == 1, "nothing saved")
-        #expect(f.shell.selected == .forecast)
+        #expect(f.state.places.last?.name == "부산광역시" && f.unsaved.unsaved == nil)
+        #expect(f.state.places.count == 3 && f.state.placeIndex == 1)
+        #expect(f.shell.selected == .search)
         #expect(!f.places.searching && f.places.query.word.isEmpty)
         // The mode button: 취소 leaves search mode and clears the word.
         f.shell.select(.search)
@@ -482,7 +482,7 @@ struct PlacesScreenTests {
     }
 
     /// With the Places key the predictions follow the towns under Google's logo; one is geocoded by its terms.
-    @Test func aPredictionOpensUnsaved() async throws {
+    @Test func aPredictionAddsAFavorite() async throws {
         let search = TestPlaceSearch(["London": [Prediction(fullText: "London, UK", firstMatch: 0)]])
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul], search: search)
         let app = try await f.hosted()
@@ -496,13 +496,12 @@ struct PlacesScreenTests {
         try app.tap("places-prediction-0")
         await f.settle()
         #expect(f.paths.contains("/geocode/v000903/addr/London,UK"))
-        #expect(f.unsaved.unsaved?.place.name == "London")
-        #expect(f.state.places.count == 2, "nothing saved")
+        #expect(f.state.places.last?.name == "London")
+        #expect(f.state.places.count == 3 && f.shell.selected == .search)
     }
 
-    /// 현재위치로 지역찾기: the found position replaces the results; chosen, it opens the saved place within 0.01° (서울
-    /// here, #3180), else it would open unsaved.
-    @Test func findByLocationOpensTheFoundPlace() async throws {
+    /// 현재위치로 지역찾기: the found position replaces the results; a nearby favorite prevents a duplicate.
+    @Test func findByLocationAvoidsANearbyDuplicate() async throws {
         let location = TestLocation(system: .authorizedWhenInUse, fixes: [Location(lat: 37.5604, long: 126.9801)])
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul], location: location)
         let app = try await f.hosted()
@@ -518,9 +517,9 @@ struct PlacesScreenTests {
         #expect(f.places.query.word == "회현동")
         try app.tap("places-found")
         await f.settle()
-        #expect(f.unsaved.unsaved == nil && f.state.placeIndex == 1, "서울, 0.0066° away, opens")
+        #expect(f.unsaved.unsaved == nil && f.state.placeIndex == 1, "서울 stays selected")
         #expect(f.state.places.count == 2, "nothing saved")
-        #expect(f.shell.selected == .forecast)
+        #expect(f.shell.selected == .search)
     }
 
     /// A found position replaces the results also when the word already is its name (CODEX-IN11-1: Cordova's

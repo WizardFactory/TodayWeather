@@ -146,7 +146,7 @@ private class PlacesColors(val page: Color, val row: Color, val border: Color, v
  * - the list: each place in saved order with its label, the current position's glyph, the sky icon, the temperature
  *   and today's minimum and maximum, and the bell of the visit; a disabled current position shows only while editing;
  *   a row tap selects the place ([onSelect], `goPage`), a tap while the keyboard shows only closes it; a chosen search
- *   result is shown without being saved (#3180) and [onOpened] follows (`goPage`);
+ *   result is saved here or opened on the originating weather tab;
  * - edit mode: the current position's switch, a ⊗ on every other row (no confirmation);
  * - search mode: 현재위치로 지역찾기 (at once, also with the keyboard up; its result replaces the others), the bundled towns (10 at a time, more on each scroll) under "powered by TodayWeather",
  *   then Google's predictions, 300 ms after the last change and the latest answer only, or the found position, under
@@ -224,7 +224,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
         page.opened.collect {
             clearSearch()
             searching = false
-            onOpened()
+            if (fromHeader) onOpened()
         }
     }
     fun keyboardOnly(): Boolean {
@@ -286,7 +286,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                                 first = false
                                 key(i) {
                                     ResultRow(listOf(town.first, town.second, town.third).joinToString(" "), colors, isFirst, Modifier.testTag(PlacesTags.town(i))) {
-                                        if (!keyboardOnly()) page.openTown(town)
+                                        if (!keyboardOnly()) page.openTown(town, save = !fromHeader)
                                     }
                                 }
                             }
@@ -303,7 +303,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                                 key(i) {
                                     ResultRow(text, colors, isFirst, Modifier.testTag(tag)) {
                                         if (keyboardOnly()) return@ResultRow
-                                        if (found != null) page.openFound() else predictions.getOrNull(i)?.let { page.openPrediction(it.fullText, it.firstMatch, word) }
+                                        if (found != null) page.openFound(save = !fromHeader) else predictions.getOrNull(i)?.let { page.openPrediction(it.fullText, it.firstMatch, word, save = !fromHeader) }
                                     }
                                 }
                             }

@@ -291,6 +291,19 @@ struct PlacesPageTests {
         #expect(f.state.places.count == 2, "nothing is saved")
     }
 
+    @Test func favoritesAddsOnceWithoutOpening() async throws {
+        let f = try Fixture(LocationDouble(system: .authorizedWhenInUse), places: [.currentPositionPlaceholder, seoul])
+        let before = f.state.placeIndex
+        let town = BundledTown(first: "부산광역시", second: "", third: "", lat: 35.18, long: 129.08)
+        for _ in 0..<2 {
+            f.page.openTown(town, save: true)
+            await f.settle()
+        }
+        #expect(f.state.places.count == 3)
+        #expect(f.state.placeIndex == before)
+        #expect(f.popups.opened.isEmpty)
+    }
+
     /// A town opens with the address and name SearchCtrl builds, without a request; choosing it again opens it again
     /// (there is no "already added" alert any more, #3180).
     @Test func aTownOpensWithoutARequestEveryTimeItIsChosen() async throws {

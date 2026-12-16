@@ -28,9 +28,8 @@ import net.wizardfactory.todayweather.core.storage.PlaceList
  * - [delete] and [setCurrentPosition]: with the row's bell on, the place's alarms go first (`DELETE /push`, no other
  *   record renumbered, A24); turning the current position on the first time, while it has no temperature, finds it,
  *   names it from the geocode and loads it, a weather failure silent;
- * - [findByLocation] and a chosen search result, one at a time behind the overlay. A result is not saved (#3180): it
- *   goes to [openPlace], which shows it as the selected place without saving it, and [opened] follows; the star of the
- *   weather header saves it. A failed lookup ends in O03 of type `search` ([popup]), whose OK finds by location again
+ * - [findByLocation] and a chosen search result, one at a time behind the overlay. Favorites saves in place.
+ *   Header search previews the result (#3180). A failed lookup ends in O03 of type `search` ([popup]), whose OK finds by location again
  *   (A26); a prediction whose geocode failed opens nothing.
  */
 class PlacesPage(
@@ -131,23 +130,35 @@ class PlacesPage(
     }
 
     /** A bundled town (`OnSelectResult`). */
-    fun openTown(town: Town) = perform { show(flow.townPlace(town)) }
+    fun openTown(town: Town, save: Boolean = false) = perform { show(flow.townPlace(town), save) }
 
     /** A Places prediction, geocoded by its terms joined with commas. */
-    fun openPrediction(fullText: String, firstMatch: Int?, word: String) =
-        perform { flow.predictionPlace(fullText, firstMatch, word, SearchQuery.of(fullText))?.let(::show) }
+    fun openPrediction(fullText: String, firstMatch: Int?, word: String, save: Boolean = false) =
+        perform { flow.predictionPlace(fullText, firstMatch, word, SearchQuery.of(fullText))?.let { show(it, save) } }
 
     /** The find-by-location row. */
-    fun openFound() {
+    fun openFound(save: Boolean = false) {
         val geoInfo = foundNow.value ?: return
         foundNow.value = null
-        perform { show(flow.geoInfoPlace(geoInfo)) }
+        perform { show(flow.geoInfoPlace(geoInfo), save) }
     }
 
     /** Opens [place] unless it has neither usable coordinates nor an address: it could never load (CODEX-3195-4). */
-    private fun show(place: Place) {
+    private fun show(place: Place, save: Boolean) {
         if (!WeatherRequests.usesCoordinates(place) && place.address.isNullOrEmpty()) return
-        openPlace(place)
+        if (save) {
+            val current = state.current() ?: return
+            val updated = PlaceList.add(current, place)
+            if (updated == null || LinkRoutes.nearbySaved(current, place) >= 0) {
+                popupNow.value = StartFlow.Outcome.Alert(StartFlow.ALREADY_ADDED)
+                return
+            }
+            state.change { updated }
+            telemetry.track("favorite_change", mapOf("action" to "add"))
+            scope.launch { session.refresh(place) }
+        } else {
+            openPlace(place)
+        }
         openedNow.tryEmit(Unit)
     }
 
