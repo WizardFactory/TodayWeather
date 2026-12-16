@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
+import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
 import net.wizardfactory.todayweather.core.domain.share.DeepLinkTarget
 import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import net.wizardfactory.todayweather.core.storage.AppState
@@ -126,6 +127,29 @@ class LinkOpenerTest {
         t.saved.flow.value = started
         link.join()
         assertEquals(listOf("unblock", "open 1"), t.calls)
+    }
+
+    @Test
+    fun onlyTheNewestValidRegionalActionSurvivesRestore() = runTest {
+        val t = setup(null)
+        val earlier = launch { t.opener.openRegional(RegionalEntry.Forecast("부산")) }
+        runCurrent()
+        val expected = RegionalEntry.Forecast("대구", WeatherView.DAILY)
+        val latest = launch { t.opener.openRegional(expected) }
+        runCurrent()
+        val invalid = launch { t.opener.openRegional(RegionalEntry.Air("대구", "bad")) }
+        runCurrent()
+        assertNull(t.opener.requests.value)
+        t.saved.flow.value = started
+        earlier.join()
+        latest.join()
+        invalid.join()
+        assertEquals("대구", t.preview.unsaved.value?.place?.name)
+        val request = t.opener.requests.value!!
+        assertEquals(expected, request.regional)
+        assertEquals(listOf("unblock", "reload"), t.calls)
+        t.opener.handled(request.id)
+        assertNull(t.opener.requests.value)
     }
 
     /**

@@ -170,3 +170,43 @@ test.describe("ranked weather context", () => {
     expect(requestedUnits).toEqual(["C", "C", "C"]);
   });
 });
+
+for (const { areas, expected } of [
+  { areas: ["경기도(광주, 하남)"], expected: null },
+  { areas: ["광주광역시"], expected: "광주광역시" },
+  { areas: ["광주시"], expected: null },
+  { areas: ["광주시", "광주광역시"], expected: null },
+  { areas: ["경기도(광주, 하남)", "광주광역시"], expected: null },
+  { areas: ["광주광역시", "광주광역시 북구"], expected: null },
+]) {
+  test(`warning summary resolves only an unambiguous top-level area (${areas.join(" + ")})`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-09-23T14:59:00Z"));
+    await page.route(api, (route) => route.fulfill({ json: {
+      ...kma.response,
+      name: "광주",
+      address: "광주광역시 서구",
+      location: { lat: 35.16, long: 126.852 },
+      current: {
+        ...kma.response.current,
+        summary1st: "광주 강풍주의보",
+        summary1stMeta: { kind: "warning", id: "warning", validFrom: validFrom - 30, expiresAt: validFrom + 30 },
+      },
+    } }));
+    await page.route("**/v000903/kma/special", (route) => route.fulfill({ json:
+      areas.map((location, index) => ({
+        name: `특보 ${index + 1}`, announcement: "2026-09-23T13:00:00Z",
+        bulletin: String(index + 1), comment: "가상 공지",
+        situationList: [{ weatherStr: "강풍", levelStr: "주의보", info: [{ location }] }],
+      })),
+    }));
+    await page.goto("/weather/gwangju/hourly");
+    await page.getByRole("link", { name: "광주 강풍주의보" }).click();
+    if (expected) {
+      await expect(page.getByRole("button", { name: "특보 목록", exact: true })).toBeVisible();
+      await expect(page.getByText(`대상 지역 · ${expected}`, { exact: true })).toBeVisible();
+    } else {
+      await expect(page.getByRole("button", { name: areas[0], exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "특보 목록", exact: true })).toHaveCount(0);
+    }
+  });
+}

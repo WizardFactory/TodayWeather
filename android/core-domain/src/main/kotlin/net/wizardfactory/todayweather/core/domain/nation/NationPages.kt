@@ -75,7 +75,11 @@ object NationPages {
 }
 
 /** A situation of an S12 card: the bold hazard and level, then a line per `info`. */
-data class WarningSituation(val title: String, val lines: List<String>)
+data class WarningSituation(
+    val title: String,
+    val lines: List<String>,
+    val locations: List<String> = lines,
+)
 
 /** A card of kma-special.html: `name announcement`, the image, the situations, the note heading and the comment's lines. */
 data class WarningCard(
@@ -102,12 +106,14 @@ object WarningCards {
                 imageUrl = Js.display(o?.get("imageUrl")).takeIf { it.isNotEmpty() },
                 situations = repeated(o?.get("situationList")).takeIf { Js.truthy(o?.get("situationList")) }.orEmpty().map { s ->
                     val so = s as? JsonObject
+                    val info = repeated(so?.get("info")).takeIf { Js.truthy(so?.get("info")) }.orEmpty()
                     WarningSituation(
                         title = ForecastPage.collapse(Js.display(so?.get("weatherStr")) + Js.display(so?.get("levelStr"))),
-                        lines = repeated(so?.get("info")).takeIf { Js.truthy(so?.get("info")) }.orEmpty().map { info ->
+                        lines = info.map { info ->
                             val io = info as? JsonObject
                             ForecastPage.collapse(Js.display(io?.get("timeStr")) + " " + Js.display(io?.get("location")))
                         },
+                        locations = info.map { Js.display((it as? JsonObject)?.get("location")) },
                     )
                 },
                 // Strict equality with the numbers 1 and 2: not a string, a boolean or null.

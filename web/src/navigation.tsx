@@ -6,6 +6,7 @@ import {
 } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { addressOf, cleanAddress } from "./addresses";
+import type { RegionalVisit } from "./regional-navigation";
 
 /*
  * The one navigation helper (#3277 spec AD-9, AD-13). Every link and programmatic navigation of the app goes
@@ -24,7 +25,7 @@ import { addressOf, cleanAddress } from "./addresses";
 let clean: boolean | undefined;
 const HANDOVER = "tw.web.v1.navigation";
 export type Notice = "listFull" | "storage";
-export type Arrival = { focus?: boolean; notice?: Notice; section?: string };
+export type Arrival = { focus?: boolean; notice?: Notice; section?: string; regionalVisit?: RegionalVisit };
 type Handover = Arrival & { to: string; at: number };
 let arrival: Arrival = {};
 /** A hand-over older than this belongs to a navigation that never arrived (cancelled or failed). */
@@ -72,6 +73,7 @@ export function startDocument(win: Window = window): boolean {
       focus: handover.focus === true,
       notice: handover.notice === "listFull" || handover.notice === "storage" ? handover.notice : undefined,
       section: typeof handover.section === "string" ? handover.section : undefined,
+      regionalVisit: handover.regionalVisit,
     };
   return clean;
 }
@@ -79,6 +81,11 @@ export function startDocument(win: Window = window): boolean {
 export const documentClean = () => clean === true;
 /** What the app handed over to this document when it loaded it (empty for any other load). */
 export const arrived = (): Arrival => arrival;
+export function takeRegionalArrival() {
+  const visit = arrival.regionalVisit;
+  delete arrival.regionalVisit;
+  return visit;
+}
 
 /** Whether a move to `to` (an absolute in-app address) stays in this document. */
 export const staysInDocument = (to: string) => cleanAddress(to) === documentClean();
@@ -110,12 +117,13 @@ export type GoOptions = {
 function loadDocument(to: string, { replace = false, state, focus = true, notice }: GoOptions) {
   const href = new URL(to, window.location.href).href;
   // Only presentation goes along; the router state stays behind.
-  const asked = (state as { section?: unknown } | null | undefined)?.section;
+  const presentation = state as Pick<Arrival, "section" | "regionalVisit"> | null | undefined;
+  const asked = presentation?.section;
   const section = typeof asked === "string" ? asked : undefined;
   try {
     window.sessionStorage.setItem(
       HANDOVER,
-      JSON.stringify({ to: href, at: Date.now(), focus, notice, section } satisfies Handover),
+      JSON.stringify({ to: href, at: Date.now(), focus, notice, section, regionalVisit: presentation?.regionalVisit } satisfies Handover),
     );
   } catch {
     /* The next document starts like a direct load. */

@@ -4,13 +4,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import java.util.concurrent.atomic.AtomicLong
+import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
+import net.wizardfactory.todayweather.core.domain.nation.RegionalNavigation
+import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import net.wizardfactory.todayweather.core.domain.share.DeepLinkTarget
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.startShows
 
 /** A link for the screens to apply once: [id] tells the same link opened twice apart. */
-data class LinkRequest(val id: Long, val route: LinkRoute)
+data class LinkRequest(val id: Long, val route: LinkRoute, val regional: RegionalEntry? = null)
 
 /**
  * Applies `link.todayweather.ai` links in order (specs/deeplink.md §6.2) over the saved [state], which is null until it
@@ -36,6 +40,7 @@ class LinkOpener(
     private val queue = ArrayDeque<LinkRequest>()
     private val pending = MutableStateFlow<LinkRequest?>(null)
     private var next = 0L
+    private val latestRegionalTap = AtomicLong()
 
     val requests: StateFlow<LinkRequest?> = pending.asStateFlow()
 
@@ -43,6 +48,25 @@ class LinkOpener(
         val saved = state.first { it != null }!!
         val start = saved.startShows
         val route = LinkRoutes.of(target, saved, matchSaved = !start) ?: return
+        apply(route, start, null)
+    }
+
+    suspend fun openRegional(entry: RegionalEntry) {
+        if (!RegionalNavigation.isValid(entry)) return
+        val tap = latestRegionalTap.incrementAndGet()
+        val saved = state.first { it != null && !it.startShows }!!
+        val route = when (entry) {
+            is RegionalEntry.Forecast -> RegionalNavigation.weatherTarget(entry.region, entry.view ?:
+                if (saved.settings.startupPage == "1") WeatherView.DAILY else WeatherView.HOURLY)
+                ?.let { LinkRoutes.of(it, saved) }
+            is RegionalEntry.Air -> RegionalNavigation.airTarget(entry.region, entry.metric)
+                ?.let { LinkRoutes.of(it, saved) }
+            is RegionalEntry.Warning -> LinkRoute.Page(LinkPage.WARNINGS)
+        } ?: return
+        if (latestRegionalTap.get() == tap) apply(route, false, entry)
+    }
+
+    private fun apply(route: LinkRoute, start: Boolean, regional: RegionalEntry?) {
         when (route) {
             LinkRoute.App, is LinkRoute.Page -> if (start) return
             is LinkRoute.Weather -> {
@@ -58,7 +82,8 @@ class LinkOpener(
             }
         }
         synchronized(queue) {
-            queue.addLast(LinkRequest(++next, route))
+            if (regional != null) queue.removeAll { it.regional != null }
+            queue.addLast(LinkRequest(++next, route, regional))
             pending.value = queue.first()
         }
     }

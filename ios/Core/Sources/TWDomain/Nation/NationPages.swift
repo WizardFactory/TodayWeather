@@ -86,10 +86,12 @@ public enum NationPages {
 public struct WarningSituation: Hashable, Sendable {
     public let title: String
     public let lines: [String]
+    public let locations: [String]
 
-    public init(title: String, lines: [String]) {
+    public init(title: String, lines: [String], locations: [String]? = nil) {
         self.title = title
         self.lines = lines
+        self.locations = locations ?? lines
     }
 }
 
@@ -131,11 +133,13 @@ public enum WarningCards {
 
     private static func situation(_ value: JSONValue) -> WarningSituation {
         let o = value.objectValue
-        let lines: [String] = Js.truthy(o?["info"]) ? repeated(o?["info"]).map { info in
-            let io = info.objectValue
+        let info = Js.truthy(o?["info"]) ? repeated(o?["info"]) : []
+        let lines = info.map { item in
+            let io = item.objectValue
             return ForecastPage.collapse(Js.display(io?["timeStr"]) + " " + Js.display(io?["location"]))
-        } : []
-        return WarningSituation(title: ForecastPage.collapse(Js.display(o?["weatherStr"]) + Js.display(o?["levelStr"])), lines: lines)
+        }
+        return WarningSituation(title: ForecastPage.collapse(Js.display(o?["weatherStr"]) + Js.display(o?["levelStr"])),
+                                lines: lines, locations: info.map { Js.display($0.objectValue?["location"]) })
     }
 
     /// `special.type === 1 || special.type === 2`: strict equality with the numbers 1 and 2.

@@ -62,6 +62,17 @@ struct AirPageView: View {
     /// False: the blocks at the top without a scroll view (the screenshot tests render it).
     var scrolls = true
     var trackingNotice: TrackingNotice?
+    var regionalReading: RegionalReading?
+    var korean = false
+
+    private func scopeLabel(_ reading: RegionalReading) -> String {
+        switch reading.scope {
+        case "province-average": korean ? "시·도 평균" : "Province average"
+        case "representative-point": (korean ? "대표 관측 지점" : "Representative reading") + " · " + reading.city
+        default: korean ? "지역 관측" : "Regional observation"
+        }
+    }
+
     @Environment(\.shellInsets) private var shellInsets
 
     var body: some View {
@@ -78,6 +89,13 @@ struct AirPageView: View {
             .background(colors.page.card.color)
             .cardShadow()
             Spacer().frame(height: WeatherMetrics.gap)
+            if let reading = regionalReading {
+                Text([reading.region, scopeLabel(reading), reading.metric == "pm25" ? "PM2.5" : reading.metric.uppercased(),
+                      reading.value + " " + reading.unit, reading.observedAt].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+                    .accessibilityIdentifier("regional-air-reading")
+            }
             ForEach(content.blocks.dropFirst(2), id: \.self) { block in
                 AirBlockView(block: block, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
