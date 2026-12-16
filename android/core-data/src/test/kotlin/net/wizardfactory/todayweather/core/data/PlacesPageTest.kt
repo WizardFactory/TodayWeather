@@ -214,6 +214,7 @@ class PlacesPageTest {
             runCurrent()
         }
         assertEquals(3, t.state.value.places.size)
+        assertEquals(StartFlow.Outcome.Alert(StartFlow.ALREADY_ADDED), t.page.popup.value)
         assertEquals(before, t.state.value.placeIndex)
         assertTrue(t.opened.isEmpty())
     }
