@@ -358,8 +358,8 @@ assert.equal(observedWeather.resolve(observedInput('약한언비', stable), obse
 const warm = {...quietInput, observedAt: cityAt, delta: 0.7, observedWeather: cityWet};
 const observedWarm = newRows(warm, {now: observedNow});
 assert.equal(observedWarm.summary1st, '약한 비 계속, 어제보다 +1℃');
-assert.equal(newRows({...warm, delta: 0.2}, {now: observedNow}).summary1st, '약한 비 계속');
-assert.equal(newRows({...warm, delta: 0.2}, {now: observedNow, temperatureUnit: 'F'}).summary1st, '약한 비 계속');
+assert.equal(newRows({...warm, delta: 0.2}, {now: observedNow}).summary1st, '약한 비 계속, 어제와 비슷');
+assert.equal(newRows({...warm, delta: 0.2}, {now: observedNow, temperatureUnit: 'F'}).summary1st, '약한 비 계속, 어제와 비슷');
 const termSecond = newRows(warm, {now: observedNow, term: {id: 'solar-0', nameKo: '절기', date: '2026-04-15'}});
 assert.deepEqual(textRows(termSecond), ['약한 비 계속, 어제보다 +1℃', '절기']);
 const cut = [1, 1, 0, 0].map((pty, index) => ({at: springHour(13 + index), pty}));
@@ -974,12 +974,12 @@ test('#3481 a remote wet flag alone cannot override a dry district or supply loc
     assert.match(out.summary1stMeta.id, /rain:start/);
     assert.equal(out.summary1stMeta.expiresAt, now / 1000 + 600);
     assert.equal(run(remote, {delta: 2}).summary1st, '흐림, 15시부터 빗방울');
-    assert.equal(run({...remote, district: [{...district[0], sky: undefined}]}).summary1st, '15시부터 빗방울');
+    assert.equal(run({...remote, district: [{...district[0], sky: undefined}]}).summary1st, '15시부터 빗방울, 어제와 비슷');
     assert.doesNotMatch(run(remote, {}, cityAt + 15 * 60000).summary1st || '', /강수|부터|흐림/);
     for (const near of [108, '108', undefined]) assert.equal(run({near}).summary1st, '강수 감지, 15시 빗방울 예보');
     assert.equal(run({...remote, local: {stnId: 526, date: legacySpring(13, 3), rns: true}}).summary1st, '강수 감지, 15시 빗방울 예보');
     assert.equal(run({...remote, district: [{at: cityAt, wet: true, family: 'snow', pty: 3}]},
-        {pty: 3, shortest: []}).summary1st, '눈');
+        {pty: 3, shortest: []}).summary1st, '눈, 어제와 비슷');
     assert.equal(run(remote, {warnings: [rainWarning]}).summary1stMeta.kind, 'warning');
 });
 
@@ -1066,8 +1066,8 @@ test('#3481 all seven-minute binary sequences respect current state, family and 
             const state = observedWeather.resolve(evidence, observedNow);
             assert.equal(state.pty, mask === 127 ? pty : mask & 64 ? undefined : 0, raw + mask);
             const out = newRows({...warm, delta: 0, observedWeather: evidence}, {now: observedNow});
-            if (mask === 127) assert.equal(out.summary1st, '강한 ' + label + ' 계속');
-            else if (mask & 64) assert.equal(out.summary1st, '강수');
+            if (mask === 127) assert.equal(out.summary1st, '강한 ' + label + ' 계속, 어제와 비슷');
+            else if (mask & 64) assert.equal(out.summary1st, '강수, 어제와 비슷');
             else assert.doesNotMatch(out.summary1st || '', /강한|강수|계속|눈|비(?!슷)/);
             const warning = {weather: 1, level: 2, weatherStr: '강풍', levelStr: '경보'};
             const rows = newRows({...warm, observedWeather: evidence, warnings: [warning]}, {now: observedNow});
@@ -1112,7 +1112,7 @@ test('#3481 describe a future slot as a forecast when the observed precipitation
     assert.match(out.summary1stMeta.id, /precipitation:/);
     const remote = observedInput('', stable, {near: '526'});
     const pc = run({observedWeather: remote, pty: 0, delta: 0.4});
-    assert.equal(pc.summary1st, '14시 비 예보');
+    assert.equal(pc.summary1st, '14시 비 예보, 어제와 비슷');
     assert.match(pc.summary1stMeta.id, /rain:forecast/);
     for (const extra of [{shortestPublication: '202604151000'}, {shortestPublication: '202604151400'},
         {shortest: slots.concat({...slots[1], pty: 0})}, {shortest: slots.map(row => ({...row, issue: '202604151130'}))},
@@ -1159,7 +1159,7 @@ test('#3481 observed sky must expire with the evidence and may not come from a f
         assert.equal(out.summary1st, expected + ', 14시부터 비');
         assert.equal(out.summary1stMeta.expiresAt, (now + 10000) / 1000);
         assert.equal(out.summary2ndMeta.expiresAt, out.summary1stMeta.expiresAt);
-        assert.equal(newRows(input, {now: now + 10000}).summary1st, '14시 비 예보');
+        assert.equal(newRows(input, {now: now + 10000}).summary1st, '14시 비 예보, 어제와 비슷');
     }
 });
 
@@ -1460,4 +1460,29 @@ test('Night: an earlier forecast expiry never unlocks a new first-row sky or rep
     assert.equal(out.summary1st,before.summary1st);
     assert.equal(out.summary2nd,'내일 0시 1℃ 예상');
     assert.deepEqual(out.summary1stMeta, {...before.summary1stMeta, expiresAt: i.observedAt / 1000 + 300});
+});
+
+test('Fallback complements: single-item rows prefer feels-like (>=2C diff) then similar-to-yesterday', () => {
+    const rainBase = {...warm, pty: 1, sky: 4, t1h: 4, wsd: 3, reh: 60, delta: 0};
+    // 1. Feels-like differs by 2C (below primary 3C threshold) -> appended first
+    assert.equal(newRows({...rainBase, feels: 2}).summary1st, '강수, 체감온도 2℃');
+    // 2. Feels-like within 1C -> falls back to 어제와 비슷
+    assert.equal(newRows({...rainBase, feels: 3}).summary1st, '강수, 어제와 비슷');
+    assert.equal(newRows({...rainBase, feels: undefined}).summary1st, '강수, 어제와 비슷');
+    // 3. Feels-like already selected as primary (>=3C diff) -> rain row falls back to 어제와 비슷
+    const split = newRows({...rainBase, feels: 1});
+    assert.equal(split.summary1st, '강수, 어제와 비슷');
+    assert.equal(split.summary2nd, '체감온도 1℃');
+    // 4. Warning row must not be diluted with 어제와 비슷 or fallback feels-like
+    assert.equal(newRows({...rainBase, feels: 2, warnings: [rainWarning]}).summary1st, '호우경보');
+    assert.equal(newRows({...rainBase, feels: 3, warnings: [rainWarning]}).summary1st, '호우경보');
+    // 5. Primary complements (delta != 0) still win over fallback feels-like, and sky stays blocked on rain
+    assert.equal(newRows({...rainBase, feels: 2, delta: 1}).summary1st, '강수, 어제보다 +1℃');
+    assert.equal(newRows({...rainBase, feels: 3, delta: undefined, sky: 1}).summary1st, '강수');
+    // 6. Fahrenheit unit formatting (including 0.4C -> +1F without dead zone)
+    assert.equal(newRows({...rainBase, feels: 2}, {temperatureUnit: 'F'}).summary1st, '강수, 체감온도 36℉');
+    assert.equal(newRows({...rainBase, feels: 3.5}, {temperatureUnit: 'F'}).summary1st, '강수, 어제와 비슷');
+    assert.equal(newRows({...rainBase, feels: 3.5, delta: 0.4}, {temperatureUnit: 'F'}).summary1st, '강수, 어제보다 +1℉');
+    // 7. Comparison primary row must not append fallback feels-like without 기온 clarification
+    assert.equal(newRows({...quietInput, sky: undefined, t1h: 8, feels: 6, wsd: 3, reh: 60, delta: -4}).summary1st, '어제보다 -4℃');
 });

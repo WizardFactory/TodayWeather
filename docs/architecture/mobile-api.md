@@ -21,6 +21,10 @@ The selector ranks events before filling vacant rows. Two distinct events fill b
 After ranking, each row can hold up to two facts. A single heat or cold
 warning can add a valid current feels-like reading. A single fact can add a
 meaningful yesterday comparison or compatible observed sky when available.
+When a non-warning single fact still has no complement, it falls back in order
+to a valid feels-like reading differing by at least 2°C from the current
+temperature (if not already used in the pair) and then a zero-delta yesterday
+comparison (`어제와 비슷`).
 The comparison names `기온` explicitly beside feels-like, discomfort or
 daily swing. A comparison or sky reading appears at most once in the pair.
 The selector omits optional sky for active warnings, precipitation or
