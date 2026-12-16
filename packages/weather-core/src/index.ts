@@ -165,14 +165,20 @@ export type Nation = {
   fetchedAt: string;
   units: Units;
   weather: { name: string; current: Point }[];
-  air: { name: string; station: AirStation }[];
+  air: NationalAirReading[];
+};
+export type NationalAirReading = {
+  name: string;
+  station: AirStation;
+  coverage?: "province-average" | "representative-point";
+  representativeCity?: string;
 };
 export type WarningBulletin = {
   id: string;
   name: string;
   announcement: string;
   comment: string;
-  sections: { title: string; details: string[] }[];
+  sections: { title: string; details: string[]; areas: string[] }[];
   imageUrl?: string;
   type: number | null;
   /** Mobile shows the <참고사항> line only for numeric types 1 and 2. */
@@ -932,9 +938,13 @@ export function normalizeNation(
     }),
     air: raw.air.map((v) => {
       const r = record(v);
+      const coverage = r.coverage === "province-average" || r.coverage === "representative-point"
+        ? r.coverage : undefined;
       return {
         name: str(r.sidoName) || str(r.sidocityName),
         station: normalizeAir(r),
+        coverage,
+        representativeCity: str(r.representativeCity) || undefined,
       };
     }),
   };
@@ -959,12 +969,12 @@ function warningImage(value: unknown): string | undefined {
 }
 export function normalizeWarnings(value: unknown): WarningBulletin[] {
   if (!Array.isArray(value)) throw new Error("Invalid warning response");
-  return value.map((v, i) => {
+  return value.map((v) => {
     const r = record(v);
     const type =
       typeof r.type === "number" && Number.isInteger(r.type) ? r.type : null;
     return {
-      id: String(i),
+      id: JSON.stringify([str(r.bulletin), str(r.announcement), str(r.name), type]),
       type,
       note: type === 1 || type === 2,
       name: str(r.name) || "기상 특보",
@@ -976,6 +986,10 @@ export function normalizeWarnings(value: unknown): WarningBulletin[] {
           title: [str(s.weatherStr), str(s.levelStr)]
             .filter(Boolean)
             .join(" · "),
+          areas: array(s.info).map((y) => {
+            const location = record(y).location;
+            return Array.isArray(location) ? location.map(str).join(", ") : str(location);
+          }),
           details: array(s.info).map((y) => {
             const d = record(y);
             return [

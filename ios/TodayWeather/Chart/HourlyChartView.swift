@@ -135,12 +135,16 @@ struct HourlyChartView: View {
     var colors: ChartColors = .light
     var onToggleExpanded: () -> Void = {}
 
+    var regional = false
+    var regionalColumn: Int?
+
     var body: some View {
         let layout = HourlyChartLayout(chart, expanded: expanded)
         ZStack(alignment: .topLeading) {
             colors.background.color
             OpeningScrollView(width: chart.width, height: layout.contentHeight, opening: chart.openingOffset,
-                              applyCount: applyCount) {
+                              applyCount: applyCount, regional: regional,
+                              regionalOpening: regionalColumn.map { Double($0) * chart.columnWidth }) {
                 HourlyChartContent(chart: chart, expanded: expanded, colors: colors)
             }
             HourlyChartPinned(chart: chart, expanded: expanded, colors: colors)
@@ -170,6 +174,10 @@ struct OpeningScrollView<Content: View>: View {
     let height: Double
     let opening: Double
     let applyCount: Int
+    var regional = false
+    var regionalOpening: Double?
+    @State private var appliedRegionalOpening = false
+    private var preferredOpening: Double { regionalOpening ?? opening }
     @ViewBuilder let content: () -> Content
 
     static func scrollPosition(_ opening: Double) -> Double { max(0, floor(opening)) }
@@ -180,14 +188,25 @@ struct OpeningScrollView<Content: View>: View {
                 ZStack(alignment: .topLeading) {
                     content()
                     HStack(spacing: 0) {
-                        Color.clear.frame(width: Self.scrollPosition(opening), height: 1)
+                        Color.clear.frame(width: Self.scrollPosition(preferredOpening), height: 1)
                         Color.clear.frame(width: 1, height: 1).id(Marker.opening)
                     }
                 }
                 .frame(width: width, height: height, alignment: .topLeading)
             }
-            .onAppear { proxy.scrollTo(Marker.opening, anchor: .leading) }
-            .onChange(of: applyCount) { proxy.scrollTo(Marker.opening, anchor: .leading) }
+            .onAppear {
+                proxy.scrollTo(Marker.opening, anchor: .leading)
+                if regionalOpening != nil { appliedRegionalOpening = true }
+            }
+            .onChange(of: regionalOpening) { _, offset in
+                if offset != nil, !appliedRegionalOpening {
+                    proxy.scrollTo(Marker.opening, anchor: .leading)
+                    appliedRegionalOpening = true
+                }
+            }
+            .onChange(of: applyCount) {
+                if !regional { proxy.scrollTo(Marker.opening, anchor: .leading) }
+            }
             // The shell's bottom content inset is for the page's vertical scroll, not this one (#3261).
             .withoutShellBottomInset()
         }

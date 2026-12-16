@@ -1,0 +1,41 @@
+{
+  "title": "Open a region in TodayWeather",
+  "scenario": "Follow the same steps on desktop, in the installed WebApp, on iOS or on Android. The captures use sample weather, air readings and warning notices.",
+  "steps": [
+    {
+      "title": "Choose a forecast date and region",
+      "instruction": "Open Nationwide weather. Choose Today or Tomorrow, then tap the region name, the value on the map or its row in the list.",
+      "screenshot": "screenshots/android-nation-weather.png",
+      "caption": "On Android, the filled Tomorrow button sets the forecast date. The map still shows current observations.",
+      "expected": "The region opens Daily if your startup screen is Daily. Other startup settings open Hourly."
+    },
+    {
+      "title": "Find the selected date in the forecast",
+      "instruction": "After choosing Tomorrow, find the first available hour on that date in Hourly, or the highlighted day in Daily.",
+      "screenshot": "screenshots/ios-daily-forecast.png",
+      "caption": "The iOS example marks November 8 in the Daily chart. The date was chosen before midnight in Korea.",
+      "expected": "The forecast keeps the Korean calendar date you selected. If the date has no forecast, the page shows an unavailable message."
+    },
+    {
+      "title": "Choose a regional air reading",
+      "instruction": "Open Nationwide fine dust, choose a pollutant, then select a region. Choose Add to favorites on the WebApp or the outline star in the iOS or Android app if you want to keep a previewed place.",
+      "screenshot": "screenshots/web-air-preview.png",
+      "caption": "The standalone WebApp shows Chungnam's province average above the local station. The station has no PM2.5 reading or grade.",
+      "expected": "The selected region opens with the chosen pollutant. Opening the preview leaves your favorites as they were."
+    },
+    {
+      "title": "Read air quality when a measurement is missing",
+      "instruction": "Check the selected pollutant at the top of the air page. Refresh to load another observation or choose another pollutant in the detail section.",
+      "screenshot": "screenshots/ios-air-unavailable.png",
+      "caption": "On iOS, the dash marks the missing local PM2.5 reading. The regional observation and PM10 are still visible.",
+      "expected": "The chosen pollutant stays selected through a refresh. Its reading appears when data becomes available."
+    },
+    {
+      "title": "Open the warning for an affected area",
+      "instruction": "Open Weather warnings. Tap a section or the row for the affected area you want to read.",
+      "screenshot": "screenshots/android-warning-detail.png",
+      "caption": "The Android example shows the original test notice for Dong-gu, Daegu, and its issue time.",
+      "expected": "The detail keeps the bulletin and area you selected. If a weather summary cannot identify a single affected area, it opens the warning list. An unverified status means current validity is unknown."
+    }
+  ]
+}

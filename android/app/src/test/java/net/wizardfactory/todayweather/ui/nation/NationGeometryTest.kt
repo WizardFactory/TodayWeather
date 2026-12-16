@@ -13,7 +13,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -27,7 +29,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.wizardfactory.todayweather.core.domain.Warnings
+import net.wizardfactory.todayweather.core.domain.nation.WarningCard
 import net.wizardfactory.todayweather.core.domain.nation.WarningCards
+import net.wizardfactory.todayweather.core.domain.nation.WarningSituation
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.model.NationResponse
 import net.wizardfactory.todayweather.core.storage.UnitSettings
@@ -67,8 +71,10 @@ class NationGeometryTest {
     private var units by mutableStateOf(kr)
     private var generation by mutableIntStateOf(0)
     private var started = false
+    private var warningArea: String? = null
 
-    private fun page(route: String, state: NationPageState, units: UnitSettings = kr) {
+    private fun page(route: String, state: NationPageState, units: UnitSettings = kr, warningArea: String? = null) {
+        this.warningArea = warningArea
         this.route = route
         this.state = state
         this.units = units
@@ -78,11 +84,39 @@ class NationGeometryTest {
             rule.setContent {
                 val texts = forecastTexts(LocalContext.current)
                 key(generation) {
-                    Box(Modifier.size(384.dp, 762.dp).testTag(ROOT)) { NationScreen(this@NationGeometryTest.route, this@NationGeometryTest.state, Theme.LIGHT, "KR", this@NationGeometryTest.units, texts, onBack = {}) }
+                    Box(Modifier.size(384.dp, 762.dp).testTag(ROOT)) { NationScreen(this@NationGeometryTest.route, this@NationGeometryTest.state, Theme.LIGHT, "KR", this@NationGeometryTest.units, texts, onBack = {}, warningArea = this@NationGeometryTest.warningArea) }
                 }
             }
         }
         rule.waitForIdle()
+    }
+
+    @Test
+    fun warningSummaryOpensOnlyAnUnambiguousTopLevelArea() {
+        val gy = "경기도(광주, 하남)"
+        val gj = "광주광역시"
+        fun open(hint: String, vararg areas: String) {
+            val cards = areas.map { area ->
+                WarningCard("Fixture", null, listOf(WarningSituation("Wind", listOf(area))), false, emptyList())
+            }
+            page(NationRoutes.WARNINGS, NationPageState.Warnings(cards), warningArea = hint)
+        }
+        open("광주", gy)
+        rule.onNodeWithTag("warning-detail").assertDoesNotExist()
+        rule.onNodeWithText(gy).assertIsDisplayed()
+        open("광주", "광주시")
+        rule.onNodeWithTag("warning-detail").assertDoesNotExist()
+        open("광주", "광주시", gj)
+        rule.onNodeWithTag("warning-detail").assertDoesNotExist()
+        open("광주", gy, gj)
+        rule.onNodeWithTag("warning-detail").assertDoesNotExist()
+        rule.onNodeWithText(gy).assertIsDisplayed()
+        open("광주", gj, "광주광역시 북구")
+        rule.onNodeWithTag("warning-detail").assertDoesNotExist()
+        for ((hint, area) in listOf("광주" to gj, "서울" to "서울특별시", "세종" to "세종특별자치시", "제주" to "제주특별자치도")) {
+            open(hint, area)
+            rule.onNodeWithTag("warning-detail").assertIsDisplayed()
+        }
     }
 
     private fun capture(state: String) = Json.parseToJsonElement(File(references, "$state.json").readText()).jsonObject

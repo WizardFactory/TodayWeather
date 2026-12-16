@@ -132,14 +132,21 @@ struct NationPagesTests {
                 continue
             }
             #expect(cards.count == expected.count, "\(name): cards")
-            for (card, e) in zip(cards, expected) {
+            let reference = try #require(c["specialList"]?.arrayValue, "\(name): Cordova warning list")
+            try #require(reference.count == expected.count, "\(name): Cordova warning and card counts")
+            for (index, (card, e)) in zip(cards, expected).enumerated() {
                 #expect(card.heading == s(e["heading"]), "\(name): heading")
                 #expect(card.imageUrl == s(e["imageUrl"]), "\(name): image")
                 #expect(card.note == (e["note"]?.boolValue == true), "\(name): note")
-                let situations = (e["situations"]?.arrayValue ?? []).map {
-                    WarningSituation(title: s($0["title"]) ?? "", lines: ($0["lines"]?.arrayValue ?? []).compactMap { s($0) })
+                let situations = e["situations"]?.arrayValue ?? []
+                let titles = situations.map { s($0["title"]) ?? "" }
+                let lines = situations.map { ($0["lines"]?.arrayValue ?? []).compactMap { s($0) } }
+                let locations = (reference[index]["situationList"]?.arrayValue ?? []).map { situation in
+                    (situation["info"]?.arrayValue ?? []).map { s($0["location"]) ?? "" }
                 }
-                #expect(card.situations == situations, "\(name): situations")
+                #expect(card.situations.map(\.title) == titles, "\(name): situation titles")
+                #expect(card.situations.map(\.lines) == lines, "\(name): rendered situation lines")
+                #expect(card.situations.map(\.locations) == locations, "\(name): structured situation locations")
                 #expect(card.comment == BoundHtml.lines(e["commentHtml"]), "\(name): comment")
             }
         }

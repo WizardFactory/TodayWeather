@@ -107,22 +107,40 @@ for (const [path, count] of [
     expect(names.filter((n) => /[시도]$|특|광$/.test(n))).toEqual([]);
   });
 
-test("weather actions keep a 44px touch area on one row", async ({ page }) => {
-  await page.goto("/weather/seoul/hourly");
-  await expect(page.locator(".temperature")).toBeVisible();
-  const boxes = await page
-    .locator(".weather-page-head .icon-button")
-    .evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
-  expect(boxes).toHaveLength(3);
-  for (const b of boxes) {
-    expect(b.width).toBeGreaterThanOrEqual(44);
-    expect(b.height).toBeGreaterThanOrEqual(44);
-    expect(b.top).toBe(boxes[0].top);
-  }
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(320);
-});
+for (const saved of [false, true]) {
+  test(`weather actions keep a 44px touch area on one row for a ${saved ? "saved place" : "preview"}`, async ({ page }) => {
+    if (saved) {
+      await page.goto("/");
+      await page.getByRole("button", { name: "서울", exact: true }).first().click();
+    }
+    await page.goto("/weather/seoul/hourly");
+    await expect(page.locator(".temperature")).toBeVisible();
+    const head = page.locator(".weather-page-head");
+    const actions = [
+      head.getByRole("button", { name: "날씨 새로고침", exact: true }),
+      head.getByRole("button", { name: "지역 공유", exact: true }),
+      saved
+        ? head.getByRole("link", { name: "지역 알림 안내", exact: true })
+        : head.getByRole("button", { name: "즐겨찾기 추가", exact: true }),
+    ];
+    await expect(head.getByRole("button").or(head.getByRole("link"))).toHaveCount(3);
+    const boxes: Box[] = [];
+    for (const action of actions) {
+      await expect(action).toBeVisible();
+      const box = await action.boundingBox();
+      expect(box).not.toBeNull();
+      boxes.push(box!);
+    }
+    for (const box of boxes) {
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.y).toBe(boxes[0].y);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+}
 
 test("settings show each chosen value in full and labels on one line", async ({
   page,

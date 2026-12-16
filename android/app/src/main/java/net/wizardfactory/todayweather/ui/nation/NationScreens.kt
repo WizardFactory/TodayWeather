@@ -1,5 +1,14 @@
 package net.wizardfactory.todayweather.ui.nation
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.semantics.Role
+import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
+import net.wizardfactory.todayweather.core.domain.nation.RegionalNavigation
+import net.wizardfactory.todayweather.core.domain.nation.WarningSelection
 import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import net.wizardfactory.todayweather.ui.shell.blockCoveredFocus
 import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
@@ -124,21 +133,30 @@ private val PAGE = Color(0xFFF5F5F5)
  */
 @Composable
 fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: String, units: UnitSettings, texts: ChartTexts,
-                 onBack: () -> Unit) {
+                 onBack: () -> Unit, onRegional: ((RegionalEntry) -> Unit)? = null,
+                 warning: WarningSelection? = null, warningArea: String? = null, korean: Boolean = false,
+                 now: () -> Long = System::currentTimeMillis, onCloseWarning: () -> Unit = {}) {
     val colors = ShellColors.menu(theme)
     val loading = route != NationRoutes.WARNINGS && (page == null || page == NationPageState.Loading)
-    BackHandler { if (!loading) onBack() }
+    val cards = (page as? NationPageState.Warnings)?.cards.orEmpty()
+    val matched = remember(cards, warningArea) {
+        warningArea?.let { RegionalNavigation.warningForSummary(it, cards) }
+    }
+    val detail = warning ?: matched
+    val close = if (detail != null) onCloseWarning else onBack
+    BackHandler { if (!loading) close() }
     Box(Modifier.fillMaxSize().background(PAGE).pointerInput(Unit) {}.testTag(NationTags.PAGE)) {
         Column(Modifier.fillMaxSize().layerFocusContainer().blockCoveredFocus { loading }) {
             val title = if (route == NationRoutes.WARNINGS) texts["LOC_TYPE_SPECIAL_WEATHER"] else NationPages.title(region)?.let { texts[it] } ?: ""
             // Ionic draws the header over the content, which starts on the header's last dp (S12's first card border is
             // under it).
-            PlainHeader(title, colors, onBack, Modifier.zIndex(1f), backTag = NationTags.BACK)
+            PlainHeader(title, colors, close, Modifier.zIndex(1f), backTag = NationTags.BACK)
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (route) {
-                    NationRoutes.NATION -> NationWeather((page as? NationPageState.Nation), theme, units, texts)
-                    NationRoutes.NATION_AIR -> NationAir((page as? NationPageState.Nation), units)
-                    else -> WarningsList((page as? NationPageState.Warnings)?.cards.orEmpty(), texts)
+                    NationRoutes.NATION -> NationWeather(page as? NationPageState.Nation, theme, units, texts, korean, now, onRegional)
+                    NationRoutes.NATION_AIR -> NationAir(page as? NationPageState.Nation, units, onRegional)
+                    else -> if (detail != null) RegionalWarning(detail, korean, texts)
+                    else WarningsList(cards, texts, onRegional?.let { open -> { selected -> open(RegionalEntry.Warning(selected)) } })
                 }
             }
         }
@@ -148,27 +166,67 @@ fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: St
 
 /** S10: the three mode buttons (`changeWeatherType`), then the map with NationCtrl's labels in the chosen mode. */
 @Composable
-private fun NationWeather(page: NationPageState.Nation?, theme: Theme, units: UnitSettings, texts: ChartTexts) {
+private fun NationWeather(page: NationPageState.Nation?, theme: Theme, units: UnitSettings, texts: ChartTexts,
+                          korean: Boolean, now: () -> Long, onRegional: ((RegionalEntry) -> Unit)?) {
     var mode by rememberSaveable { mutableStateOf(Nationwide.Mode.SKY_TEMPERATURE) }
+    var tomorrow by rememberSaveable { mutableStateOf(false) }
+    val labels = NationPages.weather(page?.response, mode) { units.value(it) }
+    val open = onRegional?.let { dispatch -> { name: String ->
+        dispatch(RegionalEntry.Forecast(name, date = if (tomorrow) RegionalNavigation.tomorrow(now()) else null))
+    } }
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
+        if (open != null) {
+            val chipColors = FilterChipDefaults.filterChipColors(
+                labelColor = Color.DarkGray, selectedContainerColor = Color(0xFF444444), selectedLabelColor = Color.White,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                FilterChip(selected = !tomorrow, onClick = { tomorrow = false },
+                    label = { Text(if (korean) "오늘" else "Today") }, colors = chipColors,
+                    modifier = Modifier.testTag("nation-today"))
+                FilterChip(selected = tomorrow, onClick = { tomorrow = true },
+                    label = { Text(if (korean) "내일" else "Tomorrow") }, colors = chipColors,
+                    modifier = Modifier.testTag("nation-tomorrow"))
+            }
+            Text(if (korean) "지도는 현재 관측값을 표시합니다." else "Map values show current observations.",
+                color = Color.DarkGray, style = TextStyle(fontSize = 13.sp), modifier = Modifier.padding(horizontal = 16.dp))
+        }
         Spacer(Modifier.height(2.dp))
         ModeBar(NationPages.MODE_KEYS.map { keys -> keys.joinToString("/") { texts[it] } }) { mode = Nationwide.Mode.entries[it] }
         // `<p></p>` under the bar: its 10 px bottom margin takes in the map's 2 px.
         Spacer(Modifier.height(10.dp))
-        NationMap(NationPages.weather(page?.response, mode) { units.value(it) }, theme)
+        NationMap(labels, theme, open)
+        if (open != null) NationRegionRows(labels, open)
     }
 }
 
 /** S11: the strip of pollutant tabs (`changeAirType`), then the map with NationAirCtrl's labels for the chosen one. */
 @Composable
-private fun NationAir(page: NationPageState.Nation?, units: UnitSettings) {
+private fun NationAir(page: NationPageState.Nation?, units: UnitSettings, onRegional: ((RegionalEntry) -> Unit)?) {
     var type by rememberSaveable { mutableStateOf(Nationwide.AIR_TYPES.first()) }
+    val labels = NationPages.air(page?.response, type, units.airUnit)
+    val open = onRegional?.let { dispatch -> { name: String ->
+        dispatch(RegionalEntry.Air(name, type, RegionalNavigation.reading(name, type, page?.response)))
+    } }
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
         AirStrip(type) { type = it }
         Spacer(Modifier.height(2.dp))
-        NationMap(NationPages.air(page?.response, type, units.airUnit), Theme.LIGHT)
+        NationMap(labels, Theme.LIGHT, open)
+        if (open != null) NationRegionRows(labels, open)
+    }
+}
+
+@Composable
+private fun NationRegionRows(labels: List<NationLabel>, onRegion: (String) -> Unit) {
+    labels.forEach { label ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Color.White)
+            .clickable(role = Role.Button) { onRegion(label.name) }.testTag("nation-row-${label.name}")
+            .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label.name, color = Color.Black, modifier = Modifier.weight(1f))
+            Text(label.lines.joinToString(" · ") { listOf(it.text, it.unit).filter(String::isNotEmpty).joinToString(" ") },
+                color = Color.Black)
+        }
     }
 }
 
@@ -278,19 +336,25 @@ private fun AirStrip(type: String, onType: (String) -> Unit) {
  * fixed text size, fit a 360 dp window).
  */
 @Composable
-private fun NationMap(labels: List<NationLabel>, theme: Theme) {
+private fun NationMap(labels: List<NationLabel>, theme: Theme, onRegion: ((String) -> Unit)? = null) {
     val images = rememberChartImages()
     Layout(content = {
         Box(Modifier.requiredSize(MAP_WIDTH.dp, 485.dp).testTag(NationTags.MAP)) {
             images["img/kr.png"]?.let { Image(it, null, Modifier.requiredSize(MAP_WIDTH.dp, 485.dp), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.High) }
         }
-        labels.forEach { NationLabelBox(it, theme, Modifier) }
+        labels.forEach { label ->
+            val action = if (onRegion == null) Modifier else Modifier.clickable(role = Role.Button) { onRegion(label.name) }
+            NationLabelBox(label, theme, action)
+        }
     }, Modifier.fillMaxWidth()) { measurables, constraints ->
         val map = measurables.first().measure(Constraints())
         val placed = measurables.drop(1).map { it.measure(Constraints()) }
         val width = constraints.maxWidth
         val x = max(0, (width - map.width) / 2)
-        layout(width, map.height + 2.dp.roundToPx()) {
+        val visibleBottom = if (onRegion == null) map.height else max(
+            map.height, placed.mapIndexed { index, item -> labels[index].top.dp.roundToPx() + item.height }.maxOrNull() ?: 0,
+        )
+        layout(width, visibleBottom + 2.dp.roundToPx()) {
             map.place(x, 0)
             placed.forEachIndexed { i, p ->
                 val left = x + labels[i].left.dp.roundToPx()
@@ -381,11 +445,11 @@ internal fun nationColor(css: String): Color {
  * #444 16 sp text (WarningCardBox).
  */
 @Composable
-private fun WarningsList(cards: List<WarningCard>, texts: ChartTexts) {
+private fun WarningsList(cards: List<WarningCard>, texts: ChartTexts, onWarning: ((WarningSelection) -> Unit)? = null) {
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().offset(y = (-1).dp).scrollOwner(scroll).verticalScroll(scroll).testTag(NationTags.WARNINGS)) {
         cards.forEachIndexed { i, card ->
-            WarningCardBox(card, texts["LOC_SPECIAL_WEATHER_NOTE"], Modifier.offset(y = (-i).dp).testTag(NationTags.card(i)))
+            WarningCardBox(card, texts["LOC_SPECIAL_WEATHER_NOTE"], Modifier.offset(y = (-i).dp).testTag(NationTags.card(i)), onWarning)
         }
     }
 }
@@ -400,7 +464,7 @@ private fun WarningsList(cards: List<WarningCard>, texts: ChartTexts) {
  * Lines are `line-height: normal`: 23 dp with Korean, 19 dp without, and 19 dp for an empty line (the strut).
  */
 @Composable
-internal fun WarningCardBox(card: WarningCard, note: String, modifier: Modifier) {
+internal fun WarningCardBox(card: WarningCard, note: String, modifier: Modifier, onWarning: ((WarningSelection) -> Unit)? = null) {
     val body = TextStyle(fontSize = 16.sp, color = Color(0xFF444444), textMotion = TextMotion.Animated, lineBreak = LineBreak.Simple)
     val bold = body.copy(fontWeight = FontWeight.Bold)
     val heading = line(16.sp, 19.2.sp, Color.Black).copy(textMotion = TextMotion.Animated, lineBreak = LineBreak.Simple)
@@ -418,8 +482,8 @@ internal fun WarningCardBox(card: WarningCard, note: String, modifier: Modifier)
         if (blocks) {
             Spacer(Modifier.height(strutLine()))
             card.situations.forEach { s ->
-                Paragraph(s.title, bold)
-                s.lines.forEach { Paragraph(it, body) }
+                WarningLine(s.title, bold, onWarning?.let { { it(WarningSelection(card, s, null)) } })
+                s.lines.forEach { area -> WarningLine(area, body, onWarning?.let { { it(WarningSelection(card, s, area)) } }) }
                 Spacer(Modifier.height(strutLine()))
             }
             if (card.note) Paragraph(note, bold)
@@ -439,6 +503,33 @@ private val BORDER = Color(0xFFDDDDDD)
 private fun strutLine(): Dp {
     val density = LocalDensity.current
     return with(density) { CssMetrics.heightDp("", TextStyle(fontSize = 16.sp), density).dp }
+}
+
+@Composable
+private fun WarningLine(text: String, style: TextStyle, open: (() -> Unit)?) {
+    if (open == null) Paragraph(text, style)
+    else Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)) { Paragraph(text, style) }
+}
+
+@Composable
+private fun RegionalWarning(notice: WarningSelection, korean: Boolean, texts: ChartTexts) {
+    val status = when (notice.status) {
+        WarningSelection.Status.UNVERIFIED -> if (korean) "현재 발효 여부 미확인" else "Current status unverified"
+        WarningSelection.Status.ENDED -> if (korean) "종료된 특보" else "Warning ended"
+        WarningSelection.Status.UNAVAILABLE -> if (korean) "현재 특보 정보 없음" else "Current warning unavailable"
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Color.White)
+        .padding(16.dp).testTag("warning-detail"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(notice.card.heading, fontWeight = FontWeight.Bold, color = Color.Black)
+        Text(status, color = Color.DarkGray, modifier = Modifier.testTag("warning-status"))
+        Text(notice.section.title, fontWeight = FontWeight.Bold, color = Color.Black)
+        if (notice.area != null) {
+            Text((if (korean) "대상 지역: " else "Affected area: ") + notice.area, color = Color.Black,
+                modifier = Modifier.testTag("warning-affected-area"))
+        } else notice.section.lines.forEach { Text(it, color = Color.Black) }
+        if (notice.card.note) Text(texts["LOC_SPECIAL_WEATHER_NOTE"], color = Color.Black)
+        notice.card.comment.forEach { Text(it, color = Color.Black) }
+    }
 }
 
 /**

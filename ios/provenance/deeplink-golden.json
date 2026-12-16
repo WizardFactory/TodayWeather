@@ -11,8 +11,8 @@
   },
   {
    "source": "packages/weather-core/src/index.ts",
-   "commit": "0c25321a58290923de93bdd3e34c749fe4cb9ab4",
-   "source_sha256": "eccf1d8c6b80de5234a5f15328eaf817482155d32fba151989100f8827e17184",
+   "commit": "63f60ca39eb9c299b93a94640d57b1e9fd9fd010",
+   "source_sha256": "2447cead71f9bb3ecd1796f4b4437ef7c754a2edce2a90b57b4893248c618e0a",
    "output": "Core/Tests/TWDomainTests/DeepLink/places.json",
    "output_sha256": "c923136f514b36b9ee2cbe29ebbd28eee82140ba455c4b8a8c79880bb9cc1706"
   }
