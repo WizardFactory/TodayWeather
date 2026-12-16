@@ -1479,7 +1479,10 @@ test('Fallback complements: single-item rows prefer feels-like (>=2C diff) then 
     // 5. Primary complements (delta != 0) still win over fallback feels-like, and sky stays blocked on rain
     assert.equal(newRows({...rainBase, feels: 2, delta: 1}).summary1st, '강수, 어제보다 +1℃');
     assert.equal(newRows({...rainBase, feels: 3, delta: undefined, sky: 1}).summary1st, '강수');
-    // 6. Fahrenheit unit formatting
+    // 6. Fahrenheit unit formatting (including 0.4C -> +1F without dead zone)
     assert.equal(newRows({...rainBase, feels: 2}, {temperatureUnit: 'F'}).summary1st, '강수, 체감온도 36℉');
     assert.equal(newRows({...rainBase, feels: 3.5}, {temperatureUnit: 'F'}).summary1st, '강수, 어제와 비슷');
+    assert.equal(newRows({...rainBase, feels: 3.5, delta: 0.4}, {temperatureUnit: 'F'}).summary1st, '강수, 어제보다 +1℉');
+    // 7. Comparison primary row must not append fallback feels-like without 기온 clarification
+    assert.equal(newRows({...quietInput, sky: undefined, t1h: 8, feels: 6, wsd: 3, reh: 60, delta: -4}).summary1st, '어제보다 -4℃');
 });
