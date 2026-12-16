@@ -156,6 +156,7 @@ function createHarness(version, fixture, historyOptions = {}) {
       if(resolved.includes('/models/'))return getModel(name);
       if(name==='kasi.riseset.controller' && fixture.kasiRows) return load(resolved);
       if(name==='kma.specialweather.controller' && fixture.zoneRows) return load(resolved);
+      if(name==='controllerKmaStnWeather' && historyOptions.realStationObservation) return load(resolved);
       if(name==='controllerKmaStnWeather' && historyOptions.realStationHistory) {
         const overrides=Object.assign({},optional[name]);
         delete overrides.getCityHourlyList;

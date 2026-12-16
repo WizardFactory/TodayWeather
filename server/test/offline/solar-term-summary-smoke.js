@@ -41,10 +41,10 @@ async function rankedAcceptance(criterion) {
     console.log(criterion + ' ranked summary acceptance passed in both DB modes');
 }
 
-function directRequest(router, {version = 'v000903', locale = 'ko', path = '/coord/37.5665,126.978'} = {}) {
+function directRequest(router, {version = 'v000903', locale = 'ko', path = '/coord/37.5665,126.978', temperatureUnit = 'C'} = {}) {
     return new Promise((resolve, reject) => {
         const req = {method: 'GET', url: path, originalUrl: '/' + version + '/kma' + path, baseUrl: '/' + version + '/kma',
-            headers: {}, query: {temperatureUnit: 'C'}, sessionID: 'synthetic-smoke'};
+            headers: {}, query: {temperatureUnit}, sessionID: 'synthetic-smoke'};
         const headers = {'cache-control': 'max-age=120, s-maxage=200, stale-if-error=60', vary: 'Origin'};
         const res = {
             __: key => require('../../locales/ko.json')[key] || key,
@@ -87,7 +87,7 @@ async function run() {
             assert.equal(Object.hasOwn(current, 'summaryAir'), false);
             assert.equal(Object.hasOwn(current, 'arpltn'), false);
             assert.equal(Object.hasOwn(current, 'summaryForDate'), false);
-            assert.equal(current.summary1st, day === '2026-09-24' ? '입춘' : '어제와 비슷, 맑음');
+            assert.equal(current.summary1st, day === '2026-09-24' ? '입춘, 맑음' : '어제와 비슷, 맑음');
             assert.equal(current.summary2nd, '최고 28℃, 최저 18℃');
         }
         termDate = '2026-09-24';
@@ -101,7 +101,7 @@ async function run() {
         assert.equal(fahrenheit.current.t1h, 68);
         assert.equal(fahrenheit.current.summary, '어제와 비슷, 맑음');
         assert.equal(Object.hasOwn(fahrenheit.current, 'summaryForDate'), false);
-        assert.equal(fahrenheit.current.summary1st, '입춘');
+        assert.equal(fahrenheit.current.summary1st, '입춘, 맑음');
         assert.equal(fahrenheit.current.summary2nd, '최고 82℉, 최저 64℉');
 
         calendarFails = true;
@@ -121,7 +121,7 @@ async function run() {
             assert.equal(current.summaryWeather, '한파주의보, 어제와 비슷');
             assert.equal(current.summaryAir, '초미세먼지 200 매우나쁨');
             assert.equal(Object.hasOwn(current, 'summaryForDate'), false);
-            assert.equal(current.summary1st, '서울 한파주의보');
+            assert.equal(current.summary1st, '한파주의보, 체감온도 20℃');
             assert.equal(current.summary2nd, '초미세먼지 매우나쁨');
             assert.equal(current.summary1stMeta.kind, 'warning');
             assert.equal(current.summary2ndMeta.kind, 'air');
@@ -238,10 +238,310 @@ async function thermalInputs() {
     console.log('Both domestic DB modes preserve the legacy humidity sentinel and exclude its ranked effect');
 }
 
+async function weatherScenario(scenario) {
+    const ko = require('../../locales/ko.json');
+    for (const db of ['1.0', '2.0']) {
+        async function request(weather, pty, hourly, {stnDateTime = '2026.09.24.09:05', eveningRain, dailySource} = {}) {
+            const fixture = makeFixture(locations[0], 'newer');
+            fixture.zoneRows = [];
+            fixture.arpltnInfo = {stnList: []};
+            fixture.stnWeather = {weather, stnDateTime, rns: Boolean(pty), rs1h: pty ? 1 : 0};
+            Object.assign(fixture.current.at(-1), {pty, rn1: pty ? 1 : 0});
+            fixture.shortest = hourly.map((value, i) => ({...fixture.shortest[0],
+                time: String((10 + i) * 100), pty: value}));
+            if (eveningRain) fixture.short.find(row => row.date === '20260924' && row.time === '1800').pty = 1;
+            if (dailySource) fixture.dailySource = {pubDate: fixture.basePub, rows: fixture.short};
+            const env = createHarness(db, fixture, {translate: key => ko[key] || key,
+                modules: {'./solarTerms/calendar': {readYear: () => null}}});
+            return (await env.request({temperatureUnit: 'C'}, {locale: 'ko'})).body.current;
+        }
+        if (scenario === 'S1') {
+            const paused = await request('비', 1, [1, 0, 5, 1]);
+            assert.equal(paused.summary1st, '비, 11시쯤 잠시 그침', db + ' one-hour Seoul rain pause');
+            const returning = await request('비', 1, [1, 0, 0, 0], {eveningRain: true, dailySource: true});
+            assert.equal(returning.summary1st, '오전 비, 퇴근길 다시 비', db + ' short forecast after hourly dry slots');
+            const historical = await request('비', 1, [1, 0, 0, 0], {eveningRain: true});
+            assert.equal(historical.summary1st, db === '1.0' ? '비, 11시까지' : '오전 비, 퇴근길 다시 비');
+        } else {
+            const heavy = await request('천둥번개끝,강한비', 1, [1, 1, 1]);
+            assert.equal(heavy.weather, '천둥번개 끝, 강한 비', db + ' continuing heavy rain after thunder');
+            assert.equal(heavy.weatherType, 23);
+            assert.equal(heavy.pty, 1);
+            assert.equal(heavy.lgt, 0);
+            const snow = await request('뇌우 끝, 눈', 3, [3, 3, 3]);
+            assert.equal(snow.weatherType, 54);
+            assert.equal(snow.pty, 3);
+            assert.equal(snow.lgt, 0);
+            const thunder = await request('천둥번개,강수없음', 0, [0, 0, 0]);
+            assert.equal(thunder.weather, '천둥번개, 강수없음');
+            assert.equal(thunder.weatherType, 56);
+            assert.equal(thunder.pty, 0);
+            const fog = await request('안개짙어짐', 0, [0, 1, 1]);
+            assert.equal(fog.weather, '안개 짙어짐');
+            assert.equal(fog.weatherType, 8);
+            assert.equal(fog.summary1st, '안개 짙어짐');
+            assert.equal(fog.summary2nd, '11시부터 비');
+            const wetFog = await request('안개 짙어짐', 1, [1, 0, 5, 1]);
+            assert.equal(wetFog.weatherType, 65);
+            assert.equal(wetFog.summary1st, '안개 짙어짐');
+            assert.equal(wetFog.summary2nd, '비, 11시쯤 잠시 그침');
+            assert.equal(Object.hasOwn(wetFog, 'kmaRankedStationWeather'), false);
+            const mist = await request('박무', 0, [0, 0, 0]);
+            assert.equal(mist.summary1st, '박무');
+            const staleMist = await request('박무', 0, [0, 0, 0], {stnDateTime: '2026-09-24 06:00'});
+            assert.doesNotMatch(staleMist.summary1st, /박무/);
+        }
+    }
+    console.log(scenario + ' KMA weather scenario passed in both DB modes');
+}
+
+const seoulNow = '2026-12-16T00:09:00Z';
+const legacyDate = (hour, minute = 0) => new Date(Date.UTC(2026, 11, 16, hour, minute));
+const koLabels = require('../../locales/ko.json');
+
+function stationModel(read) {
+    return {find(query) {
+        const chain = {setOptions: () => chain, sort: () => chain, limit: () => chain, lean: () => chain,
+            exec: callback => callback(null, read(query))};
+        return chain;
+    }};
+}
+
+function seoulObservation(db, options = {}) {
+    const original = makeFixture(locations[0], 'newer');
+    const fixture = JSON.parse(JSON.stringify(original).replace(/202609(\d{2})/g, (match, day) =>
+        new Date(Date.UTC(2026, 8, Number(day) + 83)).toISOString().slice(0, 10).replace(/-/g, '')));
+    fixture.zoneRows = [];
+    fixture.arpltnInfo = {stnList: []};
+    fixture.current.pop(); // The captured pre-correction 08:00 district row was dry.
+    fixture.currentPub = '202612160800';
+    fixture.current.filter(row => row.date === '20261216').forEach(row => { row.t1h = 5.5; });
+    fixture.current.find(row => row.date === '20261215' && row.time === '0900').t1h = options.yesterdayTemp ?? 4.8;
+    if (options.district) {
+        fixture.current.push({...fixture.current.at(-1), time: '0900', ...options.district});
+        fixture.currentPub = '202612160900';
+    }
+    if (options.warningVar) {
+        const areaCode = require('../../lib/kmaWarningZones').zonesForTown(fixture.place.town)[0];
+        fixture.zoneRows.push({active: true, areaCode, warnVar: options.warningVar, warnStress: 1});
+    }
+    fixture.short.forEach(row => Object.assign(row, {tmn: 5, tmx: 7, t3h: 6,
+        pty: row.date === '20261216' && row.time >= '1200' ? options.shortPty ?? 1 : 0}));
+    fixture.dailySource = {pubDate: fixture.basePub, rows: fixture.short};
+    fixture.rss.forEach(row => Object.assign(row, {tmn: 5, tmx: 7, temp: 6}));
+    fixture.shortestPub = '202612160800';
+    fixture.shortest = (options.hourlyPty || [1, 1, 1, 5, 1, 1]).map((pty, index) => ({...fixture.shortest[0],
+        pubDate: fixture.shortestPub, time: String((9 + index) * 100).padStart(4, '0'), t1h: 6, pty}));
+
+    const stn = {stnId: 108, stnName: 'Fixture Seoul', t1h: 5.5, vec: 315, wsd: 2.9};
+    const city = {...stn, date: legacyDate(9), weather: '약한비연속적', cloud: 10, ...options.city};
+    // Individual minute rows were absent from the saved response. These are
+    // synthetic stable inputs ending at the captured 09:06 station time.
+    const minutes = options.minutes ? options.minutes(stn) : Array.from({length: 7}, (_, minute) =>
+        ({...stn, date: legacyDate(9, minute), rns: true, rs15m: 0.1}));
+    const minuteQueries = [];
+    const stationModels = {
+        modelKmaStnInfo: stationModel(() => [stn]),
+        modelKmaStnHourly2: stationModel(() => [{...city}]),
+        modelKmaStnMinute2: stationModel(query => {
+            minuteQueries.push(query);
+            return minutes.filter(row => row.date > query.date.$gt &&
+                (!query.date.$lte || row.date <= query.date.$lte)).map(row => ({...row}));
+        })
+    };
+    const env = createHarness(db, fixture, {now: options.now || seoulNow, realStationObservation: true, stationModels,
+        translate: key => koLabels[key] || key, modules: {'./solarTerms/calendar': {readYear: () => null}}});
+    return {env, minuteQueries};
+}
+
+async function observedRoutes() {
+    for (const db of ['1.0', '2.0']) {
+        const {env, minuteQueries} = seoulObservation(db);
+        const {body, headers} = await directRequest(env.router);
+        const {current} = body;
+        assert.deepEqual([current.summary1st, current.summary2nd, current.yesterday && current.yesterday.t1h],
+            ['약한 비 계속, 어제보다 +1℃', '최고 7℃, 최저 5℃', 4.8],
+            db + ' Seoul 09:09 with synthetic stable minutes');
+        assert.equal(current.weatherType, 19);
+        assert.equal(current.pty, 1);
+        assert.equal(body.currentPubDate, '202612160800');
+        assert.equal(current.liveTime, '0906');
+        assert.equal(current.dongnae.pty, 0);
+        assert.equal(current.summary1stMeta.kind, 'weather');
+        assert.equal(current.summary2ndMeta.kind, 'range');
+        assert.equal(current.summary1stMeta.expiresAt, Date.parse('2026-12-16T00:11:01Z') / 1000);
+        assert.equal(headers['cache-control'], 'max-age=120, s-maxage=120, must-revalidate');
+        assert.deepEqual(minuteQueries.map(query => query.date.$gt.toISOString()), ['2026-12-16T07:54:00.000Z']);
+        assert.equal(minuteQueries[0].date.$lte.toISOString(), '2026-12-16T09:09:00.000Z');
+        const privateName = /kmaRankedObservation|kmaRankedDistrictWeather|kmaRankedStationWeather|minutesByStationRead/;
+        for (const record of [current, current.cityMinAws, current.cityHourAws, current.dongnae]) {
+            assert.ok(record);
+            assert.doesNotMatch(Object.getOwnPropertyNames(record).join(' '), privateName);
+        }
+        assert.doesNotMatch(JSON.stringify(body), privateName);
+
+        const fahrenheit = (await directRequest(seoulObservation(db).env.router, {temperatureUnit: 'F'})).body.current;
+        assert.equal(fahrenheit.summary1st, '약한 비 계속, 어제보다 +1℉');
+        assert.equal(fahrenheit.summary2nd, '최고 45℉, 최저 41℉');
+        assert.deepEqual({...fahrenheit.summary1stMeta}, {...current.summary1stMeta});
+        const intermittent = seoulObservation(db, {city: {weather: '약한비단속적'}});
+        assert.equal((await directRequest(intermittent.env.router)).body.current.summary1st, '가끔 약한 비, 어제보다 +1℃');
+
+        function longMinutes(stn) {
+            const rows = [];
+            for (let minute = 0; minute <= 74; minute += 2) {
+                rows.push({...stn, date: legacyDate(9, minute), rns: true, rs15m: 0.1});
+            }
+            return rows;
+        }
+        const near = seoulObservation(db, {now: '2026-12-16T01:14:50Z', minutes: longMinutes,
+            city: {weather: '강한 비 연속적'}});
+        const nearResult = await directRequest(near.env.router);
+        assert.equal(nearResult.body.current.summary1st, '강한 비 계속');
+        assert.equal(nearResult.body.current.summary1stMeta.expiresAt, Date.parse('2026-12-16T01:15:00Z') / 1000);
+        assert.equal(nearResult.headers['cache-control'], 'max-age=10, s-maxage=10, must-revalidate');
+        assert.deepEqual(near.minuteQueries.map(query => query.date.$gt.toISOString()), ['2026-12-16T08:59:00.000Z']);
+        const expired = seoulObservation(db, {now: '2026-12-16T01:15:00Z', minutes: longMinutes,
+            city: {weather: '강한 비 연속적'}});
+        const expiredCurrent = (await directRequest(expired.env.router)).body.current;
+        assert.equal(expiredCurrent.weatherType, 23, 'legacy display is still sourced as before');
+        assert.equal(expiredCurrent.summary1st, '강수', 'the ranked danger expires with its actual hourly source');
+        assert.deepEqual(expired.minuteQueries.map(query => query.date.$gt.toISOString()), ['2026-12-16T09:55:00.000Z']);
+
+        const restarted = seoulObservation(db, {minutes: stn => [0, 2, 4, 6].map(minute =>
+            ({...stn, date: legacyDate(9, minute), rns: minute !== 4, rs15m: 0.1}))});
+        assert.equal((await directRequest(restarted.env.router)).body.current.summary1st, '강수, 어제보다 +1℃');
+        const legacyWindow = seoulObservation(db, {city: {weather: '맑음'}, minutes: stn => [
+            {...stn, date: legacyDate(8, 49), rns: true, rs15m: 0.1},
+            {...stn, date: legacyDate(9, 6), rns: false, rs15m: 0}
+        ]});
+        assert.equal((await directRequest(legacyWindow.env.router)).body.current.rns, false,
+            'the extra minute at exactly now minus 20 minutes must not affect legacy OR');
+        const noRecentMinute = seoulObservation(db, {minutes: stn => [
+            {...stn, date: legacyDate(8, 49), rns: true, rs15m: 0.1}
+        ]});
+        const noRecent = (await directRequest(noRecentMinute.env.router)).body.current;
+        assert.equal(noRecent.cityMinAws, undefined);
+        assert.equal(noRecent.cityHourAws, undefined, 'the widened read preserves the no-result behavior of the legacy path');
+        const english = seoulObservation(db);
+        const en = (await directRequest(english.env.router, {locale: 'en'})).body.current;
+        assert.equal(en.summary1st, undefined);
+        assert.equal(en.weather, 'Persistent light rain');
+        assert.deepEqual(english.minuteQueries.map(query => query.date.$gt.toISOString()), ['2026-12-16T08:49:00.000Z']);
+    }
+    console.log('Supplemental Seoul observed rain scenario passed in both DB modes');
+}
+
+async function reviewRoutes() {
+    for (const db of ['1.0', '2.0']) {
+        async function current(options) {
+            return (await directRequest(seoulObservation(db, options).env.router)).body.current;
+        }
+        const minutes = (wet, rolling, times = [0, 2, 4, 6]) => stn => times.map(minute => ({
+            ...stn, date: legacyDate(9, minute), rns: wet(minute), rs15m: rolling(minute)
+        }));
+        for (const [weather, expected] of [['강한 비 연속적', '강한 비 관측'], ['강한 소낙눈', '강한 소낙눈 관측']]) {
+            const out = await current({city: {weather}, minutes: minutes(() => true, m => m === 4 ? 4.2 : 3)});
+            assert.equal(out.summary1st, expected + ', 어제보다 +1℃', db + ' retains the observed hazard through a rolling swing');
+        }
+        const interrupted = minutes(m => m !== 4, () => 0.1);
+        assert.equal((await current({city: {weather: '약한 비 단속적'}, minutes: interrupted})).summary1st,
+            '가끔 약한 비, 어제보다 +1℃');
+        assert.equal((await current({city: {weather: '강한 비 연속적'}, minutes: interrupted})).summary1st, '강수, 어제보다 +1℃');
+        const unstable = minutes(m => m !== 4, m => m === 6 ? 1.2 : 0.1);
+        assert.equal((await current({city: {weather: '강한 비 단속적'}, minutes: unstable})).summary1st, '강수, 어제보다 +1℃');
+        const warning = await current({now: '2026-12-16T00:06:00Z', city: {weather: '', cloud: -1},
+            district: {pty: 1, sky: 4}, minutes: minutes(() => true, () => 0.2, [0, 1, 2, 3, 4, 5]), warningVar: 1});
+        assert.match(warning.summary1st, /강풍/);
+        assert.equal(warning.summary1stMeta.kind, 'warning');
+        assert.equal(warning.summary2nd, '강수');
+        const quiet = await current({city: {weather: '', cloud: 0}, yesterdayTemp: 5.5, minutes: minutes(() => false, () => 0)});
+        assert.equal(quiet.summary1st, '어제와 비슷, 맑음');
+        for (const weather of ['약한 천둥번개, 비', '얼음싸라기', '우박']) {
+            const hazard = await current({city: {weather}});
+            assert.equal(hazard.summary1st, weather.includes(',') ? weather : weather + ', 어제보다 +1℃');
+            assert.equal(hazard.summary2nd, '최고 7℃, 최저 5℃');
+        }
+        for (const [weather, finalType] of [['안개 끝', 65], ['천둥번개 끝', 57]]) {
+            const ended = await current({city: {weather}, district: {pty: 1, sky: 4}});
+            assert.equal(ended.pty, 1, db + ' retains the district PTY after ' + weather);
+            assert.equal(ended.weatherType, finalType);
+            if (finalType === 57) assert.equal(ended.lgt, 0);
+        }
+    }
+    console.log('Review corrections passed through both domestic DB modes');
+}
+
+async function compositionRoutes() {
+    for (const db of ['1.0', '2.0']) {
+        for (const [temperatureUnit, unit, range] of [['C', '℃', '최고 7℃, 최저 5℃'], ['F', '℉', '최고 45℉, 최저 41℉']]) {
+            const {env} = seoulObservation(db, {warningVar: 9, city: {weather: '황사'},
+                minutes: stn => [0, 2, 4, 6].map(minute => ({...stn, date: legacyDate(9, minute), rns: false, rs15m: 0}))});
+            const {body: {current}} = await directRequest(env.router, {temperatureUnit});
+            assert.equal(current.summary1st, '황사경보, 어제보다 +1' + unit);
+            assert.equal(current.summary2nd, range);
+            assert.equal(current.summary1stMeta.kind, 'warning');
+            assert.equal(current.summary1stMeta.id, 'kr:20261216:warning:11-2');
+            assert.equal(current.summary2ndMeta.kind, 'range');
+            assert.match(current.summary, /^황사경보/);
+            const raw = current.specialInfo.find(warning => warning.weather === 11);
+            assert.equal(raw.weatherStr, '황사');
+            assert.equal(raw.levelStr, '경보');
+            assert.ok(raw.locationName, 'the raw warning retains its location');
+        }
+    }
+    console.log('B3 ranked composition preserves warnings, raw location and range in both DB modes and units');
+}
+
+async function snowAndFogRoutes() {
+    for (const db of ['1.0', '2.0']) {
+        async function current(options) {
+            return (await directRequest(seoulObservation(db, {yesterdayTemp: 5.5, shortPty: 0,
+                ...options}).env.router)).body.current;
+        }
+        for (const [weather, expected, type] of [
+            ['눈', '눈', 66], ['눈 연속적', '눈 계속', 35], ['눈단속', '가끔 눈', 34],
+            ['약한 눈', '약한 눈', 33], ['보통 눈 계속', '보통 눈 계속', 35],
+            ['강한 눈', '강한 눈', 37], ['강한 눈 단속적', '가끔 강한 눈', 36]
+        ]) {
+            const out = await current({city: {weather}, hourlyPty: [3, 3, 3, 3, 3, 3], shortPty: 3});
+            assert.equal(out.summary1st, expected, db + ' raw snow: ' + weather);
+            assert.equal(out.weatherType, type);
+            assert.equal(out.pty, 3);
+            if (weather === '눈 연속적') assert.equal(out.weather, '눈', 'legacy label remains generic');
+        }
+        const pause = await current({city: {weather: '강한 눈 계속'}, hourlyPty: [3, 3, 0, 7]});
+        assert.equal(pause.summary1st, '강한 눈, 11시쯤 잠시 그침');
+        assert.equal(pause.summary2nd, '최고 7℃, 최저 5℃');
+        const stop = await current({city: {weather: '약한 눈 단속적'}, hourlyPty: [3, 3, 0, 0]});
+        assert.equal(stop.summary1st, '약한 눈, 11시까지');
+        for (const [weather, expected, type] of [
+            ['안개', '안개', 6], ['안개강해짐', '안개 짙어짐', 8], ['안개 엷어짐', '안개 엷어짐', 7],
+            ['안개변화무', '안개 변화없음', 6], ['안개 끝', '안개 끝, 흐림', 9]
+        ]) {
+            const out = await current({city: {weather}, hourlyPty: [0, 0, 0, 0], minutes: stn =>
+                [0, 2, 4, 6].map(minute => ({...stn, date: legacyDate(9, minute), rns: false, rs15m: 0}))});
+            assert.equal(out.summary1st, expected, db + ' raw fog: ' + weather);
+            assert.equal(out.weatherType, type);
+            if (weather === '안개강해짐') assert.equal(out.weather, '안개강해짐', 'legacy label is untouched');
+        }
+    }
+    console.log('B4 snow and fog observation wording passed in both domestic DB modes');
+}
+
 const criterion = process.argv[2];
-(criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
+(criterion === 'snow-fog' ? snowAndFogRoutes() : criterion === 'composition' ? compositionRoutes() :
+    criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
+    criterion === 'S1' || criterion === 'S2' ? weatherScenario(criterion) :
+    criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
     await rankedAcceptance('AC1');
     await rankedAcceptance('AC2');
     await timedRoutes();
     await thermalInputs();
+    await weatherScenario('S1');
+    await weatherScenario('S2');
+    await observedRoutes();
+    await reviewRoutes();
+    await compositionRoutes();
+    await snowAndFogRoutes();
 })).catch(err => { console.error(err); process.exitCode = 1; });

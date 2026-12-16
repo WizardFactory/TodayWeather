@@ -21,6 +21,8 @@ function controllers(Town, geocode) {
         '../utils/convertGeocode': geocode, './geo.controller': Geo,
         '../lib/midForecastPolicy': require('../../lib/midForecastPolicy'),
         '../lib/kmaPrecipitation': require('../../lib/kmaPrecipitation'),
+        '../lib/kmaWeatherText': require('../../lib/kmaWeatherText'),
+        '../lib/kmaObservedWeather': require('../../lib/kmaObservedWeather'),
         '../lib/history/observations': require('../../lib/history/observations'),
         '../lib/kmaTimeLib': require('../../lib/kmaTimeLib'),
         '../lib/unitConverter': require('../../lib/unitConverter'),

@@ -47,7 +47,7 @@ function load(relative, dependencies = {}, globals = {}) {
 }
 
 const kmaTimeLib = load('lib/kmaTimeLib.js');
-const WeatherDesc = load('controllers/controller.weather.desc.js');
+const WeatherDesc = load('controllers/controller.weather.desc.js', {'../lib/kmaWeatherText': require('../../lib/kmaWeatherText')});
 const vcConverter = () => load('lib/VC/vcConverter.js');
 
 // ---------------------------------------------------------------- requester

@@ -85,7 +85,7 @@ assert.deepEqual(textRows(fahrenheit), ['어제보다 -2℉, 흐림', '최고 48
 assert.deepEqual(fahrenheit.summary1stMeta, quiet.summary1stMeta);
 
 for (const [pty, label] of ['비', '비/눈', '눈', '소나기', '빗방울', '빗방울/눈날림', '눈날림'].entries()) {
-    assert.deepEqual(textRows(newRows({...quietInput, pty: pty + 1})), [label, '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(newRows({...quietInput, pty: pty + 1})), [label + ', 어제보다 -1℃', '최고 9℃, 최저 3℃']);
 }
 assert.deepEqual(textRows(newRows({...quietInput, pty: -1, pop: 99, rn1: 10})), textRows(quiet));
 
@@ -93,7 +93,7 @@ const partial = [
     [{delta: undefined}, ['흐림', '최고 9℃, 최저 3℃'], 'weather'],
     [{sky: -1}, ['어제보다 -1℃', '최고 9℃, 최저 3℃'], 'comparison'],
     [{delta: undefined, sky: -1}, ['최고 9℃, 최저 3℃', undefined], 'range'],
-    [{range: null, pty: 1}, ['비', undefined], 'weather']
+    [{range: null, pty: 1}, ['비, 어제보다 -1℃', undefined], 'weather']
 ];
 for (const [change, texts, kind] of partial) {
     const out = newRows({...quietInput, ...change});
@@ -116,15 +116,15 @@ const warnings = [
     {weather: 3, level: 1, weatherStr: '호우', levelStr: '주의보'}
 ];
 const warned = newRows({...quietInput, pty: 1, warnings});
-assert.deepEqual(textRows(warned), ['수원시 호우경보 외 1건', '최고 9℃, 최저 3℃']);
+assert.deepEqual(textRows(warned), ['호우경보 외 1건', '최고 9℃, 최저 3℃']);
 assert.equal(warned.summary2ndMeta.expiresAt, warningEnd);
 assert.deepEqual(textRows(newRows({...quietInput, pty: 1, warnings, weather: '뇌우', weatherType: 50})),
-    ['수원시 호우경보 외 1건', '뇌우']);
+    ['호우경보 외 1건', '뇌우, 어제보다 -1℃']);
 assert.deepEqual(textRows(newRows({...quietInput, pty: 1, warnings: [
     {...warnings[1], expiresAt: quietNow / 1000}
-]})), ['비', '최고 9℃, 최저 3℃']);
+]})), ['비, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
 assert.deepEqual(textRows(newRows({...quietInput, pty: 2, weather: '강한눈계속', weatherType: 43})),
-    ['강한눈계속', '최고 9℃, 최저 3℃']);
+    ['강한눈계속, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
 
 for (const [airUnit, grade, label, severe] of [
     ['airkorea', 3, '나쁨', false], ['airkorea_who', 4, '매우나쁨', true],
@@ -132,7 +132,8 @@ for (const [airUnit, grade, label, severe] of [
 ]) {
     const air = {pm25Value: -1, pm25Grade: grade, o3Value: 0.2, o3Grade: grade, aqiValue: 200, aqiGrade: grade};
     const out = newRows({...quietInput, t1h: -12, feels: -10}, {airUnit, air});
-    assert.deepEqual(textRows(out), severe ? ['오존 ' + label, '체감온도 -10℃'] : ['체감온도 -10℃', '오존 ' + label]);
+    assert.deepEqual(textRows(out), severe ? ['오존 ' + label + ', 어제보다 -1℃', '체감온도 -10℃, 흐림'] :
+        ['체감온도 -10℃, 흐림', '오존 ' + label + ', 어제보다 -1℃']);
     assert.equal(out[severe ? 'summary1stMeta' : 'summary2ndMeta'].kind, 'air');
 }
 for (const air of [{pm25Value: 25, pm25Grade: 3}, {pm25Value: 150, pm25Grade: 6, dataTime: '2026-04-15 13:01'},
@@ -140,7 +141,7 @@ for (const air of [{pm25Value: 25, pm25Grade: 3}, {pm25Value: 150, pm25Grade: 6,
     assert.deepEqual(textRows(newRows(quietInput, {airUnit: 'airnow', air})), textRows(quiet));
 }
 assert.deepEqual(textRows(newRows({...quietInput, wsd: 9, feels: 5, dspls: 82, dsplsGrade: 3, reh: 70,
-    t1h: 8, delta: 4, range: {min: 3, max: 16}})), ['체감온도 5℃', '바람강함']);
+    t1h: 8, delta: 4, range: {min: 3, max: 16}})), ['체감온도 5℃, 기온 어제보다 +4℃', '바람강함, 흐림']);
 assert.deepEqual(textRows(newRows({...quietInput, wsd: NaN, feels: -12, dspls: 82, dsplsGrade: 3, reh: 101})),
     textRows(quiet));
 assert.equal(newRows({...quietInput, feels: -9.9, t1h: -8, delta: -1}, {temperatureUnit: 'F'}).summary1stMeta.kind,
@@ -149,20 +150,229 @@ assert.equal(newRows({...quietInput, feels: -9.9, t1h: -8, delta: -1}, {temperat
 const rainAt = Date.parse('2026-04-15T06:00:00Z');
 const shortest = [{at: rainAt - 3600000, pty: 0}, {at: rainAt, pty: 1}];
 const rainInput = {...quietInput, shortestPublication: '202604151230', shortest};
-assert.deepEqual(textRows(newRows(rainInput)), ['15시부터 비', '최고 9℃, 최저 3℃']);
+assert.deepEqual(textRows(newRows(rainInput)), ['15시부터 비, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
 for (const rejected of [[shortest[1]], [shortest[0], {...shortest[1], issue: '202604151130'}],
     [shortest[0], shortest[1], {...shortest[1], pty: 0}], [{...shortest[0], pty: -1}, shortest[1]]]) {
     assert.deepEqual(textRows(newRows({...rainInput, shortest: rejected})), textRows(quiet));
 }
-const ending = newRows({...rainInput, pty: 1, shortest: shortest.map(slot => ({...slot, pty: 1 - slot.pty}))},
+const wetThenDry = [...shortest.map(slot => ({...slot, pty: 1 - slot.pty})), {at: rainAt + 3600000, pty: 0}];
+const ending = newRows({...rainInput, pty: 1, shortest: wetThenDry},
     {now: rainAt - 36000});
 assert.deepEqual(textRows(ending), ['비, 15시까지', '최고 9℃, 최저 3℃']);
 assert.equal(ending.summary2ndMeta.expiresAt, rainAt / 1000);
 const nightNow = Date.parse('2026-04-15T12:00:00Z');
 const morning = Date.parse('2026-04-15T22:00:00Z');
 const nextMorning = newRows({...quietInput, observedAt: nightNow, shortestPublication: '202604152030',
-    shortest: [{at: morning - 3600000, pty: 0}, {at: morning, pty: 3}]}, {now: nightNow});
-assert.deepEqual(textRows(nextMorning), ['내일 7시부터 눈', '최고 9℃, 최저 3℃']);
+    shortest: [{at: morning - 3600000, pty: 0, issue: '202604152030'},
+        {at: morning, pty: 3, issue: '202604152030'}]}, {now: nightNow});
+assert.deepEqual(textRows(nextMorning), ['내일 7시부터 눈, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
+
+const springHour = hour => Date.parse('2026-04-15T00:00:00+09:00') + hour * 3600000;
+function precipRows(hour, pty, values, options = {}) {
+    const now = springHour(hour);
+    const issue = new Date(now - 1800000);
+    const shortest = values.map((pty, index) => ({pty, at: springHour(hour + index), issue}));
+    return newRows({...quietInput, observedAt: now, pty, shortestPublication: issue, shortest, ...options}, {now});
+}
+const shortRow = (time, pty, pubDate = '202604150500') => ({date: '20260415', time, pty, pubDate});
+const shortRain = [shortRow('1500', 1), shortRow('1800', 1), shortRow('2100', 1)];
+const precipCases = [
+    [8, 1, [1, 1, 1, 0, 5, 1], {}, '비, 11시쯤 잠시 그침'],
+    [8, 1, [1, 1, 1, 0, 0, 0], {}, '비, 11시까지'],
+    [8, 1, [1, 1, 1, 0], {}, '비, 어제보다 -1℃'],
+    [8, 1, [1, 1, 1, 0, -1, 1], {}, '비, 어제보다 -1℃'],
+    [8, 1, [1, 1, 1, 0, 0, 0, 1], {}, '11시 그침, 14시 다시 비'],
+    [8, 1, [1, 0, 1, 0, 5], {}, '비가 오락가락, 어제보다 -1℃'],
+    [8, 3, [3, 0, 3, 0, 7], {}, '눈이 오락가락, 어제보다 -1℃'],
+    [8, 3, [3, 0, 3, 0, 1], {}, '오전 눈, 오후 비'],
+    [8, 1, [1, 1, 1, 1, 1, 5, 1], {dailyShort: shortRain}, '종일 비, 어제보다 -1℃'],
+    [8, 1, [1, 1, 1, 1, 1, 5, 1], {dailyShort: shortRain.slice(0, 2)}, '비, 어제보다 -1℃'],
+    [8, 1, [1, 1, 1, 1, 1, 5, 1], {dailyShort: [shortRain[0], shortRain[2]]}, '비, 어제보다 -1℃'],
+    [8, 1, [1, 1, 1, 0, 0, 0], {dailyShort: [shortRow('1800', 1)]}, '오전 비, 퇴근길 다시 비'],
+    [8, 1, [1, 1, 1, 0, 0, 0], {dailyShort: [shortRow('1800', 3)]}, '오전 비, 퇴근길 눈'],
+    [17, 0, [0, 0], {dailyShort: [shortRow('2100', 1, '202604151400')]}, '밤 비, 어제보다 -1℃'],
+    [19, 0, [0, 0], {dailyShort: [{date: '20260416', time: '0600', pty: 1, pubDate: '202604151700'}]}, '내일 출근길 비, 어제보다 -1℃'],
+    [21, 0, [0, 0], {dailyShort: [shortRow('2400', 1, '202604151700')]}, '내일 새벽 비, 어제보다 -1℃'],
+    [8, 0, [0, 0], {dailyShort: [shortRow('1800', 1, '202604150200')]}, quiet.summary1st],
+    [8, 0, [0, 0], {dailyShort: [shortRow('1800', 1, '202604150801')]}, quiet.summary1st],
+    [8, 0, [0, 0], {dailyShort: [shortRow('1500', 1), shortRow('1500', 0, '202604150700')]}, quiet.summary1st],
+    [8, 0, [0, 0], {dailyShort: [shortRow('1500', 1), shortRow('1500', 0)]}, quiet.summary1st],
+    [8, 0, [0, 0], {dailyShort: [shortRow('0900', 1), shortRow('1800', 0)]}, quiet.summary1st],
+    [8, 0, [0, 1, 0, 1], {}, '9시부터 비, 어제보다 -1℃'],
+    [8, 0, [0, 1, 0, 1], {shortestPublication: '202604150500'}, quiet.summary1st],
+    [8, 0, [0, 1, 0, 1], {shortestPublication: '202604150830'}, quiet.summary1st],
+    [8, 0, [1, 1, 0, 1], {}, quiet.summary1st],
+    [8, 0, [1, 0, 1], {}, quiet.summary1st],
+    [21, 1, [1, 1, 0, 0, 1], {}, '23시 그침, 내일 1시 다시 비']
+];
+for (const [hour, pty, values, options, expected] of precipCases) {
+    assert.equal(precipRows(hour, pty, values, options).summary1st, expected, JSON.stringify([hour, pty, values, options]));
+}
+const sameIssue = new Date(springHour(8) - 1800000);
+const conflicting = [1, 1, 0, 0].map((pty, index) => ({pty, at: springHour(8 + index), issue: sameIssue}));
+conflicting.push({at: springHour(10), pty: 1, issue: sameIssue});
+assert.equal(precipRows(8, 1, [], {shortest: conflicting}).summary1st, '비, 어제보다 -1℃');
+const uncertainOnset = [0, 1, 0, 1].map((pty, index) => ({pty, at: springHour(8 + index), issue: sameIssue}));
+uncertainOnset.push({at: springHour(9), pty: 0, issue: sameIssue});
+assert.equal(precipRows(8, 0, [], {shortest: uncertainOnset}).summary1st, quiet.summary1st);
+assert.equal(precipRows(8, 1, [1, 1, 1, 0, 0, 0], {
+    dailyShort: [shortRow('1800', 1), shortRow('1800', 0)]
+}).summary1st, '비, 어제보다 -1℃', 'a possibly wet later slot should not become a final stop');
+const almostExpired = precipRows(8, 0, [], {dailyShort: [shortRow('1800', 1, new Date(springHour(2) + 10000))]});
+assert.equal(almostExpired.summary1stMeta.expiresAt - almostExpired.summary1stMeta.validFrom, 10);
+const timedAroundIssueExpiry = newRows({...quietInput, observedAt: springHour(8), shortestPublication: '202604150530',
+    shortest: [{at: springHour(9), pty: 0}, {at: springHour(10), pty: 1}]}, {now: springHour(8.49)});
+assert.equal(timedAroundIssueExpiry.summary1stMeta.expiresAt, springHour(8.5) / 1000);
+const hiddenTiming = newRows({...quietInput, observedAt: springHour(8), shortestPublication: '202604150530',
+    shortest: [{at: springHour(9), pty: 0}, {at: springHour(10), pty: 1}], warnings: [rainWarning]}, {now: springHour(8.49)});
+assert.equal(hiddenTiming.summary1stMeta.expiresAt - hiddenTiming.summary1stMeta.validFrom, 600);
+
+const weatherText = require('../../lib/kmaWeatherText');
+const sampledTypes = {
+    '맑음': 0, '흐림': 3, '구름많음': 2, '박무': 4, '약한 비 연속적': 19, '비 끝': 28,
+    '약한 비 단속적': 18, '안개 변화없음': 6, '안개 짙어짐': 8, '안개 끝': 9, '연무': 5, '진눈깨비 끝': 31,
+    '약한 눈 연속적': 33, '강한 진눈깨비': 30, '이슬비 끝': 17, '약한 소낙눈': 38, '소낙눈 끝': 40,
+    '약한 눈 단속적': 32, '보통 눈 연속적': 35, '약한 진눈깨비': 29, '눈 끝': 41, '약한 싸락눈': 42,
+    '황사': 12, '강한 소낙눈': 39, '안개 엷어짐': 7, '강한 이슬비 연속적': 16, '약한 이슬비 단속적': 14,
+    '강한 이슬비 단속적': 16, '약한 이슬비 연속적': 14, '보통 비 연속적': 21, '보통 이슬비 단속적': 15,
+    '보통 비 단속적': 20, '약한 천둥번개, 비': 50, '천둥번개 끝, 강한 비': 23, '천둥번개 끝': 57,
+    '천둥번개 끝, 약한 비': 53, '소나기 끝': 27, '보통 이슬비 연속적': 15, '약한 소나기': 24,
+    '강한 비 연속적': 23, '보통 소나기': 25, '천둥번개, 강수없음': 56, '강한 비 단속적': 22,
+    '강한 소나기': 26, '얼음싸라기': 58
+};
+const tomorrowLabels = {ko: '내일', en: 'tomorrow', es: 'mañana', ja: '明日', de: 'morgen', pt: 'amanhã', fr: 'demain'};
+const at = {hour: 1, tomorrow: true};
+for (const [raw, type] of Object.entries(sampledTypes)) {
+    const unspaced = raw.replace(/\s/g, '');
+    assert.equal(descriptions.makeWeatherType(raw), type, raw);
+    assert.equal(descriptions.makeWeatherType(unspaced), type, raw);
+    for (const locale of Object.keys(tomorrowLabels)) {
+        const text = weatherText.observation(raw, locale);
+        assert.ok(text && !text.includes('undefined'), raw + '/' + locale);
+        assert.equal(weatherText.observation('\t' + unspaced + ' ', locale + '-KR'), text);
+        if (locale === 'ko') assert.equal(text, raw);
+        else assert.doesNotMatch(text, /[가-힣]/);
+    }
+}
+for (const [locale, tomorrow] of Object.entries(tomorrowLabels)) {
+    for (let pty = 1; pty <= 7; pty++) {
+        for (const kind of ['ongoing', 'start', 'end', 'pause', 'intermittent', 'resumption', 'period', 'allDay']) {
+            const result = weatherText.pattern(kind, {pty, at, resume: at}, locale);
+            assert.ok(result, locale + '/' + kind + '/' + pty);
+            assert.doesNotMatch(result, /오늘|undefined|null|\$\{|[{}]/);
+            if (['start', 'end', 'pause', 'resumption', 'period'].includes(kind)) assert.ok(result.includes(tomorrow), result);
+        }
+    }
+    assert.equal(new Set(Array.from({length: 24}, (_, hour) =>
+        weatherText.pattern('period', {pty: 1, at: {hour}}, locale))).size, 6);
+}
+assert.deepEqual(Array.from({length: 24}, (_, hour) => weatherText.periodForHour(hour)),
+    [...Array(6).fill('dawn'), ...Array(4).fill('morningCommute'), ...Array(2).fill('morning'),
+        ...Array(5).fill('afternoon'), ...Array(3).fill('eveningCommute'), ...Array(4).fill('night')]);
+assert.equal(weatherText.pattern('intermittent', {pty: 4}, 'ko'), '소나기가 오락가락');
+assert.equal(weatherText.pattern('period', {pty: 1, at: {hour: 7, tomorrow: true}}, 'en'),
+    'Rain during the morning commute tomorrow');
+assert.equal(weatherText.pattern('period', {pty: 1, at: {hour: 7, tomorrow: true}}, 'ja'), '明日朝の通勤時間帯は雨');
+assert.equal(weatherText.pattern('resumption', {pty: 4, at: {hour: 23}, resume: at}, 'en'),
+    'Dry from 23:00, showers again at 01:00 tomorrow');
+assert.equal(weatherText.pattern('period', {pty: 4, at: {hour: 18}, first: {hour: 8, pty: 4}, again: true}, 'fr'),
+    'Averses sur le trajet du matin. Averses de retour sur le trajet du retour');
+assert.equal(weatherText.observation('박무', 'zh-CN'), null);
+assert.equal(weatherText.observation('알 수 없음', 'ko'), null);
+assert.equal(weatherText.observation('', 'ko'), null);
+assert.equal(weatherText.observation('맑음', 'ko-???'), null);
+assert.equal(weatherText.pattern('start', {pty: 1, at}, 'zh-TW'), null);
+assert.equal(weatherText.pattern('start', {pty: 1, at: {hour: 24}}, 'ko'), null);
+assert.equal(weatherText.pattern('unknown', {pty: 1, at}, 'ko'), null);
+assert.equal(weatherText.pattern('end', {pty: 8, at, label: '비'}, 'ko'), null);
+
+const observedWeather = require('../../lib/kmaObservedWeather');
+const legacySpring = (hour, minute = 0) => new Date(Date.UTC(2026, 3, 15, hour, minute));
+const cityAt = springHour(13);
+const observedNow = cityAt + 9 * 60000;
+const timedMinuteRows = (times, extra = () => ({})) => times.map(minute => ({
+    stnId: 108, date: legacySpring(13, minute), rns: true, rs15m: 0, ...extra(minute)
+}));
+function observedInput(raw, minutes, options = {}) {
+    const cityMinAws = {};
+    observedWeather.rememberMinutes(cityMinAws, minutes);
+    return observedWeather.capture({cityHourAws: {date: legacySpring(13), stnId: 108, weather: raw, ...options.city},
+        cityMinAws, localMinAws: options.local}, options.district || []);
+}
+const stable = timedMinuteRows([0, 2, 4, 6]);
+const cityWet = observedInput('약한비연속적', stable);
+assert.equal(observedWeather.resolve(cityWet, observedNow).weather.text, '약한 비 계속');
+assert.equal(observedWeather.minuteTime(legacySpring(13, 6)), cityAt + 6 * 60000);
+assert.equal(observedWeather.minuteTime('2026.04.15.13:06'), cityAt + 6 * 60000);
+assert.ok(Number.isNaN(observedWeather.minuteTime(legacySpring(13, 6.5).toISOString())));
+assert.ok(Number.isNaN(observedWeather.minuteTime('2026.04.31.13:06')));
+assert.ok(Number.isNaN(observedWeather.minuteTime(new Date('2026-04-15T13:06:01Z'))));
+
+const brokenSeries = [
+    ['absent', []],
+    ['starts after 5 minutes', timedMinuteRows([6, 7])],
+    ['gap of 6 minutes', timedMinuteRows([0, 6, 7])],
+    ['tail older than 5 minutes', timedMinuteRows([0, 3])],
+    ['future', timedMinuteRows([0, 4, 8, 10])],
+    ['malformed', [...stable, {stnId: 108, date: 'invalid', rns: true}]],
+    ['different station', timedMinuteRows([0, 2, 4, 6], () => ({stnId: 419}))],
+    ['dry then wet again', timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute !== 4}))],
+    ['explicit intensity change', timedMinuteRows([0, 2, 4, 6], minute => ({weather: minute === 4 ? '강한 비' : undefined}))],
+    ['actual snow', timedMinuteRows([0, 2, 4, 6], minute => ({weather: minute === 6 ? '눈' : undefined}))]
+];
+for (const [name, minutes] of brokenSeries) {
+    assert.equal(observedWeather.resolve(observedInput('약한 비 연속적', minutes), observedNow).weather, null, name);
+}
+assert.ok(observedWeather.resolve(observedInput('약한 비 연속적', timedMinuteRows([0, 5])), cityAt + 10 * 60000).weather);
+const latestDry = observedWeather.resolve(observedInput('강한 비 연속적',
+    timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute < 6, rs15m: 0.5}))), observedNow);
+assert.equal(latestDry.pty, 0, 'a positive rolling amount does not resurrect rain after an actual dry minute');
+const snowAfterRain = observedWeather.resolve(observedInput('약한 비 연속적',
+    timedMinuteRows([0, 2, 4, 6], minute => ({weather: minute === 6 ? '눈' : undefined}))), observedNow);
+assert.equal(snowAfterRain.pty, 3);
+const oldDistrictSnow = observedWeather.resolve(observedInput('약한 비 연속적',
+    timedMinuteRows([0, 6]), {district: [{at: cityAt, wet: true, family: 'snow'}]}), observedNow);
+assert.equal(oldDistrictSnow.pty, undefined, 'a fresh wet flag does not extend the older district snow type');
+assert.equal(oldDistrictSnow.untypedWet, true);
+const localDry = {stnId: 419, date: legacySpring(13, 7), rns: false, rs15m: 0};
+assert.equal(observedWeather.resolve(observedInput('약한 비 연속적', stable, {local: localDry}), observedNow).weather, null);
+assert.ok(observedWeather.resolve(observedInput('약한 비 연속적', stable,
+    {local: {...localDry, date: legacySpring(13, 5)}}), observedNow).weather);
+assert.equal(observedWeather.resolve(observedInput('약한 비 연속적', [],
+    {local: {...localDry, rns: true}}), observedNow).weather, null);
+assert.ok(observedWeather.resolve(observedInput('약한 비 연속적', stable,
+    {district: [{at: springHour(12), wet: false}]}), observedNow).weather);
+
+const realDistrict = observedWeather.districtRows([{date: '20260415', time: '1300', pty: 0, sky: 4},
+    {date: '20260415', time: '1300', pty: 1, sky: 2, overwrite: true}], null, observedNow);
+assert.equal(realDistrict.length, 1, 'a synthesized current row carries no evidence');
+assert.deepEqual(observedWeather.resolve(observedInput('맑음', [], {district: realDistrict}), observedNow).sky, 4);
+for (const raw of ['박무', '연무', '안개 짙어짐', '황사', '천둥번개, 강수없음', '비 끝']) {
+    const drySource = observedInput(raw, timedMinuteRows([0, 2, 4, 6], () => ({rns: false})));
+    assert.ok(observedWeather.resolve(drySource, observedNow).weather, raw);
+    assert.ok(observedWeather.resolve(drySource, cityAt + 75 * 60000 - 1).weather, raw + ' just fresh');
+    assert.equal(observedWeather.resolve(drySource, cityAt + 75 * 60000).weather, null, raw + ' exact cutoff');
+}
+assert.equal(observedWeather.resolve(observedInput('안개 짙어짐', [], {city: {date: '2026.04.15.13:00'}}), observedNow).weather, null);
+assert.equal(observedWeather.resolve(observedInput('약한언비', stable), observedNow).weather.text, null);
+const warm = {...quietInput, observedAt: cityAt, delta: 0.7, observedWeather: cityWet};
+const observedWarm = newRows(warm, {now: observedNow});
+assert.equal(observedWarm.summary1st, '약한 비 계속, 어제보다 +1℃');
+assert.equal(newRows({...warm, delta: 0.2}, {now: observedNow}).summary1st, '약한 비 계속');
+assert.equal(newRows({...warm, delta: 0.2}, {now: observedNow, temperatureUnit: 'F'}).summary1st, '약한 비 계속');
+const termSecond = newRows(warm, {now: observedNow, term: {id: 'solar-0', nameKo: '절기', date: '2026-04-15'}});
+assert.deepEqual(textRows(termSecond), ['약한 비 계속, 어제보다 +1℃', '절기']);
+const cut = [1, 1, 0, 0].map((pty, index) => ({at: springHour(13 + index), pty}));
+const forecastFrom = '202604151230';
+assert.deepEqual(textRows(newRows({...warm, shortest: cut, shortestPublication: forecastFrom}, {now: observedNow})),
+    ['약한 비, 15시까지', '최고 9℃, 최저 3℃']);
+const pauses = cut.map(row => row.at === springHour(16) ? {...row, pty: 5} : row);
+assert.equal(newRows({...warm, shortest: pauses, shortestPublication: forecastFrom}, {now: observedNow}).summary1st, '비, 15시쯤 잠시 그침');
+const daylight = [9, 10, 11, 12, 13, 14].map(hour => ({at: springHour(hour), pty: 1}));
+const dayInput = {...quietInput, observedAt: springHour(9), pty: 1, shortest: daylight, shortestPublication: '202604150830',
+    dailyShort: shortRain};
+assert.equal(newRows(dayInput, {now: springHour(9)}).summary1st, '종일 비, 어제보다 -1℃');
+assert.equal(newRows(dayInput, {now: springHour(9) + 1000}).summary1st, '비, 어제보다 -1℃');
 
 const featured = new Set([0, 90, 150, 180, 270, 315]);
 const spareIds = new Set([15, 45, 105, 120, 135, 225, 300, 330, 345]);
@@ -170,7 +380,7 @@ for (let degree = 0; degree < 360; degree += 15) {
     const term = {id: 'solar-' + degree, nameKo: '절기', date: '2026-04-15'};
     const out = newRows({...quietInput, pty: 1}, {term});
     const termAllowed = featured.has(degree) || spareIds.has(degree);
-    assert.deepEqual(textRows(out), ['비', termAllowed ? '절기' : '최고 9℃, 최저 3℃'], term.id);
+    assert.deepEqual(textRows(out), ['비, 어제보다 -1℃', termAllowed ? '절기' : '최고 9℃, 최저 3℃'], term.id);
     assert.equal(out.summary2ndMeta.kind, termAllowed ? 'term' : 'range');
     assert.deepEqual(textRows(newRows({...quietInput, warningCoverage: false}, {term})), textRows(quiet));
 }
@@ -200,7 +410,7 @@ for (const [region, city, lat, lon] of cities) {
             const req = {version: 'v000903', gCoord: {lat, lon}, params: {region, city}, current,
                 currentList: [current], midData: {dailyData: [{date, taMax: 9, taMin: 3, ultrv: 8, ...riseSet}]}};
             const out = newRows(rankedSummary.capture(req, labelsKo), {now});
-            assert.deepEqual(textRows(out), [time === '13:00' ? '예상 최고 자외선 매우 높음' : quiet.summary1st, quiet.summary2nd],
+            assert.deepEqual(textRows(out), [time === '13:00' ? '예상 최고 자외선 매우 높음, 흐림' : quiet.summary1st, quiet.summary2nd],
                 [region, city, month, time].join('/'));
             cases++;
         }
@@ -208,10 +418,78 @@ for (const [region, city, lat, lon] of cities) {
 }
 assert.equal(cases, 300);
 
+// Synthetic seasonal suitability checks, independent of the measured KMA
+// city vocabulary and the two-adapter Seoul observation replay.
+function seasonalCase(month, hour, now) {
+    if (month >= 3 && month <= 5) {
+        const air = {pm10Grade: 3, pm10Value: 110};
+        if (hour % 2) return {input: {weather: '황사', weatherType: 12}, air, expected: /황사/,
+            warning: {weather: 11, weatherStr: '황사'}};
+        return {input: {}, air, expected: /미세먼지/, warning: {weather: 11, weatherStr: '황사'}};
+    }
+    if (month >= 6 && month <= 8) {
+        const warning = {weather: 12, weatherStr: '폭염'};
+        if (hour % 3 === 0) return {input: {t1h: 35, feels: 38, reh: 70}, expected: /체감온도 38℃/, warning};
+        if (hour % 3 === 1) return {input: {uv: 9},
+            expected: hour >= 9 && hour < 16 ? /예상 최고 자외선 매우 높음/ : /맑음/, warning};
+        return {input: {t1h: 29, dspls: 85, dsplsGrade: 3, reh: 80}, expected: /불쾌지수/, warning};
+    }
+    if (month >= 9 && month <= 11) {
+        const input = {range: {min: 5, max: 20}};
+        if (hour % 2) input.stationWeather = {type: 4, text: '박무', at: now};
+        return {input, expected: hour % 2 ? /박무/ : /일교차 15℃/, warning: {weather: 1, weatherStr: '강풍'}};
+    }
+    const warning = {weather: 4, weatherStr: '대설'};
+    if (hour % 3 === 0) return {input: {weather: '강한 눈', weatherType: 37, pty: 3}, expected: /강한 눈/, warning};
+    if (hour % 3 === 1) return {input: {t1h: -11, feels: -16, reh: 60, wsd: 9}, expected: /체감온도 -16℃/, warning};
+    return {input: {wsd: 10}, air: {pm25Grade: 4, pm25Value: 100}, expected: /초미세먼지/, warning};
+}
+
+let seasonalCases = 0;
+for (const [region, city, lat, lon] of [...cities, ['경기도', '수원시장안구', 37.298, 127.011]]) {
+    for (let month = 1; month <= 12; month++) {
+        const mm = String(month).padStart(2, '0');
+        const date = '2026' + mm + '15';
+        const riseSet = sun.compute(lat, lon, date);
+        for (let hour = 0; hour < 24; hour++) {
+            const time = String(hour).padStart(2, '0') + '00';
+            const now = Date.parse('2026-' + mm + '-15T' + time.slice(0, 2) + ':00:00+09:00');
+            const current = {date, time, t1h: 20, sky: 1, pty: 0, wsd: 2};
+            const req = {version: 'v000903', gCoord: {lat, lon}, params: {region, city}, current,
+                currentList: [current], midData: {dailyData: [{date, taMax: 24, taMin: 18, ...riseSet}]}};
+            const sample = seasonalCase(month, hour, now);
+            for (const alert of [false, true]) {
+                const warnings = alert ? [{...sample.warning, level: 2, levelStr: '경보'}] : [];
+                const out = newRows({...rankedSummary.capture(req, labelsKo), ...sample.input,
+                    warnings, warningCoverage: true}, {now, air: sample.air});
+                const context = [region, city, mm, time, String(alert)].join('/');
+                const {summary1stMeta: first, summary2ndMeta: second} = out;
+                assert.ok(first && second, context);
+                assert.equal(first.kind === 'warning', alert, context);
+                if (alert) assert.ok(out.summary1st.includes(sample.warning.weatherStr + '경보'), context);
+                else assert.match(out.summary1st, sample.expected, context);
+                assert.notEqual(first.id, second.id, context);
+                assert.notEqual(out.summary1st, out.summary2nd, context);
+                assert.equal(first.validFrom, now / 1000, context);
+                assert.equal(first.expiresAt, second.expiresAt, context);
+                assert.ok(first.expiresAt > first.validFrom && first.expiresAt - first.validFrom <= 600, context);
+                assert.doesNotMatch(JSON.stringify(out), /오늘|undefined|kmaRanked|observedWeather|districtRows/);
+                for (const text of textRows(out)) {
+                    assert.ok(text.split(', ').length <= 2, context);
+                    assert.ok(text.includes('경보') || Array.from(text).length <= 20, context);
+                }
+                seasonalCases++;
+            }
+        }
+    }
+}
+assert.equal(seasonalCases, 9216);
+console.log('Ranked rows passed 9,216 synthetic city/month/hour/alert cases');
+
 const nearSunset = Date.parse('2026-04-15T06:59:30Z');
 const uvInput = {...quietInput, observedAt: nearSunset, uv: 11, sunrise: '2026.04.15 08:00', sunset: '2026.04.15 16:00'};
 const uv = newRows(uvInput, {now: nearSunset});
-assert.equal(uv.summary1st, '예상 최고 자외선 위험');
+assert.equal(uv.summary1st, '예상 최고 자외선 위험, 흐림');
 assert.equal(uv.summary2ndMeta.expiresAt - uv.summary1stMeta.validFrom, 30);
 for (const change of [{sunset: undefined}, {sunset: '2026.04.14 16:00'}, {sunset: '2026.04.15 15:59'}, {pty: 1}]) {
     assert.notEqual(newRows({...uvInput, ...change}, {now: nearSunset}).summary1stMeta.kind, 'uv');
@@ -219,6 +497,282 @@ for (const change of [{sunset: undefined}, {sunset: '2026.04.14 16:00'}, {sunset
 console.log('Ranked rows passed 300 nationwide city/season/time cases, all 24 term groups and targeted edge cases');
 
 const test = require('node:test');
+
+test('B4: only the raw snow observation supplies strength and duration', () => {
+    for (const [raw, expected] of [
+        ['눈', '눈'], ['눈 연속적', '눈 계속'], ['눈계속', '눈 계속'], ['눈 단속적', '가끔 눈'], ['눈단속', '가끔 눈'],
+        ['약한 눈', '약한 눈'], ['약한눈 연속적', '약한 눈 계속'], ['약한 눈단속', '가끔 약한 눈'],
+        ['보통 눈', '보통 눈'], ['보통 눈 계속', '보통 눈 계속'], ['보통 눈단속적', '가끔 보통 눈'],
+        ['강한눈', '강한 눈'], ['강한 눈 연속적', '강한 눈 계속'], ['강한 눈 단속적', '가끔 강한 눈'],
+        ['강한 눈보라', '강한 눈보라'], ['소낙눈/강', '강한 소낙눈']
+    ]) {
+        const output = newRows({...warm, delta: undefined, observedWeather: observedInput(raw, stable)}, {now: observedNow});
+        assert.equal(output.summary1st, expected, raw);
+    }
+    assert.equal(newRows({...quietInput, delta: undefined, pty: 3, rn1: 30, rns: true}).summary1st, '눈');
+    const old = observedInput('강한 눈 계속', timedMinuteRows([74, 75], () => ({weather: '눈'})));
+    const afterExpiry = newRows({...warm, delta: undefined, observedWeather: old}, {now: cityAt + 76 * 60000});
+    assert.equal(afterExpiry.summary1st, '눈');
+    const changed = timedMinuteRows([0, 2, 4, 6], minute => ({
+        weather: minute === 6 ? '눈 단속적' : undefined
+    }));
+    const afterChange = newRows({...warm, delta: undefined, observedWeather: observedInput('강한 눈 계속', changed)},
+        {now: observedNow});
+    assert.equal(afterChange.summary1st, '눈');
+});
+
+test('B4: specific snow wins over an all-day forecast but preserves compatible timing and priority', () => {
+    const hour = springHour(8);
+    const dailyShort = ['1500', '1800', '2100'].map(time => shortRow(time, 3));
+    const shortest = [9, 10, 11, 12, 13, 14].map(when => ({at: springHour(when), pty: 3}));
+    const station = {};
+    observedWeather.rememberMinutes(station, [0, 2, 4, 6].map(minute => ({
+        date: legacySpring(8, minute), stnId: 108, rns: true, rs15m: 0.1
+    })));
+    const observedWeatherInput = observedWeather.capture({cityHourAws: {
+        date: legacySpring(8), stnId: 108, weather: '약한 눈 계속'
+    }, cityMinAws: station});
+    const day = newRows({...quietInput, delta: undefined, observedAt: hour, observedWeather: observedWeatherInput,
+        shortestPublication: '202604150800', shortest, dailyShort}, {now: hour + 9 * 60000});
+    assert.equal(day.summary1st, '약한 눈 계속');
+    const event = (raw, codes, extra = {}) => newRows({...warm, observedWeather: observedInput(raw, stable),
+        shortest: codes.map((pty, index) => ({at: springHour(13 + index), pty})),
+        shortestPublication: forecastFrom, ...extra}, {now: observedNow});
+    assert.deepEqual(textRows(event('약한 눈 계속', [3, 3, 0, 0])), ['약한 눈, 15시까지', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(event('보통 눈 단속적', [3, 3, 0, 7])), ['보통 눈, 15시쯤 잠시 그침', '최고 9℃, 최저 3℃']);
+    const heavy = event('강한 눈 계속', [3, 3, 0, 7]);
+    assert.deepEqual(textRows(heavy), ['강한 눈, 15시쯤 잠시 그침', '최고 9℃, 최저 3℃']);
+    assert.equal(heavy.summary1stMeta.id, event('강한 눈 계속', [3, 3, 3]).summary1stMeta.id);
+    assert.equal(heavy.summary1stMeta.kind, 'weather');
+    const warned = event('강한 눈 계속', [3, 3, 0, 7], {warnings: [snowWarning]});
+    assert.equal(warned.summary1stMeta.kind, 'warning');
+    assert.doesNotMatch(warned.summary1st, /강한 눈|그침/);
+    assert.equal(event('강한 눈 계속', [3, 3, 0, 0, 3]).summary1st, '강한 눈 15시 그침, 17시 재개');
+    assert.equal(event('강한 눈 계속', [3, 3, 3, 3, 1]).summary1st, '강한 눈, 퇴근길 비');
+    const rainWarned = event('강한 눈 계속', [3, 3, 3, 3, 1], {warnings: [rainWarning]});
+    assert.equal(rainWarned.summary1stMeta.kind, 'warning');
+    assert.equal(rainWarned.summary2nd, '강한 눈');
+});
+
+test('B4: snow timing expires at the transition without erasing the independently fresh hazard', () => {
+    const station = {};
+    observedWeather.rememberMinutes(station, [...Array.from({length: 12}, (_, index) => index * 5), 59]
+        .map(minute => ({date: legacySpring(14, minute), stnId: 108, rns: true, rs15m: 0.1})));
+    const snow = observedWeather.capture({cityHourAws: {date: legacySpring(14), stnId: 108, weather: '강한 눈 계속'},
+        cityMinAws: station});
+    const input = {...warm, delta: undefined, observedWeather: snow, shortestPublication: '202604151330',
+        shortest: [3, 0, 0].map((pty, index) => ({at: springHour(14 + index), pty}))};
+    const transition = springHour(15);
+    const timed = newRows(input, {now: transition - 30000});
+    assert.equal(timed.summary1st, '강한 눈, 15시까지');
+    assert.equal(timed.summary1stMeta.expiresAt, transition / 1000);
+    const staleForecast = newRows({...input, shortestPublication: new Date(springHour(12) - 500)},
+        {now: transition - 900});
+    assert.equal(staleForecast.summary1st, '강한 눈 계속');
+    assert.ok(staleForecast.summary1stMeta.expiresAt > transition / 1000);
+});
+
+test('B4: Korean fog trend and ending words require explicit descriptions', () => {
+    const dry = timedMinuteRows([0, 2, 4, 6], () => ({rns: false}));
+    for (const [raw, expected] of [
+        ['안개', '안개'], ['안개 짙어짐', '안개 짙어짐'], ['안개강해짐', '안개 짙어짐'],
+        ['안개엷어짐', '안개 엷어짐'], ['안개 옅어짐', '안개 엷어짐'],
+        ['안개 변화없음', '안개 변화없음'], ['안개변화무', '안개 변화없음'],
+        ['안개끝', '안개 끝'], ['짙은 안개', '짙은 안개']
+    ]) {
+        const output = newRows({...warm, delta: undefined, observedWeather: observedInput(raw, dry)}, {now: observedNow});
+        assert.equal(output.summary1st, expected, raw);
+    }
+    assert.equal(newRows({...quietInput, delta: undefined, weatherType: 8, weather: '안개강해짐'}).summary1st, '짙은 안개');
+    assert.deepEqual(textRows(newRows({...quietInput, weatherType: 8, weather: ''})), textRows(quiet));
+    const disagrees = timedMinuteRows([0, 2, 4, 6], minute => ({
+        rns: false, weather: minute === 6 ? '안개 엷어짐' : undefined
+    }));
+    const invalidated = newRows({...warm, delta: undefined,
+        observedWeather: observedInput('안개 짙어짐', disagrees)}, {now: observedNow});
+    assert.doesNotMatch(invalidated.summary1st, /짙어짐/);
+});
+
+test('B3: a single dust warning uses a distinct comparison without repeating the header or replacing the range', () => {
+    const expiresAt = quietNow / 1000 + 73;
+    const dust = {weather: 11, level: 2, weatherStr: '황사', levelStr: '경보', expiresAt};
+    const input = {...quietInput, delta: 0.7, warnings: [dust], weatherType: 12, weather: '황사'};
+    for (const [temperatureUnit, label, range] of [
+        ['C', '황사경보, 어제보다 +1℃', '최고 9℃, 최저 3℃'],
+        ['F', '황사경보, 어제보다 +1℉', '최고 48℉, 최저 37℉']
+    ]) {
+        const out = newRows(input, {temperatureUnit});
+        assert.deepEqual(textRows(out), [label, range]);
+        assert.deepEqual(out.summary1stMeta, {
+            kind: 'warning', id: 'kr:20260415:warning:11-2', validFrom: quietNow / 1000, expiresAt
+        });
+        assert.equal(out.summary2ndMeta.expiresAt, expiresAt);
+    }
+    assert.equal(newRows({...input, warningCoverage: false}).summary1stMeta.kind, 'weather');
+    assert.equal(newRows({...input, warnings: [dust, rainWarning]}).summary1st, '황사경보 외 1건');
+});
+
+test('B3: heat and cold warnings prefer valid feels-like and avoid unsuitable sky', () => {
+    for (const [warning, t1h, feels, expected] of [
+        [{weather: 12, level: 2, weatherStr: '폭염', levelStr: '경보'}, 34, 39, '폭염경보, 체감온도 39℃'],
+        [{weather: 9, level: 2, weatherStr: '한파', levelStr: '경보'}, -7, -16, '한파경보, 체감온도 -16℃']
+    ]) {
+        const input = {...quietInput, warnings: [warning], t1h, feels, delta: 0.7, reh: 70};
+        const out = newRows(input);
+        assert.deepEqual(textRows(out), [expected, '최고 9℃, 최저 3℃']);
+        assert.equal(out.summary1stMeta.kind, 'warning');
+        assert.equal(newRows({...input, reh: -1}).summary1st, warning.weatherStr + '경보, 어제보다 +1℃');
+        assert.equal(newRows({...input, delta: undefined, reh: -1}).summary1st, warning.weatherStr + '경보');
+    }
+});
+
+test('B3: both selected primaries can take distinct compatible facts', () => {
+    const input = {...quietInput, feels: 4, delta: 0.7};
+    const air = {pm25Value: 200, pm25Grade: 4};
+    const out = newRows(input, {air});
+    assert.deepEqual(textRows(out), ['초미세먼지 매우나쁨, 어제보다 +1℃', '체감온도 4℃, 흐림']);
+    assert.deepEqual([out.summary1stMeta.kind, out.summary2ndMeta.kind], ['air', 'thermal']);
+    assert.deepEqual([out.summary1stMeta.id, out.summary2ndMeta.id],
+        ['kr:20260415:air:pm25', 'kr:20260415:temperature-risk:feels']);
+    const twoFactsAlready = newRows({...input, weather: '약한 천둥번개, 비', weatherType: 50}, {air});
+    assert.equal(twoFactsAlready.summary2nd, '약한 천둥번개, 비');
+    const selectedDelta = newRows({...quietInput, delta: 4}, {air});
+    assert.deepEqual(textRows(selectedDelta), ['초미세먼지 매우나쁨, 흐림', '어제보다 +4℃']);
+});
+
+test('B3: a temperature change next to feels-like or swing still names the measured temperature', () => {
+    const storm = {...quietInput, weatherType: 50, weather: '약한 천둥번개, 비', feels: 4, delta: 0.7};
+    assert.deepEqual(textRows(newRows(storm)), ['약한 천둥번개, 비', '체감온도 4℃, 기온 어제보다 +1℃']);
+    assert.deepEqual(textRows(newRows(storm, {temperatureUnit: 'F'})), ['약한 천둥번개, 비', '체감온도 39℉']);
+    const uvAndSwing = {...quietInput, uv: 9, sunrise: '2026.04.15 06:05', sunset: '2026.04.15 19:05',
+        range: {min: 3, max: 20}, delta: 0.7};
+    assert.deepEqual(textRows(newRows(uvAndSwing)), ['예상 최고 자외선 매우 높음, 흐림', '일교차 17℃, 기온 어제보다 +1℃']);
+});
+
+test('B3: a filler counts against 20 characters and cannot shorten the selected rows', () => {
+    const dust = {weather: 11, level: 2, weatherStr: '황사', levelStr: '경보'};
+    const long = {...quietInput, delta: 0.7, warnings: [{...dust, weatherStr: '황'.repeat(17)}]};
+    assert.equal(newRows(long).summary1st, '황'.repeat(17) + '경보');
+    const near = cityAt + 75 * 60000 - 10000;
+    const current = {...quietInput, delta: undefined, observedWeather: observedInput('', [], {city: {cloud: 0}})};
+    const result = newRows(current, {now: near, air: {pm25Value: 200, pm25Grade: 4}});
+    assert.equal(result.summary1st, '초미세먼지 매우나쁨');
+    assert.equal(result.summary1stMeta.expiresAt - result.summary1stMeta.validFrom, 600);
+    const assumedSky = newRows({...quietInput, districtSky: null, delta: undefined},
+        {air: {pm25Value: 200, pm25Grade: 4}});
+    assert.equal(assumedSky.summary1st, '초미세먼지 매우나쁨', 'a forecast-filled or blank observed sky adds no fact');
+});
+
+test('A1-R1 keeps observed severe precipitation when only rolling accumulation changes', () => {
+    const amounts = timedMinuteRows([0, 2, 4, 6], minute => ({rs15m: minute === 4 ? 4.2 : 3}));
+    for (const [raw, label] of [['강한 비 연속적', '강한 비 관측'], ['강한 소낙눈', '강한 소낙눈 관측']]) {
+        const observedWeather = observedInput(raw, amounts);
+        const out = newRows({...warm, observedWeather}, {
+            now: observedNow, air: {pm25Grade: 3, pm25Value: 60}
+        });
+        assert.equal(out.summary1st, label + ', 어제보다 +1℃');
+        assert.equal(out.summary2ndMeta.kind, 'air');
+    }
+    assert.equal(newRows({...warm, observedWeather: observedInput('약한 비 연속적', amounts)},
+        {now: observedNow}).summary1st, '비, 어제보다 +1℃');
+});
+
+test('A1-R1 permits short dry intervals for explicit intermittent observations', () => {
+    const brief = timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute !== 4}));
+    const result = (raw, minutes, now = observedNow) => newRows({...warm,
+        observedWeather: observedInput(raw, minutes)}, {now}).summary1st;
+    assert.equal(result('약한 비 단속적', brief), '가끔 약한 비, 어제보다 +1℃');
+    assert.equal(result('강한 비 연속적', brief), '강수, 어제보다 +1℃');
+    for (const [resumeAt, expected] of [[14, '가끔 약한 비, 어제보다 +1℃'], [15, '강수, 어제보다 +1℃']]) {
+        const minutes = timedMinuteRows([0, 1, 5, 9, 13, resumeAt],
+            minute => ({rns: minute === 0 || minute === resumeAt}));
+        assert.equal(result('약한 비 단속적', minutes, cityAt + (resumeAt + 2) * 60000), expected);
+    }
+    const finished = timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute < 4}));
+    assert.doesNotMatch(result('약한 비 단속적', finished), /비|강수/);
+});
+
+test('A1-R1 rejects earlier intermittent intensity when both a dry gap and a rolling swing occur', () => {
+    const unstable = timedMinuteRows([0, 2, 4, 6], minute => ({
+        rns: minute !== 4, rs15m: minute === 6 ? 1.2 : 0.1
+    }));
+    for (const raw of ['약한 비 단속적', '강한 비 단속적']) {
+        const out = newRows({...warm, observedWeather: observedInput(raw, unstable)}, {now: observedNow});
+        assert.equal(out.summary1st, '강수, 어제보다 +1℃', raw);
+    }
+});
+
+test('G1-1 expires the inherited precipitation family without erasing a warning', () => {
+    const observedWeather = observedInput('', timedMinuteRows([0, 1, 2, 3, 4, 5]),
+        {district: [{at: cityAt, wet: true, family: 'rain'}]});
+    const warnings = [{weather: 1, level: 2, weatherStr: '강풍', levelStr: '경보'}];
+    const rainThenGeneric = [300999, 301000, 360000].map(offset =>
+        newRows({...warm, observedWeather, warnings}, {now: cityAt + offset}));
+    assert.equal(rainThenGeneric[0].summary2nd, '비');
+    for (const out of rainThenGeneric.slice(1)) {
+        assert.equal(out.summary1stMeta.kind, 'warning');
+        assert.equal(out.summary2nd, '강수');
+    }
+});
+
+test('G1-2 keeps a wet hazard, a distinct forecast change or the daily range', () => {
+    for (const raw of ['우박', '약한 천둥번개, 비', '뇌우,우박', '뇌우,눈/비', '얼음싸라기']) {
+        const out = newRows({...warm, observedWeather: observedInput(raw, stable)}, {now: observedNow});
+        assert.equal(out.summary2ndMeta.kind, 'range', raw);
+        assert.notEqual(out.summary1st, out.summary2nd, raw);
+        assert.notEqual(out.summary1stMeta.id, out.summary2ndMeta.id, raw);
+    }
+    const timed = newRows({...warm, observedWeather: observedInput('약한 천둥번개, 비', stable),
+        shortest: cut, shortestPublication: forecastFrom}, {now: observedNow});
+    assert.deepEqual(textRows(timed), ['약한 천둥번개, 비', '비, 15시까지']);
+});
+
+test('G1-3 blank station text uses observed cloud or district sky', () => {
+    const dry = timedMinuteRows([0, 2, 4, 6], () => ({rns: false}));
+    const shown = (options, now = observedNow) => newRows({...warm, delta: 0, sky: 3,
+        observedWeather: observedInput('', dry, options)}, {now}).summary1st;
+    assert.equal(shown({city: {cloud: 0}}), '어제와 비슷, 맑음');
+    assert.equal(shown({city: {cloud: 10}}), '어제와 비슷, 흐림');
+    assert.equal(shown({city: {cloud: 11}, district: [{at: springHour(12), sky: 4}]}), '어제와 비슷, 흐림');
+    assert.equal(shown({city: {cloud: 0}}, cityAt + 75 * 60000), '어제와 비슷');
+});
+
+test('G1-4 all-day wording expires at the end of the 09:00:00 wire second', () => {
+    for (const now of [springHour(9) - 10000, springHour(9)]) {
+        const out = newRows({...dayInput, observedAt: springHour(8)}, {now});
+        assert.equal(out.summary1st, '종일 비, 어제보다 -1℃');
+        assert.equal(out.summary1stMeta.expiresAt, springHour(9) / 1000 + 1);
+    }
+});
+
+test('G1-5 a conflicting earlier short slot blocks a later dry-to-wet period', () => {
+    const out = precipRows(8, 0, [0, 0], {dailyShort: [
+        shortRow('1500', 1), shortRow('1500', 0), shortRow('1800', 1)
+    ]});
+    assert.equal(out.summary1st, quiet.summary1st);
+});
+
+test('A1-N1 exact tomorrow clocks use native Spanish and Portuguese forms', () => {
+    const later = {hour: 9, tomorrow: true};
+    const phrase = (locale, kind, when, resume = later) =>
+        weatherText.pattern(kind, {pty: 1, at: when, resume}, locale);
+    assert.equal(phrase('es', 'start', later), 'Lluvia desde mañana a las 09:00');
+    assert.equal(phrase('es', 'end', at), 'Lluvia hasta mañana a la 1:00');
+    assert.equal(phrase('es', 'pause', at), 'Lluvia, breve pausa mañana hacia la 1:00');
+    assert.equal(phrase('es', 'resumption', at), 'Cese mañana a la 1:00, lluvia de nuevo mañana a las 09:00');
+    assert.equal(phrase('pt', 'start', later), 'Chuva a partir das 09:00 de amanhã');
+    assert.equal(phrase('pt', 'end', at), 'Chuva até à 1:00 de amanhã');
+    assert.equal(phrase('pt', 'pause', later), 'Chuva, breve pausa por volta das 09:00 de amanhã');
+    assert.equal(phrase('pt', 'resumption', at), 'Pausa a partir da 1:00 de amanhã, chuva de novo a partir das 09:00 de amanhã');
+});
+
+test('G1-6 two periods use sentence punctuation and preserve German nouns', () => {
+    const values = {pty: 1, at: {hour: 18}, first: {hour: 10, pty: 1}, again: true};
+    assert.equal(weatherText.pattern('period', values, 'en'), 'Rain in the morning. Rain again during the evening commute');
+    assert.equal(weatherText.pattern('period', values, 'de'), 'Regen am Vormittag. Erneut Regen im Feierabendverkehr');
+    assert.equal(weatherText.pattern('period', values, 'ko'), '오전 비, 퇴근길 다시 비');
+    assert.equal(weatherText.pattern('period', values, 'ja'), '午前は雨、夕方の帰宅時間帯は再び雨');
+});
 const warningZones = require('../../lib/kmaWarningZones');
 
 test('ANT-1: the KMA major warning leads and repeated zones count once per hazard', () => {
@@ -235,12 +789,12 @@ test('ANT-1: the KMA major warning leads and repeated zones count once per hazar
     const until = quietNow / 1000 + 47;
     const mixed = newRows({...quietInput, warnings: active.map(warning => warning.level === 4 ?
         {...warning, expiresAt: until} : warning)});
-    assert.deepEqual(textRows(mixed), ['수원시 강풍중대경보 외 2건', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(mixed), ['강풍중대경보 외 2건', '최고 9℃, 최저 3℃']);
     assert.equal(mixed.summary1stMeta.id, 'kr:20260415:warning:1-4');
     assert.equal(mixed.summary1stMeta.expiresAt, until);
     assert.equal(mixed.summary2ndMeta.expiresAt, until);
     assert.equal(rankedSummary.remainingSeconds(mixed, quietNow + 46500), 0);
-    assert.deepEqual(textRows(newRows({...quietInput, warnings: major})), ['수원시 강풍중대경보', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(newRows({...quietInput, warnings: major})), ['강풍중대경보, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
 });
 
 test('ANT-2: a typhoon suppresses redundant land wind and retains distinct facts', () => {
@@ -248,44 +802,42 @@ test('ANT-2: a typhoon suppresses redundant land wind and retains distinct facts
     const wave = {weather: 2, level: 2, weatherStr: '풍랑', levelStr: '경보'};
     const surge = {weather: 7, level: 2, weatherStr: '폭풍해일', levelStr: '경보'};
     const windy = {...quietInput, place: '부산', wsd: 16};
-    assert.deepEqual(textRows(newRows({...windy, warnings: [typhoon]})), ['부산 태풍경보', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(newRows({...windy, warnings: [typhoon]})), ['태풍경보, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
     const dangerousWind = {...windy, weatherType: descriptions.makeWeatherType('dangerously windy'), weather: '바람매우강함'};
     assert.equal(dangerousWind.weatherType, 63);
-    assert.deepEqual(textRows(newRows({...dangerousWind, warnings: [typhoon]})), ['부산 태풍경보', '최고 9℃, 최저 3℃']);
-    assert.deepEqual(textRows(newRows({...dangerousWind, warnings: [wave, surge]})), ['부산 폭풍해일경보 외 1건', '바람매우강함']);
+    assert.deepEqual(textRows(newRows({...dangerousWind, warnings: [typhoon]})), ['태풍경보, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(newRows({...dangerousWind, warnings: [wave, surge]})), ['폭풍해일경보 외 1건', '바람매우강함, 어제보다 -1℃']);
 
     for (const [pty, label] of [[1, '비'], [3, '눈']]) {
         const now = rainAt - 30000;
         const out = newRows({...rainInput, observedAt: now, warnings: [typhoon, wave, surge],
             place: '부산', wsd: 16, shortest: [shortest[0], {...shortest[1], pty}]}, {now});
-        assert.deepEqual(textRows(out), ['부산 태풍경보 외 2건', '15시부터 ' + label]);
+        assert.deepEqual(textRows(out), ['태풍경보 외 2건', '15시부터 ' + label + ', 어제보다 -1℃']);
         assert.equal(out.summary1stMeta.expiresAt, rainAt / 1000);
         assert.equal(out.summary2ndMeta.expiresAt, rainAt / 1000);
     }
     assert.deepEqual(textRows(newRows({...windy, warnings: [typhoon], weatherType: 50, weather: '뇌우'})),
-        ['부산 태풍경보', '뇌우']);
+        ['태풍경보, 어제보다 -1℃', '뇌우']);
     assert.deepEqual(textRows(newRows({...windy, warnings: [{...typhoon, expiresAt: quietNow / 1000}]})),
-        ['바람매우강함', '최고 9℃, 최저 3℃']);
+        ['바람매우강함, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
 });
 
-test('ANT-3: warning labels strip city district suffixes and keep ordinary city names', () => {
-    for (const [city, label] of [
-        ['수원시장안구', '수원시'], ['성남시 분당구', '성남시'], ['시흥시', '시흥시'], ['군포시', '군포시'], ['연천군', '연천군']
-    ]) {
+test('ANT-3: ranked warning labels omit city and district names', () => {
+    for (const city of ['수원시장안구', '성남시 분당구', '시흥시', '군포시', '연천군']) {
         const current = {date: '20260415', time: '1300', t1h: 8, pty: 0, sky: 4, specialInfo: [warnings[1]]};
         const req = {version: 'v000903', params: {region: '경기도', city}, gCoord: {lat: 37.3, lon: 127.0},
             current, currentList: [current], solarTermWarningsCovered: true};
         const out = newRows(rankedSummary.capture(req, labelsKo));
-        assert.equal(out.summary1st, label + ' 호우경보', city);
+        assert.equal(out.summary1st, '호우경보', city);
     }
 });
 
 test('ANT-4: thermal source IDs remain stable across units and distinct across facts', () => {
     for (const [data, key, text] of [
-        [{feels: -11}, 'feels', '체감온도 -11℃'],
-        [{t1h: 34}, 't1h', '기온 34℃'],
-        [{t1h: 29, reh: 75, dspls: 81, dsplsGrade: 3}, 'dspls', '불쾌지수 매우 높음'],
-        [{feels: 4}, 'feels', '체감온도 4℃']
+        [{feels: -11}, 'feels', '체감온도 -11℃, 흐림'],
+        [{t1h: 34}, 't1h', '기온 34℃, 어제보다 -1℃'],
+        [{t1h: 29, reh: 75, dspls: 81, dsplsGrade: 3}, 'dspls', '불쾌지수 매우 높음, 흐림'],
+        [{feels: 4}, 'feels', '체감온도 4℃, 기온 어제보다 -1℃']
     ]) {
         const input = {...quietInput, ...data};
         const celsius = newRows(input);
@@ -307,9 +859,9 @@ test('apparent temperature requires valid canonical temperature and supplied hum
             ['흐림', '최고 9℃, 최저 3℃'], String(t1h));
     }
     assert.deepEqual(textRows(newRows({...quietInput, t1h: 34, reh: -1, feels: -11})),
-        ['기온 34℃', '최고 9℃, 최저 3℃']);
+        ['기온 34℃, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
     assert.deepEqual(textRows(newRows({...quietInput, reh: undefined, feels: 4})),
-        ['체감온도 4℃', '최고 9℃, 최저 3℃']);
+        ['체감온도 4℃, 기온 어제보다 -1℃', '최고 9℃, 최저 3℃']);
 });
 
 function rankedInVm(prime) {
@@ -322,11 +874,18 @@ function rankedInVm(prime) {
     return module.exports;
 }
 
+test('B3: complementary rows work without Array.prototype.flatMap', () => {
+    const selector = rankedInVm('delete Array.prototype.flatMap;');
+    const input = {...quietInput, warnings: [{weather: 11, level: 2, weatherStr: '황사', levelStr: '경보'}]};
+    assert.deepEqual(textRows(selector.select(input, null, {temperatureUnit: 'C'}, null, quietNow, labelsKo)),
+        ['황사경보, 어제보다 -1℃', '최고 9℃, 최저 3℃']);
+});
+
 test('GEM-1: preliminary notices are neither active nor counted', () => {
     const preliminary = {weather: 1, level: 3, weatherStr: '강풍', levelStr: '예비특보'};
     const active = warnings[1];
     const out = newRows({...quietInput, wsd: 9, warnings: [preliminary, {...preliminary, level: 5}, active]});
-    assert.deepEqual(textRows(out), ['수원시 호우경보', '바람강함']);
+    assert.deepEqual(textRows(out), ['호우경보, 어제보다 -1℃', '바람강함']);
     assert.deepEqual(textRows(newRows({...quietInput, warnings: [preliminary]})), textRows(quiet));
 });
 
@@ -347,7 +906,7 @@ for (const [fixture, firstRow] of deadlineCases) {
         const input = {...fixture, observedAt: quietNow - 3600000};
         const now = quietNow - 23000;
         const out = newRows(input, {now});
-        assert.deepEqual(textRows(out), [firstRow, '최고 9℃, 최저 3℃']);
+        assert.deepEqual(textRows(out), [firstRow + ', 어제보다 -1℃', '최고 9℃, 최저 3℃']);
         assert.equal(rankedSummary.remainingSeconds(out, now), 23);
         assert.equal(rankedSummary.remainingSeconds(out, quietNow), 0);
         assert.notEqual(newRows(input, {now: quietNow}).summary1st, firstRow);
@@ -357,18 +916,16 @@ test('GEM-5: an unselected forecast issue does not shorten the pair', () => {
     const now = quietNow - 23000;
     const out = newRows({...rainInput, observedAt: quietNow - 3600000, shortestPublication: '202604151000',
         warnings: [warnings[0]], weatherType: 50, weather: '뇌우'}, {now});
-    assert.deepEqual(textRows(out), ['수원시 한파주의보', '뇌우']);
+    assert.deepEqual(textRows(out), ['한파주의보, 어제보다 -1℃', '뇌우']);
     assert.equal(rankedSummary.remainingSeconds(out, now), 600);
 });
 
-test('GEM-6: a combined province displays the resolved city label', () => {
-    for (const [city, warning] of [
-        ['북구', '광주 호우경보'], ['목포시', '목포시 호우경보'], ['신안군', '신안군 호우경보'], ['', '호우경보']
-    ]) {
+test('GEM-6: a combined province retains ranked warnings without a location prefix', () => {
+    for (const city of ['북구', '목포시', '신안군', '']) {
         const current = {date: '20260415', time: '1300', t1h: 8, pty: 0, sky: 4, specialInfo: [warnings[1]]};
         const req = {version: 'v000903', params: {region: '전남광주통합특별시', city}, gCoord: {lat: 35.15, lon: 126.85},
             current, currentList: [current], solarTermWarningsCovered: true};
-        assert.equal(newRows(rankedSummary.capture(req, labelsKo)).summary1st, warning, city);
+        assert.equal(newRows(rankedSummary.capture(req, labelsKo)).summary1st, '호우경보', city);
     }
 });
 
@@ -382,5 +939,5 @@ test('GEM-7: equal candidates retain policy order even under an unstable sort', 
     `);
     const input = {...quietInput, wsd: 9, uv: 8, sunrise: '2026.04.15 06:05', sunset: '2026.04.15 19:05'};
     const out = selector.select(input, null, {temperatureUnit: 'C'}, null, quietNow, labelsKo);
-    assert.deepEqual(textRows(out), ['바람강함', '예상 최고 자외선 매우 높음']);
+    assert.deepEqual(textRows(out), ['바람강함, 어제보다 -1℃', '예상 최고 자외선 매우 높음, 흐림']);
 });

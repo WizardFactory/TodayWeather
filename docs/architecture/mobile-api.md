@@ -11,20 +11,137 @@ Server1 adds ranked rows to the Korean-language v000903 domestic KMA weather res
 | `current.summary1st`, `current.summary2nd` | Optional complete strings in server order, ready for display or sharing |
 | `current.summary1stMeta`, `current.summary2ndMeta` | Objects with `kind`, `id`, `validFrom`, `expiresAt`. Each string and its metadata appear together. A second row always has a first row. |
 | `kind` | `air`, `warning`, `weather`, `thermal`, `uv`, `term`, `range`, or `comparison`. Only `air` and `warning` have native actions in #3469, opening the AQI detail and the existing KMA warnings list respectively. |
-| `id` | Nonempty fact ID such as `kr:20260924:comparison` or `kr:20260924:rain:start-202609241500`. Use as an opaque string scoped to the selected place. Equivalent facts retain their IDs across unit settings. |
+| `id` | Nonempty fact ID such as `kr:20260924:comparison` or `kr:20260924:rain:start-202609241500-1`. Use as an opaque string scoped to the selected place. Equivalent facts retain their IDs across unit settings. |
 | `validFrom`, `expiresAt` | Integer Unix seconds. The interval is `[validFrom, expiresAt)` and is shared by both rows. `validFrom` is the selection time rounded down to whole seconds. |
 
 iOS and Android use the same server-ordered selection in Hourly, Daily and forecast sharing. Each row wraps independently and keeps its plain text and punctuation. The clients accept the documented kinds and nonblank text and IDs. A second row must match the first row's validity interval and have distinct text and ID. An unusable first row restores the legacy forecast header. An unusable second row leaves the first row by itself. Air and warning rows are actionable in either position. Other kinds are static. Forecast sharing reads the selection at tap time. It retains the city, current temperature, emoji and tab link, and omits the separate high/low prefix when a ranked row already has kind `range`. Air-tab sharing keeps its legacy text, link and pollutant. Widgets and Watch keep their existing structured weather and air projections. [iOS selector](../../ios/Core/Sources/TWDomain/Forecast/RankedForecast.swift) · [Android selector](../../android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/forecast/RankedForecast.kt)
 
 The selector ranks events before filling vacant rows. Two distinct events fill both rows. One event gets the first row and the complete daily high/low fills the second when available. With zero events, the first row combines the valid yesterday delta and sky, for example `어제보다 -1℃, 흐림`, and the second uses `최고 9℃, 최저 3℃`. A delta with or without sky has kind `comparison`. Sky alone has kind `weather`. A complete range has kind `range` and moves to the first row if there is no delta or sky. A missing last row and its metadata are omitted. Selection validates metric observations and daily extrema before the legacy conversion mutates them. Display uses `℃` or `℉`. A Fahrenheit delta is the Celsius difference multiplied by 1.8 and then rounded.
 
+After ranking, each row can hold up to two facts. A single heat or cold
+warning can add a valid current feels-like reading. A single fact can add a
+meaningful yesterday comparison or compatible observed sky when available.
+The comparison names `기온` explicitly beside feels-like, discomfort or
+daily swing. A comparison or sky reading appears at most once in the pair.
+The selector omits optional sky for active warnings, precipitation or
+incompatible current hazards. An observed sky reading must stay valid
+through the pair's existing deadline. The joined row must fit within
+20 Unicode characters in the requested unit. This keeps the primary kind,
+ID, action and deadline. High/low, a warning with an additional-hazard count,
+and compound weather timing already occupy two facts. For example,
+`약한 비, 15시까지` keeps its weather and timing together. Alerts and safety
+events can stand alone.
+
 ### Eligibility and cache
 
-The lead active local warning is chosen by severity, then weather code, with a count of other distinct hazards across matched zones. Level 4 major warnings rank highest, a typhoon suppresses redundant land wind while timed precipitation and distinct marine hazards remain eligible, and the label uses the known city or province. Severe air, dangerous weather and thermal extremes come next. Air requires a valid reading for its grade and uses the requested converted scale. AirKorea and AirKorea WHO qualify at grade 3 and enter the severe tier at grade 4. AirNow and AQICN qualify at 4 and enter the severe tier at 5. A pollutant beats the aggregate in a grade tie. Dangerous weather uses the existing KMA weather codes. Temperature thresholds are ≥33°C or ≤−12°C for the actual reading, and ≥33°C or ≤−10°C for feels-like.
+The lead active local warning is chosen by severity, then weather code, with a count of other distinct hazards across matched zones. Level 4 major warnings rank highest. A typhoon suppresses redundant land wind while timed precipitation and distinct marine hazards remain eligible. Ranked Korean warning strings omit the location prefix because the forecast header supplies it. Raw warning fields retain their location, and shares and notifications use their existing location context. Severe air, dangerous weather and thermal extremes come next. Air requires a valid reading for its grade and uses the requested converted scale. AirKorea and AirKorea WHO qualify at grade 3 and enter the severe tier at grade 4. AirNow and AQICN qualify at 4 and enter the severe tier at 5. A pollutant beats the aggregate in a grade tie. Dangerous weather uses the existing KMA weather codes. Temperature thresholds are ≥33°C or ≤−12°C for the actual reading, and ≥33°C or ≤−10°C for feels-like.
 
-Less severe bad air precedes current precipitation and timed changes. Amount and probability do not establish precipitation type. Timed changes require adjacent valid hourly PTY slots from the same eligible shortest forecast cycle. The normal outlook is six hours, with coverage through 09:00 KST when available overnight. The printed hour is local and next-day changes say `내일`. Three-hour short forecasts do not supply the exact hour. The next tier covers an absolute feels-like difference of at least 3°C, wind grade ≥3 (starting at 9 m/s), eligible UV and high discomfort with valid temperature, humidity and index. A UV row is labeled `예상 최고 자외선`. The valid current-day daily peak must be at least 6, with label changes at 8 and 11. The exposure window starts at the later of 09:00 and local sunrise and ends at the earlier of 16:00 and sunset, with no active precipitation. Precipitation, air, thermal facts and overlapping warnings are deduplicated. Season breaks comparable priorities. A yesterday change of at least 3°C or a daily swing of at least 12°C can rank, followed by featured and spare solar terms.
+Less severe bad air precedes current precipitation and timed changes.
+The selector uses PTY rather than amount or probability. An exact boundary
+requires adjacent valid hourly slots from the same shortest issue, less than
+three hours old. One dry slot followed by the same precipitation family is
+a pause. Two dry slots confirm a stop or separate a later resumption. Three
+or more adjacent wet/dry changes in one family are intermittent. For example,
+rain at 09:00 and 10:00, a dry slot at 11:00 and drops at 12:00 produce
+`비, 11시쯤 잠시 그침`. Rain, showers and drops form one family. Rain with
+snow and mixed flurries form another. Snow and flurries form the third.
+Missing or conflicting data breaks continuity. The outlook reaches 22:00 KST
+with a minimum of six hours. At or after 18:00 it reaches 09:00 the next day,
+with `내일` on next-day timing. The legacy DB 1.0 document publication
+covers its six native shortest hours. DB 2.0 supplies the publication
+on each shortest record.
 
-The pair expires at the earliest of ten minutes, KST midnight, the observation freshness cutoff, or a relevant precipitation, warning, air or UV boundary when known. Direct KMA and the gateway cap cache freshness at the lower of the existing freshness limit and the remaining validity, in whole seconds. Invalid, future-dated or expired ranked metadata makes the response immediately stale. Ranked responses require revalidation and do not extend stale delivery. Direct KMA varies by `Accept-Language` and `Cookie`. The gateway varies by `Accept-Language` and retains its final-JSON ETag. During rolling upgrades it removes an old origin's `summaryForDate`, preserves the legacy text and applies the upstream date cap. A malformed or expired date gives zero freshness. [Direct response handling](../../server/controllers/controllerTown24h.js) · [Weather gateway](../../server/routes/gateway.js)
+The selector uses the latest raw short cycle less than six hours old, and
+only for slots beyond shortest coverage. Legacy DB 1.0 documents without
+`dailySource` rely on shortest alone. Raw short supports coarse periods,
+evidence of a later return, or continuity for an all-day label. It supplies
+no exact start or stop. `종일 비` requires current rain by 09:00 and
+continuous same-family coverage through at least 21:00 at the available
+hourly or three-hour cadence. A selected all-day label expires by
+09:00:01 KST on the whole-second wire. An earlier conflicting short slot
+that could be wet prevents a later coarse period from implying onset.
+The period labels are `새벽` at 00–05,
+`출근길` at 06–09, `오전` at 10–11, `오후` at 12–16, `퇴근길` at 17–19
+and `밤` at 20–23. A morning rain phase that continues into 10:00 can use
+`오전` alongside a later period, as in `오전 비, 퇴근길 다시 비`.
+[Precipitation selection](../../server/lib/kmaPrecipitationSummary.js)
+
+Ranked observation wording uses the original city-station hourly text and
+its KST observation hour. The eligibility interval is `[observedAt,
+observedAt + 75 minutes)`. To carry wet intensity or continuity forward,
+the city station's raw minute rows must cover the interval from that hour,
+with a first gap, subsequent gaps and final lag of at most five minutes.
+If every minute stays wet and the sole change is a swing of at least 1 mm
+in the rolling 15-minute amount, ordinary precipitation keeps its family
+label. A fresh severe observation keeps priority 7 and carries `관측`,
+as in `강한 비 관측`. The rolling amount establishes no intensity.
+An explicit intermittent report can keep its wording when the latest
+minute is wet and every dry interval is bounded by wet readings less
+than 15 minutes apart. A dry interval combined with a rolling swing, or
+a restart after a continuous report, falls back to the current measured
+state without carrying forward the earlier intensity. Contradictory
+weather or incomplete evidence also disqualifies persistence. A newer
+local measurement can veto city continuity. A real district measurement
+from the same time or later can contradict it, with district sky captured
+before forecast fill. Dry observations use their own age and contradictions.
+
+The existing indexed minute read covers at most the preceding 75 minutes for
+an eligible ranked city observation. The original strict trailing 20 minutes still
+govern legacy minute selection and its rain-sensor OR. The city timestamp
+comes from whole-hour BSON UTC components representing KST. The minute
+timestamp similarly uses UTC components with minute precision. The
+additional evidence stays private to the request. A later minute timestamp
+cannot extend the hourly observation's validity or revive an invalidated
+hazard. Fallback can use a fresh measured wet/dry state or sky. A wet flag
+with no reliable type displays `강수`. A type from the district or another
+actual reading must be contemporaneous with the latest wet measurement
+and still valid at selection. An expired weather fact leaves valid warnings
+and other facts eligible. A blank city weather cell can use fresh measured
+cloud cover with the existing sky thresholds. When that measurement is
+absent, earlier fresh district sky remains eligible.
+
+Verified specific current rain takes precedence over a generic all-day or
+ongoing label. A Seoul replay for 2026-12-16 09:09 KST yields
+`약한 비 계속, 어제보다 +1℃` and `최고 7℃, 최저 5℃` when stable minute
+evidence supports the 09:00 light-rain report. The offline route test uses
+the reported city and observation values and synthetic individual minutes
+because the saved response contains only the final minute observation.
+[Observed weather selection](../../server/lib/kmaObservedWeather.js) · [Replay](../../server/test/offline/solar-term-summary-smoke.js)
+
+Korean ranked snow wording takes strength and continuity from the verified
+hourly description. A plain `눈` report or an untimed PTY-only snow label
+reads `눈`. The explicit suffixes `연속적` and `계속` render as
+`눈 계속`. The suffixes `단속적` and `단속` render as `가끔 눈`.
+The same rules preserve `약한`, `보통` or `강한` when stated by the
+source. A later contradictory typed observation or a break in
+corroboration removes the earlier qualifier. A valid specific
+observation takes precedence over generic ongoing or all-day wording.
+When an hourly forecast supports a stop or pause, the row can use
+`강한 눈, 11시쯤 잠시 그침` within the two-fact and 20-character limits.
+The strength describes the current snowfall, and the clock describes the
+forecast change. A composed severe snow row keeps its hazard priority and
+expires at the earliest participating deadline.
+
+A plain city observation of `안개` describes fog without a trend. Trend
+wording requires an explicit source, such as `안개 짙어짐` (also
+`안개강해짐`), `안개 엷어짐` (also `안개 옅어짐`), or
+`안개 변화없음` (also `안개변화무`). `안개 끝` records the end of
+the phenomenon. A density code alone can describe dense or thin fog.
+These wording rules apply to the Korean ranked rows. The legacy weather
+label and numeric fields use their established mapping.
+
+The offline selector matrix checks 9,216 synthetic cases across 16 cities,
+12 months, all 24 hours and paired normal and alert conditions. It covers
+seasonal suitability, action kinds, row bounds and cache metadata. The
+matrix and Seoul replay serve different purposes from the measured national
+city vocabulary sample. [Selector checks](../../server/test/offline/solar-term-summary.test.js)
+
+The next tier covers fresh dated ordinary station visibility observations,
+an absolute feels-like difference of at least 3°C, wind grade ≥3
+(starting at 9 m/s), eligible UV and high discomfort with valid temperature,
+humidity and index. A UV row is labeled `예상 최고 자외선`. The valid current-day daily peak must be at least 6, with label changes at 8 and 11. The exposure window starts at the later of 09:00 and local sunrise and ends at the earlier of 16:00 and sunset, with no active precipitation. Precipitation, air, thermal facts and overlapping warnings are deduplicated. A wet hazard such as thunder with rain or hail occupies one row. A distinct timed precipitation change can still accompany thunder. The selector checks both rendered text and fact IDs before filling the second row. Season breaks comparable priorities. A yesterday change of at least 3°C or a daily swing of at least 12°C can rank, followed by featured and spare solar terms.
+
+The pair expires at the earliest of ten minutes, KST midnight, the observation freshness cutoff, or a selected precipitation, warning, air, visibility or UV boundary when known. Selected precipitation timing includes the relevant change and the cutoff of each issuing cycle used by the label. Direct KMA and the gateway cap cache freshness at the lower of the existing freshness limit and the remaining validity, in whole seconds. Invalid, future-dated or expired ranked metadata makes the response immediately stale. Ranked responses require revalidation and do not extend stale delivery. Direct KMA varies by `Accept-Language` and `Cookie`. The gateway varies by `Accept-Language` and retains its final-JSON ETag. During rolling upgrades it removes an old origin's `summaryForDate`, preserves the legacy text and applies the upstream date cap. A malformed or expired date gives zero freshness. [Direct response handling](../../server/controllers/controllerTown24h.js) · [Weather gateway](../../server/routes/gateway.js)
 
 Native repositories retain the request identity with KR KMA prose in memory and on disk. The identity covers the requested coordinates or address, all request units and the exact language header. `cityRecord` removes all four ranked fields and any marked legacy summary text when the identity is missing or different. A response with missing current weather can inherit structured readings from the existing cache. It drops the previous request's ranked and marked prose. A matching KMA response can supply the verified KR identity for a saved place whose country is absent. An explicit foreign identity prevents ranked presentation. [iOS repository](../../ios/Core/Sources/TWData/WeatherRepository.swift) · [Android repository](../../android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRepository.kt)
 
@@ -332,7 +449,38 @@ KMA output includes `source: 'KMA'`, region/city/town names, publication fields,
 
 ### Current weather text and summary (#2576)
 
-`getKmaStnMinuteWeather` merges KMA station and city observations into `current`. `makeWeatherType` maps the station weather text to `weatherType` after `normalizeKmaWeatherStr` rewrites the 2021+ `currentweather.jsp` wording to the legacy vocabulary. The rewrites are: suffix `연속적`→`계속` and `단속적`→`단속`; `비끝`/`눈끝`→`비끝남`/`눈끝남`; `안개`→`안개변화무`. Rain or snow with only an intensity or only a suffix gets `보통`/`계속` (bare `비`/`눈` stay KMA AWS types 65/66). Drizzle and showers get `보통` when no intensity is given and drop a `계속`/`단속` suffix. Sleet maps to `약진눈깨비`/`강진눈깨비`/`진눈깨비`. `구름적음` maps to type 1. Text that still cannot be mapped yields `-1` and logs `Fail weatherStr=`.
+`getKmaStnMinuteWeather` merges KMA station and city observations into
+`current`. `makeWeatherType` strips whitespace from Korean source text and
+maps KMA wording to existing numeric types. This includes continuous and
+intermittent rain and snow, ended precipitation, fog changes, strong snow
+showers and compound thunder reports. It reads the ongoing rain or snow
+after an ended thunder clause. `천둥번개, 강수없음` maps to dry lightning
+with PTY zero. When fog or thunder has ended (types 9 and 57), the legacy
+response keeps the district PTY because the report only describes fog or
+thunder. An ended thunder report clears lightning. Unknown text yields
+`-1` and logs `Fail weatherStr=`.
+
+The merged current display uses an exact observed expression if that
+expression still describes the final weather type and a localized label
+exists. Other cases use the existing type labels. The isolated text module
+covers Korean, English, Spanish, Japanese, German, Portuguese and French.
+The app's locale negotiation continues to control available languages,
+and the current ranked rows remain Korean. The [KMA city-weather study](../evidence/research/kma-city-weather-2026-12-16.md)
+records the source vocabulary and counts. [Text module](../../server/lib/kmaWeatherText.js)
+
+| Existing weather type | Ranked treatment |
+| --- | --- |
+| 0–3 | Sky fallback |
+| 4–7, 10, 11 | Ordinary visibility at priority 4 with dated, fresh station evidence |
+| 8, 12 | Dense fog and yellow dust at priority 7, preserved privately when grid PTY replaces the display type |
+| 16, 22, 23, 26, 30, 36, 37, 39, 43–46, 48–52, 55, 56, 58, 63 | Existing hazards at priority 7 |
+| 13–15, 18–21, 24–25, 29, 32–35, 38, 42, 47, 53–54, 64–66 | Routine precipitation at priority 5 when active PTY supports it |
+| 9, 17, 27, 28, 31, 40, 41, 57 | Ended observations carry no active event |
+| 59–62 | Calculated wind and thermal rules |
+
+Ranked warnings stay at priority 9 and keep family suppression. For the
+legacy combined and weather lines, a nonempty type 0–3 label uses grade 2.5
+and type 4 or higher uses grade 3.
 
 `updateWeather` treats `-1` like a missing type:
 
