@@ -349,6 +349,8 @@ class PlacesScreenTest {
         assertEquals(listOf(null, "서울", "부산광역시"), memory.current().places.map { it.name })
         assertEquals(1, memory.current().placeIndex)
         assertNull(preview.unsaved.value)
+        search("대구")
+        rule.onNodeWithTag(PlacesTags.town(0)).assertExists()
     }
 
     /** #3180: a chosen result opens without being saved; the header's star saves it and gives way to the bell. */

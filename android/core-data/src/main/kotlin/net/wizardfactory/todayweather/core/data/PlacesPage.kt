@@ -139,7 +139,7 @@ class PlacesPage(
     /** The find-by-location row. */
     fun openFound(save: Boolean = false) {
         val geoInfo = foundNow.value ?: return
-        foundNow.value = null
+        if (!save) foundNow.value = null
         perform { show(flow.geoInfoPlace(geoInfo), save) }
     }
 
@@ -148,14 +148,19 @@ class PlacesPage(
         if (!WeatherRequests.usesCoordinates(place) && place.address.isNullOrEmpty()) return
         if (save) {
             val current = state.current() ?: return
-            fun append(to: AppState): AppState? =
-                if (LinkRoutes.nearbySaved(to, place) >= 0) null else PlaceList.add(to, place)
+            fun append(to: AppState): AppState? {
+                if (LinkRoutes.nearbySaved(to, place) >= 0) return null
+                val added = PlaceList.add(to, place) ?: return null
+                return if (to.places.getOrNull(to.placeIndex)?.disable == false) added
+                else added.copy(placeIndex = added.places.lastIndex)
+            }
             if (append(current) == null) {
                 popupNow.value = StartFlow.Outcome.Alert(StartFlow.ALREADY_ADDED)
                 return
             }
             // The holder replays pending changes over the latest persisted state.
             state.change { append(it) ?: it }
+            clearFound()
             telemetry.track("favorite_change", mapOf("action" to "add"))
             scope.launch { session.refresh(place) }
         } else {

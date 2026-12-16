@@ -328,15 +328,15 @@ final class ManualUITests: XCTestCase {
             shot("14-station-selected")
         }
 
-        // Saved places: search 부산 and save it with the star (#3180), switch, the same for London, edit and delete.
+        // Saved places: save 부산 and open its row, switch, the same for London, edit and delete.
         tap("shell-tab-search")
         wait("places-row-0")  // only the current position is saved on a fresh install
         shot("15-places")
         search("부산")
         shot("16-place-search")
         tapResult("places-prediction-0")
+        tap("places-row-1")
         XCTAssertTrue(waitForTitle { $0.contains("부산") }, "Hourly for 부산: \(title)")
-        tap("forecast-star")
         wait("forecast-bell")
         Thread.sleep(forTimeInterval: 3)
         shot("17-busan")
@@ -347,8 +347,8 @@ final class ManualUITests: XCTestCase {
         shot("18-switch")
         search("London")
         tapResult("places-prediction-0")
+        tap("places-row-2")
         XCTAssertTrue(waitForTitle { $0 == "London" || $0 == "런던" }, "Hourly for London: \(title)")
-        tap("forecast-star")
         wait("forecast-bell")
         Thread.sleep(forTimeInterval: 3)
         shot("19-london")

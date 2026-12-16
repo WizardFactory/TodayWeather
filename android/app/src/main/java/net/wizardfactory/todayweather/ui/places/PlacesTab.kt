@@ -220,8 +220,10 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
             focus.requestFocus()
         }
     }
-    LaunchedEffect(page) {
+    LaunchedEffect(page, fromHeader) {
         page.opened.collect {
+            keyboard?.hide()
+            focusManager.clearFocus()
             clearSearch()
             searching = false
             if (fromHeader) onOpened()

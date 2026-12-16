@@ -128,6 +128,7 @@ final class PlacesScreens {
             guard let self, let visit, self.page === visit, case .tab = self.shell.screen else { return false }
             return self.shell.selected == .search
         }
+        page.isCurrentVisit = current
         page.onPopup = { [weak self] in if current() { self?.show($0) } }
         page.onOpen = { [weak self] in if current() { self?.onOpenPlace($0) } }
         page.onOpened = { [weak self] in if current() { self?.opened() } }

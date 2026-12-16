@@ -36,7 +36,9 @@ public final class PlacesPage {
     @ObservationIgnored public var onPopup: (StartFlow.Outcome) -> Void = { _ in }
     /// A chosen search result, to show without saving it (#3180).
     @ObservationIgnored public var onOpen: (Place) -> Void = { _ in }
-    /// A search result was opened; `goPage()` follows.
+    /// Reject a late result before the shell's asynchronous close notification arrives.
+    @ObservationIgnored public var isCurrentVisit: () -> Bool = { true }
+    /// A search result was saved or opened.
     @ObservationIgnored public var onOpened: () -> Void = {}
 
     /// Each row's bell as the visit opened (`Push.hasPushInfo`, not read again; a deleted row's goes with it).
@@ -158,14 +160,14 @@ public final class PlacesPage {
     /// The find-by-location row (`OnSelectResult`, the geocode server's result): opened as an ordinary place.
     public func openFound(save: Bool = false) {
         guard let geoInfo = found else { return }
-        found = nil
+        if !save { found = nil }
         perform { [weak self] in self?.show(StartFlow.geoInfoPlace(geoInfo), save: save) }
     }
 
     /// Opens `place` unless it has neither usable coordinates nor an address: such a place could never load, and its star
     /// would save it (CODEX-3195-4).
     private func show(_ place: Place, save: Bool) {
-        guard !closed, WeatherRequests.usesCoordinates(lat: place.location?.lat, address: place.address)
+        guard !closed, isCurrentVisit(), WeatherRequests.usesCoordinates(lat: place.location?.lat, address: place.address)
                 || !(place.address ?? "").isEmpty else { return }
         if save {
             guard let state = holder.state else { return }
@@ -173,7 +175,9 @@ public final class PlacesPage {
                 onPopup(.alert(StartFlow.alreadyAdded))
                 return
             }
-            holder.change { $0 = updated }
+            let selected = state.places.indices.contains(state.placeIndex) && !state.places[state.placeIndex].disable
+            holder.change { $0 = selected ? updated : PlaceList.selectLast(updated) }
+            clearFound()
             telemetry?("favorite_change", ["action": .text("add")])
             onOpened()
             Task { [session] in await session.refresh(place) }
