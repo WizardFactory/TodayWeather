@@ -41,6 +41,27 @@ final class NationScreens {
     /// S11's pollutant (`changeAirType`).
     private(set) var airType = Nationwide.airTypes[0]
 
+    var tomorrow = false
+    @ObservationIgnored var now: () -> Date = Date.init
+    private(set) var warningSelection: WarningSelection?
+    @ObservationIgnored var onRegionalEntry: (RegionalEntry) -> Void = { _ in }
+
+    func selectRegion(_ region: String) {
+        switch page {
+        case .nation:
+            onRegionalEntry(.forecast(region: region, date: tomorrow ? RegionalNavigation.tomorrow(at: now()) : nil))
+        case .nationAir:
+            onRegionalEntry(.air(region: region, metric: airType,
+                                 reading: RegionalNavigation.reading(region: region, code: airType, nation: response)))
+        default: break
+        }
+    }
+
+    func showWarning(_ notice: WarningSelection) {
+        if page != .warnings { open(.warnings) }
+        warningSelection = notice
+    }
+
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let source: NationSource
     @ObservationIgnored let catalog: Catalog
@@ -83,13 +104,15 @@ final class NationScreens {
     }
 
     /// Opens `page` (`$location.path('/' + menu)`): a new controller, which requests its answer.
-    func open(_ page: NationPage) {
+    func open(_ page: NationPage, warningArea: String? = nil) {
         request?.cancel()
         visit += 1
         let visit = self.visit
         self.page = page
         response = nil
         cards = []
+        warningSelection = nil
+        tomorrow = false
         mode = .skyTemperature
         airType = Nationwide.airTypes[0]
         loading = page != .warnings
@@ -112,6 +135,17 @@ final class NationScreens {
                 if case .loaded(let list) = load {
                     cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.webLanguage,
                                                               timeZoneId: TimeZone.current.identifier))
+                    if let warningArea, warningSelection == nil {
+                        let matches = cards.flatMap { card in
+                            card.situations.flatMap { section in
+                                section.lines.filter { line in
+                                    line.components(separatedBy: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "(),")))
+                                        .contains { [warningArea, warningArea + "시", warningArea + "광역시"].contains($0) }
+                                }.map { WarningSelection(card: card, section: section, area: $0) }
+                            }
+                        }
+                        if matches.count == 1 { warningSelection = matches[0] }
+                    }
                 }
             }
         }
@@ -121,6 +155,7 @@ final class NationScreens {
     /// cancelled. Nothing while `$ionicLoading` covers the page.
     func back() {
         guard !loading else { return }
+        if warningSelection != nil { warningSelection = nil; return }
         closePage()
     }
 

@@ -1261,13 +1261,13 @@ th {
   border-bottom: 1px solid var(--line);
   font-size: max(var(--tw-type-label-size), var(--font-floor));
 }
-.region-row > div {
+.region-row > span:first-child {
   margin-right: auto;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
-.region-row > div .stamp {
+.region-row > span:first-child .stamp {
   font-size: max(var(--tw-type-caption-size), var(--font-floor));
 }
 .region-row > b {
@@ -1845,7 +1845,7 @@ th {
     gap: 8px;
     font-size: max(var(--tw-type-caption-size), var(--font-floor));
   }
-  .region-row > div .stamp {
+  .region-row > span:first-child .stamp {
     font-size: max(var(--tw-type-caption-size), var(--font-floor));
   }
   .region-row .grade {
@@ -2915,3 +2915,10 @@ textarea {
     margin: 15px 0;
   }
 }
+
+.region-action { cursor: pointer; }
+button.region-row { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; text-align: start; }
+.region-action:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.region-row small { display: block; color: var(--muted); }
+.chart-column[aria-current="date"] :is(.chart-date, .chart-day-date) { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 4px; }
+.warning-action { border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; cursor: pointer; padding: 0; }

@@ -6,7 +6,7 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router-dom";
-import { AppLink, Redirect, useGo } from "./navigation";
+import { AppLink, Redirect, arrived, takeRegionalArrival, useGo } from "./navigation";
 import {
   isCoordinateId,
   isKeySegment,
@@ -82,6 +82,7 @@ import {
 import { coreText, detectLanguage, t, useLanguage } from "./i18n";
 import { placeArea, placeName } from "./places";
 import { HourlyChart, DailyChart } from "./Charts";
+import { type RegionalVisit } from "./regional-navigation";
 import { iconKind } from "./format";
 import { AdSlot } from "./ads/AdSlot";
 const pollutantLabel = (code: Pollutant) => t(`pollutant.${code}`);
@@ -151,11 +152,15 @@ export default function WeatherPage({
   const linkedPollutant = linkPollutant(search.get("pollutant"));
   const { locationId, view: paramView } = useParams(),
     view = fixedView ?? paramView ?? "hourly";
-  const { state, setState, notify, contentInert, salt, addressSalt } =
+  const { state, setState, select, notify, contentInert, salt, addressSalt } =
     useApp();
   const go = useGo();
   const route = useLocation();
   const navigationType = useNavigationType();
+  const [arrival] = useState(() => ({ key: route.key, visit: arrived().regionalVisit }));
+  useEffect(() => { if (arrival.visit) takeRegionalArrival(); }, [arrival]);
+  const regionalVisit: RegionalVisit | undefined = route.key === arrival.key && arrival.visit
+    ? arrival.visit : navigationType === "POP" ? undefined : route.state?.regionalVisit;
   // An s_<key> address names a saved place; after a document load the router state is derived from it (AD-3).
   const linkPlaceKind =
     route.state?.linkPlaceKind ??
@@ -167,6 +172,9 @@ export default function WeatherPage({
     (catalogOnly
       ? linkArrivalPlace(state.places, locationId)
       : resolvePlace(state, locationId, salt));
+  const savedPlace = !preview && place && state.places.some((saved) =>
+    saved.id === place.id && saved.lat === place.lat && saved.lon === place.lon);
+  const unsaved = !!preview || !savedPlace;
   // AD-3: the old p_… address of a saved coordinate place goes to its s_<key> address, keeping the view, pollutant
   // and from=link (a p_… ID names its own coordinates, so a link arrival there is the same place). The place is
   // in the stored preferences, so its derived key resolves after the load (AD-1).
@@ -189,11 +197,11 @@ export default function WeatherPage({
       !preview &&
       !catalogOnly &&
       place &&
-      state.places.some((p) => p.id === place.id) &&
+      savedPlace &&
       state.selectedId !== place.id
     )
       setState((s) => ({ ...s, selectedId: place.id }));
-  }, [place?.id, catalogOnly]);
+  }, [place?.id, catalogOnly, savedPlace]);
   const units = state.settings.units;
   const key = place ? weatherKey(place, units, requestLanguage) : "none";
   const allowRanked = requestLanguage === "ko" &&
@@ -417,11 +425,12 @@ export default function WeatherPage({
           >
             <Share2 size={18} />
           </button>
-          {preview ? (
+          {unsaved ? (
             <button
               className="button primary"
               type="button"
-              onClick={savePreview}
+              onClick={savePreview ?? (() => select(place, (segment) =>
+                placePath(segment, view as PlaceView, linkedPollutant, search.get("from") === "link")))}
             >
               {t("link.addFavorite")}
             </button>
@@ -468,6 +477,18 @@ export default function WeatherPage({
             refreshFailed={query.isError && !!live}
           />
           {view === "air" ? (
+            <>
+            {regionalVisit?.kind === "air" && (
+              <p className="notice" role="note">
+                {regionalVisit.reading.region} · {pollutantLabel(regionalVisit.reading.metric)} · {
+                  regionalVisit.reading.scope === "province-average" ? t("nation.provinceAverage") :
+                    regionalVisit.reading.scope === "representative-point" ?
+                      t("nation.representative", { name: regionalVisit.reading.city ?? placeName(place) }) :
+                      t("nation.currentReading")
+                } · {airValue(regionalVisit.reading.value, regionalVisit.reading.metric)}
+                {regionalVisit.reading.at && <> · <Stamp at={regionalVisit.reading.at} zone="KST" /></>}
+              </p>
+            )}
             <AirDetails
               key={data.location.id}
               weather={data}
@@ -478,10 +499,11 @@ export default function WeatherPage({
                 else params.set("pollutant", code);
                 go(route.pathname + (params.size ? "?" + params : ""), {
                   replace: true,
-                  state: { linkPlaceKind, keepFocus: true },
+                  state: { linkPlaceKind, keepFocus: true, regionalVisit },
                 });
               }}
             />
+            </>
           ) : (
             <WeatherDetails
               weather={data}
@@ -489,6 +511,8 @@ export default function WeatherPage({
               airPath={viewPath("air")}
               linkPlaceKind={linkPlaceKind}
               allowRanked={allowRanked}
+              focusDate={regionalVisit?.kind === "forecast" ? regionalVisit.date : undefined}
+              visitKey={route.key}
             />
           )}
           <footer className="data-footer">
@@ -566,12 +590,16 @@ function WeatherDetails({
   airPath,
   linkPlaceKind,
   allowRanked,
+  focusDate,
+  visitKey,
 }: {
   weather: Weather;
   view: string;
   airPath: string;
   linkPlaceKind?: "catalog" | "saved";
   allowRanked: boolean;
+  focusDate?: string;
+  visitKey: string;
 }) {
   const zone = w.source === "KMA" ? ("KST" as const) : ("local" as const);
   const summary = useForecastSummary(w, allowRanked);
@@ -683,7 +711,7 @@ function WeatherDetails({
                   {meta.kind === "air" ? (
                     <AppLink to={airPath} state={{ linkPlaceKind }}>{text}</AppLink>
                   ) : meta.kind === "warning" ? (
-                    <AppLink to="/warnings">{text}</AppLink>
+                    <AppLink to="/warnings" state={{ warningArea: PLACES.find((place) => place.id === w.location.id)?.name }}>{text}</AppLink>
                   ) : text}
                 </p>
               ))}
@@ -739,7 +767,7 @@ function WeatherDetails({
             </div>
           }
         />
-        <HourlyChart weather={w} />
+        <HourlyChart weather={w} focusDate={focusDate} visitKey={visitKey} />
         {w.forecastPublishedAt && (
           <p className="muted-text">
             <Stamp
@@ -756,7 +784,7 @@ function WeatherDetails({
           </p>
         )}
       </section>
-      <DailyChart weather={w} />
+      <DailyChart weather={w} focusDate={view === "daily" ? focusDate : undefined} visitKey={visitKey} />
       <section className="panel air-summary" data-weather-section="air">
         <SectionHead
           title={t("weather.air.title")}

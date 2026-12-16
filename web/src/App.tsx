@@ -58,6 +58,7 @@ import {
   type Place,
   type Nation,
   type WarningBulletin,
+  type Pollutant,
   type Units,
 } from "@todayweather/core";
 import { AppContext, useApp } from "./context";
@@ -93,6 +94,10 @@ import {
   kstTime,
 } from "./components";
 import WeatherPage from "./Weather";
+import {
+  koreanTomorrow, regionAnchor, regionNames, regionalMetrics, savedRegion,
+  type RegionalVisit,
+} from "./regional-navigation";
 import { AppQrCode } from "./AppQrCode";
 import {
   appOpenHref,
@@ -1432,9 +1437,11 @@ const mapPositions: Record<string, [number, number]> = {
 function NationPage() {
   const { kind } = useParams(),
     air = kind === "air";
-  const { state, select } = useApp();
-  const [mode, setMode] = useState("temperature"),
-    [pollutant, setPollutant] = useState("pm25");
+  const { state, addressSalt } = useApp();
+  const go = useGo();
+  const [mode, setMode] = useState("temperature");
+  const [pollutant, setPollutant] = useState<Pollutant>("pm25");
+  const [tomorrow, setTomorrow] = useState(false);
   const q = useQuery({
     queryKey: ["nation", unitQuery(state.settings.units), language()],
     queryFn: ({ signal }) =>
@@ -1442,57 +1449,62 @@ function NationPage() {
     staleTime: 600000,
   });
   const data = q.data;
-  const rows = data
-    ? air
-      ? data.air.map((p) => {
-          const m =
-            p.station.pollutants[
-              pollutant as keyof typeof p.station.pollutants
-            ];
-          return {
-            name: p.name,
-            value: [
-              formatValue(
-                m?.value,
-                ["pm25", "pm10"].includes(pollutant) ? 0 : 3,
-              ),
-              m?.value === null || m?.value === undefined
-                ? ""
-                : pollutantUnit(pollutant),
-            ]
-              .filter(Boolean)
-              .join(" "),
-            label: m?.label || gradeLabel(data.units.airUnit, m?.grade ?? null),
-            grade: m?.grade,
-            at: p.station.observedAt,
-            icon: "",
-          };
-        })
-      : data.weather.map((p) => ({
-          name: p.name,
-          value:
-            mode === "temperature"
-              ? p.current.temperature === null
-                ? "—"
-                : `${formatValue(p.current.temperature)}°`
-              : mode === "rain"
-                ? p.current.precipitation === null
-                  ? "—"
-                  : `${amount(p.current.precipitation, data.units.precipitationUnit)} ${data.units.precipitationUnit}`
-                : p.current.wind === null
-                  ? "—"
-                  : [
-                      windText(p.current.windDirection),
-                      `${formatValue(p.current.wind, 1)} ${data.units.windSpeedUnit}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" "),
-          label: p.current.description,
-          at: p.current.at,
-          grade: null,
-          icon: p.current.icon,
-        }))
-    : [];
+  const regions = regionNames(air);
+  // Keep the response's order for reported observations and retain actions for unreported regions.
+  const observations = air ? data?.air : data?.weather;
+  const listed = new Set((observations ?? []).map((row) =>
+    regions.find((region) => row.name.startsWith(region)),
+  ).filter((region): region is string => region !== undefined));
+  const ordered = [...listed, ...regions.filter((region) => !listed.has(region))];
+  const rows = data ? ordered.map((name) => {
+    const localName = t(regionKeys[name]);
+    if (air) {
+      const reading = data.air.find((row) => row.name.startsWith(name));
+      const metric = reading?.station.pollutants[pollutant];
+      const at = reading?.station.observedAt;
+      const scope = reading?.coverage;
+      return {
+        name, localName, at, icon: "", grade: metric?.grade,
+        value: metric?.value == null ? "—" :
+          formatValue(metric.value, ["pm25", "pm10"].includes(pollutant) ? 0 : 3) + " " + pollutantUnit(pollutant),
+        label: metric?.label || gradeLabel(data.units.airUnit, metric?.grade ?? null),
+        regionalVisit: {
+          kind: "air",
+          reading: {
+            region: localName, metric: pollutant, value: metric?.value ?? null, at: at ?? undefined,
+            scope, city: reading?.representativeCity,
+          },
+        } satisfies RegionalVisit,
+      };
+    }
+    const current = data.weather.find((row) => row.name.startsWith(name))?.current;
+    const value = !current ? "—" : mode === "temperature"
+      ? current.temperature === null ? "—" : `${formatValue(current.temperature)}°`
+      : mode === "rain"
+        ? current.precipitation === null ? "—" : `${amount(current.precipitation, data.units.precipitationUnit)} ${data.units.precipitationUnit}`
+        : current.wind === null ? "—" :
+          [windText(current.windDirection), `${formatValue(current.wind, 1)} ${data.units.windSpeedUnit}`].filter(Boolean).join(" ");
+    return { name, localName, at: current?.at, icon: current?.icon, grade: null, label: current?.description, value };
+  }) : [];
+  function openRegion(row: (typeof rows)[number]) {
+    const anchor = regionAnchor(row.name, air);
+    if (!anchor) return;
+    const saved = savedRegion(state.places, anchor);
+    const view = air ? "air" : state.settings.startup === "daily" ? "daily" : "hourly";
+    const regionalVisit: RegionalVisit | undefined = "regionalVisit" in row
+      ? row.regionalVisit : tomorrow ? { kind: "forecast", date: koreanTomorrow() } : undefined;
+    const options = { state: { regionalVisit, linkPlaceKind: saved ? "saved" : "catalog" } };
+    if (saved || anchor.catalog) {
+      const segment = saved ? placeSegment(state.places, addressSalt, saved.id) : anchor.catalog!.id;
+      go(placePath(segment, view, air ? pollutant : null), options);
+    } else {
+      const params = new URLSearchParams({
+        lat: String(anchor.latitude), lon: String(anchor.longitude), name: anchor.name,
+        view, pollutant,
+      });
+      go("/loc?" + params, options);
+    }
+  }
   return (
     <>
       <PageTitle
@@ -1520,12 +1532,21 @@ function NationPage() {
             key={id}
             className={(air ? pollutant : mode) === id ? "active" : ""}
             aria-pressed={(air ? pollutant : mode) === id}
-            onClick={() => (air ? setPollutant(id) : setMode(id))}
+            onClick={() => {
+              if ((regionalMetrics as readonly string[]).includes(id)) setPollutant(id as Pollutant);
+              else setMode(id);
+            }}
           >
             {label}
           </button>
         ))}
       </div>
+      {!air && (
+        <div className="view-tabs" aria-label={t("nation.forecastDate")}>
+          <button className={!tomorrow ? "active" : ""} aria-pressed={!tomorrow} onClick={() => setTomorrow(false)}>{t("nation.today")}</button>
+          <button className={tomorrow ? "active" : ""} aria-pressed={tomorrow} onClick={() => setTomorrow(true)}>{t("nation.tomorrow")}</button>
+        </div>
+      )}
       {q.isPending ? (
         <Loading />
       ) : q.isError ? (
@@ -1535,7 +1556,7 @@ function NationPage() {
           {data?.mode === "demo" && (
             <div className="notice demo">{t("nation.demo")}</div>
           )}
-          {rows.some((r) => isOld(r.at)) && (
+          {rows.some((r) => isOld(r.at ?? null)) && (
             <div className="notice warning">{t("nation.stale")}</div>
           )}
           <div className="nation-grid">
@@ -1553,19 +1574,22 @@ function NationPage() {
                     fill="var(--map-fill)"
                     stroke="var(--line)"
                   />
-                  {rows.map((r, i) => {
-                    // Short names ("서울특별시" -> "서울") fit the marker.
-                    const key =
-                      r.name in mapPositions
-                        ? r.name
-                        : Object.keys(mapPositions).find((k) =>
-                            r.name.startsWith(k),
-                          );
-                    const pos = key ? mapPositions[key] : undefined;
+                  {rows.map((r) => {
+                    const pos = mapPositions[r.name];
                     return pos ? (
                       <g
-                        key={r.name + i}
+                        key={r.name}
                         transform={`translate(${pos[0]},${pos[1]})`}
+                        className="region-action"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={t("nation.openRegion", { name: r.localName })}
+                        onClick={() => openRegion(r)}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          event.preventDefault();
+                          openRegion(r);
+                        }}
                       >
                         <rect
                           x="-32"
@@ -1588,7 +1612,7 @@ function NationPage() {
                           </g>
                         )}
                         <text textAnchor="middle" y="-4" className="map-name">
-                          {key && t(regionKeys[key])}
+                          {r.localName}
                         </text>
                         <text textAnchor="middle" y="13" className="map-value">
                           {r.value}
@@ -1605,44 +1629,24 @@ function NationPage() {
               {!air && mode === "rain" && (
                 <p className="hint">{t("nation.rainHint")}</p>
               )}
-              {!rows.length && <Empty title={t("nation.empty")} />}
-              {rows.map((r, i) => (
-                <div className="region-row" key={r.name + i}>
-                  <div>
-                    <strong>{r.name}</strong>
-                    <Stamp at={r.at} zone="KST" />
-                  </div>
+              {!observations?.length && <Empty title={t("nation.empty")} />}
+              {!!observations?.length && rows.map((r) => (
+                <button type="button" className="region-row region-action" key={r.name} onClick={() => openRegion(r)}
+                  aria-label={t("nation.openRegion", { name: r.localName })}>
+                  <span>
+                    <strong>{r.localName}</strong>
+                    {r.at && <Stamp at={r.at} zone="KST" />}
+                    {"regionalVisit" in r && r.regionalVisit?.reading.scope && (
+                      <small>{t(r.regionalVisit.reading.scope === "province-average" ?
+                        "nation.provinceAverage" : "nation.representative", { name: r.regionalVisit.reading.city ?? r.localName })}</small>
+                    )}
+                  </span>
                   {air ? (
-                    <span
-                      className={
-                        "grade " +
-                        gradeClass(data!.units.airUnit, r.grade ?? null)
-                      }
-                    >
-                      {r.label}
-                    </span>
-                  ) : (
-                    <WeatherIcon icon={r.icon} size={24} />
-                  )}
+                    <span className={"grade " + gradeClass(data!.units.airUnit, r.grade ?? null)}>{r.label}</span>
+                  ) : r.icon ? <WeatherIcon icon={r.icon} size={24} /> : <span />}
                   <b>{r.value}</b>
-                  <button
-                    aria-label={t("nation.viewWeather", { name: r.name })}
-                    className="icon-button"
-                    onClick={() => {
-                      const p = PLACES.find(
-                        (p) => p.name === r.name || r.name.startsWith(p.name),
-                      );
-                      if (p) select(p);
-                    }}
-                    disabled={
-                      !PLACES.some(
-                        (p) => p.name === r.name || r.name.startsWith(p.name),
-                      )
-                    }
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
               ))}
             </section>
           </div>
@@ -1651,6 +1655,14 @@ function NationPage() {
     </>
   );
 }
+function WarningImage({ bulletin: b }: { bulletin: WarningBulletin }) {
+  return b.imageUrl ? (
+    <a className="text-link" href={b.imageUrl} target="_blank" rel="noreferrer">
+      {t("warnings.image")} <ArrowUpRight size={15} />
+    </a>
+  ) : null;
+}
+
 function Warnings() {
   const q = useQuery({
     queryKey: ["warnings", language()],
@@ -1658,6 +1670,39 @@ function Warnings() {
       api<{ mode: string; items: WarningBulletin[] }>("/warnings/KR", signal),
     staleTime: 180000,
   });
+  const route = useLocation();
+  const [selection, setSelection] = useState<{
+    bulletin: WarningBulletin; section: WarningBulletin["sections"][number]; area?: string;
+  } | null>(null);
+  const [showList, setShowList] = useState(false);
+  const hint = route.state?.warningArea;
+  const matched = !showList && typeof hint === "string" ? q.data?.items.flatMap((bulletin) =>
+    bulletin.sections.flatMap((section) =>
+      section.areas.filter((area) => area.split(/[(),\s]+/).some((part) =>
+        ["", "시", "도", "광역시", "특별시", "특별자치시", "특별자치도"].some((suffix) => part === hint + suffix),
+      )).map((area) => ({ bulletin, section, area })),
+    ),
+  ) : undefined;
+  const detail = selection ?? (matched?.length === 1 ? matched[0] : undefined);
+  if (detail) {
+    return (
+      <section className="panel bulletin" aria-label={t("nav.warnings")}>
+        <div className="button-row">
+          <button className="button" onClick={() => { setSelection(null); setShowList(true); }}>{t("warnings.backToList")}</button>
+          <button className="button" onClick={() => void q.refetch()}>{t("weather.refresh")}</button>
+        </div>
+        <h1>{coreText(detail.bulletin.name)}</h1>
+        <Stamp at={detail.bulletin.announcement} label={t("warnings.announced")} timeZone="Asia/Seoul" />
+        <p role="status">{t("warnings.unverified")}</p>
+        <h2>{detail.section.title}</h2>
+        {detail.area && <p><strong>{t("warnings.affectedArea")}</strong> · {detail.area}</p>}
+        {detail.section.details.map((line, index) => <p key={index}>{line}</p>)}
+        {detail.bulletin.note && <p className="bulletin-note">{t("warnings.note")}</p>}
+        <p className="bulletin-text">{detail.bulletin.comment}</p>
+        <WarningImage bulletin={detail.bulletin} />
+      </section>
+    );
+  }
   return (
     <>
       <PageTitle
@@ -1689,9 +1734,9 @@ function Warnings() {
                 )}
                 {b.sections.map((s, i) => (
                   <section key={i}>
-                    <h3>{s.title}</h3>
+                    <h3><button className="warning-action" onClick={() => setSelection({ bulletin: b, section: s })}>{s.title}</button></h3>
                     {s.details.map((d, j) => (
-                      <p key={j}>{d}</p>
+                      <p key={j}><button className="warning-action" onClick={() => setSelection({ bulletin: b, section: s, area: s.areas[j] })}>{d}</button></p>
                     ))}
                   </section>
                 ))}
@@ -1699,16 +1744,7 @@ function Warnings() {
                   <p className="bulletin-note">{t("warnings.note")}</p>
                 )}
                 <p className="bulletin-text">{b.comment}</p>
-                {b.imageUrl && (
-                  <a
-                    className="text-link"
-                    href={b.imageUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {t("warnings.image")} <ArrowUpRight size={15} />
-                  </a>
-                )}
+                <WarningImage bulletin={b} />
               </article>
             ))
           ) : (

@@ -1,3 +1,4 @@
+import { koreanDate } from "./regional-navigation";
 import {
   useEffect,
   useId,
@@ -76,11 +77,12 @@ function useCursor(
   ref: RefObject<HTMLDivElement | null>,
   initial: number,
   leftClearance = 20,
+  dateVisit?: string,
 ) {
   const [cursor, setCursor] = useState(Math.max(0, initial));
   useEffect(() => {
-    setCursor(Math.max(0, Math.min(length - 1, initial)));
-  }, [length, initial]);
+    setCursor((previous) => Math.max(0, Math.min(length - 1, dateVisit ? previous : initial)));
+  }, [length, initial, dateVisit]);
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const next =
       event.key === "Home"
@@ -206,10 +208,13 @@ function dailyHeader(at: string, lang: string) {
   };
 }
 
-export function HourlyChart({ weather: w }: { weather: Weather }) {
+type ForecastChartProps = { weather: Weather; focusDate?: string; visitKey?: string };
+export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartProps) {
   const { display, setDisplay } = useApp(),
     lang = useLanguage();
   const model = useMemo(() => hourlyChart(w), [w]);
+  const focusIndex = focusDate ? model.rows.findIndex((row) => koreanDate(row.point.at) === focusDate) : -1;
+  const focusedVisit = useRef<string | undefined>(undefined);
   const n = model.rows.length;
   const ref = useRef<HTMLDivElement>(null),
     { rem, width: viewport, measured } = useMetrics(ref, n > 0);
@@ -238,8 +243,9 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
     n,
     x,
     ref,
-    model.currentIndex,
+    focusIndex >= 0 ? focusIndex : model.currentIndex,
     0,
+    focusDate ? visitKey : undefined,
   );
   const readoutId = useId();
   const identity = `${w.location.id}|${lang}|${w.units.temperatureUnit}|${w.units.windSpeedUnit}|${w.units.precipitationUnit}`;
@@ -254,7 +260,12 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
     const el = ref.current;
     if (!measured || !el || !n) return;
     restoring.current = true;
-    if (anchorRef.current === null) {
+    if (focusIndex >= 0 && focusedVisit.current !== visitKey) {
+      focusedVisit.current = visitKey;
+      el.scrollLeft = column * focusIndex;
+      anchorRef.current = { time: model.rows[focusIndex].time, offset: x(focusIndex) - el.scrollLeft };
+      setCursor(focusIndex);
+    } else if (anchorRef.current === null) {
       const start = Math.max(0, Math.min(n - 1, model.startIndex));
       // Native: the column before the current one opens at the left edge.
       const target = Math.max(0, column * start);
@@ -280,7 +291,7 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
       restoring.current = false;
     });
     return () => cancelAnimationFrame(frame);
-  }, [measured, identity, n, width, viewport, model.startIndex, column]);
+  }, [measured, identity, n, width, viewport, model.startIndex, column, focusIndex, visitKey]);
   const handleScroll = () => {
     const el = ref.current;
     if (!el || !n || restoring.current) return;
@@ -299,7 +310,7 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
       offset: x(nearest) - el.scrollLeft,
     };
   };
-  if (!n) return <Empty title={t("chart.empty")} />;
+  if (!n) return <>{focusDate && focusIndex < 0 && <p className="notice" role="status">{t("nation.dateUnavailable", { date: focusDate })}</p>}<Empty title={t("chart.empty")} /></>;
   const row = model.rows[cursor] ?? model.rows[0];
   // The observation between columns is announced with the column before it.
   const observation = (i: number) =>
@@ -334,6 +345,7 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
   );
   return (
     <>
+      {focusDate && focusIndex < 0 && <p className="notice" role="status">{t("nation.dateUnavailable", { date: focusDate })}</p>}
       <div className="chart-plot-wrap">
         <div
           ref={ref}
@@ -345,6 +357,7 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
           onKeyDown={keyDown}
           onScroll={handleScroll}
           data-cursor={cursor}
+          data-cursor-date={koreanDate(row.point.at)}
         >
           <div className="chart-timeline" style={{ width }}>
             <div className="chart-columns hourly-columns">
@@ -352,6 +365,10 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
                 <div
                   key={r.point.at}
                   className={`chart-column ${i === model.currentIndex ? "current-column" : ""}`}
+                  aria-current={i === focusIndex ? "date" : undefined}
+                  data-forecast-date={focusDate && i === focusIndex ? koreanDate(r.point.at) : undefined}
+                  data-forecast-index={i}
+                  data-forecast-at={r.point.at}
                   style={{ left: x(i) - column * 0.5, width: column }}
                   onClick={() => setCursor(i)}
                 >
@@ -473,8 +490,8 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
                   <g
                     key={r.point.at}
                     onClick={() => setCursor(i)}
-                    onPointerEnter={(e) => {
-                      if (e.pointerType === "mouse") setCursor(i);
+                    onPointerMove={(e) => {
+                      if (e.pointerType === "mouse" && !restoring.current) setCursor(i);
                     }}
                   >
                     <rect
@@ -619,12 +636,14 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
   );
 }
 
-export function DailyChart({ weather: w }: { weather: Weather }) {
+export function DailyChart({ weather: w, focusDate, visitKey }: ForecastChartProps) {
   const model = useMemo(() => dailyChart(w), [w]),
     n = model.rows.length,
     ref = useRef<HTMLDivElement>(null),
     { rem, width: viewport, measured } = useMetrics(ref, n > 0),
     lang = useLanguage();
+  const focusIndex = focusDate ? model.rows.findIndex((row) => koreanDate(row.point.at) === focusDate) : -1;
+  const focusedVisit = useRef<string | undefined>(undefined);
   const hasSplitIcons = model.rows.some((r) => !r.mergedIcons);
   const headers = useMemo(
     () => model.rows.map((r) => dailyHeader(r.point.at, lang)),
@@ -650,7 +669,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
       cursor,
       setCursor: moveCursor,
       keyDown: cursorKeyDown,
-    } = useCursor(n, x, ref, model.todayIndex),
+    } = useCursor(n, x, ref, focusIndex >= 0 ? focusIndex : model.todayIndex, 20, focusDate ? visitKey : undefined),
     id = useId(),
     readoutId = useId();
   const identity = `${w.location.id}|${lang}|${w.units.temperatureUnit}|${w.units.precipitationUnit}`;
@@ -667,7 +686,13 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
     const el = ref.current;
     if (!measured || !el || !n) return;
     restoring.current = true;
-    if (width <= viewport + 1) {
+    if (focusIndex >= 0 && focusedVisit.current !== visitKey) {
+      focusedVisit.current = visitKey;
+      el.scrollLeft = Math.min(width - viewport, focusIndex * cell);
+      anchorDate.current = { at: model.rows[focusIndex].point.at, offset: focusIndex * cell - el.scrollLeft };
+      userScrolled.current = true;
+      moveCursor(focusIndex);
+    } else if (width <= viewport + 1) {
       el.scrollLeft = 0;
       anchorDate.current = { at: model.rows[0].point.at, offset: 0 };
     } else if (!userScrolled.current || anchorDate.current === null) {
@@ -697,7 +722,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
       restoring.current = false;
     });
     return () => cancelAnimationFrame(frame);
-  }, [measured, identity, n, width, viewport, cell, model.startIndex]);
+  }, [measured, identity, n, width, viewport, cell, model.startIndex, focusIndex, visitKey]);
   const handleScroll = () => {
     const el = ref.current;
     if (!el || !n || restoring.current) return;
@@ -715,7 +740,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
   // day, so no line runs through today's column on first view (native).
   // The pick belongs to one place and language: another place starts clean.
   const [pickedFor, setPickedFor] = useState<string | null>(null);
-  const picked = pickedFor === identity;
+  const picked = focusIndex >= 0 || pickedFor === identity;
   const setCursor = (i: number) => {
     setPickedFor(identity);
     moveCursor(i);
@@ -733,6 +758,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
         tabIndex={-1}
       >
         <SectionHead title={t("daily.title")} />
+        {focusDate && focusIndex < 0 && <p className="notice" role="status">{t("nation.dateUnavailable", { date: focusDate })}</p>}
         <Empty title={t("daily.empty")} />
       </section>
     );
@@ -751,6 +777,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
       data-weather-section="daily"
       tabIndex={-1}
     >
+      {focusDate && focusIndex < 0 && <p className="notice" role="status">{t("nation.dateUnavailable", { date: focusDate })}</p>}
       <SectionHead
         title={t("daily.title")}
         aside={<span className="muted-text">{t("daily.legend")}</span>}
@@ -765,6 +792,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
         onKeyDown={keyDown}
         onScroll={handleScroll}
         data-cursor={cursor}
+          data-cursor-date={koreanDate(row.point.at)}
       >
         <div className="chart-timeline" style={{ width }}>
           <div
@@ -773,6 +801,10 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
             {model.rows.map((r, i) => (
               <div
                 className={`chart-column ${r.today ? "today-column" : ""} ${r.past ? "past" : ""}`}
+                aria-current={i === focusIndex ? "date" : undefined}
+                  data-forecast-date={focusDate && i === focusIndex ? koreanDate(r.point.at) : undefined}
+                  data-forecast-index={i}
+                  data-forecast-at={r.point.at}
                 key={r.point.at}
                 style={{ left: i * cell, width: cell }}
                 onClick={() => setCursor(i)}
@@ -865,8 +897,8 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
                 key={r.point.at}
                 className={r.past ? "past" : ""}
                 onClick={() => setCursor(i)}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === "mouse") setCursor(i);
+                onPointerMove={(e) => {
+                  if (e.pointerType === "mouse" && !restoring.current) setCursor(i);
                 }}
               >
                 <rect

@@ -14,7 +14,7 @@ export type AppContextValue = {
   display: DisplayPreferences;
   setDisplay: Dispatch<SetStateAction<DisplayPreferences>>;
   setState: Dispatch<SetStateAction<SavedState>>;
-  select: (place: Place) => void;
+  select: (place: Place, destination?: (segment: string) => string) => void;
   notify: (text: string) => void;
   capabilities?: Capabilities;
   storageOk: boolean;

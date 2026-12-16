@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import kotlinx.serialization.json.JsonArray
+import net.wizardfactory.todayweather.core.domain.nation.RegionalNavigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
@@ -179,7 +181,8 @@ object WeatherTabTags {
 internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme,
                        host: WeatherTabHost, charts: ForecastCharts, images: ForecastChartImages, onAirInfo: (String) -> Unit = {}, onUnits: () -> Unit = {}, applies: Int = 0,
                        locating: Boolean = false, onNoPlace: () -> Unit = {}, onWarnings: () -> Unit = {},
-                       now: () -> Long = System::currentTimeMillis): TabContent {
+                       now: () -> Long = System::currentTimeMillis, regionalDate: String? = null,
+                       onRegionalWarning: ((String?) -> Unit)? = null): TabContent {
     val type = if (tab == Tab.DAILY) ForecastType.MID else ForecastType.SHORT
     val metrics = rememberScreenMetrics()
     val texts = host.texts
@@ -263,12 +266,20 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         }
     }
     val chartPlace = visit.chartPlace
-    val content = remember(page, chartPlace, metrics) {
+    val content = remember(page, chartPlace, metrics, regionalDate) {
         val hourly = if (type == ForecastType.SHORT) {
             charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit)
         } else null
         val daily = if (type == ForecastType.MID) charts.daily(chartPlace, metrics, texts, units.precipitationUnit) else null
-        WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls)
+        val rows = if (type == ForecastType.SHORT) chartPlace?.get("timeTable") else {
+            val chart = (chartPlace?.get("dayChart") as? JsonArray)?.firstOrNull() as? JsonObject
+            chart?.get("values")
+        }
+        val column = regionalDate?.let { date ->
+            (rows as? JsonArray)?.indexOfFirst { row -> (row as? JsonObject)?.let(RegionalNavigation::forecastDate) == date }
+                ?.takeIf { it >= 0 }
+        }
+        WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls, regionalDate, column, chartPlace != null)
     }
     var expanded by remember(visit) { mutableStateOf(visit.expand) }
     val scroll = key(tab) { rememberScrollState() }
@@ -282,7 +293,8 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val onAction: (PageAction) -> Unit = { action ->
         when (action) {
             is PageAction.AirInfo -> onAirInfo(action.code)
-            PageAction.Warnings -> onWarnings()
+            PageAction.Warnings -> if (onRegionalWarning == null) onWarnings() else
+                onRegionalWarning((record?.get("cityName") as? JsonPrimitive)?.content ?: place?.name)
             PageAction.Units -> onUnits()
             is PageAction.AirForecastInfo -> if (action.source == "kaq" || action.source == "airkorea") source = action.source
             is PageAction.Pollen -> pollen = action.rows

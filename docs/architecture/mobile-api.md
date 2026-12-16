@@ -204,6 +204,8 @@ All paths below are appended to `clientConfig.serverUrl`. The checked-in value i
 | Push registrations | `/v000902/push`, `/v000902/push-list` | Separate service with registration/update/delete operations |
 | Purchase validation (retired client flow) | No call from the maintained Cordova app | Server endpoint retirement tracked separately in #2642 |
 
+Native S10 and S11 resolve the tapped region through the existing place link and temporary preview flow. Nationwide forecast uses the Daily startup setting or opens Hourly. A selected Tomorrow date follows the Korean calendar and is applied to the forecast after layout. Nationwide air carries its explicitly selected metric through missing data and refresh. S12 warning detail keeps the clicked notice and affected area. See the [user guide](../user/regional-weather/README.md).
+
 The exact coordinate condition uses truthiness, so latitude `0` does not take the normal coordinate branch. Address fallback prefixes `대한민국` when missing before extracting region/city/town. This is legacy behavior, not general worldwide address parsing. URL builders concatenate strings; they do not explicitly encode each path segment.
 
 Sources: [builders and selection](../../client/www/js/service.weatherutil.js), [warnings](../../client/www/js/controller.kma.special.js), [push](../../client/www/js/service.push.js), [build configuration selection](../../client/gulpfile.js).

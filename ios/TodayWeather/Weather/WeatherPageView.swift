@@ -38,6 +38,21 @@ struct WeatherPageContent {
         self.photo = scope.photoTheme ? photo : nil
     }
 
+    var targetDate: String?
+    var korean = false
+
+    func targetColumn(_ scope: ForecastScope) -> Int? {
+        guard let targetDate else { return nil }
+        let rows = type == .short ? scope.chartPlace?["timeTable"]?.arrayValue :
+            scope.chartPlace?["dayChart"]?.arrayValue?.first?["values"]?.arrayValue
+        return rows?.firstIndex { row in
+            row.objectValue.flatMap(RegionalNavigation.forecastDate) == targetDate
+        }
+    }
+
+    var regionalColumn: Int?
+    var regionalLoaded = false
+
     /// The blocks as the references number them: 0 the header block, 1 the chart, then each card and the attribution.
     var blocks: [WeatherBlock] {
         var list: [WeatherBlock] = [.header, .chart]
@@ -179,7 +194,8 @@ struct WeatherBlockView: View {
             }
         case .dayDetails:
             Card(title: page.detailWeatherTitle, colors: colors, s: s) {
-                DayCells(days: page.dayDetails ?? [], theme: theme, colors: colors, s: s, scrolls: chartOffset == nil)
+                DayCells(days: page.dayDetails ?? [], theme: theme, colors: colors, s: s, scrolls: chartOffset == nil,
+                         targetDate: content.targetDate)
             }
         case .attribution:
             if let attribution = page.attribution {
@@ -193,12 +209,18 @@ struct WeatherBlockView: View {
     /// The chart block: the IN-05 charts in the theme's colors, zoomed with the text size (the columns are a seventh of
     /// the screen, so the chart grows as a whole and scrolls further).
     @ViewBuilder private func chart(_ colors: WeatherColors) -> some View {
+        if let date = content.targetDate, content.regionalLoaded, content.regionalColumn == nil {
+            Text(content.korean ? "\(date) 예보를 제공할 수 없습니다." : "Forecast unavailable for \(date).")
+                .font(.footnote).padding(8)
+                .accessibilityIdentifier("regional-date-unavailable")
+        }
         if content.type == .short, let hourly = content.hourly {
             if let offset = chartOffset {
                 HourlyChartFrame(chart: hourly, expanded: content.expanded, offset: offset, colors: colors.chart)
             } else {
                 HourlyChartView(chart: hourly, expanded: content.expanded, applyCount: content.scrolls, colors: colors.chart,
-                                onToggleExpanded: actions.toggleExpanded)
+                                onToggleExpanded: actions.toggleExpanded, regional: content.targetDate != nil,
+                                regionalColumn: content.regionalColumn)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     // IN-11's UI test drags it sideways.
                     .accessibilityElement(children: .contain)
@@ -208,7 +230,8 @@ struct WeatherBlockView: View {
             if let offset = chartOffset {
                 DailyChartFrame(chart: daily, offset: offset, colors: colors.chart)
             } else {
-                DailyChartView(chart: daily, applyCount: content.scrolls, colors: colors.chart)
+                DailyChartView(chart: daily, applyCount: content.scrolls, colors: colors.chart,
+                               regional: content.targetDate != nil, regionalColumn: content.regionalColumn)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("forecast-chart")
@@ -884,6 +907,10 @@ private struct DayCells: View {
     let colors: WeatherColors
     let s: TextScale
     let scrolls: Bool
+    var targetDate: String?
+    @State private var revealedDate: String?
+    private var selectedDate: String? { days.first { targetDate != nil && $0.date == targetDate }?.date }
+
 
     var body: some View {
         GeometryReader { g in
@@ -894,10 +921,22 @@ private struct DayCells: View {
                     // next cell.
                     cell(day).frame(minWidth: cellWidth(g.size.width), alignment: .topLeading)
                         .fixedSize(horizontal: true, vertical: false)
+                        .background(selectedDate != nil && day.date == selectedDate ? Color.accentColor.opacity(0.18) : Color.clear)
+                        .accessibilityAddTraits(selectedDate != nil && day.date == selectedDate ? [.isSelected] : [])
+                        .accessibilityIdentifier("forecast-day-\(day.date ?? "")")
+                        .id(day.date)
                 }
             }
             if scrolls {
-                ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
+                        .onChange(of: selectedDate, initial: true) { _, date in
+                            if let date, revealedDate != date {
+                                proxy.scrollTo(Optional(date), anchor: .leading)
+                                revealedDate = date
+                            }
+                        }
+                }
             } else {
                 row
             }

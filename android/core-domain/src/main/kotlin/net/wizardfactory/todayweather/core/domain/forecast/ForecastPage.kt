@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.core.domain.forecast
 
+import net.wizardfactory.todayweather.core.domain.nation.RegionalNavigation
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -71,7 +72,7 @@ data class WeatherRow(val image: PageImage, val text: List<TextRun>, val pollen:
 data class AirRow(val label: String, val glyph: String, val color: String?, val text: List<TextRun>, val action: PageAction? = null)
 
 /** A day of the daily detail card (S04): the calendar title and the rows under it. */
-data class DayCell(val title: String, val rows: List<DayRow>)
+data class DayCell(val title: String, val rows: List<DayRow>, val date: String? = null)
 
 /** A row of a day: image, value and the label under the value. */
 data class DayRow(val image: PageImage, val value: List<TextRun>, val label: String)
@@ -330,7 +331,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
                 rows += DayRow(icon("precipitation.png"), runs(TextRun(Js.display(ForecastText.rainSnowFall(d))),
                     TextRun(units.precipitation.orEmpty(), RunStyle.SMALL)), texts[label])
             }
-            DayCell(collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows)
+            DayCell(collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows, RegionalNavigation.forecastDate(d))
         }
     }
 

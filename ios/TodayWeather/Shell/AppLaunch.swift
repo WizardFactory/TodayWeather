@@ -71,6 +71,7 @@ final class AppLaunch {
     /// `link.todayweather.ai` links and S02's chosen results over `unsaved` (#3097), created with the shell.
     @ObservationIgnored private(set) var linkOpener: LinkOpener?
     /// A place link showed the tabs over S01 without closing it; the star closes it (specs/deeplink.md §6.2.3).
+    @ObservationIgnored private var pendingRegionalEntry: RegionalEntry?
     @ObservationIgnored private var startBypassed = false
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "launch")
     @ObservationIgnored private var network: NWPathMonitor?
@@ -233,6 +234,9 @@ final class AppLaunch {
                                    opener: SystemURLOpener(), mail: mail)
         // IN-13: the nationwide pages' rows; the rows it does not handle go on to the settings' hook.
         nation = NationScreens(shell: shell, source: NationSource(baseURL: environment.serverURL, http: weatherHTTP))
+        nation?.now = { [weak weather] in weather?.session.now ?? Date() }
+        nation?.onRegionalEntry = { [weak self] in self?.openRegional($0) }
+        weather.onWarningSummary = { [weak self] area in self?.nation?.open(.warnings, warningArea: area) }
         let alarms = makeAlarms(shell, weather: weather)
         self.alarms = alarms
         // A notification's tap selects its place and reloads (IN-14); the weather pages handle the others.
@@ -245,6 +249,7 @@ final class AppLaunch {
         }
         onShell(shell)
         entries.open { [weak self] event in self?.handle(event) }
+        resumeRegionalEntry()
         onInitialScreen(shell)
         // O06, 500 ms after the app opened over the tabs (`showAlertInfoEvent`); after S01 when it opened there.
         alarms.scheduleIntro()
@@ -349,6 +354,43 @@ final class AppLaunch {
         alarms?.page?.cancel()
     }
 
+    /// The latest local action waits for restore and the start screen to finish.
+    func openRegional(_ entry: RegionalEntry) {
+        guard let state = holder.state, let shell, let weather,
+              !StartGate.shows(state.cordovaExtras["startVersion"]) else {
+            pendingRegionalEntry = entry
+            return
+        }
+        let target: DeepLinkTarget?
+        let focusDate: String?
+        let reading: RegionalReading?
+        switch entry {
+        case .forecast(let region, let view, let date):
+            target = RegionalNavigation.weatherTarget(region: region, view: view ??
+                (StartupPage.tab(state.settings.startupPage) == .dailyforecast ? .daily : .hourly))
+            focusDate = date
+            reading = nil
+        case .air(let region, let metric, let regionalReading):
+            target = RegionalNavigation.airTarget(region: region, code: metric)
+            focusDate = nil
+            reading = regionalReading
+        case .warning(let notice):
+            shell.closeMenu()
+            nation?.showWarning(notice)
+            return
+        }
+        guard let target, case .weather(let view, let pollutant, _, _) = linkOpener?.open(target) else { return }
+        closeForLink()
+        let tab: ShellTab = view == .daily ? .dailyforecast : view == .air ? .air : .forecast
+        weather.openLinkTab(tab, pollutant: pollutant, focusDate: focusDate, regionalReading: reading, regional: true)
+    }
+
+    private func resumeRegionalEntry() {
+        guard let entry = pendingRegionalEntry else { return }
+        pendingRegionalEntry = nil
+        openRegional(entry)
+    }
+
     /// A `link.todayweather.ai` link (specs/deeplink.md §6.2): `LinkOpener` selects the saved place or shows the place
     /// unsaved and loads it; then what covers the tabs closes and the route's tab (Air with its pollutant) or page opens.
     /// A place link over S01 shows the tabs without closing S01 (no `startVersion`); the star closes it. Links that change
@@ -430,6 +472,7 @@ final class AppLaunch {
         weather?.session.reload(.initial)
         // A notification tap held while S01 showed, then O06's 500 ms (IN-14).
         if let weather { alarms?.startClosed(session: weather.session) }
+        resumeRegionalEntry()
     }
 }
 

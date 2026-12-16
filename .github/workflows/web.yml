@@ -4,6 +4,7 @@ on:
     paths:
       - "web/**"
       - "packages/**"
+      - "server/lib/air/nationAir.js"
       - "scripts/**"
       - "package*.json"
       - "tsconfig.json"
@@ -21,6 +22,7 @@ on:
     paths:
       - "web/**"
       - "packages/**"
+      - "server/lib/air/nationAir.js"
       - "scripts/**"
       - "package*.json"
       - "tsconfig.json"

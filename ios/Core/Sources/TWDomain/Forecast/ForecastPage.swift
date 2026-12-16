@@ -123,6 +123,7 @@ public struct AirRow: Sendable, Equatable {
 public struct DayCell: Sendable, Equatable {
     public let title: String
     public let rows: [DayRow]
+    public var date: String? = nil
 }
 
 /// A row of a day: image, value and the label under the value.
@@ -578,7 +579,7 @@ public struct ForecastPage: Sendable {
                                                    TextRun(units.precipitation ?? "", .small)),
                                        label: texts[label]))
                 }
-                return DayCell(title: collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows: rows)
+                return DayCell(title: collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows: rows, date: RegionalNavigation.forecastDate(d))
             }
         }
 
