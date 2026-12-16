@@ -595,7 +595,7 @@ fun AppContent(
     var focusDate by remember { mutableStateOf<String?>(null) }
     var regionalAir by remember { mutableStateOf<RegionalEntry.Air?>(null) }
     // A widget's pollutant (#3487) stays selected, showing unavailable when the place has no reading of it.
-    var widgetMetric by remember { mutableStateOf(false) }
+    var widgetMetric by rememberSaveable { mutableStateOf(false) }
     var regionalTab by remember { mutableStateOf<Tab?>(null) }
     var regionalPlace by remember { mutableStateOf<String?>(null) }
     var regionalVisit by remember { mutableIntStateOf(0) }
@@ -676,6 +676,7 @@ fun AppContent(
     var searchFrom by rememberSaveable { mutableStateOf<String?>(null) }
     fun openLocations() {
         airCode = null
+        widgetMetric = false
         searchFrom = null
         navigation.selected = Tab.LOCATIONS
     }
@@ -884,7 +885,10 @@ fun AppContent(
             navigation = navigation,
             onSelect = { tab ->
                 searchFrom = null
-                if (tab == Tab.LOCATIONS) airCode = null
+                if (tab == Tab.LOCATIONS) {
+                    airCode = null
+                    widgetMetric = false
+                }
             },
             // `doTabForecast`: with no enabled place a weather or Air tab asks how to start instead.
             onTabTap = { tab ->
@@ -923,7 +927,6 @@ fun AppContent(
             },
             popups = {
                 if (shareSheet.value) CoverBanner()
-                widgetPrompt?.let { WidgetPromptPopup(it, state, onWidgetChoice) }
                 if (about) About { texts[it] }.let { a -> IonicAlert(a.title, a.lines, a.ok, onClose = { about = false }) }
                 if (intro && alertIntro != null) {
                     // `showAlertInfoEvent`: Close keeps the migrated alerts off, OK turns them on; back answers nothing (A22).
@@ -996,12 +999,15 @@ fun AppContent(
                     }
                 }
                 if (retry) RetryDialog(onClose = session::closeRetry, onRetry = session::confirmRetry)
+                // Last, so no popup the session opened covers a widget's prompt (#3487).
+                widgetPrompt?.let { WidgetPromptPopup(it, state, onWidgetChoice) }
             },
         ) { tab ->
             when (tab) {
                 Tab.HOURLY, Tab.DAILY -> key(regionalVisit) { rememberWeatherTab(tab, state, entries, loading, theme, bellHost, forecastCharts, forecastImages, onAirInfo = { code ->
                     // `goAirInfoPage(code)`: /tab/air?code=.
                     airCode = code
+                    widgetMetric = false
                     navigation.selected = Tab.AIR
                 }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup,
                     onWarnings = { openNation(NationRoutes.WARNINGS) }, now = forecastNow,
@@ -1230,8 +1236,15 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         val state = twApp.appState.current() ?: return
         when (val outcome = entry.target.outcome(state, held)) {
             is WidgetOutcome.Open -> openWidget(outcome.index, entry.target)
-            is WidgetOutcome.Choose -> widgetChoice.value = outcome
-            WidgetOutcome.NoPlace -> widgetNote.value = true
+            // The prompt owns the screen: O02 and the retry confirmations close and earlier loads stay silent (GEM-4).
+            is WidgetOutcome.Choose -> {
+                session.beginWidgetEntry()
+                widgetChoice.value = outcome
+            }
+            WidgetOutcome.NoPlace -> {
+                session.beginWidgetEntry()
+                widgetNote.value = true
+            }
             WidgetOutcome.Stay -> {}
         }
     }

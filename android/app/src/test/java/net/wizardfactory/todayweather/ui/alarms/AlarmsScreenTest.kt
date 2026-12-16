@@ -115,6 +115,7 @@ class AlarmsScreenTest {
     private val answers = mutableListOf<Boolean>()
     private val messages = MutableSharedFlow<PushMessage>(extraBufferCapacity = 4)
     private lateinit var memory: Memory
+    private lateinit var host: AlarmsHost
 
     private class Memory(initial: AppState) : StateAccess {
         val flow = MutableStateFlow(initial)
@@ -165,7 +166,7 @@ class AlarmsScreenTest {
             // The page changed the state; the post would send the place's list as stored.
             AlarmPage(memory, access, post = { i -> saves += i to memory.current().push.records.filter { PushRecords.cityIndex(it) == i } },
                 openSettings = openSettings, scope = s)
-        }
+        }.also { host = it }
         val alertIntro = object : AlertIntro {
             private var shown = false
             override fun due() = intro && !shown.also { shown = true }
@@ -425,6 +426,54 @@ class AlarmsScreenTest {
         assertTrue("the status bar's inset applies: ${page.top}", page.top.value > 0f)
         assertEquals(page.top.value, backdrop.top.value, 0.5f)
         assertEquals(page.bottom.value, backdrop.bottom.value, 0.5f)
+    }
+
+    /** A widget tap over S09 (#3487 O12): [AlarmsHost.leave] asks first; Close lets it open without saving. */
+    @Test
+    fun aWidgetTapOverEditedS09AsksFirstAndOpensAfterClose() = widgetTapOverEditedS09(save = false)
+
+    /** #3487 O12: a Save that goes back saves and lets the widget's tap open. */
+    @Test
+    fun aWidgetTapOverEditedS09OpensAfterASaveThatGoesBack() = widgetTapOverEditedS09(save = true)
+
+    private fun widgetTapOverEditedS09(save: Boolean) {
+        show(index = 2)
+        rule.onNodeWithTag(WeatherTabTags.BELL).performClick()
+        rule.waitForIdle()
+        var left: Boolean? = null
+        scope.launch { left = host.leave() }
+        rule.waitForIdle()
+        rule.onNodeWithText("Save", useUnmergedTree = true).assertExists()
+        assertEquals("the tap waits for O12", null, left)
+        val button = string(if (save) R.string.LOC_SAVE else R.string.LOC_CLOSE)
+        rule.onNode(hasText(button) and hasAnyAncestor(hasTestTag(PopupTags.POPUP)), useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals(true, left)
+        rule.onNodeWithTag(AlarmsTags.PAGE).assertDoesNotExist()
+        assertEquals(if (save) listOf(2) else emptyList(), saves.map { it.first })
+    }
+
+    /** #3487 O12: a Save that stays on S09 (O13) keeps the edits and drops the widget's tap; unedited S09 lets it open. */
+    @Test
+    fun aSaveThatStaysOnS09DropsTheWidgetTap() {
+        show(PushState(fcmToken = "t", records = records(1, 9.0, 9.0)))
+        rule.onNodeWithTag(WeatherTabTags.BELL).performClick()
+        rule.waitForIdle()
+        var left: Boolean? = null
+        scope.launch { left = host.leave() }
+        rule.waitForIdle()
+        assertEquals("no edits: the tap opens at once", true, left)
+        rule.onNodeWithTag(AlarmsTags.day(0)).performClick()
+        rule.waitForIdle()
+        left = null
+        scope.launch { left = host.leave() }
+        rule.waitForIdle()
+        rule.onNode(hasText(string(R.string.LOC_SAVE)) and hasAnyAncestor(hasTestTag(PopupTags.POPUP)), useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(string(R.string.LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME), useUnmergedTree = true).assertExists()
+        assertEquals(false, left)
+        rule.onNodeWithTag(AlarmsTags.PAGE).assertExists()
+        assertTrue(saves.isEmpty())
     }
 
     @Test

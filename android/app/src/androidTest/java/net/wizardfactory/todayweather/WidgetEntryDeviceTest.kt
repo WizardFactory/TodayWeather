@@ -2,10 +2,14 @@ package net.wizardfactory.todayweather
 
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +20,8 @@ import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
+import net.wizardfactory.todayweather.ui.air.AirTags
+import net.wizardfactory.todayweather.ui.shell.PopupTags
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.ui.shell.WidgetPromptTags
@@ -90,11 +96,15 @@ class WidgetEntryDeviceTest {
         shows(daegu, Tab.DAILY)
         assertEquals(3, app.appState.current()?.placeIndex)
 
+        // A pollutant's cell opens that pollutant; the panel opens the overall index.
+        val pm10 = hasText("미세먼지") and hasAnyAncestor(hasTestTag(AirTags.HEADER))
         tap(busan, Kind.AIR, WeatherView.AIR, "pm10")
         shows(busan, Tab.AIR)
+        rule.waitUntil(10_000) { rule.onAllNodes(pm10, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         capture("air-pm10-busan")
         tap(busan, Kind.AIR, WeatherView.AIR)
         shows(busan, Tab.AIR)
+        rule.waitUntil(10_000) { rule.onAllNodes(pm10, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
 
         // A place-only tap (CURRENT) keeps the tab.
         tap(seoul, Kind.CURRENT, null)
@@ -108,8 +118,16 @@ class WidgetEntryDeviceTest {
 
         // Daegu deleted and Daejeon added in its row: a choice of the enabled places; Close changes nothing.
         change { it.copy(places = listOf(it.places[0], seoul, busan, daejeon), placeIndex = 1) }
+        val choices = { rule.onAllNodes(hasTestTag(WidgetPromptTags.choice(2))).fetchSemanticsNodes().isNotEmpty() }
         tap(daegu, Kind.FORECAST, WeatherView.HOURLY)
-        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(WidgetPromptTags.choice(2))).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000, choices)
+        rule.onNodeWithText(context.getString(R.string.LOC_CLOSE)).performClick()
+        rule.waitUntil(10_000) { !choices() }
+        rule.waitForIdle()
+        assertEquals("서울", selected()?.name)
+        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).assertIsSelected()
+        tap(daegu, Kind.FORECAST, WeatherView.HOURLY)
+        rule.waitUntil(10_000, choices)
         capture("gone-place-choice")
         assertEquals("서울", selected()?.name)
         rule.onNodeWithTag(WidgetPromptTags.choice(1)).performClick()
@@ -120,7 +138,12 @@ class WidgetEntryDeviceTest {
         change { s -> s.copy(places = s.places.map { it.copy(disable = true) }) }
         tap(busan, Kind.FORECAST, WeatherView.DAILY)
         rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).assertIsSelected() }.isSuccess }
+        val note = context.getString(R.string.widget_entry_no_place, context.getString(R.string.saved_locations))
+        rule.onNode(hasText(note) and hasAnyAncestor(hasTestTag(PopupTags.POPUP)), useUnmergedTree = true).assertIsDisplayed()
         capture("no-place-note")
+        rule.onNodeWithText(context.getString(R.string.LOC_OK)).performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(PopupTags.POPUP)).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).assertIsSelected()
     }
 
     private fun capture(name: String) {

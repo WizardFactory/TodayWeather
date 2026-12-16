@@ -33,6 +33,11 @@ struct WidgetLink: Equatable, Sendable {
         return parts.url
     }
 
+    /// The place a widget's tap names: the one it shows, else the one it is configured for after the app deleted it, so
+    /// the tap offers the saved places to choose from instead of opening the current place. A widget that follows the
+    /// app's selection names none when no place is saved.
+    static func placeID(shown: String?, configured: String?) -> String? { shown ?? configured }
+
     /// The tap of a widget entry: a medium widget's weather, or its unavailable entry with a place, opens the forecast
     /// it is configured for (`view`); a small widget, the reminder to open the app and the placeholder open the place.
     static func entry(placeID: String?, view: View, medium: Bool, opensForecast: Bool) -> WidgetLink {

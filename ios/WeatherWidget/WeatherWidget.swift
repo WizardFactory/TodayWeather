@@ -81,10 +81,9 @@ struct WeatherProvider: AppIntentTimelineProvider {
         return places.first { $0.id == selectedID } ?? places.first
     }
 
-    /// The place id the widget's tap names: the place it shows, or the configured place after the app deleted it, so
-    /// the tap offers the saved places to choose from instead of opening the current place (#3487).
+    /// The place id the widget's tap names (#3487, `WidgetLink.placeID`).
     private func linkedID(_ place: WidgetPlace?, _ configuration: WeatherConfiguration) -> String? {
-        place?.id ?? configuration.cityID
+        WidgetLink.placeID(shown: place?.id, configured: configuration.cityID)
     }
 
     private func expired(at date: Date, id: String?) -> Timeline<WeatherWidgetEntry> {

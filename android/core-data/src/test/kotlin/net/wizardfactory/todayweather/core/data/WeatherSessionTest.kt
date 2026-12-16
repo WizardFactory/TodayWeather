@@ -209,6 +209,37 @@ class WeatherSessionTest {
         assertEquals("회현동", t.state.value.places[0].name, "the later answer was saved")
     }
 
+    /**
+     * #3487 (GEM-1): a widget's place owns the retry state. The current position's load is still in flight when a widget
+     * opens London; its later failure does not ask to retry over London, and the open O02 closes.
+     */
+    @Test
+    fun aFailureThatStartedBeforeAWidgetEntryDoesNotAskToRetry() = runTest {
+        val first = CompletableDeferred<String>()
+        val t = setup(http = { url, _ -> if ("51.51" in url) londonBody else first.await() })
+        t.session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        t.session.openStartPopup()
+        t.session.beginWidgetEntry()
+        assertFalse(t.session.startPopup.value)
+        t.session.next()
+        runCurrent()
+        assertEquals(1, t.state.value.placeIndex)
+        first.completeExceptionally(HttpStatusException(500))
+        runCurrent()
+        assertFalse(t.session.retry.value, "the earlier place's failure stays silent")
+
+        // A load that starts after the entry still asks.
+        val second = CompletableDeferred<String>()
+        val u = setup(http = { url, _ -> if ("51.51" in url) londonBody else second.await() })
+        u.session.beginWidgetEntry()
+        u.session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        second.completeExceptionally(HttpStatusException(500))
+        runCurrent()
+        assertTrue(u.session.retry.value)
+    }
+
     /** S05's station reset (#2888): `applyEvent` at each load start, the gate included, and after each applied response. */
     @Test
     fun applyEventsComeWithEachLoadStartAndEachAppliedResponse() = runTest {

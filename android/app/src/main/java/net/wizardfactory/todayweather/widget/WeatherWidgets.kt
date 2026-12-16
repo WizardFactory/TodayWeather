@@ -103,6 +103,10 @@ internal data class Display(
     val manualRefresh: Boolean = false, val timeZoneId: String? = null,
 )
 
+/** A place without a cached reading yet: its tap still opens the forecast the widget is set to (#3487). */
+internal fun waitingDisplay(options: WidgetOptions, key: String, title: String) = Display(key, title, daily = options.daily,
+    style = options.style, message = R.string.widget_display_no_weather, manualRefresh = options.manualRefresh)
+
 private suspend fun loadDisplay(context: Context, id: Int): Display {
     val options = WidgetOptions.read(context, id)
     if (!WidgetAccess.allowed(context)) return Display(options.placeKey, style = options.style, message = R.string.widget_display_expired)
@@ -111,8 +115,7 @@ private suspend fun loadDisplay(context: Context, id: Int): Display {
     val place = WidgetOptions.resolve(state, options.placeKey) ?: return Display(style = options.style, message = R.string.widget_display_no_place)
     val entry = app.weather.cachedForWidget(place)
     val title = place.name?.takeIf(String::isNotBlank) ?: place.address ?: context.getString(R.string.app_name)
-    if (entry == null) return Display(WidgetOptions.key(place), title, daily = options.daily, style = options.style, message = R.string.widget_display_no_weather,
-        manualRefresh = options.manualRefresh)
+    if (entry == null) return waitingDisplay(options, WidgetOptions.key(place), title)
     val labels = YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY))
     val loaded = Date(entry.loadedAt)
     val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(loaded)

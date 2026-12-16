@@ -350,8 +350,10 @@ final class AppLaunch {
     /// tap waits, and after S01 it opens only its own place.
     private func openWidget(_ link: WidgetSharing.Link, heldThroughStart: Bool = false) {
         guard let shell, let weather, let state = holder.state else { return }
-        guard case .tab = shell.screen else {
-            pendingWidgetLink = link
+        // S01, also behind the tabs a place link showed over it, holds the newest tap; one without a place does not replace
+        // one with a place (as on Android).
+        guard case .tab = shell.screen, !StartGate.shows(state.cordovaExtras["startVersion"]) else {
+            if link.placeID != nil || pendingWidgetLink == nil { pendingWidgetLink = link }
             return
         }
         closeWidgetChoice()
@@ -372,6 +374,8 @@ final class AppLaunch {
         let choices = state.places.indices.filter { WidgetSharing.index(of: WidgetSharing.id(state.places[$0]), in: state) == $0 }
         let catalog = Catalog(code: locale.catalog)
         let texts = LinkTexts.of(locale.catalog)
+        // The prompt owns the screen: the retry confirmations close and earlier loads stay silent.
+        weather.session.beginWidgetEntry()
         guard !choices.isEmpty else {
             closeForLink()
             shell.select(.search)
@@ -414,8 +418,7 @@ final class AppLaunch {
     private func openWidgetPlace(_ index: Int, tab: ShellTab) {
         guard let weather else { return }
         closeForLink()
-        weather.session.closeRetry()
-        weather.session.closePositionRetry()
+        weather.session.beginWidgetEntry()
         weather.openLinkTab(tab, pollutant: nil)
         weather.session.openPlace(index)
     }
@@ -508,6 +511,7 @@ final class AppLaunch {
             startPage?.abandon()
             startPage = nil
             if let weather { alarms?.startClosed(session: weather.session) }
+            resumeWidgetLink()
         }
     }
 

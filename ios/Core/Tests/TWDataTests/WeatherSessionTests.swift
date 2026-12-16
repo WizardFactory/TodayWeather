@@ -120,6 +120,33 @@ struct WeatherSessionTests {
         #expect(f.requests == 3, "OK reloads (reloadEvent 'retryPopup')")
     }
 
+    /// #3487 (GEM-1): a widget's place owns the retry state. Seoul's load fails after a widget opened London, so it asks
+    /// nothing; without the widget entry the same late failure asks.
+    @Test func aFailureThatStartedBeforeAWidgetEntryDoesNotAskToRetry() async throws {
+        for widget in [true, false] {
+            let f = try Fixture(byURL: { url in url.path.contains("37.56,126.98") ? .fail(5000, 503) : nil })
+            f.session.reload(.initial)
+            await f.clock.advance(by: 100)
+            if widget {
+                f.session.openStartPopup()
+                f.session.beginWidgetEntry()
+                #expect(!f.session.startPopup, "the widget's place or prompt closes O02")
+            }
+            f.session.openPlace(2)
+            await f.clock.advance(by: 1000)
+            #expect(f.requests == 2)
+            // Seoul's three attempts (2 s apart, 5 s each) settle at 9 s; London answered its first.
+            await f.clock.advance(by: 9000)
+            #expect(await eventually { f.http.attempts.count == 4 })
+            if widget {
+                _ = await eventually(1) { f.session.retry }
+                #expect(!f.session.retry, "the earlier place's failure stays silent")
+            } else {
+                #expect(await eventually { f.session.retry }, "a swipe or link without a widget entry keeps asking")
+            }
+        }
+    }
+
     /// The swipes move between the enabled places (the disabled current position is skipped) and load through the gate.
     @Test func swipesMoveBetweenPlaces() async throws {
         let f = try Fixture()

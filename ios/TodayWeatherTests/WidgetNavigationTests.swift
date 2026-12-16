@@ -51,6 +51,17 @@ struct WidgetNavigationTests {
                 == "todayweather://widget")
     }
 
+    /// 67c20cd5b: a widget whose place the app deleted keeps naming it, so its tap offers the choice.
+    @Test func aWidgetWhosePlaceWasDeletedStillNamesItsConfiguredPlace() throws {
+        let id = WidgetSharing.id(Self.daegu)
+        #expect(WidgetLink.placeID(shown: nil, configured: id) == id)
+        #expect(WidgetLink.placeID(shown: "shown", configured: id) == "shown")
+        #expect(WidgetLink.placeID(shown: nil, configured: nil) == nil, "a widget following the app with no place names none")
+        let link = WidgetLink.entry(placeID: WidgetLink.placeID(shown: nil, configured: id), view: .daily, medium: true,
+                                    opensForecast: true)
+        #expect(link.url?.absoluteString == "todayweather://widget?place=\(id)&view=daily")
+    }
+
     @Test func oldUnknownAndForeignLinks() throws {
         let id = WidgetSharing.id(Self.daegu)
         #expect(WidgetSharing.Link(try #require(URL(string: "todayweather://widget?place=\(id)"))) == WidgetLink(placeID: id))
@@ -163,6 +174,30 @@ struct WidgetNavigationTests {
         #expect(launch.shell?.selected == .forecast, "S01's close opens Hourly")
         #expect(launch.shell?.popups.isEmpty == true, "no choice after S01")
         #expect(launch.holder.state?.places.last?.name == "서울")
+    }
+
+    /// GEM-3: S01 keeps the newest tap with a place; a later tap without one does not replace it, and the held tap opens
+    /// its saved place after S01.
+    @Test func aTapWithoutAPlaceDoesNotReplaceAHeldTapWithOne() async throws {
+        let body = try References.data("places-kma-seoul.input.json")
+        let server = WeatherTabTests.Server { _ in .answer(0.2, body) }
+        let launch = AppLaunch(store: MemoryStore(),
+                               environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil, version: "test",
+                                                  serverURL: "https://server.test.invalid"),
+                               weatherHTTP: server, weatherCache: nil,
+                               location: { TestLocation(system: .authorizedWhenInUse) }, placeSearch: { nil })
+        var start = ShellFixture.state(startupPage: "0", startVersion: nil)
+        start.places = [.currentPositionPlaceholder, Self.daegu]
+        start.placeIndex = 1
+        launch.entries.submit(.link(try #require(URL(string: Self.link(Self.daegu, .daily)))))
+        launch.entries.submit(.link(try #require(URL(string: "todayweather://widget"))))
+        launch.migrationFinished(start)
+        #expect(launch.shell?.screen == .start)
+        let page = try #require(launch.startPage)
+        page.addShortcut(CityShortcuts.forScreenHeight(800).first!)
+        #expect(await HostedShellTests.AirLiveTests.wait(10) { launch.startPage == nil }, "S01 closed itself")
+        #expect(launch.holder.state?.placeIndex == 1, "the held tap opened Daegu")
+        #expect(launch.shell?.selected == .dailyforecast)
     }
 }
 

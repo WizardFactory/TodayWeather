@@ -79,7 +79,9 @@ class WidgetLayoutTest {
                 val taps = render("tap-forecast-${view.wire}-$w-$h", Kind.FORECAST, display.copy(daily = daily), w, h).taps()
                 assertEquals("forecast ${view.wire} $w×$h", setOf(target(Kind.FORECAST, view)), taps)
             }
-            val waiting = Display(display.placeKey, display.title, daily = daily, message = R.string.widget_display_no_weather)
+            // The widget's own projection without a cached reading keeps its configured mode (GEM-5).
+            val waiting = waitingDisplay(WidgetOptions(display.placeKey, daily = daily), display.placeKey!!, display.title)
+            assertEquals(daily, waiting.daily)
             assertEquals(setOf(target(Kind.FORECAST, view)), render("tap-forecast-uncached-${view.wire}", Kind.FORECAST, waiting, 245, 150).taps())
         }
     }
