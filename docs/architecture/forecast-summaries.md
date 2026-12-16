@@ -25,11 +25,13 @@ A dash means the consumer does not use that field for the indicated purpose. Wid
 
 [Server1](../../server/lib/kmaRankedSummary.js) owns ranking and fills vacancies for eligible Korean-language domestic KMA v000903 requests. With one event, the daily high and low fill the second row. With no events, the server uses yesterday’s temperature difference and sky, then the high and low, subject to available data. The second row can carry any eligible fact. Keep `summaryAir` dedicated to air quality.
 
-When the second row holds the daily range, the server can append a short
-yesterday comparison to a verified single current observation. Weather
-timing can occupy both facts in one row, as in `비, 11시쯤 잠시 그침`.
-Clients display each complete string and use the metadata for expiry and
-actions. [Observation and timing rules](mobile-api.md#eligibility-and-cache)
+The server can append a compatible fact to either single-fact row within
+20 characters in the requested unit. A daily high/low, multi-hazard count
+or two-part timing such as `비, 11시쯤 잠시 그침` already fills the row.
+The forecast header supplies the place name above the location-free ranked
+warning, and native shares supply it in their city line. Clients display
+each complete string and use its primary metadata for expiry and actions.
+[Observation and timing rules](mobile-api.md#eligibility-and-cache)
 
 Each string travels with its own `summary1stMeta` or `summary2ndMeta`. Clients check the fact ID, kind, request context and validity interval. Show the first row alone if the second is missing, duplicated or incompatible. Never add a legacy air line to a ranked first row. In either position, air opens air details and a warning opens the warnings list. Other kinds are plain text. Native forecast sharing avoids repeating the daily range when a row already contains it.
 

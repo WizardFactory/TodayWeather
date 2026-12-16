@@ -18,18 +18,23 @@ iOS and Android use the same server-ordered selection in Hourly, Daily and forec
 
 The selector ranks events before filling vacant rows. Two distinct events fill both rows. One event gets the first row and the complete daily high/low fills the second when available. With zero events, the first row combines the valid yesterday delta and sky, for example `어제보다 -1℃, 흐림`, and the second uses `최고 9℃, 최저 3℃`. A delta with or without sky has kind `comparison`. Sky alone has kind `weather`. A complete range has kind `range` and moves to the first row if there is no delta or sky. A missing last row and its metadata are omitted. Selection validates metric observations and daily extrema before the legacy conversion mutates them. Display uses `℃` or `℉`. A Fahrenheit delta is the Celsius difference multiplied by 1.8 and then rounded.
 
-After ranking and deduplication, a verified single observation can take an
-optional nonzero yesterday delta when the high/low pair already occupies
-the second row. The server drops the suffix when the joined row exceeds
-20 Unicode characters. The primary kind, ID and action stay with the
-observation. A measured label with a confirmed near stop can use its two
-facts for weather and timing, as in `약한 비, 15시까지`. Other multi-phase
-forecasts keep their own wording. Alerts and safety events retain priority
-and can stand alone.
+After ranking, each row can hold up to two facts. A single heat or cold
+warning can add a valid current feels-like reading. A single fact can add a
+meaningful yesterday comparison or compatible observed sky when available.
+The comparison names `기온` explicitly beside feels-like, discomfort or
+daily swing. A comparison or sky reading appears at most once in the pair.
+The selector omits optional sky for active warnings, precipitation or
+incompatible current hazards. An observed sky reading must stay valid
+through the pair's existing deadline. The joined row must fit within
+20 Unicode characters in the requested unit. This keeps the primary kind,
+ID, action and deadline. High/low, a warning with an additional-hazard count,
+and compound weather timing already occupy two facts. For example,
+`약한 비, 15시까지` keeps its weather and timing together. Alerts and safety
+events can stand alone.
 
 ### Eligibility and cache
 
-The lead active local warning is chosen by severity, then weather code, with a count of other distinct hazards across matched zones. Level 4 major warnings rank highest, a typhoon suppresses redundant land wind while timed precipitation and distinct marine hazards remain eligible, and the label uses the known city or province. Severe air, dangerous weather and thermal extremes come next. Air requires a valid reading for its grade and uses the requested converted scale. AirKorea and AirKorea WHO qualify at grade 3 and enter the severe tier at grade 4. AirNow and AQICN qualify at 4 and enter the severe tier at 5. A pollutant beats the aggregate in a grade tie. Dangerous weather uses the existing KMA weather codes. Temperature thresholds are ≥33°C or ≤−12°C for the actual reading, and ≥33°C or ≤−10°C for feels-like.
+The lead active local warning is chosen by severity, then weather code, with a count of other distinct hazards across matched zones. Level 4 major warnings rank highest. A typhoon suppresses redundant land wind while timed precipitation and distinct marine hazards remain eligible. Ranked Korean warning strings omit the location prefix because the forecast header supplies it. Raw warning fields retain their location, and shares and notifications use their existing location context. Severe air, dangerous weather and thermal extremes come next. Air requires a valid reading for its grade and uses the requested converted scale. AirKorea and AirKorea WHO qualify at grade 3 and enter the severe tier at grade 4. AirNow and AQICN qualify at 4 and enter the severe tier at 5. A pollutant beats the aggregate in a grade tie. Dangerous weather uses the existing KMA weather codes. Temperature thresholds are ≥33°C or ≤−12°C for the actual reading, and ≥33°C or ≤−10°C for feels-like.
 
 Less severe bad air precedes current precipitation and timed changes.
 The selector uses PTY rather than amount or probability. An exact boundary

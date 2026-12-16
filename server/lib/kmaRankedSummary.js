@@ -4,7 +4,6 @@ const forecast = require('./midForecastPolicy');
 const history = require('./history/policy');
 const observations = require('./history/observations');
 const regions = require('./kmaForecastRegions');
-const provinceForDistrict = require('./gwangjuJeonnam');
 const UnitConverter = require('./unitConverter');
 const {POLLUTANTS} = require('./air/observation');
 const {groupOf, weatherRisks, precipitationTopics, warningTopics} = require('./solarTerms/summary');
@@ -17,6 +16,7 @@ const HOUR = 3600000;
 const WEATHER_FRESHNESS = 3 * HOUR;
 const AIR_FRESHNESS = 8 * HOUR;
 const MAX_LIFETIME = 600;
+const MAX_ROW_LENGTH = 20;
 const rows = ['summary1st', 'summary2nd'];
 const activeWarningLevels = new Set([1, 2, 4]);
 const kinds = new Set(['air', 'warning', 'weather', 'thermal', 'uv', 'term', 'range', 'comparison']);
@@ -36,21 +36,6 @@ function wallTime(value) {
     const parts = typeof value === 'string' &&
         /^(\d{4})([-.])(\d{2})\2(\d{2})[ .](\d{2}):(\d{2})$/.exec(value);
     return parts ? slotTime(parts[1] + parts[3] + parts[4], parts[5] + parts[6]) : NaN;
-}
-
-function placeLabel({region, city}) {
-    const province = region.trim();
-    const locality = (city || '').trim();
-    if (province === '전남광주통합특별시') {
-        const resolved = provinceForDistrict(locality);
-        if (resolved === '광주광역시') return '광주';
-        return resolved === '전라남도' ? locality : '';
-    }
-    if (/(?:광역시|특별시|특별자치시)$/.test(province) || !locality) {
-        return province.replace(/(?:특별자치시|특별자치도|광역시|특별시)$/, '');
-    }
-    // KMA concatenates a city and its district, for example 수원시장안구.
-    return locality.replace(/^([가-힣]+시)\s*[가-힣]+구$/, '$1');
 }
 
 // Take only the canonical fields needed by the selector. convertUnits mutates
@@ -82,6 +67,8 @@ function capture(req, res) {
         slotTime(yesterday.date, yesterday.time) === observedAt - 24 * HOUR &&
         observations.canCompare(current, yesterday);
     const station = req.kmaRankedStationWeather;
+    const districtSky = req.kmaRankedDistrictWeather && req.kmaRankedDistrictWeather.reduce((latest, reading) =>
+        reading.sky && (!latest || reading.at > latest.at) ? reading : latest, null);
     return {
         date, observedAt, stationAt, stationSelected, hasStationDate: current.stnDateTime != null,
         currentPublication: req.currentPubDate,
@@ -89,6 +76,7 @@ function capture(req, res) {
         feels: current.sensorytem, wsd: current.wsd, reh: current.reh,
         dspls: current.dspls, dsplsGrade: current.dsplsGrade,
         sky: current.sky, pty: current.pty, weather: current.weather, weatherType: current.weatherType,
+        districtSky,
         stationWeather: station && {type: station.type, at: wallTime(station.dateTime), text: station.text},
         observedWeather: req.kmaRankedObservation,
         range, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
@@ -97,8 +85,7 @@ function capture(req, res) {
             .map(row => ({at: slotTime(row.date, row.time), pty: row.pty, issue: row.pubDate})),
         dailyShort: req._dailyShort,
         warningCoverage: req.solarTermWarningsCovered,
-        warnings: current.specialInfo,
-        place: placeLabel(req.params)
+        warnings: current.specialInfo
     };
 }
 
@@ -130,7 +117,8 @@ function warningFact(input, validFrom) {
     const count = hazards.size - 1;
     return {
         kind: 'warning', topic: 'warning', key: lead.weather + '-' + lead.level,
-        render: () => [input.place, lead.weatherStr + lead.levelStr].filter(Boolean).join(' ') + (count ? ' 외 ' + count + '건' : ''),
+        warningWeather: lead.weather, compound: count > 0,
+        render: () => lead.weatherStr + lead.levelStr + (count ? ' 외 ' + count + '건' : ''),
         // A typhoon already signals strong wind. Rain timing and marine hazards carry separate information.
         blocks: new Set(Array.from(hazards, weather => weather === 10 ? 'wind' : warningTopics[weather])),
         until: Math.min(...active.map(warningExpiry))
@@ -180,7 +168,7 @@ function precipitationFact(input, now, evidence, wetHazard) {
     const current = !wetHazard && source && source.family && source.text && {
         kind: 'weather', topic: source.family, family: 'precipitation',
         key: 'observed-' + source.type + '-' + history.key(source.at),
-        until: source.until, render: () => source.text, allowDelta: !source.text.includes(',')
+        until: source.until, render: () => source.text
     };
     if (evidence && evidence.untypedWet) {
         if (wetHazard) return null;
@@ -197,11 +185,11 @@ function precipitationFact(input, now, evidence, wetHazard) {
     // Use the hourly timing wording on its own for pauses and recurrences.
     // A confirmed stop can retain the measured intensity without saying
     // that it continues beyond that boundary.
-    if (current && current.allowDelta && topic === current.topic && event.kind === 'end') {
+    if (current && !source.text.includes(',') && topic === current.topic && event.kind === 'end') {
         const label = source.text.replace(/ 계속$/, '');
         const text = weatherText.pattern('end', {...event, label}, 'ko');
-        if (Array.from(text).length <= 20) return {...current, key: current.key + '-' + key,
-            until: Math.min(current.until, event.until), render: () => text, allowDelta: false};
+        if (Array.from(text).length <= MAX_ROW_LENGTH) return {...current, key: current.key + '-' + key,
+            until: Math.min(current.until, event.until), render: () => text};
     }
     return {kind: 'weather', topic, family: 'precipitation', key,
         otherTopic: event.first && precipitationTopics[event.first.pty],
@@ -230,6 +218,34 @@ function seasonalWeight(date, topic) {
     return Number(topic === 'cold' || topic === 'pm');
 }
 
+function fillRows(selected, complements) {
+    const used = new Set(selected.map(row => row.topic));
+    const options = selected.map(row => {
+        if (row.topic === 'range' || row.compound || row.text.includes(',')) return [];
+        const matches = [];
+        for (const fact of complements) {
+            if (typeof fact.text !== 'string' || !fact.text.trim() || used.has(fact.topic) ||
+                (fact.thermalWarning && warningTopics[row.warningWeather] !== 'temperature-risk')) continue;
+            const clarify = fact.topic === 'comparison' &&
+                (row.topic === 'swing' || row.key === 'feels' || row.key === 'dspls');
+            const text = clarify ? '기온 ' + fact.text : fact.text;
+            if (!selected.some(primary => primary.text === text) &&
+                Array.from(row.text + ', ' + text).length <= MAX_ROW_LENGTH) matches.push({topic: fact.topic, text});
+        }
+        return matches;
+    });
+    const [firstOptions = [], secondOptions = []] = options;
+    let first = firstOptions[0];
+    let second = secondOptions.find(fact => !first || fact.topic !== first.topic);
+    // Free the second row's sole option when the first row has another fit.
+    if (first && !second && secondOptions.length && firstOptions.length > 1) {
+        second = first;
+        first = firstOptions[1];
+    }
+    if (first) selected[0].text += ', ' + first.text;
+    if (second) selected[1].text += ', ' + second.text;
+}
+
 function select(input, air, units, term, now, res) {
     if (!eligible(input, now)) return {};
     const validFrom = Math.floor(now / 1000);
@@ -237,14 +253,14 @@ function select(input, air, units, term, now, res) {
     const symbol = fahrenheit ? '℉' : '℃';
     const degrees = c => Math.round(fahrenheit ? c * 1.8 + 32 : c) + symbol;
     const difference = c => Math.sign(c) * Math.round(Math.abs(c) * (fahrenheit ? 1.8 : 1));
-    const delta = input.delta === undefined ? null : {
+    const delta = Number.isFinite(input.delta) ? {
         kind: 'comparison', topic: 'comparison',
         render() {
             const change = difference(input.delta);
             return change === 0 ? res.__('LOC_SIMILAR_TO_YESTERDAY') :
                 '어제보다 ' + (change > 0 ? '+' : '') + change + symbol;
         }
-    };
+    } : null;
     const range = input.range && {kind: 'range', topic: 'range',
         render: () => '최고 ' + degrees(input.range.max) + ', 최저 ' + degrees(input.range.min)};
     const candidates = [];
@@ -272,8 +288,7 @@ function select(input, air, units, term, now, res) {
             const text = label && source.observedOnly ? label.replace(/^가끔 | 계속$/g, '') + ' 관측' : label;
             const fact = stationFact(source.type, text, source.until);
             if (fact) {
-                const added = add(fact.priority, {...fact, key: 'observed-' + source.type + '-' + history.key(source.at),
-                    allowDelta: fact.priority < 7});
+                const added = add(fact.priority, {...fact, key: 'observed-' + source.type + '-' + history.key(source.at)});
                 wetHazard = added && fact.priority === 7 && source.wet === true;
             }
         }
@@ -345,29 +360,25 @@ function select(input, air, units, term, now, res) {
         append(fact);
         if (selected.length === 2) break;
     }
+    const skyValue = evidence ? evidence.sky : input.sky;
+    const sky = Number.isInteger(skyValue) && (!evidence || validUntil(evidence.skyUntil)) && skyKeys[skyValue - 1];
     if (!selected.length) {
         const source = evidence && evidence.weather;
-        const skyValue = evidence ? evidence.sky : input.sky;
-        const sky = Number.isInteger(skyValue) && (!evidence || validUntil(evidence.skyUntil)) && skyKeys[skyValue - 1];
         if (source && source.text && (source.sky || source.ended) && validUntil(source.until)) {
             append({kind: 'weather', topic: source.sky ? 'sky' : 'weather',
                 key: 'observed-' + source.type + '-' + history.key(source.at), until: source.until,
-                render: () => source.text, allowDelta: true});
+                render: () => source.text});
         } else if (delta || sky) {
+            const base = delta && delta.render();
+            const skyText = sky && res.__(sky);
+            const both = base && skyText && Array.from(base + ', ' + skyText).length <= MAX_ROW_LENGTH;
+            const usesSky = sky && (!delta || both);
             append({kind: delta ? 'comparison' : 'weather', topic: delta ? delta.topic : 'sky',
-                until: sky && evidence ? evidence.skyUntil : Infinity,
-                render: () => [delta && delta.render(), sky && res.__(sky)].filter(Boolean).join(', ')});
+                until: usesSky && evidence ? evidence.skyUntil : Infinity,
+                render: () => usesSky && base ? base + ', ' + skyText : base || skyText});
         }
     }
     if (selected.length < 2 && range) append(range);
-    // Only a verified single observation beside the high/low pair can take
-    // the optional comparison. Its primary kind, ID and expiry stay intact.
-    if (selected[1] && selected[1].topic === 'range' && selected[0].allowDelta && delta &&
-        Number.isFinite(input.delta) && Math.round(Math.abs(input.delta)) > 0) {
-        const first = selected[0];
-        const text = first.text + ', ' + delta.render();
-        if (Array.from(text).length <= 20 && text !== selected[1].text) first.text = text;
-    }
     const expiresAt = Math.min(validFrom + MAX_LIFETIME, Math.floor(Math.min(
         forecast.timestamp(input.date + '0000') + 24 * HOUR,
         input.observedAt + WEATHER_FRESHNESS,
@@ -376,6 +387,24 @@ function select(input, air, units, term, now, res) {
     ) / 1000));
     const output = {};
     if (expiresAt <= validFrom) return output;
+    const complements = [];
+    if (warning && warningTopics[warning.warningWeather] === 'temperature-risk' && feels !== undefined) {
+        complements.push({topic: 'temperature-risk', text: thermal(feels, 'feels', 'LOC_FEELS_LIKE').render(),
+            thermalWarning: true});
+    }
+    if (delta && Math.round(Math.abs(input.delta)) > 0) {
+        complements.push({topic: delta.topic, text: delta.render()});
+    }
+    const districtSky = input.districtSky;
+    const measuredSky = evidence ? evidence.sky : districtSky === undefined ? input.sky : districtSky && districtSky.sky;
+    const skyUntil = evidence ? evidence.skyUntil : districtSky ? districtSky.at + observedWeather.FRESHNESS : Infinity;
+    const dry = (evidence ? evidence.pty : input.pty) === 0;
+    const skyCompatible = !warning && dry && selected.every(row => row.kind !== 'weather' ||
+        (row.family !== 'precipitation' && row.topic !== 'visibility' && row.priority !== 7));
+    if (skyCompatible && Number.isInteger(measuredSky) && skyKeys[measuredSky - 1] && skyUntil >= expiresAt * 1000) {
+        complements.push({topic: 'sky', text: res.__(skyKeys[measuredSky - 1])});
+    }
+    fillRows(selected, complements);
     selected.forEach((fact, index) => {
         const row = rows[index];
         output[row] = fact.text;

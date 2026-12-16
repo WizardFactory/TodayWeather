@@ -87,7 +87,7 @@ async function run() {
             assert.equal(Object.hasOwn(current, 'summaryAir'), false);
             assert.equal(Object.hasOwn(current, 'arpltn'), false);
             assert.equal(Object.hasOwn(current, 'summaryForDate'), false);
-            assert.equal(current.summary1st, day === '2026-09-24' ? '입춘' : '어제와 비슷, 맑음');
+            assert.equal(current.summary1st, day === '2026-09-24' ? '입춘, 맑음' : '어제와 비슷, 맑음');
             assert.equal(current.summary2nd, '최고 28℃, 최저 18℃');
         }
         termDate = '2026-09-24';
@@ -101,7 +101,7 @@ async function run() {
         assert.equal(fahrenheit.current.t1h, 68);
         assert.equal(fahrenheit.current.summary, '어제와 비슷, 맑음');
         assert.equal(Object.hasOwn(fahrenheit.current, 'summaryForDate'), false);
-        assert.equal(fahrenheit.current.summary1st, '입춘');
+        assert.equal(fahrenheit.current.summary1st, '입춘, 맑음');
         assert.equal(fahrenheit.current.summary2nd, '최고 82℉, 최저 64℉');
 
         calendarFails = true;
@@ -121,7 +121,7 @@ async function run() {
             assert.equal(current.summaryWeather, '한파주의보, 어제와 비슷');
             assert.equal(current.summaryAir, '초미세먼지 200 매우나쁨');
             assert.equal(Object.hasOwn(current, 'summaryForDate'), false);
-            assert.equal(current.summary1st, '서울 한파주의보');
+            assert.equal(current.summary1st, '한파주의보, 체감온도 20℃');
             assert.equal(current.summary2nd, '초미세먼지 매우나쁨');
             assert.equal(current.summary1stMeta.kind, 'warning');
             assert.equal(current.summary2ndMeta.kind, 'air');
@@ -321,9 +321,9 @@ function seoulObservation(db, options = {}) {
         fixture.current.push({...fixture.current.at(-1), time: '0900', ...options.district});
         fixture.currentPub = '202612160900';
     }
-    if (options.windWarning) {
+    if (options.warningVar) {
         const areaCode = require('../../lib/kmaWarningZones').zonesForTown(fixture.place.town)[0];
-        fixture.zoneRows.push({active: true, areaCode, warnVar: 1, warnStress: 1});
+        fixture.zoneRows.push({active: true, areaCode, warnVar: options.warningVar, warnStress: 1});
     }
     fixture.short.forEach(row => Object.assign(row, {tmn: 5, tmx: 7, t3h: 6,
         pty: row.date === '20261216' && row.time >= '1200' ? 1 : 0}));
@@ -410,7 +410,7 @@ async function observedRoutes() {
 
         const restarted = seoulObservation(db, {minutes: stn => [0, 2, 4, 6].map(minute =>
             ({...stn, date: legacyDate(9, minute), rns: minute !== 4, rs15m: 0.1}))});
-        assert.equal((await directRequest(restarted.env.router)).body.current.summary1st, '강수');
+        assert.equal((await directRequest(restarted.env.router)).body.current.summary1st, '강수, 어제보다 +1℃');
         const legacyWindow = seoulObservation(db, {city: {weather: '맑음'}, minutes: stn => [
             {...stn, date: legacyDate(8, 49), rns: true, rs15m: 0.1},
             {...stn, date: legacyDate(9, 6), rns: false, rs15m: 0}
@@ -442,16 +442,16 @@ async function reviewRoutes() {
         }));
         for (const [weather, expected] of [['강한 비 연속적', '강한 비 관측'], ['강한 소낙눈', '강한 소낙눈 관측']]) {
             const out = await current({city: {weather}, minutes: minutes(() => true, m => m === 4 ? 4.2 : 3)});
-            assert.equal(out.summary1st, expected, db + ' retains the observed hazard through a rolling swing');
+            assert.equal(out.summary1st, expected + ', 어제보다 +1℃', db + ' retains the observed hazard through a rolling swing');
         }
         const interrupted = minutes(m => m !== 4, () => 0.1);
         assert.equal((await current({city: {weather: '약한 비 단속적'}, minutes: interrupted})).summary1st,
             '가끔 약한 비, 어제보다 +1℃');
-        assert.equal((await current({city: {weather: '강한 비 연속적'}, minutes: interrupted})).summary1st, '강수');
+        assert.equal((await current({city: {weather: '강한 비 연속적'}, minutes: interrupted})).summary1st, '강수, 어제보다 +1℃');
         const unstable = minutes(m => m !== 4, m => m === 6 ? 1.2 : 0.1);
-        assert.equal((await current({city: {weather: '강한 비 단속적'}, minutes: unstable})).summary1st, '강수');
+        assert.equal((await current({city: {weather: '강한 비 단속적'}, minutes: unstable})).summary1st, '강수, 어제보다 +1℃');
         const warning = await current({now: '2026-12-16T00:06:00Z', city: {weather: '', cloud: -1},
-            district: {pty: 1, sky: 4}, minutes: minutes(() => true, () => 0.2, [0, 1, 2, 3, 4, 5]), windWarning: true});
+            district: {pty: 1, sky: 4}, minutes: minutes(() => true, () => 0.2, [0, 1, 2, 3, 4, 5]), warningVar: 1});
         assert.match(warning.summary1st, /강풍/);
         assert.equal(warning.summary1stMeta.kind, 'warning');
         assert.equal(warning.summary2nd, '강수');
@@ -459,7 +459,7 @@ async function reviewRoutes() {
         assert.equal(quiet.summary1st, '어제와 비슷, 맑음');
         for (const weather of ['약한 천둥번개, 비', '얼음싸라기', '우박']) {
             const hazard = await current({city: {weather}});
-            assert.equal(hazard.summary1st, weather);
+            assert.equal(hazard.summary1st, weather.includes(',') ? weather : weather + ', 어제보다 +1℃');
             assert.equal(hazard.summary2nd, '최고 7℃, 최저 5℃');
         }
         for (const [weather, finalType] of [['안개 끝', 65], ['천둥번개 끝', 57]]) {
@@ -472,8 +472,29 @@ async function reviewRoutes() {
     console.log('Review corrections passed through both domestic DB modes');
 }
 
+async function compositionRoutes() {
+    for (const db of ['1.0', '2.0']) {
+        for (const [temperatureUnit, unit, range] of [['C', '℃', '최고 7℃, 최저 5℃'], ['F', '℉', '최고 45℉, 최저 41℉']]) {
+            const {env} = seoulObservation(db, {warningVar: 9, city: {weather: '황사'},
+                minutes: stn => [0, 2, 4, 6].map(minute => ({...stn, date: legacyDate(9, minute), rns: false, rs15m: 0}))});
+            const {body: {current}} = await directRequest(env.router, {temperatureUnit});
+            assert.equal(current.summary1st, '황사경보, 어제보다 +1' + unit);
+            assert.equal(current.summary2nd, range);
+            assert.equal(current.summary1stMeta.kind, 'warning');
+            assert.equal(current.summary1stMeta.id, 'kr:20261216:warning:11-2');
+            assert.equal(current.summary2ndMeta.kind, 'range');
+            assert.match(current.summary, /^황사경보/);
+            const raw = current.specialInfo.find(warning => warning.weather === 11);
+            assert.equal(raw.weatherStr, '황사');
+            assert.equal(raw.levelStr, '경보');
+            assert.ok(raw.locationName, 'the raw warning retains its location');
+        }
+    }
+    console.log('B3 ranked composition preserves warnings, raw location and range in both DB modes and units');
+}
+
 const criterion = process.argv[2];
-(criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
+(criterion === 'composition' ? compositionRoutes() : criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
     criterion === 'S1' || criterion === 'S2' ? weatherScenario(criterion) :
     criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
     await rankedAcceptance('AC1');
@@ -484,4 +505,5 @@ const criterion = process.argv[2];
     await weatherScenario('S2');
     await observedRoutes();
     await reviewRoutes();
+    await compositionRoutes();
 })).catch(err => { console.error(err); process.exitCode = 1; });
