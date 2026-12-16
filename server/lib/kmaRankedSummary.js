@@ -7,6 +7,7 @@ const regions = require('./kmaForecastRegions');
 const UnitConverter = require('./unitConverter');
 const {POLLUTANTS} = require('./air/observation');
 const {groupOf, weatherRisks, precipitationTopics, warningTopics} = require('./solarTerms/summary');
+const nightOutlook = require('./kmaNightOutlook');
 const precipitation = require('./kmaPrecipitationSummary');
 const weatherText = require('./kmaWeatherText');
 const observedWeather = require('./kmaObservedWeather');
@@ -38,6 +39,24 @@ function wallTime(value) {
     return parts ? slotTime(parts[1] + parts[3] + parts[4], parts[5] + parts[6]) : NaN;
 }
 
+function temperatureReadings(current, grid, stationTemperatureSelected) {
+    const readings = [];
+    if (stationTemperatureSelected) {
+        // The merged station clock advances with the minute row even when temperature comes from the hourly row.
+        const minute = current.cityMinAws;
+        const fromMinute = minute && Object.prototype.hasOwnProperty.call(minute, 't1h');
+        const reading = fromMinute ? minute : current.cityHourAws;
+        if (reading && forecast.temperature(reading.t1h)) {
+            const at = fromMinute ? observedWeather.minuteTime(reading.date) : observedWeather.cityTime(reading);
+            readings.push({at, value: reading.t1h});
+        }
+    }
+    if (grid && !grid.overwrite && forecast.temperature(grid.t1h)) {
+        readings.push({at: slotTime(grid.date, grid.time), value: grid.t1h});
+    }
+    return readings;
+}
+
 // Take only the canonical fields needed by the selector. convertUnits mutates
 // current, yesterday, shortest and dailyData in place.
 function capture(req, res) {
@@ -55,9 +74,11 @@ function capture(req, res) {
     // station observation when the grid observation was overwritten.
     const stationAt = wallTime(current.stnDateTime);
     const grid = current.dongnae || current;
-    const stationSelected = Boolean(current.liveTime) || Boolean(current.fieldObservations &&
-        current.fieldObservations.t1h && current.fieldObservations.t1h.source === 'KMA_STATION_LIVE');
+    const source = current.fieldObservations && current.fieldObservations.t1h;
+    const stationTemperatureSelected = Boolean(source && source.source === 'KMA_STATION_LIVE');
+    const stationSelected = Boolean(current.liveTime) || stationTemperatureSelected;
     if (!date || (grid.overwrite && !stationSelected)) return null;
+    const temperatureGrid = stationSelected && !current.dongnae ? undefined : grid;
 
     const daily = req.midData && req.midData.dailyData && req.midData.dailyData.find(row => row && row.date === date);
     const range = forecast.complete(daily) ? {min: daily.taMin, max: daily.taMax} : null;
@@ -72,6 +93,7 @@ function capture(req, res) {
     return {
         date, observedAt, stationAt, stationSelected, hasStationDate: current.stnDateTime != null,
         currentPublication: req.currentPubDate,
+        temperatureReadings: temperatureReadings(current, temperatureGrid, stationTemperatureSelected),
         t1h, delta: comparison ? t1h - yesterday.t1h : undefined,
         feels: current.sensorytem, wsd: current.wsd, reh: current.reh,
         dspls: current.dspls, dsplsGrade: current.dsplsGrade,
@@ -274,7 +296,7 @@ function select(input, air, units, term, now, res) {
     const validFrom = Math.floor(now / 1000);
     const fahrenheit = units.temperatureUnit === 'F';
     const symbol = fahrenheit ? '℉' : '℃';
-    const degrees = c => Math.round(fahrenheit ? c * 1.8 + 32 : c) + symbol;
+    const degrees = (c, round = Math.round) => round(fahrenheit ? c * 1.8 + 32 : c) + symbol;
     const difference = c => Math.sign(c) * Math.round(Math.abs(c) * (fahrenheit ? 1.8 : 1));
     const delta = Number.isFinite(input.delta) ? {
         kind: 'comparison', topic: 'comparison',
@@ -435,7 +457,7 @@ function select(input, air, units, term, now, res) {
         }
     }
     if (selected.length < 2 && range) append(range);
-    const expiresAt = Math.min(validFrom + MAX_LIFETIME, Math.floor(Math.min(
+    let expiresAt = Math.min(validFrom + MAX_LIFETIME, Math.floor(Math.min(
         forecast.timestamp(input.date + '0000') + 24 * HOUR,
         input.observedAt + WEATHER_FRESHNESS,
         input.stationSelected ? input.stationAt + WEATHER_FRESHNESS : Infinity,
@@ -461,6 +483,19 @@ function select(input, air, units, term, now, res) {
         complements.push({topic: 'sky', text: res.__(skyKeys[measuredSky - 1])});
     }
     fillRows(selected, complements);
+
+    // Freeze ranked facts and their complements before using the spare slot.
+    // A shorter night forecast deadline must never enable a new sky prefix.
+    const [lead, second] = selected;
+    if (lead && (!second || second.topic === 'range') &&
+        lead.topic !== 'temperature-risk' && lead.topic !== 'swing' &&
+        !(warning && warning.blocks.has('temperature-risk'))) {
+        const outlook = nightOutlook(input, now, degrees, difference, symbol);
+        if (outlook && validUntil(outlook.until) && outlook.text !== lead.text) {
+            selected[1] = {kind: 'thermal', id: 'kr:' + input.date + ':night:' + outlook.key, text: outlook.text};
+            expiresAt = Math.min(expiresAt, Math.floor(outlook.until / 1000));
+        }
+    }
     selected.forEach((fact, index) => {
         const row = rows[index];
         output[row] = fact.text;

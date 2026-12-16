@@ -152,6 +152,44 @@ the phenomenon. A density code alone can describe dense or thin fog.
 These wording rules apply to the Korean ranked rows. The legacy weather
 label and numeric fields use their established mapping.
 
+From 16:00 through 05:59 KST the [night outlook](../../server/lib/kmaNightOutlook.js)
+may fill a vacant second row or replace the default high/low pair. Selection
+and composition of existing facts finish first. The first row, actions,
+ranked second facts (including solar terms), temperature warnings, discomfort,
+wind chill and large daily swings keep their places. The outlook uses the
+existing static `thermal` kind. It adds only a temperature forecast, never
+another description of observed precipitation, fog, dust or cloud. The pair
+can expire earlier at the next hour or the six-hour forecast issue cutoff.
+
+Both storage adapters supply metric `t3h` values via the private daily short
+snapshot. Use the newest nonfuture cycle, from 19:00 or the next future hour,
+whichever is later, through 09:00. Reject missing, conflicting or invalid
+slots at the detected hourly or three-hour cadence. Midnight and 24:00 refer
+to the same instant. The coldest sampled point wins, earliest on ties.
+
+- The [KMA tropical night definition](https://www.weather.go.kr/w/repositary/xml/wrn/pdf/fax_wcmt_202509160440_108_76.pdf#page=2)
+  covers 18:01 to 09:00 at 25°C or warmer. Through the 18:00 hour, a complete
+  hourly forecast at or above 25°C supports a possibility only. Before 18:00,
+  a same-cycle 18:00 forecast, when present, also counts toward the minimum.
+  During the 18:00 hour, the minimum includes a temperature measured at or
+  after 18:00, using the measurement time of that value. From 19:00 onward,
+  both the current temperature and the remaining hourly forecast must meet
+  the threshold. Use the lower of the current temperature and forecast
+  minimum, floored in the requested unit. Three-hour samples cannot establish
+  sustained warmth.
+- A point at or below −10°C, a change from above freezing to below freezing,
+  or a fall of at least 7°C from current temperature qualifies for a timed
+  forecast. These are product thresholds. They do not imply a
+  [KMA cold wave advisory](https://www.weather.go.kr/w/hazard/coldwave/safety-guide.do)
+  or road icing. Suppress the extra drop amount when the day-over-day
+  comparison rounds to a nonzero value in the requested unit.
+
+The night regression matrix compares 18,432 synthetic pairs with and without
+temperature forecasts. It spans every month and hour, both units, 16 weather
+and warning combinations, and two air conditions. Additional probes reuse
+the 45 sampled KMA expressions, including ice pellets, and two supplementary
+observations.
+
 The offline selector matrix checks 9,216 synthetic cases across 16 cities,
 12 months, all 24 hours and paired normal and alert conditions. It covers
 seasonal suitability, action kinds, row bounds and cache metadata. The
