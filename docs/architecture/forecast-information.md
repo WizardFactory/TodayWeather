@@ -2,6 +2,8 @@
 
 This inventory supports [#3464](https://github.com/WizardFactory/TodayWeather/issues/3464). It separates [the pre-integration baseline](https://github.com/WizardFactory/TodayWeather/tree/e70fe43e7df2e52f224fffcbc08f66684e964afb) from [the #3374 candidate](https://github.com/WizardFactory/TodayWeather/tree/2630b4f46a168fab634737b041b0255f9eafd301). The last section proposes checks for a future design. No display policy changed in this review.
 
+**Revision boundary, 2026-12-16.** The inventory below predates server1 0.9.1. [Master at 85b6c7ef1](https://github.com/WizardFactory/TodayWeather/blob/85b6c7ef1bbbef05ef7b61f794710eaae46b085d/docs/architecture/mobile-api.md#korean-ranked-forecast-rows-and-annual-solar-terms) adds optional ranked Korean rows with validity metadata. For the combined candidate use [the updated selection review](../../specs/issue-3464.md#what-master-already-decides) and [market examples](../../specs/issue-3464-markets.md). The earlier captures document the older response only.
+
 ## How the native screens fit together
 
 - Choose a location. Hourly and Daily share the current sky, temperature and summary for that location.
