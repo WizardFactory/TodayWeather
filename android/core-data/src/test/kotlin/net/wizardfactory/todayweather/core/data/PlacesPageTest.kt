@@ -206,6 +206,28 @@ class PlacesPageTest {
     }
 
     @Test
+    fun firstEnabledFavoriteBecomesSelected() = runTest {
+        val t = setup(listOf(Place.currentPositionPlaceholder()), index = 0)
+        t.page.openTown(Town("부산광역시", "", "", 35.18, 129.08), save = true)
+        runCurrent()
+        assertEquals(1, t.state.value.placeIndex)
+    }
+
+    @Test
+    fun favoritesAddsOnceWithoutOpening() = runTest {
+        val t = setup(listOf(Place.currentPositionPlaceholder(), seoul))
+        val before = t.state.value.placeIndex
+        repeat(2) {
+            t.page.openTown(Town("부산광역시", "", "", 35.18, 129.08), save = true)
+            runCurrent()
+        }
+        assertEquals(3, t.state.value.places.size)
+        assertEquals(StartFlow.Outcome.Alert(StartFlow.ALREADY_ADDED), t.page.popup.value)
+        assertEquals(before, t.state.value.placeIndex)
+        assertTrue(t.opened.isEmpty())
+    }
+
+    @Test
     fun aPredictionIsGeocodedByItsTermsAndATownOpensByItsCoordinates() = runTest {
         val t = setup(listOf(Place.currentPositionPlaceholder(), seoul))
         val before = t.state.value

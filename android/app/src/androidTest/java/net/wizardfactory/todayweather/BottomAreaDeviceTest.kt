@@ -351,7 +351,7 @@ class BottomAreaDeviceTest {
 
     /**
      * CODEX-3266-5: with the keyboard up a tap on a search result only closes the keyboard (as Cordova did), also where
-     * Compose does not report the keyboard (API 24 to 29); the next tap opens the place.
+     * Compose does not report the keyboard (API 24 to 29); the next tap saves the place.
      */
     @Test
     fun BA_11_aResultTapWithTheKeyboardUpOnlyClosesTheKeyboard() {
@@ -361,7 +361,7 @@ class BottomAreaDeviceTest {
         rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(PlacesTags.INPUT).performClick()
-        rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("부산")
+        rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("대구")
         rule.waitUntil(10_000) { imeBottom() > 0 && rule.onAllNodesWithTag(PlacesTags.town(0)).fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(5_000) { !bannerShows() }
         rule.onNodeWithTag(PlacesTags.town(0)).performClick()
@@ -370,8 +370,7 @@ class BottomAreaDeviceTest {
         assertTrue("the first tap stays on Saved Places", rule.onAllNodesWithTag(ShellTags.page(Tab.LOCATIONS)).fetchSemanticsNodes().isNotEmpty())
         assertEquals("and selects nothing", before, walk.placeIndex())
         rule.onNodeWithTag(PlacesTags.town(0)).performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag(ShellTags.page(Tab.LOCATIONS)).fetchSemanticsNodes().isEmpty() }
-        rule.waitForIdle()
-        assertTrue("the second tap opens the place", rule.onAllNodesWithTag(ShellTags.page(Tab.LOCATIONS)).fetchSemanticsNodes().isEmpty())
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag(PlacesTags.row(4)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("the second tap saves without selecting", before, walk.placeIndex())
     }
 }

@@ -339,10 +339,26 @@ class PlacesScreenTest {
         assertEquals(0, interactions)
     }
 
+    @Test
+    fun favoritesAddsTownWithoutChangingTabsOrSelection() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul))
+        search("부산")
+        rule.onNodeWithTag(PlacesTags.town(0)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.page(Tab.LOCATIONS)).assertExists()
+        assertEquals(listOf(null, "서울", "부산광역시"), memory.current().places.map { it.name })
+        assertEquals(1, memory.current().placeIndex)
+        assertNull(preview.unsaved.value)
+        search("대구")
+        rule.onNodeWithTag(PlacesTags.town(0)).assertExists()
+    }
+
     /** #3180: a chosen result opens without being saved; the header's star saves it and gives way to the bell. */
     @Test
     fun aTownFromTheSearchOpensUnsavedAndTheStarSavesIt() {
-        show(listOf(Place.currentPositionPlaceholder(), seoul))
+        show(listOf(Place.currentPositionPlaceholder(), seoul), startTab = Tab.HOURLY)
+        rule.onNodeWithTag(WeatherTabTags.SEARCH).performClick()
+        rule.waitForIdle()
         rule.onNodeWithTag(PlacesTags.INPUT).performClick()
         rule.waitForIdle()
         assertEquals(string(R.string.LOC_CANCEL), modeLabel())
@@ -368,7 +384,7 @@ class PlacesScreenTest {
     }
 
     @Test
-    fun findingByLocationGivesARowThatOpensAnOrdinaryPlaceUnsaved() {
+    fun findingByLocationAddsAnOrdinaryFavorite() {
         show(listOf(Place.currentPositionPlaceholder(), seoul.copy(location = Location(35.1, 129.0))))
         rule.onNodeWithTag(PlacesTags.INPUT).performClick()
         rule.onNodeWithTag(PlacesTags.FIND).performClick()
@@ -376,8 +392,8 @@ class PlacesScreenTest {
         rule.onNodeWithTag(PlacesTags.GOOGLE_DIVIDER).assertExists()
         rule.onNodeWithTag(PlacesTags.FOUND).performClick()
         rule.waitForIdle()
-        assertEquals("nothing is saved", 2, memory.current().places.size)
-        val shown = preview.unsaved.value?.place!!
+        assertEquals(3, memory.current().places.size)
+        val shown = memory.current().places.last()
         assertEquals("회현동", shown.name)
         assertFalse(shown.currentPosition)
     }
@@ -506,16 +522,12 @@ class PlacesScreenTest {
         search("부산")
         rule.onNodeWithTag(PlacesTags.town(0)).performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag(WeatherTabTags.STAR).performClick()
-        rule.waitForIdle()
         val saved = memory.current().places
         assertEquals("부산광역시", saved.last().name)
-        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
-        rule.waitForIdle()
+        assertEquals(1, memory.current().placeIndex)
         rule.onNodeWithTag(PlacesTags.row(1)).performClick()
         rule.waitForIdle()
-        assertEquals(1, memory.current().placeIndex)
-        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
+        rule.onNodeWithTag(WeatherTabTags.SEARCH).performClick()
         rule.waitForIdle()
         search("부산")
         rule.onNodeWithTag(PlacesTags.town(0)).performClick()

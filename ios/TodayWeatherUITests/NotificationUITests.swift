@@ -109,6 +109,7 @@ final class NotificationUITests: XCTestCase {
         input.tap()
         input.typeText("부산")
         tapResult("places-town-0")
+        tap("places-row-2")
         XCTAssertTrue(waitForTitle("부산광역시"), "Hourly for 부산광역시: \(title)")
 
         // S09 from S02's bell for 서울: the permission request where the Cordova iOS app makes it.

@@ -184,7 +184,8 @@ public final class UnsavedPlaces: PlaceState {
         var back = -1
         if before.places.indices.contains(before.placeIndex) {
             let i = before.placeIndex
-            if after.places.count == before.places.count {
+            if after.places.count == before.places.count || after.places.count == before.places.count + 1 {
+                // Favorites appends at the end, leaving every existing row at its index.
                 back = i
             } else if after.places.count == before.places.count - 1 {
                 // One row removed: the first index where the lists differ is the removed row.

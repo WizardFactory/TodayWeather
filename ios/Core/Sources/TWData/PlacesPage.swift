@@ -12,9 +12,8 @@ import TWStorage
 /// - `delete` and `setCurrentPosition`: with the row's bell on, the place's alarms go first (`removeAlarms`, which is
 ///   `Push.removePushListByCityIndex`: `DELETE /push`, no other record renumbered, A24); turning the current position
 ///   on while it has no temperature finds it, names it from the geocode and loads it (`updateCurrentPositionWeather`);
-/// - `findByLocation` and a chosen search result, one at a time behind the loading overlay. A result is not saved
-///   (#3180, #3097): it goes to `onOpen`, which shows it as the selected place without saving it, and `onOpened` (the
-///   app's `goPage`) follows; the star of the weather header saves it. A failed lookup ends in O03 of type `search`
+/// - `findByLocation` and a chosen search result, one at a time behind the loading overlay. Favorites saves in place.
+///   Header search previews the result (#3180). A failed lookup ends in O03 of type `search`
 ///   (`onPopup`), whose OK finds by location again (A26); a prediction whose geocode failed opens nothing.
 /// SearchCtrl records the location status into TabCtrl's `gLocationAuthorizationStatus` (`WeatherSession.recorded`).
 @MainActor
@@ -37,7 +36,9 @@ public final class PlacesPage {
     @ObservationIgnored public var onPopup: (StartFlow.Outcome) -> Void = { _ in }
     /// A chosen search result, to show without saving it (#3180).
     @ObservationIgnored public var onOpen: (Place) -> Void = { _ in }
-    /// A search result was opened; `goPage()` follows.
+    /// Reject a late result before the shell's asynchronous close notification arrives.
+    @ObservationIgnored public var isCurrentVisit: () -> Bool = { true }
+    /// A search result was saved or opened.
     @ObservationIgnored public var onOpened: () -> Void = {}
 
     /// Each row's bell as the visit opened (`Push.hasPushInfo`, not read again; a deleted row's goes with it).
@@ -142,32 +143,46 @@ public final class PlacesPage {
     }
 
     /// A bundled town (`OnSelectResult`, town.js result): opened without a request.
-    public func openTown(_ town: BundledTown) {
-        perform { [weak self] in self?.show(StartFlow.townPlace(town)) }
+    public func openTown(_ town: BundledTown, save: Bool = false) {
+        perform { [weak self] in self?.show(StartFlow.townPlace(town), save: save) }
     }
 
     /// A Places prediction (`OnSelectResult`, Google's result): named by `PredictionName`, geocoded by its terms joined
     /// with commas (`_makeQueryString`); a failed geocode opens nothing.
-    public func openPrediction(fullText: String, firstMatch: Int?, word: String) {
+    public func openPrediction(fullText: String, firstMatch: Int?, word: String, save: Bool = false) {
         perform { [weak self] in
             guard let place = await self?.flow.predictionPlace(fullText: fullText, firstMatch: firstMatch, word: word,
                                                                query: SearchQuery.of(fullText)) else { return }
-            self?.show(place)
+            self?.show(place, save: save)
         }
     }
 
     /// The find-by-location row (`OnSelectResult`, the geocode server's result): opened as an ordinary place.
-    public func openFound() {
+    public func openFound(save: Bool = false) {
         guard let geoInfo = found else { return }
-        found = nil
-        perform { [weak self] in self?.show(StartFlow.geoInfoPlace(geoInfo)) }
+        if !save { found = nil }
+        perform { [weak self] in self?.show(StartFlow.geoInfoPlace(geoInfo), save: save) }
     }
 
     /// Opens `place` unless it has neither usable coordinates nor an address: such a place could never load, and its star
     /// would save it (CODEX-3195-4).
-    private func show(_ place: Place) {
-        guard !closed, WeatherRequests.usesCoordinates(lat: place.location?.lat, address: place.address)
+    private func show(_ place: Place, save: Bool) {
+        guard !closed, isCurrentVisit(), WeatherRequests.usesCoordinates(lat: place.location?.lat, address: place.address)
                 || !(place.address ?? "").isEmpty else { return }
+        if save {
+            guard let state = holder.state else { return }
+            guard LinkRoutes.nearbySaved(state, place) < 0, let updated = PlaceList.add(state, place) else {
+                onPopup(.alert(StartFlow.alreadyAdded))
+                return
+            }
+            let selected = state.places.indices.contains(state.placeIndex) && !state.places[state.placeIndex].disable
+            holder.change { $0 = selected ? updated : PlaceList.selectLast(updated) }
+            clearFound()
+            telemetry?("favorite_change", ["action": .text("add")])
+            onOpened()
+            Task { [session] in await session.refresh(place) }
+            return
+        }
         onOpen(place)
         onOpened()
     }
