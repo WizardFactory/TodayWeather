@@ -148,12 +148,14 @@ class PlacesPage(
         if (!WeatherRequests.usesCoordinates(place) && place.address.isNullOrEmpty()) return
         if (save) {
             val current = state.current() ?: return
-            val updated = PlaceList.add(current, place)
-            if (updated == null || LinkRoutes.nearbySaved(current, place) >= 0) {
+            fun append(to: AppState): AppState? =
+                if (LinkRoutes.nearbySaved(to, place) >= 0) null else PlaceList.add(to, place)
+            if (append(current) == null) {
                 popupNow.value = StartFlow.Outcome.Alert(StartFlow.ALREADY_ADDED)
                 return
             }
-            state.change { updated }
+            // The holder replays pending changes over the latest persisted state.
+            state.change { append(it) ?: it }
             telemetry.track("favorite_change", mapOf("action" to "add"))
             scope.launch { session.refresh(place) }
         } else {
