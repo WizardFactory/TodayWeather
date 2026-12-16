@@ -24,10 +24,14 @@ function load(relative, dependencies) {
     }, {filename: relative});
     return module.exports;
 }
-const Desc = load('controllers/controller.weather.desc.js', {});
-const StnWeather = load('controllers/controllerKmaStnWeather.js', {'./controller.weather.desc': Desc});
+const weatherText = require('../../lib/kmaWeatherText');
+const Desc = load('controllers/controller.weather.desc.js', {'../lib/kmaWeatherText': weatherText});
+const rankedObservation = require('../../lib/kmaObservedWeather');
+const StnWeather = load('controllers/controllerKmaStnWeather.js', {'./controller.weather.desc': Desc,
+    '../lib/kmaObservedWeather': rankedObservation});
 const observations = require('../../lib/history/observations');
 const Town = load('controllers/controllerTown.js', {'../lib/history/observations': observations, sprintf, './controller.weather.desc': Desc,
+    '../lib/kmaWeatherText': weatherText, '../lib/kmaObservedWeather': rankedObservation,
     '../controllers/controllerKmaStnWeather': StnWeather, '../config/config': {}});
 const Town24h = load('controllers/controllerTown24h.js', {'../lib/history/observations': observations, '../controllers/controllerTown': Town, '../config/config': {}});
 

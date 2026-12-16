@@ -8,8 +8,12 @@ const provinceForDistrict = require('./gwangjuJeonnam');
 const UnitConverter = require('./unitConverter');
 const {POLLUTANTS} = require('./air/observation');
 const {groupOf, weatherRisks, precipitationTopics, warningTopics} = require('./solarTerms/summary');
+const precipitation = require('./kmaPrecipitationSummary');
+const weatherText = require('./kmaWeatherText');
+const observedWeather = require('./kmaObservedWeather');
+const WeatherDescription = require('../controllers/controller.weather.desc');
+const {slotTime} = precipitation;
 const HOUR = 3600000;
-const MINUTE = 60000;
 const WEATHER_FRESHNESS = 3 * HOUR;
 const AIR_FRESHNESS = 8 * HOUR;
 const MAX_LIFETIME = 600;
@@ -17,7 +21,8 @@ const rows = ['summary1st', 'summary2nd'];
 const activeWarningLevels = new Set([1, 2, 4]);
 const kinds = new Set(['air', 'warning', 'weather', 'thermal', 'uv', 'term', 'range', 'comparison']);
 const skyKeys = ['LOC_CLEAR', 'LOC_PARTLY_CLOUDY', 'LOC_MOSTLY_CLOUDY', 'LOC_CLOUDY'];
-const precipitationLabels = ['비', '비/눈', '눈', '소나기', '빗방울', '빗방울/눈날림', '눈날림'];
+const ordinaryVisibility = new Set([4, 5, 6, 7, 10, 11]);
+const wetTopics = new Set(['rain', 'sleet', 'snow']);
 
 function clear(current) {
     if (!current) return;
@@ -27,21 +32,10 @@ function clear(current) {
     }
 }
 
-function slotTime(date, time) {
-    if (typeof date !== 'string' || !/^\d{8}$/.test(date) ||
-        typeof time !== 'string' || !/^\d{4}$/.test(time)) return NaN;
-    const midnight = forecast.timestamp(date + '0000');
-    return time === '2400' ? midnight + 24 * HOUR : forecast.timestamp(date + time);
-}
-
 function wallTime(value) {
     const parts = typeof value === 'string' &&
         /^(\d{4})([-.])(\d{2})\2(\d{2})[ .](\d{2}):(\d{2})$/.exec(value);
     return parts ? slotTime(parts[1] + parts[3] + parts[4], parts[5] + parts[6]) : NaN;
-}
-
-function validPty(pty) {
-    return Number.isInteger(pty) && pty >= 0 && pty <= 7;
 }
 
 function placeLabel({region, city}) {
@@ -87,6 +81,7 @@ function capture(req, res) {
     const comparison = t1h !== undefined && yesterday && forecast.temperature(yesterday.t1h) &&
         slotTime(yesterday.date, yesterday.time) === observedAt - 24 * HOUR &&
         observations.canCompare(current, yesterday);
+    const station = req.kmaRankedStationWeather;
     return {
         date, observedAt, stationAt, stationSelected, hasStationDate: current.stnDateTime != null,
         currentPublication: req.currentPubDate,
@@ -94,10 +89,13 @@ function capture(req, res) {
         feels: current.sensorytem, wsd: current.wsd, reh: current.reh,
         dspls: current.dspls, dsplsGrade: current.dsplsGrade,
         sky: current.sky, pty: current.pty, weather: current.weather, weatherType: current.weatherType,
+        stationWeather: station && {type: station.type, at: wallTime(station.dateTime), text: station.text},
+        observedWeather: req.kmaRankedObservation,
         range, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
         shortestPublication: req.shortestPubDate,
         shortest: (req.shortestList || []).filter(Boolean)
             .map(row => ({at: slotTime(row.date, row.time), pty: row.pty, issue: row.pubDate})),
+        dailyShort: req._dailyShort,
         warningCoverage: req.solarTermWarningsCovered,
         warnings: current.specialInfo,
         place: placeLabel(req.params)
@@ -169,32 +167,44 @@ function airFact(air, scale, now, res) {
         until, render: () => res.__('LOC_' + code.toUpperCase()) + ' ' + UnitConverter.airGrade2Str(scale, worst.grade, res)};
 }
 
-function nextTransition(input, now) {
-    const issued = forecast.timestamp(input.shortestPublication);
-    const until = issued + WEATHER_FRESHNESS;
-    if (!validPty(input.pty) || !(issued <= now && now < until)) return null;
-    const today = forecast.timestamp(input.date + '0000');
-    const hour = Math.floor((now - today) / HOUR);
-    const nightlyLimit = hour >= 18 ? today + 33 * HOUR : hour < 6 ? today + 9 * HOUR : 0;
-    const limit = Math.max(now + 6 * HOUR, nightlyLimit);
-    const forecasts = new Map();
-    for (const slot of input.shortest) {
-        if (!validPty(slot.pty) || !(slot.at > issued && slot.at % HOUR === 0) ||
-            (slot.issue != null && forecast.timestamp(slot.issue) !== issued)) continue;
-        // Conflicting duplicate slots are ambiguous. Do not bridge through them.
-        forecasts.set(slot.at, forecasts.has(slot.at) && forecasts.get(slot.at) !== slot.pty ? null : slot.pty);
+function stationFact(type, text, until) {
+    const risk = weatherRisks.get(type);
+    const topic = risk || (ordinaryVisibility.has(type) && 'visibility');
+    if (!topic || typeof text !== 'string' || !text.trim()) return null;
+    return {kind: 'weather', topic, family: wetTopics.has(topic) ? 'precipitation' : topic,
+        key: type, until, priority: risk ? 7 : 4, render: () => text};
+}
+
+function precipitationFact(input, now, evidence) {
+    const source = evidence && evidence.weather;
+    const current = source && source.family && source.text && {
+        kind: 'weather', topic: source.family, family: 'precipitation',
+        key: 'observed-' + source.type + '-' + history.key(source.at),
+        until: source.until, render: () => source.text, allowDelta: !source.text.includes(',')
+    };
+    if (evidence && evidence.untypedWet) {
+        return {kind: 'weather', topic: 'precipitation', family: 'precipitation',
+            key: 'ongoing-' + history.key(evidence.wetAt), until: evidence.wetUntil, render: () => '강수'};
     }
-    const wet = input.pty > 0;
-    for (const at of Array.from(forecasts.keys()).sort((a, b) => a - b)) {
-        const before = forecasts.get(at - HOUR);
-        const after = forecasts.get(at);
-        if (at <= now || at > limit || !validPty(before) || !validPty(after)) continue;
-        if (wet ? precipitationTopics[before] === precipitationTopics[input.pty] && after === 0 : before === 0 && after > 0) {
-            const clock = (at >= today + 24 * HOUR ? '내일 ' : '') + Number(history.key(at).slice(8, 10)) + '시';
-            return {at, clock, pty: wet ? input.pty : after, until};
-        }
+    const event = precipitation.describe(evidence ? {...input, pty: evidence.pty} : input, now);
+    if (!event || (current && (event.kind === 'ongoing' || event.kind === 'allDay'))) return current;
+    const topic = precipitationTopics[event.pty];
+    const key = [event.kind, history.key(event.eventAt), event.pty, event.first && event.first.pty,
+        ...[event.firstEventAt, event.resumeAt]
+            .filter(Number.isFinite).map(at => history.key(at))].filter(Boolean).join('-');
+    // Use the hourly timing wording on its own for pauses and recurrences.
+    // A confirmed stop can retain the measured intensity without saying
+    // that it continues beyond that boundary.
+    if (current && current.allowDelta && topic === current.topic && event.kind === 'end') {
+        const label = source.text.replace(/ 계속$/, '');
+        const text = weatherText.pattern('end', {...event, label}, 'ko');
+        if (Array.from(text).length <= 20) return {...current, key: current.key + '-' + key,
+            until: Math.min(current.until, event.until), render: () => text, allowDelta: false};
     }
-    return null;
+    return {kind: 'weather', topic, family: 'precipitation', key,
+        otherTopic: event.first && precipitationTopics[event.first.pty],
+        until: evidence ? Math.min(event.until, evidence.wetUntil) : event.until,
+        render: () => weatherText.pattern(event.kind, event, 'ko')};
 }
 
 function uvFact(input, now) {
@@ -236,21 +246,36 @@ function select(input, air, units, term, now, res) {
         render: () => '최고 ' + degrees(input.range.max) + ', 최저 ' + degrees(input.range.min)};
     const candidates = [];
     const warning = warningFact(input, now);
+    const evidence = input.observedWeather && observedWeather.resolve(input.observedWeather, now);
     function add(priority, fact) {
-        if (fact && (!warning || !warning.blocks.has(fact.topic))) {
-            candidates.push({...fact, priority, order: candidates.length});
-        }
+        if (!fact) return;
+        if (warning && (warning.blocks.has(fact.topic) || (fact.otherTopic && warning.blocks.has(fact.otherTopic)) ||
+            (fact.topic === 'precipitation' && [...wetTopics].some(topic => warning.blocks.has(topic))))) return;
+        candidates.push({...fact, priority, order: candidates.length});
     }
 
     const pollution = airFact(air, units.airUnit, now, res);
     add(9, warning);
     if (pollution) add(pollution.priority, pollution);
-    const danger = weatherRisks.get(input.weatherType);
-    const currentWeather = !input.hasStationDate || freshOnDate(input.stationAt, input.date, now);
-    if (danger && currentWeather && typeof input.weather === 'string' && input.weather.trim()) {
-        add(7, {kind: 'weather', topic: danger, family: ['rain', 'sleet', 'snow'].includes(danger) ? 'precipitation' : danger,
-            key: input.weatherType, until: input.hasStationDate ? input.stationAt + WEATHER_FRESHNESS : Infinity,
-            render: () => input.weather});
+    if (evidence) {
+        const source = evidence.weather;
+        if (source) {
+            const fact = stationFact(source.type,
+                source.text || WeatherDescription.getWeatherStr(source.type, res), source.until);
+            if (fact) add(fact.priority, {...fact, key: 'observed-' + source.type + '-' + history.key(source.at),
+                allowDelta: fact.priority < 7});
+        }
+    } else {
+        const station = input.stationWeather;
+        if (station && freshOnDate(station.at, input.date, now)) {
+            const fact = stationFact(station.type, station.text, station.at + WEATHER_FRESHNESS);
+            if (fact) add(fact.priority, fact);
+        }
+        const currentWeather = !input.hasStationDate || freshOnDate(input.stationAt, input.date, now);
+        if (currentWeather && weatherRisks.has(input.weatherType) && (!station || station.type !== input.weatherType)) {
+            add(7, stationFact(input.weatherType, input.weather,
+                input.hasStationDate ? input.stationAt + WEATHER_FRESHNESS : Infinity));
+        }
     }
     const t = forecast.temperature(input.t1h) ? input.t1h : undefined;
     const validHumidity = history.valid('reh', input.reh);
@@ -265,23 +290,16 @@ function select(input, air, units, term, now, res) {
     else if (t >= 33 || t <= -12) add(7, thermal(t, 't1h', 'LOC_TEMP'));
     else if (Math.abs(feels - t) >= 3) add(4, thermal(feels, 'feels', 'LOC_FEELS_LIKE'));
 
-    const transition = nextTransition(input, now);
-    const pty = transition ? transition.pty : input.pty;
-    if (validPty(pty) && pty > 0) {
-        const label = precipitationLabels[pty - 1];
-        add(5, {kind: 'weather', topic: precipitationTopics[pty], family: 'precipitation',
-            key: transition ? (input.pty > 0 ? 'end-' : 'start-') + history.key(transition.at) : 'ongoing',
-            until: transition ? transition.until : Infinity,
-            render: () => !transition ? label : input.pty > 0 ? label + ', ' + transition.clock + '까지' :
-                transition.clock + '부터 ' + label});
-    }
+    add(5, precipitationFact(input, now, evidence));
     // The legacy wind grade is computed after unit conversion. Use the same
     // 9 and 14 m/s cutoffs on the captured metric wind.
     if (history.valid('wsd', input.wsd) && input.wsd >= 9) {
         add(4, {kind: 'weather', topic: 'wind',
             render: () => res.__(input.wsd >= 14 ? 'LOC_VERY_STRONG_WIND' : 'LOC_STRONG_WIND')});
     }
-    add(4, uvFact(input, now));
+    const uv = uvFact(evidence ? {...input, pty: evidence.pty} : input, now);
+    if (uv && evidence) uv.until = Math.min(uv.until, evidence.wetUntil);
+    add(4, uv);
     if (t !== undefined && validHumidity && Number.isFinite(input.dspls) &&
         input.dspls >= 80 && input.dspls <= 140 && input.dsplsGrade === 3) {
         add(4, {kind: 'thermal', topic: 'temperature-risk', key: 'dspls', seasonal: 'heat',
@@ -308,19 +326,33 @@ function select(input, air, units, term, now, res) {
         if (selected.length === 2) break;
     }
     if (!selected.length) {
-        const sky = Number.isInteger(input.sky) && skyKeys[input.sky - 1];
-        if (delta || sky) {
+        const source = evidence && evidence.weather;
+        const skyValue = evidence ? evidence.sky : input.sky;
+        const sky = Number.isInteger(skyValue) && skyKeys[skyValue - 1];
+        if (source && source.text && (source.sky || source.ended)) {
+            selected.push({kind: 'weather', topic: source.sky ? 'sky' : 'weather',
+                key: 'observed-' + source.type + '-' + history.key(source.at), until: source.until,
+                render: () => source.text, allowDelta: true});
+        } else if (delta || sky) {
             selected.push({kind: delta ? 'comparison' : 'weather', topic: delta ? delta.topic : 'sky',
+                until: sky && evidence ? evidence.skyUntil : Infinity,
                 render: () => [delta && delta.render(), sky && res.__(sky)].filter(Boolean).join(', ')});
         }
     }
     if (selected.length < 2 && range) selected.push(range);
+    // Only a verified single observation beside the high/low pair can take
+    // the optional comparison. Its primary kind, ID and expiry stay intact.
+    if (selected[1] === range && selected[0] && selected[0].allowDelta && delta &&
+        Number.isFinite(input.delta) && Math.round(Math.abs(input.delta)) > 0) {
+        const first = selected[0];
+        const text = first.render() + ', ' + delta.render();
+        if (Array.from(text).length <= 20) selected[0] = {...first, render: () => text};
+    }
     const validFrom = Math.floor(now / 1000);
     const expiresAt = Math.min(validFrom + MAX_LIFETIME, Math.floor(Math.min(
         forecast.timestamp(input.date + '0000') + 24 * HOUR,
         input.observedAt + WEATHER_FRESHNESS,
         input.stationSelected ? input.stationAt + WEATHER_FRESHNESS : Infinity,
-        transition ? transition.at : Infinity,
         ...selected.map(fact => fact.until || Infinity)
     ) / 1000));
     const output = {};

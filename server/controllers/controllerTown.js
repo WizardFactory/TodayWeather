@@ -46,6 +46,8 @@ var UnitConverter = require('../lib/unitConverter');
 var AqiConverter = require('../lib/aqi.converter');
 
 var ControllerWeatherDesc = require('./controller.weather.desc');
+var kmaWeatherText = require('../lib/kmaWeatherText');
+var rankedObservation = require('../lib/kmaObservedWeather');
 
 var KmaForecastZoneCode = require('./kma/kma.forecast.zone.controller');
 
@@ -1067,7 +1069,8 @@ function ControllerTown() {
      */
     function _convertStnWeather2Pty(currentPty, stnWeatherInfo) {
 
-        var weather = stnWeatherInfo.weather;
+        var weather = typeof stnWeatherInfo.weather === 'string' ? kmaWeatherText.observationKey(stnWeatherInfo.weather) : undefined;
+        if (weather) weather = weather.replace(/^(?:뇌우|뇌전|천둥번개)끝,/, '');
         var rns = stnWeatherInfo.rns;
         var temp = stnWeatherInfo.t1h;
         var weatherType = stnWeatherInfo.weatherType;
@@ -1088,18 +1091,12 @@ function ControllerTown() {
                     log.info('CheckWeather : rns is false, please check weather');
                 }
             }
-            else if (weather.indexOf("뇌우끝,비") >= 0) {
-                weatherPty =  1;
-            }
-            else if (weather.indexOf("뇌우끝,눈") >= 0) {
-                weatherPty =  3;
-                if (stnWeatherInfo.rns === false) {
-                    stnWeatherInfo.rns = true;
-                    stnWeatherInfo.rnsSource = 'weather';
-                }
+            // A dry thunder observation explicitly rules out precipitation.
+            else if (weatherType === 56 || weather.includes('강수없음')) {
+                return 0;
             }
             else if (weather.indexOf("끝") >= 0) {
-                weatherPty = 0;
+                if (weatherType !== 9 && weatherType !== 57) weatherPty = 0;
             }
             else if (weather.indexOf("진눈깨비") >= 0 ||
                 weather.indexOf("비/눈") >= 0 ||
@@ -1215,13 +1212,9 @@ function ControllerTown() {
      * @private
      */
     function _convertStnWeather2Lgt(currentLgt, weather) {
-        var weatherLgt;
-        if (typeof weather === 'string') {
-            if (weather.indexOf("뇌우") >= 0 || weather.indexOf("번개") >= 0 || weather.indexOf("뇌전") >= 0) {
-                weatherLgt = 1;
-            }
-        }
-        return weatherLgt || currentLgt;
+        var key = kmaWeatherText.observationKey(weather);
+        if (/^(?:뇌우|뇌전|천둥번개)끝(?:,|$)/.test(key)) return 0;
+        return /뇌우|번개|뇌전/.test(key) ? 1 : currentLgt;
     }
 
     /**
@@ -1263,6 +1256,10 @@ function ControllerTown() {
         meta.town = townName;
         log.info(meta);
 
+        if (req.version === 'v000903' && (!req.params.loc || req.kmaGeocodeCountry === 'KR') &&
+            typeof res.getLocale === 'function' && res.getLocale() === 'ko') {
+            req.kmaRankedDistrictWeather = rankedObservation.districtRows(req.currentList, req.current, Date.now());
+        }
         if (req.shortestList == undefined || req.shortestList.length == 0) {
             log.warn('shortest length is 0', meta);
             return next();
@@ -1814,6 +1811,8 @@ function ControllerTown() {
             log.info('>sID=', req.sessionID, 'dateTime:', date+time);
 
             var reqCurrent = req.current;
+            var collectRanked = req.version === 'v000903' && (!req.params.loc || req.kmaGeocodeCountry === 'KR') &&
+                typeof res.getLocale === 'function' && res.getLocale() === 'ko';
 
             log.info('>sID=', req.sessionID, 'req.current:', JSON.stringify(reqCurrent));
 
@@ -1835,6 +1834,9 @@ function ControllerTown() {
                 log.info('>sID=', req.sessionID, 'stnWeatherInfo:', JSON.stringify(stnWeatherInfo));
 
                 try {
+                    if (collectRanked) {
+                        req.kmaRankedObservation = rankedObservation.capture(stnWeatherInfo, req.kmaRankedDistrictWeather);
+                    }
                     var stnWeatherInfoTime = new Date(stnWeatherInfo.stnDateTime);
                     var stnFirst = true;
                     if (!(req.currentPubDate == undefined)) {
@@ -1924,8 +1926,17 @@ function ControllerTown() {
 
                     reqCurrent.lgt = _convertStnWeather2Lgt(reqCurrent.lgt, stnWeatherInfo.weather);
 
+                    var stationType = stnWeatherInfo.weatherType;
+                    var locale = typeof res.getLocale === 'function' ? res.getLocale() : undefined;
+                    var stationText = kmaWeatherText.observation(stnWeatherInfo.weather, locale);
+                    if ((stationType >= 4 && stationType <= 8 || stationType >= 10 && stationType <= 12) &&
+                        stnWeatherInfo.stnDateTime) {
+                        req.kmaRankedStationWeather = {type: stationType, dateTime: stnWeatherInfo.stnDateTime,
+                            text: stationText || ControllerWeatherDesc.getWeatherStr(stationType, res)};
+                    }
                     controllerKmaStnWeather.updateWeather(reqCurrent);
-                    reqCurrent.weather = ControllerWeatherDesc.getWeatherStr(reqCurrent.weatherType, res);
+                    reqCurrent.weather = reqCurrent.weatherType === stationType && stationText ||
+                        ControllerWeatherDesc.getWeatherStr(reqCurrent.weatherType, res);
                     self._updateCurrentFromMinWeather(req.currentList, reqCurrent);
 
                     log.info('>sID=', req.sessionID, 'reqCurrent:', JSON.stringify(reqCurrent));
@@ -1935,7 +1946,7 @@ function ControllerTown() {
                     log.error(err);
                 }
                 next();
-            });
+            }, collectRanked);
         });
     };
 

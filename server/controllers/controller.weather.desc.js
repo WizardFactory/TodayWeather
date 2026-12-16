@@ -5,6 +5,20 @@
 
 'use strict';
 
+const {observationKey} = require('../lib/kmaWeatherText');
+const kmaAliases = new Map([
+    ['안개변화없음', '안개변화무'],
+    ['안개짙어짐', '안개강해짐'],
+    ['약한소낙눈', '소낙눈/약'],
+    ['강한소낙눈', '소낙눈/강'],
+    ['약한싸락눈', '싸락눈/약'],
+    ['강한싸락눈', '싸락눈/강'],
+    ['천둥번개,강수없음', '마른뇌전'],
+    ['약한천둥번개,비', '뇌우'],
+    ['천둥번개,비', '뇌우'],
+    ['천둥번개끝', '뇌전끝']
+]);
+
 class WeatherDescription {
     constructor() {
 
@@ -19,9 +33,17 @@ class WeatherDescription {
      * @returns {string}
      */
     static normalizeKmaWeatherStr(weatherStr) {
-        var str = weatherStr.replace(/연속적$/, '계속').replace(/단속적$/, '단속');
+        const key = /[가-힣]/.test(weatherStr) ? observationKey(weatherStr) : weatherStr.trim();
+        var str = (kmaAliases.get(key) || key).replace(/연속적$/, '계속').replace(/단속적$/, '단속');
         var m;
 
+        const afterThunder = /^(?:뇌우|뇌전|천둥번개)끝,(.+)$/.exec(str);
+        if (afterThunder) {
+            const ongoing = afterThunder[1];
+            if (/^(?:약한|보통)?비(?:계속|단속)?$/.test(ongoing)) return '뇌우끝,비';
+            if (/^(?:약한|보통)?눈(?:계속|단속)?$/.test(ongoing)) return '뇌우끝,눈';
+            str = ongoing;
+        }
         if (str === '비끝' || str === '눈끝') {
             return str + '남';
         }
@@ -45,7 +67,7 @@ class WeatherDescription {
     }
 
     static makeWeatherType(weatherStr) {
-        if (!weatherStr.hasOwnProperty('length') || weatherStr.length <= 0) {
+        if (typeof weatherStr !== 'string' || !weatherStr.trim()) {
             return -1;
         }
 
