@@ -498,6 +498,101 @@ console.log('Ranked rows passed 300 nationwide city/season/time cases, all 24 te
 
 const test = require('node:test');
 
+test('B4: only the raw snow observation supplies strength and duration', () => {
+    for (const [raw, expected] of [
+        ['눈', '눈'], ['눈 연속적', '눈 계속'], ['눈계속', '눈 계속'], ['눈 단속적', '가끔 눈'], ['눈단속', '가끔 눈'],
+        ['약한 눈', '약한 눈'], ['약한눈 연속적', '약한 눈 계속'], ['약한 눈단속', '가끔 약한 눈'],
+        ['보통 눈', '보통 눈'], ['보통 눈 계속', '보통 눈 계속'], ['보통 눈단속적', '가끔 보통 눈'],
+        ['강한눈', '강한 눈'], ['강한 눈 연속적', '강한 눈 계속'], ['강한 눈 단속적', '가끔 강한 눈'],
+        ['강한 눈보라', '강한 눈보라'], ['소낙눈/강', '강한 소낙눈']
+    ]) {
+        const output = newRows({...warm, delta: undefined, observedWeather: observedInput(raw, stable)}, {now: observedNow});
+        assert.equal(output.summary1st, expected, raw);
+    }
+    assert.equal(newRows({...quietInput, delta: undefined, pty: 3, rn1: 30, rns: true}).summary1st, '눈');
+    const old = observedInput('강한 눈 계속', timedMinuteRows([74, 75], () => ({weather: '눈'})));
+    const afterExpiry = newRows({...warm, delta: undefined, observedWeather: old}, {now: cityAt + 76 * 60000});
+    assert.equal(afterExpiry.summary1st, '눈');
+    const changed = timedMinuteRows([0, 2, 4, 6], minute => ({
+        weather: minute === 6 ? '눈 단속적' : undefined
+    }));
+    const afterChange = newRows({...warm, delta: undefined, observedWeather: observedInput('강한 눈 계속', changed)},
+        {now: observedNow});
+    assert.equal(afterChange.summary1st, '눈');
+});
+
+test('B4: specific snow wins over an all-day forecast but preserves compatible timing and priority', () => {
+    const hour = springHour(8);
+    const dailyShort = ['1500', '1800', '2100'].map(time => shortRow(time, 3));
+    const shortest = [9, 10, 11, 12, 13, 14].map(when => ({at: springHour(when), pty: 3}));
+    const station = {};
+    observedWeather.rememberMinutes(station, [0, 2, 4, 6].map(minute => ({
+        date: legacySpring(8, minute), stnId: 108, rns: true, rs15m: 0.1
+    })));
+    const observedWeatherInput = observedWeather.capture({cityHourAws: {
+        date: legacySpring(8), stnId: 108, weather: '약한 눈 계속'
+    }, cityMinAws: station});
+    const day = newRows({...quietInput, delta: undefined, observedAt: hour, observedWeather: observedWeatherInput,
+        shortestPublication: '202604150800', shortest, dailyShort}, {now: hour + 9 * 60000});
+    assert.equal(day.summary1st, '약한 눈 계속');
+    const event = (raw, codes, extra = {}) => newRows({...warm, observedWeather: observedInput(raw, stable),
+        shortest: codes.map((pty, index) => ({at: springHour(13 + index), pty})),
+        shortestPublication: forecastFrom, ...extra}, {now: observedNow});
+    assert.deepEqual(textRows(event('약한 눈 계속', [3, 3, 0, 0])), ['약한 눈, 15시까지', '최고 9℃, 최저 3℃']);
+    assert.deepEqual(textRows(event('보통 눈 단속적', [3, 3, 0, 7])), ['보통 눈, 15시쯤 잠시 그침', '최고 9℃, 최저 3℃']);
+    const heavy = event('강한 눈 계속', [3, 3, 0, 7]);
+    assert.deepEqual(textRows(heavy), ['강한 눈, 15시쯤 잠시 그침', '최고 9℃, 최저 3℃']);
+    assert.equal(heavy.summary1stMeta.id, event('강한 눈 계속', [3, 3, 3]).summary1stMeta.id);
+    assert.equal(heavy.summary1stMeta.kind, 'weather');
+    const warned = event('강한 눈 계속', [3, 3, 0, 7], {warnings: [snowWarning]});
+    assert.equal(warned.summary1stMeta.kind, 'warning');
+    assert.doesNotMatch(warned.summary1st, /강한 눈|그침/);
+    assert.equal(event('강한 눈 계속', [3, 3, 0, 0, 3]).summary1st, '강한 눈 15시 그침, 17시 재개');
+    assert.equal(event('강한 눈 계속', [3, 3, 3, 3, 1]).summary1st, '강한 눈, 퇴근길 비');
+    const rainWarned = event('강한 눈 계속', [3, 3, 3, 3, 1], {warnings: [rainWarning]});
+    assert.equal(rainWarned.summary1stMeta.kind, 'warning');
+    assert.equal(rainWarned.summary2nd, '강한 눈');
+});
+
+test('B4: snow timing expires at the transition without erasing the independently fresh hazard', () => {
+    const station = {};
+    observedWeather.rememberMinutes(station, [...Array.from({length: 12}, (_, index) => index * 5), 59]
+        .map(minute => ({date: legacySpring(14, minute), stnId: 108, rns: true, rs15m: 0.1})));
+    const snow = observedWeather.capture({cityHourAws: {date: legacySpring(14), stnId: 108, weather: '강한 눈 계속'},
+        cityMinAws: station});
+    const input = {...warm, delta: undefined, observedWeather: snow, shortestPublication: '202604151330',
+        shortest: [3, 0, 0].map((pty, index) => ({at: springHour(14 + index), pty}))};
+    const transition = springHour(15);
+    const timed = newRows(input, {now: transition - 30000});
+    assert.equal(timed.summary1st, '강한 눈, 15시까지');
+    assert.equal(timed.summary1stMeta.expiresAt, transition / 1000);
+    const staleForecast = newRows({...input, shortestPublication: new Date(springHour(12) - 500)},
+        {now: transition - 900});
+    assert.equal(staleForecast.summary1st, '강한 눈 계속');
+    assert.ok(staleForecast.summary1stMeta.expiresAt > transition / 1000);
+});
+
+test('B4: Korean fog trend and ending words require explicit descriptions', () => {
+    const dry = timedMinuteRows([0, 2, 4, 6], () => ({rns: false}));
+    for (const [raw, expected] of [
+        ['안개', '안개'], ['안개 짙어짐', '안개 짙어짐'], ['안개강해짐', '안개 짙어짐'],
+        ['안개엷어짐', '안개 엷어짐'], ['안개 옅어짐', '안개 엷어짐'],
+        ['안개 변화없음', '안개 변화없음'], ['안개변화무', '안개 변화없음'],
+        ['안개끝', '안개 끝'], ['짙은 안개', '짙은 안개']
+    ]) {
+        const output = newRows({...warm, delta: undefined, observedWeather: observedInput(raw, dry)}, {now: observedNow});
+        assert.equal(output.summary1st, expected, raw);
+    }
+    assert.equal(newRows({...quietInput, delta: undefined, weatherType: 8, weather: '안개강해짐'}).summary1st, '짙은 안개');
+    assert.deepEqual(textRows(newRows({...quietInput, weatherType: 8, weather: ''})), textRows(quiet));
+    const disagrees = timedMinuteRows([0, 2, 4, 6], minute => ({
+        rns: false, weather: minute === 6 ? '안개 엷어짐' : undefined
+    }));
+    const invalidated = newRows({...warm, delta: undefined,
+        observedWeather: observedInput('안개 짙어짐', disagrees)}, {now: observedNow});
+    assert.doesNotMatch(invalidated.summary1st, /짙어짐/);
+});
+
 test('B3: a single dust warning uses a distinct comparison without repeating the header or replacing the range', () => {
     const expiresAt = quietNow / 1000 + 73;
     const dust = {weather: 11, level: 2, weatherStr: '황사', levelStr: '경보', expiresAt};

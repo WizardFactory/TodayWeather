@@ -94,7 +94,8 @@ const templates = {
             const finalConsonant = (name.charCodeAt(name.length - 1) - 0xac00) % 28;
             return name + (finalConsonant ? '이' : '가') + ' 오락가락';
         },
-        resumption: (wet, at, resume) => `${at} 그침, ${resume} 다시 ${wet}`,
+        resumption: (wet, at, resume, _nextStop, _nextReturn, observed) => observed ?
+            `${observed} ${at} 그침, ${resume} 재개` : `${at} 그침, ${resume} 다시 ${wet}`,
         period: (wet, at, again) => at + (again ? ' 다시 ' : ' ') + wet,
         allDay: wet => '종일 ' + wet
     },
@@ -197,7 +198,8 @@ function pattern(kind, values, locale) {
     const t = templates[lang];
     const label = t.pty[values.pty - 1];
     if (!Number.isInteger(values.pty) || !label) return null;
-    const wet = lang === 'ko' && kind === 'end' && values.label || label;
+    const observed = lang === 'ko' && values.label;
+    const wet = observed && (kind === 'end' || kind === 'pause') ? observed : label;
     switch (kind) {
         case 'ongoing': return wet;
         case 'allDay': return t.allDay(wet);
@@ -210,7 +212,7 @@ function pattern(kind, values, locale) {
             const at = timeText(values.at, t, kind === 'period');
             if (!at) return null;
             if (kind === 'period') {
-                if (!values.first) return t.period(wet, at, false);
+                if (!values.first) return t.period(wet, at, lang === 'ko' && values.again);
                 const first = timeText(values.first, t, true);
                 const firstWet = t.pty[values.first.pty - 1];
                 if (!first || !firstWet) return null;
@@ -218,7 +220,7 @@ function pattern(kind, values, locale) {
             }
             if (kind === 'resumption') {
                 const resume = timeText(values.resume, t, false);
-                return resume ? t.resumption(wet, at, resume, values.at.tomorrow, values.resume.tomorrow) : null;
+                return resume ? t.resumption(wet, at, resume, values.at.tomorrow, values.resume.tomorrow, observed) : null;
             }
             return t[kind](wet, at, values.at.tomorrow);
         }

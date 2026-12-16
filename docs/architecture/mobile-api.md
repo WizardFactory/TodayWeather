@@ -108,6 +108,28 @@ the reported city and observation values and synthetic individual minutes
 because the saved response contains only the final minute observation.
 [Observed weather selection](../../server/lib/kmaObservedWeather.js) · [Replay](../../server/test/offline/solar-term-summary-smoke.js)
 
+Korean ranked snow wording takes strength and continuity from the verified
+hourly description. A plain `눈` report or an untimed PTY-only snow label
+reads `눈`. The explicit suffixes `연속적` and `계속` render as
+`눈 계속`. The suffixes `단속적` and `단속` render as `가끔 눈`.
+The same rules preserve `약한`, `보통` or `강한` when stated by the
+source. A later contradictory typed observation or a break in
+corroboration removes the earlier qualifier. A valid specific
+observation takes precedence over generic ongoing or all-day wording.
+When an hourly forecast supports a stop or pause, the row can use
+`강한 눈, 11시쯤 잠시 그침` within the two-fact and 20-character limits.
+The strength describes the current snowfall, and the clock describes the
+forecast change. A composed severe snow row keeps its hazard priority and
+expires at the earliest participating deadline.
+
+A plain city observation of `안개` describes fog without a trend. Trend
+wording requires an explicit source, such as `안개 짙어짐` (also
+`안개강해짐`), `안개 엷어짐` (also `안개 옅어짐`), or
+`안개 변화없음` (also `안개변화무`). `안개 끝` records the end of
+the phenomenon. A density code alone can describe dense or thin fog.
+These wording rules apply to the Korean ranked rows. The legacy weather
+label and numeric fields use their established mapping.
+
 The offline selector matrix checks 9,216 synthetic cases across 16 cities,
 12 months, all 24 hours and paired normal and alert conditions. It covers
 seasonal suitability, action kinds, row bounds and cache metadata. The

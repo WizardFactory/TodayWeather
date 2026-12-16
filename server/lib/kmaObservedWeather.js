@@ -19,6 +19,22 @@ const snow = new Set([32, 33, 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 46, 47, 54
 const visibility = new Set([4, 5, 6, 7, 8, 9, 10, 11]);
 const ended = new Set([9, 17, 27, 28, 31, 40, 41, 57]);
 const weatherPty = {rain: 1, sleet: 2, snow: 3};
+const fogDescriptions = new Map([
+    ['안개', {type: 6, text: '안개'}],
+    ['안개변화없음', {type: 6, text: '안개 변화없음'}],
+    ['안개변화무', {type: 6, text: '안개 변화없음'}],
+    ['안개엷어짐', {type: 7, text: '안개 엷어짐'}],
+    ['안개옅어짐', {type: 7, text: '안개 엷어짐'}],
+    ['옅은안개', {type: 7, text: '옅은 안개'}],
+    ['안개짙어짐', {type: 8, text: '안개 짙어짐'}],
+    ['안개강해짐', {type: 8, text: '안개 짙어짐'}],
+    ['짙은안개', {type: 8, text: '짙은 안개'}],
+    ['안개끝', {type: 9, text: '안개 끝'}]
+]);
+const snowAliases = new Map([
+    ['소낙눈/약', '약한소낙눈'], ['소낙눈/강', '강한소낙눈'],
+    ['싸락눈/약', '약한싸락눈'], ['싸락눈/강', '강한싸락눈']
+]);
 
 function minuteTime(value) {
     // The Mongo Date carries a KST wall clock in its UTC fields.
@@ -41,25 +57,46 @@ function fresh(at, now) {
     return at <= now && now < at + FRESHNESS;
 }
 
+function fogLabel(type, raw, fallback) {
+    if (typeof fallback !== 'string' || !fallback.trim()) return fallback;
+    const description = fogDescriptions.get(observationKey(raw));
+    if (description && description.type === type) return description.text;
+    // The legacy density code can also come from a non-trending report.
+    if (type === 6) return '안개';
+    if (type === 7) return '옅은 안개';
+    if (type === 8) return '짙은 안개';
+    return fallback;
+}
+
 function weatherState(raw) {
     if (typeof raw !== 'string' || !/[가-힣]/.test(raw)) return {};
-    const type = WeatherDescription.makeWeatherType(raw);
-    if (type < 0) return {};
     const key = observationKey(raw);
-    const intensity = /^(약한|보통|강한)(비|눈|이슬비)(연속적|계속|단속적|단속)?$/.exec(key);
+    const fog = fogDescriptions.get(key);
+    const type = fog ? fog.type : WeatherDescription.makeWeatherType(raw);
+    if (type < 0) return {};
+    const canonical = snowAliases.get(key) || key;
+    const snowPhrase = /^(약한|보통|강한)?(눈|소낙눈|싸락눈|눈보라|가루눈)(연속적|계속|단속적|단속)?$/.exec(canonical);
+    const intensity = snowPhrase || /^(약한|보통|강한)(비|이슬비)(연속적|계속|단속적|단속)?$/.exec(key);
     const intermittent = /단속(?:적)?$/.test(key);
-    let text = observation(raw, 'ko');
+    let text = fog ? fog.text : observation(raw, 'ko');
+    let snowBase;
+    let snowDuration;
     if (intensity) {
         const [, strength, form, continuity] = intensity;
-        const base = strength + ' ' + form;
-        text = /^단속/.test(continuity) ? '가끔 ' + base : continuity ? base + ' 계속' : base;
+        const base = strength ? strength + ' ' + form : form;
+        if (snowPhrase) {
+            snowBase = base;
+            if (continuity) snowDuration = intermittent ? 'intermittent' : 'continuous';
+        }
+        text = intermittent ? '가끔 ' + base : continuity ? base + ' 계속' : base;
     }
     const family = rain.has(type) ? 'rain' : sleet.has(type) ? 'sleet' : snow.has(type) ? 'snow' : undefined;
     const ice = type === 49 || type === 58;
     const sky = type <= 3 ? type + 1 : undefined;
     const wet = family || ice ? true : sky || type === 56 || [17, 27, 28, 31, 40, 41].includes(type) ? false : undefined;
-    const strength = /^(약한|보통|강한)/.exec(key);
-    return {type, text, family, wet, sky, intermittent, strength: strength && strength[1], ended: ended.has(type)};
+    const strength = /^(약한|보통|강한)/.exec(canonical);
+    return {type, text, family, wet, sky, intermittent, snowBase, snowDuration,
+        strength: strength && strength[1], ended: ended.has(type)};
 }
 
 function minuteState(row) {
@@ -107,6 +144,7 @@ function contradicts(city, sample, allowDryMinute = false) {
         (city.family && sample.family && city.family !== sample.family) ||
         (city.sky && sample.sky && city.sky !== sample.sky) ||
         (city.strength && sample.strength && city.strength !== sample.strength) ||
+        (city.snowDuration && sample.snowDuration && city.snowDuration !== sample.snowDuration) ||
         (visibility.has(city.type) && sample.type !== undefined && city.type !== sample.type && !sample.family) ||
         (city.type === 12 && sample.type !== undefined && sample.type !== 12 && !sample.family) ||
         sample.inconsistent;
@@ -209,4 +247,4 @@ function resolve(evidence, now) {
         skyUntil: weather && weather.sky ? weather.until : sky.at + FRESHNESS};
 }
 
-module.exports = {FRESHNESS, minuteTime, cityTime, fresh, rememberMinutes, districtRows, capture, resolve};
+module.exports = {FRESHNESS, minuteTime, cityTime, fresh, fogLabel, rememberMinutes, districtRows, capture, resolve};

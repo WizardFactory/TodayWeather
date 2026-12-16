@@ -326,11 +326,11 @@ function seoulObservation(db, options = {}) {
         fixture.zoneRows.push({active: true, areaCode, warnVar: options.warningVar, warnStress: 1});
     }
     fixture.short.forEach(row => Object.assign(row, {tmn: 5, tmx: 7, t3h: 6,
-        pty: row.date === '20261216' && row.time >= '1200' ? 1 : 0}));
+        pty: row.date === '20261216' && row.time >= '1200' ? options.shortPty ?? 1 : 0}));
     fixture.dailySource = {pubDate: fixture.basePub, rows: fixture.short};
     fixture.rss.forEach(row => Object.assign(row, {tmn: 5, tmx: 7, temp: 6}));
     fixture.shortestPub = '202612160800';
-    fixture.shortest = [1, 1, 1, 5, 1, 1].map((pty, index) => ({...fixture.shortest[0],
+    fixture.shortest = (options.hourlyPty || [1, 1, 1, 5, 1, 1]).map((pty, index) => ({...fixture.shortest[0],
         pubDate: fixture.shortestPub, time: String((9 + index) * 100).padStart(4, '0'), t1h: 6, pty}));
 
     const stn = {stnId: 108, stnName: 'Fixture Seoul', t1h: 5.5, vec: 315, wsd: 2.9};
@@ -493,8 +493,45 @@ async function compositionRoutes() {
     console.log('B3 ranked composition preserves warnings, raw location and range in both DB modes and units');
 }
 
+async function snowAndFogRoutes() {
+    for (const db of ['1.0', '2.0']) {
+        async function current(options) {
+            return (await directRequest(seoulObservation(db, {yesterdayTemp: 5.5, shortPty: 0,
+                ...options}).env.router)).body.current;
+        }
+        for (const [weather, expected, type] of [
+            ['눈', '눈', 66], ['눈 연속적', '눈 계속', 35], ['눈단속', '가끔 눈', 34],
+            ['약한 눈', '약한 눈', 33], ['보통 눈 계속', '보통 눈 계속', 35],
+            ['강한 눈', '강한 눈', 37], ['강한 눈 단속적', '가끔 강한 눈', 36]
+        ]) {
+            const out = await current({city: {weather}, hourlyPty: [3, 3, 3, 3, 3, 3], shortPty: 3});
+            assert.equal(out.summary1st, expected, db + ' raw snow: ' + weather);
+            assert.equal(out.weatherType, type);
+            assert.equal(out.pty, 3);
+            if (weather === '눈 연속적') assert.equal(out.weather, '눈', 'legacy label remains generic');
+        }
+        const pause = await current({city: {weather: '강한 눈 계속'}, hourlyPty: [3, 3, 0, 7]});
+        assert.equal(pause.summary1st, '강한 눈, 11시쯤 잠시 그침');
+        assert.equal(pause.summary2nd, '최고 7℃, 최저 5℃');
+        const stop = await current({city: {weather: '약한 눈 단속적'}, hourlyPty: [3, 3, 0, 0]});
+        assert.equal(stop.summary1st, '약한 눈, 11시까지');
+        for (const [weather, expected, type] of [
+            ['안개', '안개', 6], ['안개강해짐', '안개 짙어짐', 8], ['안개 엷어짐', '안개 엷어짐', 7],
+            ['안개변화무', '안개 변화없음', 6], ['안개 끝', '안개 끝, 흐림', 9]
+        ]) {
+            const out = await current({city: {weather}, hourlyPty: [0, 0, 0, 0], minutes: stn =>
+                [0, 2, 4, 6].map(minute => ({...stn, date: legacyDate(9, minute), rns: false, rs15m: 0}))});
+            assert.equal(out.summary1st, expected, db + ' raw fog: ' + weather);
+            assert.equal(out.weatherType, type);
+            if (weather === '안개강해짐') assert.equal(out.weather, '안개강해짐', 'legacy label is untouched');
+        }
+    }
+    console.log('B4 snow and fog observation wording passed in both domestic DB modes');
+}
+
 const criterion = process.argv[2];
-(criterion === 'composition' ? compositionRoutes() : criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
+(criterion === 'snow-fog' ? snowAndFogRoutes() : criterion === 'composition' ? compositionRoutes() :
+    criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
     criterion === 'S1' || criterion === 'S2' ? weatherScenario(criterion) :
     criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
     await rankedAcceptance('AC1');
@@ -506,4 +543,5 @@ const criterion = process.argv[2];
     await observedRoutes();
     await reviewRoutes();
     await compositionRoutes();
+    await snowAndFogRoutes();
 })).catch(err => { console.error(err); process.exitCode = 1; });

@@ -77,7 +77,7 @@ function capture(req, res) {
         dspls: current.dspls, dsplsGrade: current.dsplsGrade,
         sky: current.sky, pty: current.pty, weather: current.weather, weatherType: current.weatherType,
         districtSky,
-        stationWeather: station && {type: station.type, at: wallTime(station.dateTime), text: station.text},
+        stationWeather: station && {type: station.type, at: wallTime(station.dateTime), text: station.text, raw: station.raw},
         observedWeather: req.kmaRankedObservation,
         range, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
         shortestPublication: req.shortestPubDate,
@@ -163,7 +163,21 @@ function stationFact(type, text, until) {
         key: type, until, priority: risk ? 7 : 4, render: () => text};
 }
 
-function precipitationFact(input, now, evidence, wetHazard) {
+function snowTiming(source, event, severe) {
+    if (!source.snowBase || !event) return null;
+    const label = source.snowBase + (source.observedOnly ? ' 관측' : '');
+    let text;
+    if (event.kind === 'end' || event.kind === 'pause' || (severe && event.kind === 'resumption')) {
+        text = weatherText.pattern(event.kind, {...event, label}, 'ko');
+    } else if (severe && event.kind === 'intermittent') {
+        text = label + ', 이후 오락가락';
+    } else if (severe && event.kind === 'period' && event.first) {
+        text = label + ', ' + weatherText.pattern('period', {...event, first: null}, 'ko');
+    }
+    return text && Array.from(text).length <= MAX_ROW_LENGTH ? text : null;
+}
+
+function precipitationFact(evidence, event, wetHazard) {
     const source = evidence && evidence.weather;
     const current = !wetHazard && source && source.family && source.text && {
         kind: 'weather', topic: source.family, family: 'precipitation',
@@ -175,20 +189,18 @@ function precipitationFact(input, now, evidence, wetHazard) {
         return {kind: 'weather', topic: 'precipitation', family: 'precipitation',
             key: 'ongoing-' + history.key(evidence.wetAt), until: evidence.wetUntil, render: () => '강수'};
     }
-    const event = precipitation.describe(evidence ? {...input, pty: evidence.pty} : input, now);
     if (wetHazard && event && (event.kind === 'ongoing' || event.kind === 'allDay')) return null;
     if (!event || (current && (event.kind === 'ongoing' || event.kind === 'allDay'))) return current;
     const topic = precipitationTopics[event.pty];
     const key = [event.kind, history.key(event.eventAt), event.pty, event.first && event.first.pty,
         ...[event.firstEventAt, event.resumeAt]
             .filter(Number.isFinite).map(at => history.key(at))].filter(Boolean).join('-');
-    // Use the hourly timing wording on its own for pauses and recurrences.
-    // A confirmed stop can retain the measured intensity without saying
-    // that it continues beyond that boundary.
-    if (current && !source.text.includes(',') && topic === current.topic && event.kind === 'end') {
-        const label = source.text.replace(/ 계속$/, '');
-        const text = weatherText.pattern('end', {...event, label}, 'ko');
-        if (Array.from(text).length <= MAX_ROW_LENGTH) return {...current, key: current.key + '-' + key,
+    // Keep a verified current description beside compatible timing without
+    // applying its intensity or continuity to the forecast after the break.
+    if (current && !source.text.includes(',') && topic === current.topic) {
+        const text = source.snowBase ? snowTiming(source, event, false) :
+            event.kind === 'end' && weatherText.pattern('end', {...event, label: source.text.replace(/ 계속$/, '')}, 'ko');
+        if (text && Array.from(text).length <= MAX_ROW_LENGTH) return {...current, key: current.key + '-' + key,
             until: Math.min(current.until, event.until), render: () => text};
     }
     return {kind: 'weather', topic, family: 'precipitation', key,
@@ -269,6 +281,8 @@ function select(input, air, units, term, now, res) {
     function validUntil(until) {
         return until == null || Math.floor(until / 1000) > validFrom;
     }
+    const forecastEvent = precipitation.describe(evidence ? {...input, pty: evidence.pty} : input, now);
+    const precipitationEvent = forecastEvent && validUntil(forecastEvent.until) ? forecastEvent : null;
     function add(priority, fact) {
         if (!fact || !validUntil(fact.until)) return false;
         if (warning && (warning.blocks.has(fact.topic) || (fact.otherTopic && warning.blocks.has(fact.otherTopic)) ||
@@ -285,8 +299,21 @@ function select(input, air, units, term, now, res) {
         const source = evidence.weather;
         if (source) {
             const label = source.text || WeatherDescription.getWeatherStr(source.type, res);
-            const text = label && source.observedOnly ? label.replace(/^가끔 | 계속$/g, '') + ' 관측' : label;
-            const fact = stationFact(source.type, text, source.until);
+            let text = label && source.observedOnly ? label.replace(/^가끔 | 계속$/g, '') + ' 관측' : label;
+            let until = source.until;
+            if (source.snowBase && weatherRisks.get(source.type) === 'snow') {
+                const laterTopic = precipitationEvent && precipitationTopics[precipitationEvent.pty];
+                const timing = !(warning && laterTopic && warning.blocks.has(laterTopic)) &&
+                    snowTiming(source, precipitationEvent, true);
+                if (timing) {
+                    text = timing;
+                    until = Math.min(until, precipitationEvent.until);
+                } else if (precipitationEvent && precipitationEvent.kind !== 'ongoing' &&
+                    precipitationEvent.kind !== 'allDay' && !source.observedOnly) {
+                    text = source.snowBase;
+                }
+            }
+            const fact = stationFact(source.type, text, until);
             if (fact) {
                 const added = add(fact.priority, {...fact, key: 'observed-' + source.type + '-' + history.key(source.at)});
                 wetHazard = added && fact.priority === 7 && source.wet === true;
@@ -295,12 +322,14 @@ function select(input, air, units, term, now, res) {
     } else {
         const station = input.stationWeather;
         if (station && freshOnDate(station.at, input.date, now)) {
-            const fact = stationFact(station.type, station.text, station.at + WEATHER_FRESHNESS);
+            const label = observedWeather.fogLabel(station.type, station.raw, station.text);
+            const fact = stationFact(station.type, label, station.at + WEATHER_FRESHNESS);
             if (fact) add(fact.priority, fact);
         }
         const currentWeather = !input.hasStationDate || freshOnDate(input.stationAt, input.date, now);
         if (currentWeather && weatherRisks.has(input.weatherType) && (!station || station.type !== input.weatherType)) {
-            add(7, stationFact(input.weatherType, input.weather,
+            const label = observedWeather.fogLabel(input.weatherType, null, input.weather);
+            add(7, stationFact(input.weatherType, label,
                 input.hasStationDate ? input.stationAt + WEATHER_FRESHNESS : Infinity));
         }
     }
@@ -317,7 +346,7 @@ function select(input, air, units, term, now, res) {
     else if (t >= 33 || t <= -12) add(7, thermal(t, 't1h', 'LOC_TEMP'));
     else if (Math.abs(feels - t) >= 3) add(4, thermal(feels, 'feels', 'LOC_FEELS_LIKE'));
 
-    add(5, precipitationFact(input, now, evidence, wetHazard));
+    add(5, precipitationFact(evidence, precipitationEvent, wetHazard));
     // The legacy wind grade is computed after unit conversion. Use the same
     // 9 and 14 m/s cutoffs on the captured metric wind.
     if (history.valid('wsd', input.wsd) && input.wsd >= 9) {

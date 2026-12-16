@@ -1932,6 +1932,7 @@ function ControllerTown() {
                     if ((stationType >= 4 && stationType <= 8 || stationType >= 10 && stationType <= 12) &&
                         stnWeatherInfo.stnDateTime) {
                         req.kmaRankedStationWeather = {type: stationType, dateTime: stnWeatherInfo.stnDateTime,
+                            raw: stnWeatherInfo.weather,
                             text: stationText || ControllerWeatherDesc.getWeatherStr(stationType, res)};
                     }
                     controllerKmaStnWeather.updateWeather(reqCurrent);
