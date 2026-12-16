@@ -52,7 +52,10 @@ only for slots beyond shortest coverage. Legacy DB 1.0 documents without
 evidence of a later return, or continuity for an all-day label. It supplies
 no exact start or stop. `종일 비` requires current rain by 09:00 and
 continuous same-family coverage through at least 21:00 at the available
-hourly or three-hour cadence. The period labels are `새벽` at 00–05,
+hourly or three-hour cadence. A selected all-day label expires by
+09:00:01 KST on the whole-second wire. An earlier conflicting short slot
+that could be wet prevents a later coarse period from implying onset.
+The period labels are `새벽` at 00–05,
 `출근길` at 06–09, `오전` at 10–11, `오후` at 12–16, `퇴근길` at 17–19
 and `밤` at 20–23. A morning rain phase that continues into 10:00 can use
 `오전` alongside a later period, as in `오전 비, 퇴근길 다시 비`.
@@ -63,11 +66,18 @@ its KST observation hour. The eligibility interval is `[observedAt,
 observedAt + 75 minutes)`. To carry wet intensity or continuity forward,
 the city station's raw minute rows must cover the interval from that hour,
 with a first gap, subsequent gaps and final lag of at most five minutes.
-Wet/dry changes, contradictory weather or a rolling 15-minute amount swing
-of at least 1 mm invalidate that claim. This rolling threshold rejects
-unstable conditions. Observed wording supplies intensity. A newer local
-measurement can veto city continuity. A real district measurement from
-the same time or later can contradict it, with district sky captured
+If every minute stays wet and the sole change is a swing of at least 1 mm
+in the rolling 15-minute amount, ordinary precipitation keeps its family
+label. A fresh severe observation keeps priority 7 and carries `관측`,
+as in `강한 비 관측`. The rolling amount establishes no intensity.
+An explicit intermittent report can keep its wording when the latest
+minute is wet and every dry interval is bounded by wet readings less
+than 15 minutes apart. A dry interval combined with a rolling swing, or
+a restart after a continuous report, falls back to the current measured
+state without carrying forward the earlier intensity. Contradictory
+weather or incomplete evidence also disqualifies persistence. A newer
+local measurement can veto city continuity. A real district measurement
+from the same time or later can contradict it, with district sky captured
 before forecast fill. Dry observations use their own age and contradictions.
 
 The existing indexed minute read covers at most the preceding 75 minutes for
@@ -79,7 +89,11 @@ additional evidence stays private to the request. A later minute timestamp
 cannot extend the hourly observation's validity or revive an invalidated
 hazard. Fallback can use a fresh measured wet/dry state or sky. A wet flag
 with no reliable type displays `강수`. A type from the district or another
-actual reading must be contemporaneous with the latest wet measurement.
+actual reading must be contemporaneous with the latest wet measurement
+and still valid at selection. An expired weather fact leaves valid warnings
+and other facts eligible. A blank city weather cell can use fresh measured
+cloud cover with the existing sky thresholds. When that measurement is
+absent, earlier fresh district sky remains eligible.
 
 Verified specific current rain takes precedence over a generic all-day or
 ongoing label. A Seoul replay for 2026-12-16 09:09 KST yields
@@ -98,7 +112,7 @@ city vocabulary sample. [Selector checks](../../server/test/offline/solar-term-s
 The next tier covers fresh dated ordinary station visibility observations,
 an absolute feels-like difference of at least 3°C, wind grade ≥3
 (starting at 9 m/s), eligible UV and high discomfort with valid temperature,
-humidity and index. A UV row is labeled `예상 최고 자외선`. The valid current-day daily peak must be at least 6, with label changes at 8 and 11. The exposure window starts at the later of 09:00 and local sunrise and ends at the earlier of 16:00 and sunset, with no active precipitation. Precipitation, air, thermal facts and overlapping warnings are deduplicated. Season breaks comparable priorities. A yesterday change of at least 3°C or a daily swing of at least 12°C can rank, followed by featured and spare solar terms.
+humidity and index. A UV row is labeled `예상 최고 자외선`. The valid current-day daily peak must be at least 6, with label changes at 8 and 11. The exposure window starts at the later of 09:00 and local sunrise and ends at the earlier of 16:00 and sunset, with no active precipitation. Precipitation, air, thermal facts and overlapping warnings are deduplicated. A wet hazard such as thunder with rain or hail occupies one row. A distinct timed precipitation change can still accompany thunder. The selector checks both rendered text and fact IDs before filling the second row. Season breaks comparable priorities. A yesterday change of at least 3°C or a daily swing of at least 12°C can rank, followed by featured and spare solar terms.
 
 The pair expires at the earliest of ten minutes, KST midnight, the observation freshness cutoff, or a selected precipitation, warning, air, visibility or UV boundary when known. Selected precipitation timing includes the relevant change and the cutoff of each issuing cycle used by the label. Direct KMA and the gateway cap cache freshness at the lower of the existing freshness limit and the remaining validity, in whole seconds. Invalid, future-dated or expired ranked metadata makes the response immediately stale. Ranked responses require revalidation and do not extend stale delivery. Direct KMA varies by `Accept-Language` and `Cookie`. The gateway varies by `Accept-Language` and retains its final-JSON ETag. During rolling upgrades it removes an old origin's `summaryForDate`, preserves the legacy text and applies the upstream date cap. A malformed or expired date gives zero freshness. [Direct response handling](../../server/controllers/controllerTown24h.js) · [Weather gateway](../../server/routes/gateway.js)
 
@@ -414,7 +428,10 @@ maps KMA wording to existing numeric types. This includes continuous and
 intermittent rain and snow, ended precipitation, fog changes, strong snow
 showers and compound thunder reports. It reads the ongoing rain or snow
 after an ended thunder clause. `천둥번개, 강수없음` maps to dry lightning
-with PTY zero. Unknown text yields `-1` and logs `Fail weatherStr=`.
+with PTY zero. When fog or thunder has ended (types 9 and 57), the legacy
+response keeps the district PTY because the report only describes fog or
+thunder. An ended thunder report clears lightning. Unknown text yields
+`-1` and logs `Fail weatherStr=`.
 
 The merged current display uses an exact observed expression if that
 expression still describes the final weather type and a localized label

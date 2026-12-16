@@ -6,11 +6,12 @@ const {legacyKey} = require('./history/observations');
 const history = require('./history/policy');
 const forecast = require('./midForecastPolicy');
 const {slotTime} = require('./kmaPrecipitationSummary');
-const {precipitationTopics} = require('./solarTerms/summary');
+const {precipitationTopics, weatherRisks} = require('./solarTerms/summary');
 
 const MINUTE = 60000;
 const FRESHNESS = 75 * MINUTE;
 const MAX_GAP = 5 * MINUTE;
+const MAX_DRY_INTERVAL = 15 * MINUTE;
 const minutesByStationRead = new WeakMap();
 const rain = new Set([13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 50, 51, 53, 65]);
 const sleet = new Set([29, 30, 52, 64]);
@@ -46,6 +47,7 @@ function weatherState(raw) {
     if (type < 0) return {};
     const key = observationKey(raw);
     const intensity = /^(약한|보통|강한)(비|눈|이슬비)(연속적|계속|단속적|단속)?$/.exec(key);
+    const intermittent = /단속(?:적)?$/.test(key);
     let text = observation(raw, 'ko');
     if (intensity) {
         const [, strength, form, continuity] = intensity;
@@ -56,7 +58,8 @@ function weatherState(raw) {
     const ice = type === 49 || type === 58;
     const sky = type <= 3 ? type + 1 : undefined;
     const wet = family || ice ? true : sky || type === 56 || [17, 27, 28, 31, 40, 41].includes(type) ? false : undefined;
-    return {type, text, family, wet, sky, strength: intensity && intensity[1], ended: ended.has(type)};
+    const strength = /^(약한|보통|강한)/.exec(key);
+    return {type, text, family, wet, sky, intermittent, strength: strength && strength[1], ended: ended.has(type)};
 }
 
 function minuteState(row) {
@@ -91,13 +94,16 @@ function capture(stn, district) {
     // A supplied hourly row with missing provenance must still shadow any
     // weather text that the legacy station merge copied out of that row.
     if (!hourly) return null;
-    const city = {...weatherState(hourly.weather), at: cityTime(hourly), station: history.station(hourly.stnId)};
+    const cloud = hourly.cloud;
+    const cloudSky = Number.isFinite(cloud) && cloud >= 0 && cloud <= 10 ?
+        (cloud <= 2 ? 1 : cloud <= 5 ? 2 : cloud <= 8 ? 3 : 4) : undefined;
+    const city = {...weatherState(hourly.weather), at: cityTime(hourly), station: history.station(hourly.stnId), cloudSky};
     return {city, district: district || [], minutes: minutesByStationRead.get(stn.cityMinAws) || [],
         local: stn.localMinAws && minuteState(stn.localMinAws)};
 }
 
-function contradicts(city, sample) {
-    return (city.wet !== undefined && sample.wet !== undefined && city.wet !== sample.wet) ||
+function contradicts(city, sample, allowDryMinute = false) {
+    return (!allowDryMinute && city.wet !== undefined && sample.wet !== undefined && city.wet !== sample.wet) ||
         (city.family && sample.family && city.family !== sample.family) ||
         (city.sky && sample.sky && city.sky !== sample.sky) ||
         (city.strength && sample.strength && city.strength !== sample.strength) ||
@@ -106,19 +112,36 @@ function contradicts(city, sample) {
         sample.inconsistent;
 }
 
-function continuous(city, samples, now) {
+function wetEvidence(city, samples, now) {
+    if (!samples.length || !samples[samples.length - 1].wet || now - samples[samples.length - 1].at > MAX_GAP) return null;
     let last = city.at;
+    let previous;
+    let lastWet = city.at;
+    let sawDry = false;
     let minimum = Infinity;
     let maximum = -Infinity;
     for (const sample of samples) {
-        if (sample.at - last > MAX_GAP || sample.wet !== city.wet || contradicts(city, sample)) return false;
+        const shortDryAllowed = city.intermittent && sample.wet === false && !sample.ended;
+        if (sample.at - last > MAX_GAP || (previous && sample.at === last && sample.wet !== previous.wet) ||
+            (sample.wet !== true && !shortDryAllowed) || contradicts(city, sample, shortDryAllowed)) return null;
+        if (sample.wet) {
+            // The two wet readings bound the dry interval even when a sensor
+            // only sampled the dry state after it began.
+            if (previous && !previous.wet && sample.at - lastWet >= MAX_DRY_INTERVAL) return null;
+            lastWet = sample.at;
+        } else {
+            sawDry = true;
+        }
         if (sample.rolling !== undefined) {
             minimum = Math.min(minimum, sample.rolling);
             maximum = Math.max(maximum, sample.rolling);
         }
         last = sample.at;
+        previous = sample;
     }
-    return samples.length > 0 && now - last <= MAX_GAP && maximum - minimum < 1;
+    const rollingChanged = maximum - minimum >= 1;
+    if (sawDry && rollingChanged) return null;
+    return {rollingOnly: rollingChanged};
 }
 
 function latestState(states, field) {
@@ -150,30 +173,38 @@ function resolve(evidence, now) {
     const recentCity = fresh(city.at, now) && city.station;
     const wetClaim = city.wet === true;
     const badMinuteTime = sameStation.some(sample => !Number.isFinite(sample.at) || sample.at > now);
+    const series = wetClaim ? wetEvidence(city, intervening, now) : null;
     const corroborated = recentCity && !badMinuteTime && city.type !== undefined &&
         !comparables.some(sample => contradicts(city, sample)) &&
-        !intervening.some(sample => contradicts(city, sample)) &&
-        (!wetClaim || continuous(city, intervening, now));
+        (wetClaim ? Boolean(series) : !intervening.some(sample => contradicts(city, sample)));
+    const rollingOnly = Boolean(corroborated && series && series.rollingOnly);
     const minuteCutoff = wetClaim ? latestCityMinute + MAX_GAP + 1000 : Infinity;
-    const weather = corroborated ? {...city, until: Math.min(city.at + FRESHNESS, minuteCutoff)} : null;
+    const cityUntil = Math.min(city.at + FRESHNESS, minuteCutoff);
+    const weather = corroborated && (!rollingOnly || weatherRisks.has(city.type)) ?
+        {...city, observedOnly: rollingOnly, until: cityUntil} : null;
 
     // Use fresh measurements for fallback. The legacy merged PTY may still
     // reflect the rejected city label or a 20-minute OR after rain stopped.
-    const real = localVeto ? [...district, ...usable, local] : [...district, ...usable];
+    const real = (localVeto ? [...district, ...usable, local] : [...district, ...usable])
+        .filter(sample => fresh(sample.at, now));
     const fallback = real.filter(sample => sample.at >= comparableAt);
     const wet = latestState(fallback, 'wet');
-    const sky = latestState(fallback, 'sky');
+    // A blank hourly text cell can still have measured cloud cover. For sky
+    // alone, an empty city record imposes no lower bound on real district data.
+    const skyEvidence = recentCity && city.cloudSky ? [...real, {at: city.at, sky: city.cloudSky}] : real;
+    const sky = latestState(skyEvidence, 'sky');
     const dryAt = fallback.reduce((at, sample) => sample.wet === false ? Math.max(at, sample.at) : at, -Infinity);
     const wetFamily = latestState(fallback.filter(sample => sample.wet === true &&
-        sample.at > dryAt && sample.at >= wet.at - MAX_GAP), 'family');
-    const weatherSuppliesPty = weather && (weather.family || (wet.value === undefined && weather.wet === false));
-    const pty = weather && weather.family ? weatherPty[weather.family] :
+        sample.at > dryAt && sample.at >= wet.at - MAX_GAP && now < sample.at + MAX_GAP + 1000), 'family');
+    const cityFamily = corroborated && city.family;
+    const weatherSuppliesPty = cityFamily || (weather && wet.value === undefined && weather.wet === false);
+    const pty = cityFamily ? weatherPty[cityFamily] :
         wet.value === false || (wet.value === undefined && weather && weather.wet === false) ? 0 :
             wet.value === true ? weatherPty[wetFamily.value] : undefined;
     const untypedWet = wet.value === true && pty === undefined;
     const familyCutoff = wetFamily.value ? wetFamily.at + MAX_GAP + 1000 : Infinity;
     return {weather, pty, untypedWet, wetAt: wet.at,
-        wetUntil: weatherSuppliesPty ? weather.until : Math.min(wet.at + FRESHNESS, familyCutoff),
+        wetUntil: weatherSuppliesPty ? cityUntil : Math.min(wet.at + FRESHNESS, familyCutoff),
         sky: weather && weather.sky || sky.value,
         skyUntil: weather && weather.sky ? weather.until : sky.at + FRESHNESS};
 }

@@ -70,14 +70,14 @@ function shortSlots(rows, now, after, limit) {
     const selected = eligible.filter(row => row.issue === issued);
     const cadence = selected.some(row => row.at % (3 * HOUR) !== 0) ? HOUR : 3 * HOUR;
     const slots = new Map();
-    let possibleWet = false;
+    let firstPossibleWet = Infinity;
     for (const row of selected) {
         if (row.at > after && row.at <= limit) {
             putSlot(slots, row.at, row.pty);
-            if (validPty(row.pty) && row.pty > 0) possibleWet = true;
+            if (validPty(row.pty) && row.pty > 0) firstPossibleWet = Math.min(firstPossibleWet, row.at);
         }
     }
-    return {rows: ordered(slots), possibleWet, cadence, until: issued + shortFreshness};
+    return {rows: ordered(slots), firstPossibleWet, cadence, until: issued + shortFreshness};
 }
 
 function timeOf(at, today) {
@@ -125,7 +125,9 @@ function describe(input, now) {
             return firstWet && firstWet.at === firstPossible && slots.get(firstWet.at - HOUR) === 0 ?
                 fact('start', firstWet.pty, firstWet.at, Math.min(firstWet.at, hourly.until)) : null;
         }
-        if (distantWet) return fact('period', distantWet.pty, distantWet.at, Math.min(distantWet.at, short.until));
+        if (distantWet && distantWet.at === short.firstPossibleWet) {
+            return fact('period', distantWet.pty, distantWet.at, Math.min(distantWet.at, short.until));
+        }
         return null;
     }
 
@@ -184,14 +186,16 @@ function describe(input, now) {
         if (resume) return fact('resumption', pty, firstDry.at, until, {
             resumeAt: resume.at, resume: timeOf(resume.at, today)
         });
-        if (dryConfirmed && !possibleHourlyReturn && !short.possibleWet) {
+        if (dryConfirmed && !possibleHourlyReturn && !Number.isFinite(short.firstPossibleWet)) {
             return fact('end', pty, firstDry.at, Math.min(until, short.rows.length ? short.until : Infinity));
         }
     }
 
-    if (now <= today + 9 * HOUR && !firstDry) {
+    const allDayCutoff = today + 9 * HOUR;
+    if (now <= allDayCutoff && !firstDry) {
         const coverage = daylightCoverage(hourly, short, last, currentFamily, today + 21 * HOUR);
-        if (coverage) return fact('allDay', pty, hourStart, coverage.until);
+        // The exact cutoff still belongs to this fact at wire-second precision.
+        if (coverage) return fact('allDay', pty, hourStart, Math.min(coverage.until, allDayCutoff + 1000));
     }
     return ongoing;
 }

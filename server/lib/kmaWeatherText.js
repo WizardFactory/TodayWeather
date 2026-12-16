@@ -79,6 +79,7 @@ function periodForHour(hour) {
 const periods = ['dawn', 'morningCommute', 'morning', 'afternoon', 'eveningCommute', 'night'];
 const clock = hour => String(hour).padStart(2, '0') + ':00';
 const iberianClock = hour => hour === 1 ? '1:00' : clock(hour);
+const portugueseAt = text => text.replace(/^a/, 'à');
 const templates = {
     ko: {
         pty: ['비', '비/눈', '눈', '소나기', '빗방울', '빗방울/눈날림', '눈날림'],
@@ -108,20 +109,23 @@ const templates = {
         intermittent: wet => wet + ' on and off',
         resumption: (wet, at, resume) => `Dry from ${at}, ${wet.toLowerCase()} again at ${resume}`,
         period: (wet, at, again) => `${wet}${again ? ' again' : ''} ${at}`,
-        allDay: wet => wet + ' all day'
+        allDay: wet => wet + ' all day',
+        join: '. '
     },
     es: {
         pty: ['Lluvia', 'Lluvia y nieve', 'Nieve', 'Chubascos', 'Gotas de lluvia', 'Gotas de lluvia y copos', 'Copos de nieve'],
         periods: ['de madrugada', 'en el trayecto matutino', 'por la mañana', 'por la tarde', 'en el trayecto de vuelta', 'por la noche'],
-        tomorrow: (text, coarse) => coarse ? 'mañana ' + text : text + ' de mañana',
+        tomorrow: (text, coarse) => coarse ? 'mañana ' + text : text,
         clock: hour => (hour === 1 ? 'la ' : 'las ') + iberianClock(hour),
-        start: (wet, at) => `${wet} desde ${at}`,
-        end: (wet, at) => `${wet} hasta ${at}`,
-        pause: (wet, at) => `${wet}, breve pausa hacia ${at}`,
+        start: (wet, at, tomorrow) => `${wet} desde ${tomorrow ? 'mañana a ' : ''}${at}`,
+        end: (wet, at, tomorrow) => `${wet} hasta ${tomorrow ? 'mañana a ' : ''}${at}`,
+        pause: (wet, at, tomorrow) => `${wet}, breve pausa ${tomorrow ? 'mañana ' : ''}hacia ${at}`,
         intermittent: wet => wet + ' a intervalos',
-        resumption: (wet, at, resume) => `Cese a ${at}, ${wet.toLowerCase()} de nuevo a ${resume}`,
+        resumption: (wet, at, resume, nextStop, nextReturn) =>
+            `Cese ${nextStop ? 'mañana ' : ''}a ${at}, ${wet.toLowerCase()} de nuevo ${nextReturn ? 'mañana ' : ''}a ${resume}`,
         period: (wet, at, again) => `${wet}${again ? ' de nuevo' : ''} ${at}`,
-        allDay: wet => wet + ' todo el día'
+        allDay: wet => wet + ' todo el día',
+        join: '. '
     },
     ja: {
         pty: ['雨', '雨と雪', '雪', 'にわか雨', 'ぽつぽつ雨', 'ぽつぽつ雨と小雪', 'ちらつく雪'],
@@ -148,20 +152,22 @@ const templates = {
         intermittent: wet => 'Zeitweise ' + wet,
         resumption: (wet, at, resume) => `Ende um ${at} Uhr, ab ${resume} Uhr erneut ${wet}`,
         period: (wet, at, again) => `${again ? 'Erneut ' : ''}${wet} ${at}`,
-        allDay: wet => 'Den ganzen Tag ' + wet
+        allDay: wet => 'Den ganzen Tag ' + wet,
+        join: '. '
     },
     pt: {
         pty: ['Chuva', 'Chuva e neve', 'Neve', 'Pancadas de chuva', 'Gotas de chuva', 'Gotas de chuva e flocos de neve', 'Flocos de neve'],
         periods: ['de madrugada', 'no trajeto da manhã', 'pela manhã', 'à tarde', 'no trajeto de volta', 'à noite'],
         tomorrow: (text, coarse) => coarse ? 'amanhã ' + text : text + ' de amanhã',
-        clock: iberianClock,
-        start: (wet, at) => `${wet} a partir de ${at}`,
-        end: (wet, at) => `${wet} até ${at}`,
-        pause: (wet, at) => `${wet}, breve pausa por volta de ${at}`,
+        clock: hour => (hour === 1 ? 'a ' : 'as ') + iberianClock(hour),
+        start: (wet, at) => `${wet} a partir d${at}`,
+        end: (wet, at) => `${wet} até ${portugueseAt(at)}`,
+        pause: (wet, at) => `${wet}, breve pausa por volta d${at}`,
         intermittent: wet => wet + ' com intervalos',
-        resumption: (wet, at, resume) => `Pausa a partir de ${at}, ${wet.toLowerCase()} de novo a partir de ${resume}`,
+        resumption: (wet, at, resume) => `Pausa a partir d${at}, ${wet.toLowerCase()} de novo a partir d${resume}`,
         period: (wet, at, again) => `${wet}${again ? ' de novo' : ''} ${at}`,
-        allDay: wet => wet + ' o dia inteiro'
+        allDay: wet => wet + ' o dia inteiro',
+        join: '. '
     },
     fr: {
         pty: ['Pluie', 'Pluie et neige', 'Neige', 'Averses', 'Gouttes de pluie', 'Gouttes de pluie et flocons', 'Flocons de neige'],
@@ -174,7 +180,8 @@ const templates = {
         intermittent: wet => wet + ' par intermittence',
         resumption: (wet, at, resume) => `Arrêt à ${at}, reprise à ${resume} (${wet.toLowerCase()})`,
         period: (wet, at, again) => `${wet}${again ? ' de retour' : ''} ${at}`,
-        allDay: wet => wet + ' toute la journée'
+        allDay: wet => wet + ' toute la journée',
+        join: '. '
     }
 };
 
@@ -211,9 +218,9 @@ function pattern(kind, values, locale) {
             }
             if (kind === 'resumption') {
                 const resume = timeText(values.resume, t, false);
-                return resume ? t.resumption(wet, at, resume) : null;
+                return resume ? t.resumption(wet, at, resume, values.at.tomorrow, values.resume.tomorrow) : null;
             }
-            return t[kind](wet, at);
+            return t[kind](wet, at, values.at.tomorrow);
         }
         default: return null;
     }

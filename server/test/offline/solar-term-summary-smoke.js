@@ -316,7 +316,15 @@ function seoulObservation(db, options = {}) {
     fixture.current.pop(); // The captured pre-correction 08:00 district row was dry.
     fixture.currentPub = '202612160800';
     fixture.current.filter(row => row.date === '20261216').forEach(row => { row.t1h = 5.5; });
-    fixture.current.find(row => row.date === '20261215' && row.time === '0900').t1h = 4.8;
+    fixture.current.find(row => row.date === '20261215' && row.time === '0900').t1h = options.yesterdayTemp ?? 4.8;
+    if (options.district) {
+        fixture.current.push({...fixture.current.at(-1), time: '0900', ...options.district});
+        fixture.currentPub = '202612160900';
+    }
+    if (options.windWarning) {
+        const areaCode = require('../../lib/kmaWarningZones').zonesForTown(fixture.place.town)[0];
+        fixture.zoneRows.push({active: true, areaCode, warnVar: 1, warnStress: 1});
+    }
     fixture.short.forEach(row => Object.assign(row, {tmn: 5, tmx: 7, t3h: 6,
         pty: row.date === '20261216' && row.time >= '1200' ? 1 : 0}));
     fixture.dailySource = {pubDate: fixture.basePub, rows: fixture.short};
@@ -424,8 +432,49 @@ async function observedRoutes() {
     console.log('Supplemental Seoul observed rain scenario passed in both DB modes');
 }
 
+async function reviewRoutes() {
+    for (const db of ['1.0', '2.0']) {
+        async function current(options) {
+            return (await directRequest(seoulObservation(db, options).env.router)).body.current;
+        }
+        const minutes = (wet, rolling, times = [0, 2, 4, 6]) => stn => times.map(minute => ({
+            ...stn, date: legacyDate(9, minute), rns: wet(minute), rs15m: rolling(minute)
+        }));
+        for (const [weather, expected] of [['강한 비 연속적', '강한 비 관측'], ['강한 소낙눈', '강한 소낙눈 관측']]) {
+            const out = await current({city: {weather}, minutes: minutes(() => true, m => m === 4 ? 4.2 : 3)});
+            assert.equal(out.summary1st, expected, db + ' retains the observed hazard through a rolling swing');
+        }
+        const interrupted = minutes(m => m !== 4, () => 0.1);
+        assert.equal((await current({city: {weather: '약한 비 단속적'}, minutes: interrupted})).summary1st,
+            '가끔 약한 비, 어제보다 +1℃');
+        assert.equal((await current({city: {weather: '강한 비 연속적'}, minutes: interrupted})).summary1st, '강수');
+        const unstable = minutes(m => m !== 4, m => m === 6 ? 1.2 : 0.1);
+        assert.equal((await current({city: {weather: '강한 비 단속적'}, minutes: unstable})).summary1st, '강수');
+        const warning = await current({now: '2026-12-16T00:06:00Z', city: {weather: '', cloud: -1},
+            district: {pty: 1, sky: 4}, minutes: minutes(() => true, () => 0.2, [0, 1, 2, 3, 4, 5]), windWarning: true});
+        assert.match(warning.summary1st, /강풍/);
+        assert.equal(warning.summary1stMeta.kind, 'warning');
+        assert.equal(warning.summary2nd, '강수');
+        const quiet = await current({city: {weather: '', cloud: 0}, yesterdayTemp: 5.5, minutes: minutes(() => false, () => 0)});
+        assert.equal(quiet.summary1st, '어제와 비슷, 맑음');
+        for (const weather of ['약한 천둥번개, 비', '얼음싸라기', '우박']) {
+            const hazard = await current({city: {weather}});
+            assert.equal(hazard.summary1st, weather);
+            assert.equal(hazard.summary2nd, '최고 7℃, 최저 5℃');
+        }
+        for (const [weather, finalType] of [['안개 끝', 65], ['천둥번개 끝', 57]]) {
+            const ended = await current({city: {weather}, district: {pty: 1, sky: 4}});
+            assert.equal(ended.pty, 1, db + ' retains the district PTY after ' + weather);
+            assert.equal(ended.weatherType, finalType);
+            if (finalType === 57) assert.equal(ended.lgt, 0);
+        }
+    }
+    console.log('Review corrections passed through both domestic DB modes');
+}
+
 const criterion = process.argv[2];
-(criterion === 'observed' ? observedRoutes() : criterion === 'S1' || criterion === 'S2' ? weatherScenario(criterion) :
+(criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
+    criterion === 'S1' || criterion === 'S2' ? weatherScenario(criterion) :
     criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
     await rankedAcceptance('AC1');
     await rankedAcceptance('AC2');
@@ -434,4 +483,5 @@ const criterion = process.argv[2];
     await weatherScenario('S1');
     await weatherScenario('S2');
     await observedRoutes();
+    await reviewRoutes();
 })).catch(err => { console.error(err); process.exitCode = 1; });

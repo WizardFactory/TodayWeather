@@ -269,15 +269,13 @@ assert.deepEqual(Array.from({length: 24}, (_, hour) => weatherText.periodForHour
     [...Array(6).fill('dawn'), ...Array(4).fill('morningCommute'), ...Array(2).fill('morning'),
         ...Array(5).fill('afternoon'), ...Array(3).fill('eveningCommute'), ...Array(4).fill('night')]);
 assert.equal(weatherText.pattern('intermittent', {pty: 4}, 'ko'), '소나기가 오락가락');
-assert.equal(weatherText.pattern('end', {pty: 1, at}, 'es'), 'Lluvia hasta la 1:00 de mañana');
-assert.equal(weatherText.pattern('end', {pty: 1, at}, 'pt'), 'Chuva até 1:00 de amanhã');
 assert.equal(weatherText.pattern('period', {pty: 1, at: {hour: 7, tomorrow: true}}, 'en'),
     'Rain during the morning commute tomorrow');
 assert.equal(weatherText.pattern('period', {pty: 1, at: {hour: 7, tomorrow: true}}, 'ja'), '明日朝の通勤時間帯は雨');
 assert.equal(weatherText.pattern('resumption', {pty: 4, at: {hour: 23}, resume: at}, 'en'),
     'Dry from 23:00, showers again at 01:00 tomorrow');
 assert.equal(weatherText.pattern('period', {pty: 4, at: {hour: 18}, first: {hour: 8, pty: 4}, again: true}, 'fr'),
-    'Averses sur le trajet du matin, Averses de retour sur le trajet du retour');
+    'Averses sur le trajet du matin. Averses de retour sur le trajet du retour');
 assert.equal(weatherText.observation('박무', 'zh-CN'), null);
 assert.equal(weatherText.observation('알 수 없음', 'ko'), null);
 assert.equal(weatherText.observation('', 'ko'), null);
@@ -318,7 +316,6 @@ const brokenSeries = [
     ['malformed', [...stable, {stnId: 108, date: 'invalid', rns: true}]],
     ['different station', timedMinuteRows([0, 2, 4, 6], () => ({stnId: 419}))],
     ['dry then wet again', timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute !== 4}))],
-    ['rolling swing of 1 mm', timedMinuteRows([0, 2, 4, 6], minute => ({rs15m: minute === 4 ? 1 : 0}))],
     ['explicit intensity change', timedMinuteRows([0, 2, 4, 6], minute => ({weather: minute === 4 ? '강한 비' : undefined}))],
     ['actual snow', timedMinuteRows([0, 2, 4, 6], minute => ({weather: minute === 6 ? '눈' : undefined}))]
 ];
@@ -499,6 +496,117 @@ for (const change of [{sunset: undefined}, {sunset: '2026.04.14 16:00'}, {sunset
 console.log('Ranked rows passed 300 nationwide city/season/time cases, all 24 term groups and targeted edge cases');
 
 const test = require('node:test');
+
+test('A1-R1 keeps observed severe precipitation when only rolling accumulation changes', () => {
+    const amounts = timedMinuteRows([0, 2, 4, 6], minute => ({rs15m: minute === 4 ? 4.2 : 3}));
+    for (const [raw, label] of [['강한 비 연속적', '강한 비 관측'], ['강한 소낙눈', '강한 소낙눈 관측']]) {
+        const observedWeather = observedInput(raw, amounts);
+        const out = newRows({...warm, observedWeather}, {
+            now: observedNow, air: {pm25Grade: 3, pm25Value: 60}
+        });
+        assert.equal(out.summary1st, label);
+        assert.equal(out.summary2ndMeta.kind, 'air');
+    }
+    assert.equal(newRows({...warm, observedWeather: observedInput('약한 비 연속적', amounts)},
+        {now: observedNow}).summary1st, '비');
+});
+
+test('A1-R1 permits short dry intervals for explicit intermittent observations', () => {
+    const brief = timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute !== 4}));
+    const result = (raw, minutes, now = observedNow) => newRows({...warm,
+        observedWeather: observedInput(raw, minutes)}, {now}).summary1st;
+    assert.equal(result('약한 비 단속적', brief), '가끔 약한 비, 어제보다 +1℃');
+    assert.equal(result('강한 비 연속적', brief), '강수');
+    for (const [resumeAt, expected] of [[14, '가끔 약한 비, 어제보다 +1℃'], [15, '강수']]) {
+        const minutes = timedMinuteRows([0, 1, 5, 9, 13, resumeAt],
+            minute => ({rns: minute === 0 || minute === resumeAt}));
+        assert.equal(result('약한 비 단속적', minutes, cityAt + (resumeAt + 2) * 60000), expected);
+    }
+    const finished = timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute < 4}));
+    assert.doesNotMatch(result('약한 비 단속적', finished), /비|강수/);
+});
+
+test('A1-R1 rejects earlier intermittent intensity when both a dry gap and a rolling swing occur', () => {
+    const unstable = timedMinuteRows([0, 2, 4, 6], minute => ({
+        rns: minute !== 4, rs15m: minute === 6 ? 1.2 : 0.1
+    }));
+    for (const raw of ['약한 비 단속적', '강한 비 단속적']) {
+        const out = newRows({...warm, observedWeather: observedInput(raw, unstable)}, {now: observedNow});
+        assert.equal(out.summary1st, '강수', raw);
+    }
+});
+
+test('G1-1 expires the inherited precipitation family without erasing a warning', () => {
+    const observedWeather = observedInput('', timedMinuteRows([0, 1, 2, 3, 4, 5]),
+        {district: [{at: cityAt, wet: true, family: 'rain'}]});
+    const warnings = [{weather: 1, level: 2, weatherStr: '강풍', levelStr: '경보'}];
+    const rainThenGeneric = [300999, 301000, 360000].map(offset =>
+        newRows({...warm, observedWeather, warnings}, {now: cityAt + offset}));
+    assert.equal(rainThenGeneric[0].summary2nd, '비');
+    for (const out of rainThenGeneric.slice(1)) {
+        assert.equal(out.summary1stMeta.kind, 'warning');
+        assert.equal(out.summary2nd, '강수');
+    }
+});
+
+test('G1-2 keeps a wet hazard, a distinct forecast change or the daily range', () => {
+    for (const raw of ['우박', '약한 천둥번개, 비', '뇌우,우박', '뇌우,눈/비', '얼음싸라기']) {
+        const out = newRows({...warm, observedWeather: observedInput(raw, stable)}, {now: observedNow});
+        assert.equal(out.summary2ndMeta.kind, 'range', raw);
+        assert.notEqual(out.summary1st, out.summary2nd, raw);
+        assert.notEqual(out.summary1stMeta.id, out.summary2ndMeta.id, raw);
+    }
+    const timed = newRows({...warm, observedWeather: observedInput('약한 천둥번개, 비', stable),
+        shortest: cut, shortestPublication: forecastFrom}, {now: observedNow});
+    assert.deepEqual(textRows(timed), ['약한 천둥번개, 비', '비, 15시까지']);
+});
+
+test('G1-3 blank station text uses observed cloud or district sky', () => {
+    const dry = timedMinuteRows([0, 2, 4, 6], () => ({rns: false}));
+    const shown = (options, now = observedNow) => newRows({...warm, delta: 0, sky: 3,
+        observedWeather: observedInput('', dry, options)}, {now}).summary1st;
+    assert.equal(shown({city: {cloud: 0}}), '어제와 비슷, 맑음');
+    assert.equal(shown({city: {cloud: 10}}), '어제와 비슷, 흐림');
+    assert.equal(shown({city: {cloud: 11}, district: [{at: springHour(12), sky: 4}]}), '어제와 비슷, 흐림');
+    assert.equal(shown({city: {cloud: 0}}, cityAt + 75 * 60000), '어제와 비슷');
+});
+
+test('G1-4 all-day wording expires at the end of the 09:00:00 wire second', () => {
+    for (const now of [springHour(9) - 10000, springHour(9)]) {
+        const out = newRows({...dayInput, observedAt: springHour(8)}, {now});
+        assert.equal(out.summary1st, '종일 비');
+        assert.equal(out.summary1stMeta.expiresAt, springHour(9) / 1000 + 1);
+    }
+});
+
+test('G1-5 a conflicting earlier short slot blocks a later dry-to-wet period', () => {
+    const out = precipRows(8, 0, [0, 0], {dailyShort: [
+        shortRow('1500', 1), shortRow('1500', 0), shortRow('1800', 1)
+    ]});
+    assert.equal(out.summary1st, quiet.summary1st);
+});
+
+test('A1-N1 exact tomorrow clocks use native Spanish and Portuguese forms', () => {
+    const later = {hour: 9, tomorrow: true};
+    const phrase = (locale, kind, when, resume = later) =>
+        weatherText.pattern(kind, {pty: 1, at: when, resume}, locale);
+    assert.equal(phrase('es', 'start', later), 'Lluvia desde mañana a las 09:00');
+    assert.equal(phrase('es', 'end', at), 'Lluvia hasta mañana a la 1:00');
+    assert.equal(phrase('es', 'pause', at), 'Lluvia, breve pausa mañana hacia la 1:00');
+    assert.equal(phrase('es', 'resumption', at), 'Cese mañana a la 1:00, lluvia de nuevo mañana a las 09:00');
+    assert.equal(phrase('pt', 'start', later), 'Chuva a partir das 09:00 de amanhã');
+    assert.equal(phrase('pt', 'end', at), 'Chuva até à 1:00 de amanhã');
+    assert.equal(phrase('pt', 'pause', later), 'Chuva, breve pausa por volta das 09:00 de amanhã');
+    assert.equal(phrase('pt', 'resumption', at), 'Pausa a partir da 1:00 de amanhã, chuva de novo a partir das 09:00 de amanhã');
+});
+
+test('G1-6 two periods use sentence punctuation and preserve German nouns', () => {
+    const values = {pty: 1, at: {hour: 18}, first: {hour: 10, pty: 1}, again: true};
+    assert.equal(weatherText.pattern('period', values, 'en'), 'Rain in the morning. Rain again during the evening commute');
+    assert.equal(weatherText.pattern('period', values, 'de'), 'Regen am Vormittag. Erneut Regen im Feierabendverkehr');
+    assert.equal(weatherText.pattern('period', values, 'ko'), '오전 비, 퇴근길 다시 비');
+    assert.equal(weatherText.pattern('period', values, 'ja'), '午前は雨、夕方の帰宅時間帯は再び雨');
+});
 const warningZones = require('../../lib/kmaWarningZones');
 
 test('ANT-1: the KMA major warning leads and repeated zones count once per hazard', () => {
