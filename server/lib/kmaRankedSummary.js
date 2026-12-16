@@ -184,6 +184,17 @@ function precipitationFact(evidence, event, wetHazard) {
         key: 'observed-' + source.type + '-' + history.key(source.at),
         until: source.until, render: () => source.text
     };
+    if (event && event.kind === 'forecast' && !wetHazard) {
+        const {hour, tomorrow} = event.at;
+        const forecastText = (tomorrow ? '내일 ' : '') + hour + '시 ' + weatherText.pattern('ongoing', event, 'ko') + ' 예보';
+        const text = (evidence.untypedWet ? '강수 감지, ' : '') + forecastText;
+        if (Array.from(text).length <= MAX_ROW_LENGTH) {
+            return {kind: 'weather', topic: evidence.untypedWet ? 'precipitation' : precipitationTopics[event.pty],
+                family: 'precipitation', key: 'forecast-' + history.key(event.eventAt) + '-' + event.pty,
+                until: evidence.untypedWet ? Math.min(evidence.wetUntil, event.until) : event.until,
+                render: () => text};
+        }
+    }
     if (evidence && evidence.untypedWet) {
         if (wetHazard) return null;
         return {kind: 'weather', topic: 'precipitation', family: 'precipitation',
@@ -277,11 +288,12 @@ function select(input, air, units, term, now, res) {
         render: () => '최고 ' + degrees(input.range.max) + ', 최저 ' + degrees(input.range.min)};
     const candidates = [];
     const warning = warningFact(input, validFrom);
-    const evidence = input.observedWeather && observedWeather.resolve(input.observedWeather, now);
+    const evidence = input.observedWeather && observedWeather.resolve(input.observedWeather, now, input.pty);
     function validUntil(until) {
         return until == null || Math.floor(until / 1000) > validFrom;
     }
-    const forecastEvent = precipitation.describe(evidence ? {...input, pty: evidence.pty} : input, now);
+    const forecastEvent = evidence && evidence.forecastOnly ? precipitation.nextWetForecast(input, now) :
+        precipitation.describe(evidence ? {...input, pty: evidence.pty} : input, now);
     const precipitationEvent = forecastEvent && validUntil(forecastEvent.until) ? forecastEvent : null;
     function add(priority, fact) {
         if (!fact || !validUntil(fact.until)) return false;
@@ -346,15 +358,30 @@ function select(input, air, units, term, now, res) {
     else if (t >= 33 || t <= -12) add(7, thermal(t, 't1h', 'LOC_TEMP'));
     else if (Math.abs(feels - t) >= 3) add(4, thermal(feels, 'feels', 'LOC_FEELS_LIKE'));
 
-    add(5, precipitationFact(evidence, precipitationEvent, wetHazard));
+    const precip = precipitationFact(evidence, precipitationEvent, wetHazard);
+    // A measured dry sky describes now. Only an independently timed start
+    // may share its row, and never at the expense of the start or a hazard.
+    if (precip && precipitationEvent && precipitationEvent.kind === 'start' &&
+        evidence && evidence.pty === 0 && !warning && !wetHazard &&
+        skyKeys[evidence.sky - 1] && validUntil(evidence.skyUntil) &&
+        !(evidence.weather && evidence.weather.text && !evidence.weather.sky)) {
+        const text = res.__(skyKeys[evidence.sky - 1]) + ', ' + precip.render();
+        if (Array.from(text).length <= MAX_ROW_LENGTH) {
+            precip.render = () => text;
+            precip.until = Math.min(precip.until, evidence.skyUntil);
+        }
+    }
+    add(5, precip);
     // The legacy wind grade is computed after unit conversion. Use the same
     // 9 and 14 m/s cutoffs on the captured metric wind.
     if (history.valid('wsd', input.wsd) && input.wsd >= 9) {
         add(4, {kind: 'weather', topic: 'wind',
             render: () => res.__(input.wsd >= 14 ? 'LOC_VERY_STRONG_WIND' : 'LOC_STRONG_WIND')});
     }
-    const uv = uvFact(evidence ? {...input, pty: evidence.pty} : input, now);
-    if (uv && evidence) uv.until = Math.min(uv.until, evidence.wetUntil);
+    // The dry header can qualify a daily UV forecast when local wetness is unknown.
+    const uvFromHeader = input.pty === 0 && evidence && evidence.forecastOnly && !evidence.untypedWet;
+    const uv = uvFact(evidence && !uvFromHeader ? {...input, pty: evidence.pty} : input, now);
+    if (uv && evidence && !uvFromHeader) uv.until = Math.min(uv.until, evidence.wetUntil);
     add(4, uv);
     if (t !== undefined && validHumidity && Number.isFinite(input.dspls) &&
         input.dspls >= 80 && input.dspls <= 140 && input.dsplsGrade === 3) {

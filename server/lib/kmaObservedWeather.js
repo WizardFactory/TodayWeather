@@ -135,7 +135,8 @@ function capture(stn, district) {
     const cloudSky = Number.isFinite(cloud) && cloud >= 0 && cloud <= 10 ?
         (cloud <= 2 ? 1 : cloud <= 5 ? 2 : cloud <= 8 ? 3 : 4) : undefined;
     const city = {...weatherState(hourly.weather), at: cityTime(hourly), station: history.station(hourly.stnId), cloudSky};
-    return {city, district: district || [], minutes: minutesByStationRead.get(stn.cityMinAws) || [],
+    return {city, nearest: history.station(stn.nearStnId), district: district || [],
+        minutes: minutesByStationRead.get(stn.cityMinAws) || [],
         local: stn.localMinAws && minuteState(stn.localMinAws)};
 }
 
@@ -196,7 +197,7 @@ function latestState(states, field) {
     return {at, value: values.size === 1 ? values.values().next().value : undefined};
 }
 
-function resolve(evidence, now) {
+function resolve(evidence, now, headerPty) {
     const {city, district, minutes, local} = evidence;
     const comparableAt = city.at <= now ? city.at : -Infinity;
     const fromCity = district.filter(row => row.at >= comparableAt);
@@ -205,8 +206,8 @@ function resolve(evidence, now) {
     const intervening = sameStation.filter(sample => sample.at >= city.at && sample.at <= now)
         .sort((a, b) => a.at - b.at);
     const latestCityMinute = usable.reduce((at, sample) => Math.max(at, sample.at), -Infinity);
-    const localVeto = local && local.at > latestCityMinute &&
-        local.at > comparableAt && fresh(local.at, now) && !local.inconsistent;
+    const usableLocal = local && fresh(local.at, now) && !local.inconsistent;
+    const localVeto = usableLocal && local.at > latestCityMinute && local.at > comparableAt;
     const comparables = localVeto ? [...fromCity, local] : fromCity;
     const recentCity = fresh(city.at, now) && city.station;
     const wetClaim = city.wet === true;
@@ -225,7 +226,12 @@ function resolve(evidence, now) {
     // reflect the rejected city label or a 20-minute OR after rain stopped.
     const real = (localVeto ? [...district, ...usable, local] : [...district, ...usable])
         .filter(sample => fresh(sample.at, now));
-    const fallback = real.filter(sample => sample.at >= comparableAt);
+    // A visibility report can be corroborated without establishing wetness.
+    const corroboratedWetState = corroborated && city.wet !== undefined;
+    const remoteOnly = headerPty === 0 && evidence.nearest && city.station &&
+        evidence.nearest !== city.station && !usableLocal && !corroboratedWetState;
+    const fallback = remoteOnly ? district.filter(row => fresh(row.at, now)) :
+        real.filter(sample => sample.at >= comparableAt);
     const wet = latestState(fallback, 'wet');
     // A blank hourly text cell can still have measured cloud cover. For sky
     // alone, an empty city record imposes no lower bound on real district data.
@@ -239,10 +245,14 @@ function resolve(evidence, now) {
     const pty = cityFamily ? weatherPty[cityFamily] :
         wet.value === false || (wet.value === undefined && weather && weather.wet === false) ? 0 :
             wet.value === true ? weatherPty[wetFamily.value] : undefined;
-    const untypedWet = wet.value === true && pty === undefined;
+    // A binary sensor cannot keep a wet claim alive for the hourly TTL.
+    const minuteWet = wet.value === true && !district.some(row => row.at === wet.at && row.wet);
+    const wetCutoff = wet.at + (minuteWet ? MAX_GAP + 1000 : FRESHNESS);
+    const untypedWet = wet.value === true && pty === undefined && now < wetCutoff;
     const familyCutoff = wetFamily.value ? wetFamily.at + MAX_GAP + 1000 : Infinity;
-    return {weather, pty, untypedWet, wetAt: wet.at,
-        wetUntil: weatherSuppliesPty ? cityUntil : Math.min(wet.at + FRESHNESS, familyCutoff),
+    const forecastOnly = untypedWet || (remoteOnly && !Number.isFinite(wet.at));
+    return {weather, pty, untypedWet, forecastOnly, wetAt: wet.at,
+        wetUntil: weatherSuppliesPty ? cityUntil : Math.min(wetCutoff, familyCutoff),
         sky: weather && weather.sky || sky.value,
         skyUntil: weather && weather.sky ? weather.until : sky.at + FRESHNESS};
 }

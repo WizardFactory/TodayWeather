@@ -101,6 +101,17 @@ function daylightCoverage(hourly, short, last, family, until) {
     return null;
 }
 
+// Unknown local state permits a dated forecast, never a claim about
+// when precipitation begins, ends, or how long it has been falling.
+function nextWetForecast(input, now) {
+    const hourly = hourlySlots(input, now, now + 6 * HOUR);
+    const at = Math.min(...hourly.wetTimes.filter(time => time > now));
+    const pty = hourly.slots.get(at);
+    if (!pty) return null;
+    return {kind: 'forecast', pty, eventAt: at, at: timeOf(at, forecast.timestamp(input.date + '0000')),
+        until: Math.min(at, hourly.until)};
+}
+
 function describe(input, now) {
     if (!validPty(input.pty)) return null;
     const today = forecast.timestamp(input.date + '0000');
@@ -200,4 +211,4 @@ function describe(input, now) {
     return ongoing;
 }
 
-module.exports = {describe, slotTime};
+module.exports = {describe, nextWetForecast, slotTime};
