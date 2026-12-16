@@ -7,6 +7,7 @@ const regions = require('./kmaForecastRegions');
 const UnitConverter = require('./unitConverter');
 const {POLLUTANTS} = require('./air/observation');
 const {groupOf, weatherRisks, precipitationTopics, warningTopics} = require('./solarTerms/summary');
+const nightOutlook = require('./kmaNightOutlook');
 const precipitation = require('./kmaPrecipitationSummary');
 const weatherText = require('./kmaWeatherText');
 const observedWeather = require('./kmaObservedWeather');
@@ -274,7 +275,7 @@ function select(input, air, units, term, now, res) {
     const validFrom = Math.floor(now / 1000);
     const fahrenheit = units.temperatureUnit === 'F';
     const symbol = fahrenheit ? '℉' : '℃';
-    const degrees = c => Math.round(fahrenheit ? c * 1.8 + 32 : c) + symbol;
+    const degrees = (c, round = Math.round) => round(fahrenheit ? c * 1.8 + 32 : c) + symbol;
     const difference = c => Math.sign(c) * Math.round(Math.abs(c) * (fahrenheit ? 1.8 : 1));
     const delta = Number.isFinite(input.delta) ? {
         kind: 'comparison', topic: 'comparison',
@@ -435,7 +436,7 @@ function select(input, air, units, term, now, res) {
         }
     }
     if (selected.length < 2 && range) append(range);
-    const expiresAt = Math.min(validFrom + MAX_LIFETIME, Math.floor(Math.min(
+    let expiresAt = Math.min(validFrom + MAX_LIFETIME, Math.floor(Math.min(
         forecast.timestamp(input.date + '0000') + 24 * HOUR,
         input.observedAt + WEATHER_FRESHNESS,
         input.stationSelected ? input.stationAt + WEATHER_FRESHNESS : Infinity,
@@ -461,6 +462,19 @@ function select(input, air, units, term, now, res) {
         complements.push({topic: 'sky', text: res.__(skyKeys[measuredSky - 1])});
     }
     fillRows(selected, complements);
+
+    // Freeze ranked facts and their complements before using the spare slot.
+    // A shorter night forecast deadline must never enable a new sky prefix.
+    const [lead, second] = selected;
+    if (lead && (!second || second.topic === 'range') &&
+        lead.topic !== 'temperature-risk' && lead.topic !== 'swing' &&
+        !(warning && warning.blocks.has('temperature-risk'))) {
+        const outlook = nightOutlook(input, now, degrees, difference, symbol);
+        if (outlook && validUntil(outlook.until) && outlook.text !== lead.text) {
+            selected[1] = {kind: 'thermal', id: 'kr:' + input.date + ':night:' + outlook.key, text: outlook.text};
+            expiresAt = Math.min(expiresAt, Math.floor(outlook.until / 1000));
+        }
+    }
     selected.forEach((fact, index) => {
         const row = rows[index];
         output[row] = fact.text;
