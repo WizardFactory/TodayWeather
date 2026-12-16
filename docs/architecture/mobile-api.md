@@ -171,10 +171,12 @@ to the same instant. The coldest sampled point wins, earliest on ties.
   covers 18:01 to 09:00 at 25°C or warmer. Through the 18:00 hour, a complete
   hourly forecast at or above 25°C supports a possibility only. Before 18:00,
   a same-cycle 18:00 forecast, when present, also counts toward the minimum.
-  During the 18:00 hour, the minimum includes a current reading taken at or
-  after 18:00. From 19:00 onward describe only the remaining warm hours and
-  floor the lower bound in the requested unit. Three-hour samples cannot
-  establish sustained warmth.
+  During the 18:00 hour, the minimum includes a temperature measured at or
+  after 18:00, using the measurement time of that value. From 19:00 onward,
+  both the current temperature and the remaining hourly forecast must meet
+  the threshold. Use the lower of the current temperature and forecast
+  minimum, floored in the requested unit. Three-hour samples cannot establish
+  sustained warmth.
 - A point at or below −10°C, a change from above freezing to below freezing,
   or a fall of at least 7°C from current temperature qualifies for a timed
   forecast. These are product thresholds. They do not imply a
@@ -185,7 +187,8 @@ to the same instant. The coldest sampled point wins, earliest on ties.
 The night regression matrix compares 18,432 synthetic pairs with and without
 temperature forecasts. It spans every month and hour, both units, 16 weather
 and warning combinations, and two air conditions. Additional probes reuse
-the 45 sampled KMA expressions, ice pellets and two supplementary observations.
+the 45 sampled KMA expressions, including ice pellets, and two supplementary
+observations.
 
 The offline selector matrix checks 9,216 synthetic cases across 16 cities,
 12 months, all 24 hours and paired normal and alert conditions. It covers

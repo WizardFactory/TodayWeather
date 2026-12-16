@@ -43,16 +43,17 @@ function nightOutlook(input, now, degrees, difference, symbol) {
     const until = Math.min(next, issued + 6 * HOUR);
     const current = forecast.temperature(input.t1h) ? input.t1h : undefined;
     const opening = midnight + 18 * HOUR;
-    const observedAt = input.stationSelected ? input.stationAt : input.observedAt;
     let warmStart = current;
     if (hour >= 16 && hour < 18) {
-        // The opening forecast is optional, but a known cool or invalid slot rules out sustained warmth.
+        // A missing opening slot permits the 19:00–09:00 series. A present slot must qualify.
         warmStart = slots.has(opening) ? slots.get(opening) : low;
-    } else if (hour === 18 && !(observedAt >= opening && observedAt <= now)) {
-        warmStart = undefined;
+    } else if (hour === 18) {
+        const observation = input.temperatureReadings &&
+            input.temperatureReadings.find(({at}) => at >= opening && at <= now);
+        warmStart = observation && observation.value;
     }
-    const min = Math.min(warmStart, low);
-    if (hourly && min >= 25) {
+    if (hourly && forecast.temperature(warmStart) && warmStart >= 25 && low >= 25) {
+        const min = Math.min(warmStart, low);
         if (hour >= 16 && hour < 19) return {text: '열대야 가능성, 최저 ' + degrees(min), until, key: 'tropical'};
         return {text: '아침까지 ' + degrees(min, Math.floor) + ' 이상 예상', until, key: 'warm'};
     }

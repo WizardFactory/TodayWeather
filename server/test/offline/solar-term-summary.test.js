@@ -1233,16 +1233,33 @@ test('Night: 18:00 hour requires a qualifying observation from that hour', () =>
     const base = nightCase(18, 27);
     const opening = {...base.dailyShort[0], time: '1800', t3h: 24};
     const input = {...base, dailyShort: [opening, ...base.dailyShort]};
+    const at = input.observedAt;
     for (const minute of [0, 30, 59]) {
-        const now = input.observedAt + minute * 60000;
-        assert.match(atNight({...input, t1h: 24.9}, {now}).summary2nd, /^최고/);
-        assert.equal(atNight({...input, t1h: 25}, {now}).summary2nd, '열대야 가능성, 최저 25℃');
+        const now = at + minute * 60000;
+        assert.match(atNight({...input, temperatureReadings: [{at, value: 24.9}]}, {now}).summary2nd, /^최고/);
+        assert.equal(atNight({...input, temperatureReadings: [{at, value: 25}]}, {now}).summary2nd,
+            '열대야 가능성, 최저 25℃');
     }
-    const stale = input.observedAt - 60000;
-    assert.match(atNight({...input, observedAt: stale, t1h: 27}, {now: input.observedAt}).summary2nd, /^최고/);
-    assert.match(atNight({...input, stationSelected: true, stationAt: stale, t1h: 27}).summary2nd, /^최고/);
-    assert.equal(atNight({...input, observedAt: stale, stationSelected: true, stationAt: input.observedAt, t1h: 25},
-        {now: input.observedAt}).summary2nd, '열대야 가능성, 최저 25℃');
+    for (const temperatureReadings of [[], [{at: at - 1, value: 27}], [{at: at + 1, value: 27}], [{at, value: -50}]]) {
+        assert.match(atNight({...input, t1h: 27, temperatureReadings}).summary2nd, /^최고/);
+    }
+    assert.equal(atNight({...input, temperatureReadings: [{at: at + 1, value: 27}, {at, value: 25}]}).summary2nd,
+        '열대야 가능성, 최저 25℃');
+});
+
+test('Night: a forecast-overwritten district cannot supply the 18:00 temperature', () => {
+    const input = nightCase(18, 27);
+    const grid = {date: input.date, time: '1800', t1h: 27, pty: 0, sky: 4};
+    const current = {...grid, dongnae: {...grid, overwrite: true}, liveTime: '1803', stnDateTime: '2026.12.31.18:03'};
+    const req = {version: 'v000903', params: {region: '경기도'}, gCoord: {lat: 37.3, lon: 127},
+        current, currentList: [grid], _dailyShort: input.dailyShort,
+        midData: {dailyData: [{date: input.date, taMin: 18, taMax: 27}]}};
+    const now = input.observedAt + 5 * 60000;
+    assert.match(atNight(rankedSummary.capture(req, labelsKo), {now}).summary2nd, /^최고/);
+    const measured = {...current, t1h: 25, cityMinAws: {date: current.stnDateTime, t1h: 25},
+        fieldObservations: {t1h: {source: 'KMA_STATION_LIVE'}}};
+    assert.equal(atNight(rankedSummary.capture({...req, current: measured}, labelsKo), {now}).summary2nd,
+        '열대야 가능성, 최저 25℃');
 });
 
 test('Night: before 18:00 a known cool 18:00 forecast rules out full-night warmth', () => {
@@ -1252,6 +1269,7 @@ test('Night: before 18:00 a known cool 18:00 forecast rules out full-night warmt
     assert.equal(atNight({...input, dailyShort: remaining}).summary2nd, '열대야 가능성, 최저 27℃');
     assert.equal(atNight({...input, dailyShort: [{...first, t3h: 25}, ...remaining]}).summary2nd,
         '열대야 가능성, 최저 25℃');
+    assert.match(atNight({...input, dailyShort: [{...first, t3h: null}, ...remaining]}).summary2nd, /^최고/);
     assert.match(atNight({...input, dailyShort: [first, {...first, t3h: 27}, ...remaining]}).summary2nd, /^최고/);
     assert.equal(atNight({...input, dailyShort: [{...first, pubDate: '202612311500'}, ...remaining]}).summary2nd,
         '열대야 가능성, 최저 27℃');

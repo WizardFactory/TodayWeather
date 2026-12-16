@@ -285,7 +285,70 @@ async function timedRoutes() {
         assert.equal(nextForecast.body.current.summary2nd, '6시 17℃, 7℃ 하락', db);
         assert.match(nextForecast.body.current.summary2ndMeta.id, /^kr:20260925:night:/);
     }
-    console.log('Hourly onset and KST midnight rollover passed through both direct KMA DB adapters');
+    await openingTemperatureRoutes();
+    console.log('Hourly onset, overnight temperatures and midnight rollover passed through both direct KMA DB adapters');
+}
+
+async function openingTemperatureRoutes() {
+    const ranges = [];
+    const expected = [];
+    const cases = [
+        {name: 'stale district'},
+        {name: 'stale inherited hourly', hourly: 17, displayed: 27},
+        {name: 'invalid minute shadows hourly', hourly: 18, minute: -50},
+        {name: 'future inherited hourly', hourly: 19, displayed: 27},
+        {name: 'current hourly', hourly: 18, displayed: 27, minimum: 27},
+        {name: 'current district', district: 18, minimum: 26},
+        {name: 'warm minute', hourly: 17, minute: 25, displayed: 25, minimum: 25},
+        {name: 'cool minute', district: 18, minute: 24, displayed: 24},
+        {name: 'current district behind stale hourly', district: 18, hourly: 17, displayed: 27, minimum: 26},
+        {name: 'cool district behind stale hourly', district: 18, districtTemp: 24, hourly: 17, displayed: 27}
+    ];
+
+    for (const db of ['1.0', '2.0']) {
+        for (const {name, district = 17, districtTemp = 26, hourly, minute, displayed = districtTemp, minimum} of cases) {
+            const fixture = makeFixture(locations[0], 'newer');
+            fixture.zoneRows = [];
+            fixture.arpltnInfo = {stnList: []};
+            fixture.current = fixture.current.map(row => ({...row, t1h: districtTemp}));
+            fixture.currentPub = '20260924' + district + '00';
+            fixture.current.push({...fixture.current.at(-1), time: district + '00'});
+            fixture.basePub = '202609241400';
+            fixture.short = Array.from({length: 15}, (_, i) => ({...fixture.short[0],
+                date: i < 5 ? '20260924' : '20260925',
+                time: String((19 + i) % 24).padStart(2, '0') + '00', t3h: 27}));
+            fixture.dailySource = {pubDate: fixture.basePub, rows: fixture.short};
+
+            const stn = {stnId: 108, stnName: 'Fixture Seoul', vec: 315, wsd: 2.9};
+            const minuteRow = {...stn, date: new Date(Date.UTC(2026, 8, 24, 18, 3)), rns: false, rs15m: 0};
+            if (minute !== undefined) minuteRow.t1h = minute;
+            const stationModels = {
+                modelKmaStnInfo: stationModel(() => [{...stn}]),
+                modelKmaStnHourly2: stationModel(() => hourly === undefined ? [] : [{...stn,
+                    date: new Date(Date.UTC(2026, 8, 24, hourly)), weather: '맑음', cloud: 1, t1h: 27}]),
+                modelKmaStnMinute2: stationModel(() => [{...minuteRow}])
+            };
+            const options = {now: '2026-09-24T09:05:00Z', realStationObservation: true, stationModels,
+                modules: {'./solarTerms/calendar': {readYear: () => null}}};
+            const {body} = await directRequest(createHarness(db, fixture, options).router);
+            const current = body.current;
+            const label = `${db} ${name}`;
+            assert.equal(current.t1h, displayed, label);
+            assert.equal(current.liveTime, '1803', label);
+            assert.doesNotMatch(JSON.stringify(body), /"temperatureReadings"/);
+
+            const withoutOutlook = {...fixture, basePub: '202609241200',
+                dailySource: {...fixture.dailySource, pubDate: '202609241200'}};
+            const {body: baseline} = await directRequest(createHarness(db, withoutOutlook, options).router);
+            assert.equal(current.summary, baseline.current.summary, label);
+            assert.equal(current.summary1st, baseline.current.summary1st, label);
+            assert.deepEqual(Object.keys(body).sort(), Object.keys(baseline).sort(), label);
+            assert.deepEqual(Object.keys(current).sort(), Object.keys(baseline.current).sort(), label);
+            ranges.push([label, current.summary2nd]);
+            expected.push([label, minimum === undefined ? baseline.current.summary2nd : `열대야 가능성, 최저 ${minimum}℃`]);
+        }
+    }
+    assert.deepEqual(ranges, expected);
 }
 
 async function thermalInputs() {
