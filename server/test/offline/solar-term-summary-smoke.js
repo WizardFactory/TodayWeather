@@ -729,6 +729,16 @@ async function precipitationEvidenceRoutes() {
             const warning = (await request({...remote, warningVar: 1})).body.current;
             assert.equal(warning.summary1stMeta.kind, 'warning');
             assert.equal(warning.summary2nd, '11시부터 빗방울, ' + feels);
+            const cleared = (await request({
+                now: '2026-12-16T00:28:00Z',
+                city: {weather: '약한비연속적', cloud: 10},
+                district: {pty: 0, sky: 4},
+                minutes: stn => [20, 22, 24, 26].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0}))
+            })).body.current;
+            assert.equal(cleared.pty, 0);
+            assert.equal(cleared.skyIcon, 'cloud');
+            assert.equal(cleared.weather, '흐림');
+            assert.equal(cleared.weatherType, 3);
         }
     }
     console.log('#3481 precipitation evidence passed in both DB modes and units');
