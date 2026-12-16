@@ -415,15 +415,15 @@ async function weatherScenario(scenario) {
             const fog = await request('안개짙어짐', 0, [0, 1, 1]);
             assert.equal(fog.weather, '안개 짙어짐');
             assert.equal(fog.weatherType, 8);
-            assert.equal(fog.summary1st, '안개 짙어짐, 어제와 비슷');
+            assert.equal(fog.summary1st, '안개 짙어짐');
             assert.equal(fog.summary2nd, '11시부터 비');
             const wetFog = await request('안개 짙어짐', 1, [1, 0, 5, 1]);
             assert.equal(wetFog.weatherType, 65);
-            assert.equal(wetFog.summary1st, '안개 짙어짐, 어제와 비슷');
+            assert.equal(wetFog.summary1st, '안개 짙어짐');
             assert.equal(wetFog.summary2nd, '비, 11시쯤 잠시 그침');
             assert.equal(Object.hasOwn(wetFog, 'kmaRankedStationWeather'), false);
             const mist = await request('박무', 0, [0, 0, 0]);
-            assert.equal(mist.summary1st, '박무, 어제와 비슷');
+            assert.equal(mist.summary1st, '박무');
             const staleMist = await request('박무', 0, [0, 0, 0], {stnDateTime: '2026-09-24 06:00'});
             assert.doesNotMatch(staleMist.summary1st, /박무/);
         }
