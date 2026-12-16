@@ -122,7 +122,7 @@ async function run() {
             assert.equal(current.summaryAir, '초미세먼지 200 매우나쁨');
             assert.equal(Object.hasOwn(current, 'summaryForDate'), false);
             assert.equal(current.summary1st, '한파주의보, 체감온도 20℃');
-            assert.equal(current.summary2nd, '초미세먼지 매우나쁨');
+            assert.equal(current.summary2nd, '초미세먼지 매우나쁨, 어제와 비슷');
             assert.equal(current.summary1stMeta.kind, 'warning');
             assert.equal(current.summary2ndMeta.kind, 'air');
         }
