@@ -297,7 +297,7 @@ function observedInput(raw, minutes, options = {}) {
     const cityMinAws = {};
     observedWeather.rememberMinutes(cityMinAws, minutes);
     return observedWeather.capture({cityHourAws: {date: legacySpring(13), stnId: 108, weather: raw, ...options.city},
-        cityMinAws, localMinAws: options.local}, options.district || []);
+        cityMinAws, localMinAws: options.local, nearStnId: options.near}, options.district || []);
 }
 const stable = timedMinuteRows([0, 2, 4, 6]);
 const cityWet = observedInput('약한비연속적', stable);
@@ -940,4 +940,191 @@ test('GEM-7: equal candidates retain policy order even under an unstable sort', 
     const input = {...quietInput, wsd: 9, uv: 8, sunrise: '2026.04.15 06:05', sunset: '2026.04.15 19:05'};
     const out = selector.select(input, null, {temperatureUnit: 'C'}, null, quietNow, labelsKo);
     assert.deepEqual(textRows(out), ['바람강함, 어제보다 -1℃', '예상 최고 자외선 매우 높음, 흐림']);
+});
+
+test('#3481 a break invalidates the entire continuous hourly report', () => {
+    // 20:00–20:25 KST on Dec 16. Replay the dry positions with synthetic amounts and times.
+    const times = Array.from({length: 26}, (_, i) => i);
+    const now = cityAt + 28 * 60000;
+    for (const [place, dry] of [['Seoul', [1, 16, 19, 21, 24]], ['Busan', [0]], ['Daejeon', [9]],
+        ['Cheongju', [0, 3, 4, 5, 6, 7, 10, 12, 13, 14, 15, 16, 17, 18]], ['Incheon/Ulsan', []]]) {
+        const minutes = timedMinuteRows(times, m => ({rns: !dry.includes(m)}));
+        for (const [raw, family] of [['약한비연속적', '비'], ['강한 눈 계속', '눈']]) {
+            const out = newRows({...warm, observedWeather: observedInput(raw, minutes)}, {now});
+            const label = dry.length ? '강수' : family === '비' ? '약한 비 계속' : '강한 눈 계속';
+            assert.equal(out.summary1st, label + ', 어제보다 +1℃', place + raw);
+            assert.equal(out.summary1stMeta.expiresAt, cityAt / 1000 + 30 * 60 + 1);
+            assert.equal(out.summary2nd, '최고 9℃, 최저 3℃');
+        }
+    }
+});
+
+test('#3481 a remote wet flag alone cannot override a dry district or supply local timing', () => {
+    const now = cityAt + 4 * 60000;
+    const district = [{at: springHour(12), sky: 4, wet: false, pty: 0}];
+    const minutes = timedMinuteRows([0, 1, 2, 3]);
+    const input = {...warm, pty: 0, delta: 0.4, shortestPublication: forecastFrom,
+        shortest: [0, 0, 5, 1].map((pty, i) => ({at: springHour(13 + i), pty}))};
+    function run(options, extra = {}, when = now) {
+        return newRows({...input, observedWeather: observedInput('', minutes, {district, ...options}), ...extra}, {now: when});
+    }
+    const remote = {near: '526'};
+    const out = run(remote);
+    assert.deepEqual(textRows(out), ['흐림, 15시부터 빗방울', '최고 9℃, 최저 3℃']);
+    assert.match(out.summary1stMeta.id, /rain:start/);
+    assert.equal(out.summary1stMeta.expiresAt, now / 1000 + 600);
+    assert.equal(run(remote, {delta: 2}).summary1st, '흐림, 15시부터 빗방울');
+    assert.equal(run({...remote, district: [{...district[0], sky: undefined}]}).summary1st, '15시부터 빗방울');
+    assert.doesNotMatch(run(remote, {}, cityAt + 15 * 60000).summary1st || '', /강수|부터|흐림/);
+    for (const near of [108, '108', undefined]) assert.equal(run({near}).summary1st, '강수 감지, 15시 빗방울 예보');
+    assert.equal(run({...remote, local: {stnId: 526, date: legacySpring(13, 3), rns: true}}).summary1st, '강수 감지, 15시 빗방울 예보');
+    assert.equal(run({...remote, district: [{at: cityAt, wet: true, family: 'snow', pty: 3}]},
+        {pty: 3, shortest: []}).summary1st, '눈');
+    assert.equal(run(remote, {warnings: [rainWarning]}).summary1stMeta.kind, 'warning');
+});
+
+test('#3481 a minute flag expires five minutes after the measurement even without a type', () => {
+    const observed = observedInput('', timedMinuteRows([0, 1]));
+    const run = offset => newRows({...warm, observedWeather: observed}, {now: cityAt + offset});
+    const out = run(360000);
+    assert.equal(out.summary1st, '강수, 어제보다 +1℃');
+    assert.equal(out.summary1stMeta.expiresAt, cityAt / 1000 + 361);
+    assert.doesNotMatch(run(361000).summary1st || '', /강수/);
+});
+
+test('#3481 a missing flag invalidates the hourly family even across a bounded gap', () => {
+    const run = (minutes, now = observedNow) => observedWeather.resolve(observedInput('약한비연속적', minutes), now);
+    // Yeosu had an empty sensor field at 01 and 03–06 and wet readings from 07.
+    const missing = timedMinuteRows([0, 1, 2, 3, 4, 5, 6, 7, 8], m =>
+        ({rns: m >= 7 ? true : m === 0 || m === 2 ? false : undefined}));
+    assert.equal(run(missing).pty, undefined);
+    assert.equal(run(missing).weather, null);
+    assert.equal(run(missing.filter((_, i) => i !== 2)).untypedWet, true);
+    assert.equal(run([...stable, ...timedMinuteRows([8], () => ({rns: undefined}))]).weather, null);
+    const expired = run(timedMinuteRows([0, 3]));
+    assert.equal(expired.untypedWet, false);
+    assert.equal(expired.pty, undefined);
+});
+
+test('#3481 all seven-minute binary sequences respect current state, family and safety', () => {
+    for (const [raw, pty, label] of [['강한 비 연속적', 1, '비'], ['강한 눈 계속', 3, '눈']]) {
+        for (let mask = 0; mask < 128; mask++) {
+            const minutes = timedMinuteRows([0, 1, 2, 3, 4, 5, 6], m => ({rns: Boolean(mask & (1 << m))}));
+            const evidence = observedInput(raw, minutes);
+            const state = observedWeather.resolve(evidence, observedNow);
+            assert.equal(state.pty, mask === 127 ? pty : mask & 64 ? undefined : 0, raw + mask);
+            const out = newRows({...warm, delta: 0, observedWeather: evidence}, {now: observedNow});
+            if (mask === 127) assert.equal(out.summary1st, '강한 ' + label + ' 계속');
+            else if (mask & 64) assert.equal(out.summary1st, '강수');
+            else assert.doesNotMatch(out.summary1st || '', /강한|강수|계속|눈|비(?!슷)/);
+            const warning = {weather: 1, level: 2, weatherStr: '강풍', levelStr: '경보'};
+            const rows = newRows({...warm, observedWeather: evidence, warnings: [warning]}, {now: observedNow});
+            assert.equal(rows.summary1stMeta.kind, 'warning');
+            assert.ok(rows.summary1stMeta.expiresAt > rows.summary1stMeta.validFrom);
+            assert.notEqual(rows.summary1stMeta.id, rows.summary2ndMeta.id);
+            assert.ok(textRows(rows).every(row => Array.from(row).length <= 20));
+        }
+    }
+});
+
+test('#3481 interrupted reports reject long breaks, explicit endings and conflicting types', () => {
+    function run(minutes, now = observedNow, options) {
+        return observedWeather.resolve(observedInput('강한 비 연속적', minutes, options), now);
+    }
+    for (const gap of [14, 15]) {
+        const rows = timedMinuteRows([0, 1, 5, 9, 13, gap], m => ({rns: m === 0 || m === gap}));
+        assert.equal(run(rows, cityAt + (gap + 1) * 60000).pty, undefined);
+    }
+    for (const weather of ['비 끝', '맑음', '눈']) {
+        const rows = timedMinuteRows([0, 2, 4, 6], m => m === 2 ? {rns: false, weather} : {});
+        assert.equal(run(rows).pty, undefined, weather);
+    }
+    const interrupted = timedMinuteRows([0, 2, 4, 6], m => ({rns: m !== 2}));
+    assert.equal(run(interrupted, observedNow, {local: localDry}).pty, 0);
+    const changed = timedMinuteRows([0, 2, 4, 6], m => ({rns: m !== 2, weather: m === 6 ? '눈' : undefined}));
+    assert.equal(run(changed).pty, 3);
+    assert.equal(run(changed).weather, null);
+    const contradictory = interrupted.concat(timedMinuteRows([2]));
+    assert.equal(run(contradictory).pty, undefined);
+    assert.equal(run(contradictory.reverse()).pty, undefined);
+});
+
+test('#3481 describe a future slot as a forecast when the observed precipitation has no type', () => {
+    const slots = [0, 1, 1, 0].map((pty, i) => ({at: springHour(13 + i), pty}));
+    const gauge = observedInput('', stable);
+    const run = extra => newRows({...warm, observedWeather: gauge, shortest: slots,
+        shortestPublication: forecastFrom, ...extra}, {now: observedNow});
+    const out = run({});
+    assert.deepEqual(textRows(out), ['강수 감지, 14시 비 예보', '최고 9℃, 최저 3℃']);
+    assert.equal(out.summary1stMeta.expiresAt, cityAt / 1000 + 661);
+    assert.match(out.summary1stMeta.id, /precipitation:/);
+    const remote = observedInput('', stable, {near: '526'});
+    const pc = run({observedWeather: remote, pty: 0, delta: 0.4});
+    assert.equal(pc.summary1st, '14시 비 예보');
+    assert.match(pc.summary1stMeta.id, /rain:forecast/);
+    for (const extra of [{shortestPublication: '202604151000'}, {shortestPublication: '202604151400'},
+        {shortest: slots.concat({...slots[1], pty: 0})}, {shortest: slots.map(row => ({...row, issue: '202604151130'}))},
+        {shortest: [{...slots[1], pty: 99}]}]) {
+        assert.equal(run(extra).summary1st, '강수, 어제보다 +1℃');
+        assert.doesNotMatch(run({...extra, observedWeather: remote}).summary1st || '', /강수|예보/);
+    }
+    const warning = run({warnings: [rainWarning]});
+    assert.equal(warning.summary1stMeta.kind, 'warning');
+    assert.equal(warning.summary2ndMeta.kind, 'range');
+    const midnight = springHour(23);
+    const night = newRows({...warm, delta: 0, observedAt: midnight,
+        shortest: [{at: springHour(24), pty: 3}], shortestPublication: '202604152230',
+        observedWeather: observedInput('', [{stnId: 108, date: legacySpring(23, 58), rns: true}],
+            {city: {date: legacySpring(23)}})}, {now: midnight + 59 * 60000});
+    assert.equal(night.summary1st, '강수 감지, 내일 0시 눈 예보');
+    assert.equal(night.summary1stMeta.expiresAt, springHour(24) / 1000);
+});
+
+test('#3481 missing sensor values cannot mask a rolling swing or create strength from totals', () => {
+    const rows = timedMinuteRows([0, 2, 4, 6], m => ({
+        rns: m === 2 ? undefined : m !== 4, rs15m: m === 2 ? 1.2 : 0.1
+    }));
+    const state = observedWeather.resolve(observedInput('강한 눈 계속', rows), observedNow);
+    assert.equal(state.weather, null);
+    assert.equal(state.untypedWet, true);
+    assert.equal(state.pty, undefined);
+});
+
+test('#3481 observed sky must expire with the evidence and may not come from a filled forecast', () => {
+    for (const [sky, expected] of [[1, '맑음'], [2, '구름적음'], [3, '구름많음'], [4, '흐림']]) {
+        const now = cityAt + 14 * 60000 + 50000;
+        const district = [{at: springHour(12), sky, pty: 0, wet: false}];
+        const input = {...warm, delta: 0, observedWeather: observedInput('', stable, {district, near: 526}),
+            shortestPublication: forecastFrom, shortest: [0, 1].map((pty, i) => ({at: springHour(13 + i), pty}))};
+        const out = newRows(input, {now});
+        assert.equal(out.summary1st, expected + ', 14시부터 비');
+        assert.equal(out.summary1stMeta.expiresAt, (now + 10000) / 1000);
+        assert.equal(out.summary2ndMeta.expiresAt, out.summary1stMeta.expiresAt);
+        assert.equal(newRows(input, {now: now + 10000}).summary1st, '14시 비 예보');
+    }
+});
+
+test('#3481 interrupted strong snow and light rain cannot supply a conflicting future type', () => {
+    const minutes = timedMinuteRows([0, 2, 4, 6], minute => ({rns: minute !== 2}));
+    for (const [raw, pty, forecastLabel] of [['강한 눈 계속', 1, '비'], ['약한 비 연속적', 3, '눈']]) {
+        const evidence = observedInput(raw, minutes);
+        const out = newRows({...warm, observedWeather: evidence, shortestPublication: forecastFrom,
+            shortest: [{at: springHour(14), pty}]}, {now: observedNow});
+        assert.deepEqual(textRows(out), ['강수 감지, 14시 ' + forecastLabel + ' 예보', '최고 9℃, 최저 3℃'], raw);
+        assert.equal(out.summary1stMeta.expiresAt, cityAt / 1000 + 661);
+    }
+});
+
+test('#3481 rejected or expired hourly text cannot determine the next forecast or current type', () => {
+    const now = cityAt + 76 * 60000;
+    const minutes = timedMinuteRows([72, 74, 75]);
+    for (const raw of ['', '강한 눈 계속', '약한 비 연속적']) {
+        const evidence = observedInput(raw, minutes);
+        const state = observedWeather.resolve(evidence, now);
+        assert.equal(state.weather, null);
+        assert.equal(state.pty, undefined);
+        const out = newRows({...warm, observedAt: springHour(14), observedWeather: evidence,
+            shortestPublication: '202604151400', shortest: [{at: springHour(15), pty: 5}]}, {now});
+        assert.equal(out.summary1st, '강수 감지, 15시 빗방울 예보');
+    }
 });

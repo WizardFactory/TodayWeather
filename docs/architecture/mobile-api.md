@@ -92,13 +92,28 @@ comes from whole-hour BSON UTC components representing KST. The minute
 timestamp similarly uses UTC components with minute precision. The
 additional evidence stays private to the request. A later minute timestamp
 cannot extend the hourly observation's validity or revive an invalidated
-hazard. Fallback can use a fresh measured wet/dry state or sky. A wet flag
-with no reliable type displays `강수`. A type from the district or another
+hazard. Fallback can use a fresh measured wet/dry state or sky. An
+untyped minute wet flag expires after the five-minute lag allowance
+(inclusive through the last whole second). A type from the district or another
 actual reading must be contemporaneous with the latest wet measurement
 and still valid at selection. An expired weather fact leaves valid warnings
 and other facts eligible. A blank city weather cell can use fresh measured
 cloud cover with the existing sky thresholds. When that measurement is
 absent, earlier fresh district sky remains eligible.
+
+For [#3481](https://github.com/WizardFactory/TodayWeather/issues/3481),
+when the header is dry, the closest AWS differs from the city station,
+local evidence is absent and the city has no verified hourly description,
+a remote binary flag alone cannot establish local precipitation. A fresh dry
+district reading and measured sky can accompany a verified start, as in
+`흐림, 21시부터 빗방울`. Without local state, only the dated forecast is
+eligible, as in `22시 빗방울 예보`. After a break or missing reading invalidates a continuous report,
+the previous type, intensity and duration cannot supply current wording.
+With an untyped wet signal, the row can say `강수 감지, 21시 비 예보`.
+These forecast-only times use an unambiguous future PTY from a fresh
+shortest cycle within six hours. They expire by the slot or cycle cutoff.
+Without such a slot, an untyped wet signal retains `강수`. The response
+fields, legacy weather, warning precedence and row actions remain unchanged.
 
 Verified specific current rain takes precedence over a generic all-day or
 ongoing label. A Seoul replay for 2026-12-16 09:09 KST yields
