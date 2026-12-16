@@ -68,6 +68,7 @@ import {
   forecastDescription,
   gradeClass,
   gradeLabel,
+  observedAir,
   pollutantUnit,
   standardName,
 } from "./air";
@@ -389,7 +390,7 @@ export default function WeatherPage({
   }
   return (
     <>
-      <div className="weather-page-head">
+      <div className={`weather-page-head${unsaved ? " weather-page-head-preview" : ""}`}>
         <div>
           <div className="eyebrow">
             <MapPin size={13} /> {locationLabel}
@@ -767,7 +768,7 @@ function WeatherDetails({
             </div>
           }
         />
-        <HourlyChart weather={w} focusDate={focusDate} visitKey={visitKey} />
+        <HourlyChart weather={w} focusDate={view === "daily" ? undefined : focusDate} visitKey={visitKey} />
         {w.forecastPublishedAt && (
           <p className="muted-text">
             <Stamp
@@ -997,7 +998,7 @@ function AirDetails({
   const standard = w.units.airUnit;
   const zone = w.source === "KMA" ? ("KST" as const) : ("local" as const);
   const station = w.air[stationIndex] ?? w.air[0];
-  const p = station?.pollutants[code];
+  const p = station && observedAir(code, station.pollutants[code]);
   const slots = p ? airWindow(p.hourly, station.observedAt) : [];
   const observedBarIndex = slots[12] ? 12 : slots.findIndex(Boolean);
   useLayoutEffect(() => {
@@ -1098,30 +1099,32 @@ function AirDetails({
             ).focus();
           }}
         >
-          {POLLUTANTS.map((c) => (
-            <button
-              key={c}
-              className={code === c ? "selected" : ""}
-              role="radio"
-              aria-checked={code === c}
-              tabIndex={code === c ? 0 : -1}
-              onClick={() => setCode(c)}
-            >
-              <span>{pollutantLabel(c)}</span>
-              <strong>{airValue(station.pollutants[c].value, c)}</strong>
-              <small
-                className={
-                  "grade " + gradeClass(standard, station.pollutants[c].grade)
-                }
+          {POLLUTANTS.map((c) => {
+            const measure = observedAir(c, station.pollutants[c]);
+            return (
+              <button
+                key={c}
+                className={code === c ? "selected" : ""}
+                role="radio"
+                aria-checked={code === c}
+                tabIndex={code === c ? 0 : -1}
+                onClick={() => setCode(c)}
               >
-                {station.pollutants[c].label ||
-                  gradeLabel(standard, station.pollutants[c].grade)}
-              </small>
-              {otherStation(c) && (
-                <span className="pollutant-station">{otherStation(c)}</span>
-              )}
-            </button>
-          ))}
+                <span>{pollutantLabel(c)}</span>
+                <strong>{airValue(measure.value, c)}</strong>
+                <small
+                  className={
+                    "grade " + gradeClass(standard, measure.grade)
+                  }
+                >
+                  {measure.label || gradeLabel(standard, measure.grade)}
+                </small>
+                {otherStation(c) && (
+                  <span className="pollutant-station">{otherStation(c)}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </section>
       <section className="panel">

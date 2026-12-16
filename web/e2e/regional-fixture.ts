@@ -8,7 +8,10 @@ export const atKoreanMidnight = new Date("2026-09-23T14:59:00Z");
 
 export async function regionalFixture(
   page: Page,
-  options: { missingForecast?: boolean } = {},
+  options: {
+    missingForecast?: boolean | "hourly";
+    representativeCity?: string;
+  } = {},
 ) {
   let missingMetric = true;
   let reversed = false;
@@ -54,7 +57,8 @@ export async function regionalFixture(
                 ...row,
                 pm25Value: 41,
                 dataTime: observed,
-                coverage: "province-average",
+                coverage: options.representativeCity ? "representative-point" : "province-average",
+                representativeCity: options.representativeCity,
               }
             : row,
         ),
@@ -90,14 +94,18 @@ export async function regionalFixture(
       hourly: options.missingForecast
         ? body.hourly.filter(({ date }) => date !== "20260924")
         : body.hourly,
-      daily: options.missingForecast
+      daily: options.missingForecast === true
         ? body.daily.filter(({ date }) => date !== "20260924")
         : body.daily,
       airInfoList: body.airInfoList.map((station) => ({
         ...station,
         last: {
           ...station.last,
+          stationName: `${name} (가상)`,
           pm25Value: missingMetric ? null : 24,
+          pm25Grade: 1,
+          pm25Str: "좋음",
+          pm25ActionGuide: "초미세먼지 관측 안내 예시",
           pm10Value: 47,
           dataTime: observed,
         },

@@ -65,6 +65,14 @@ public enum RegionalNavigation {
         return .coordinate(lat: target.2, lon: target.3, name: target.0, view: .air, pollutant: metric)
     }
 
+    public static func isValid(_ entry: RegionalEntry) -> Bool {
+        switch entry {
+        case .forecast(let region, let view, _): weatherTarget(region: region, view: view ?? .hourly) != nil
+        case .air(let region, let metric, _): airTarget(region: region, code: metric) != nil
+        case .warning: true
+        }
+    }
+
     public static func reading(region: String, code: String, nation: NationResponse?) -> RegionalReading? {
         guard let target = air[region], let metric = metric(code) else { return nil }
         let row = nation?.air.first { $0.raw("sidoName")?.stringValue == region }
@@ -72,6 +80,46 @@ public enum RegionalNavigation {
         return RegionalReading(region: region, metric: metric, value: Js.present(value) ? Js.display(value) : "—",
                                observedAt: row?.raw("dataTime")?.stringValue,
                                scope: row?.raw("coverage")?.stringValue, city: target.0)
+    }
+
+    private static let warningSuffixes = ["", "시", "도", "광역시", "특별시", "특별자치시", "특별자치도"]
+
+    /// A subordinate occurrence makes the hint ambiguous, even with one top-level match.
+    public static func warningForSummary(_ hint: String, cards: [WarningCard]) -> WarningSelection? {
+        let names = Set(warningSuffixes.map { hint + $0 })
+        var found: WarningSelection?
+        for card in cards {
+            for section in card.situations {
+                for (area, line) in zip(section.locations, section.lines) {
+                    let weight = warningAreaWeight(hint, names: names, area: area)
+                    if weight == 0 { continue }
+                    guard weight == 1, found == nil else { return nil }
+                    found = WarningSelection(card: card, section: section, area: line)
+                }
+            }
+        }
+        return found
+    }
+
+    private static func warningAreaWeight(_ hint: String, names: Set<String>, area: String) -> Int {
+        var depth = 0
+        var first = true
+        var weight = 0
+        let tokens = area.matches(of: /[(),]|[^(),\s]+/)
+        for match in tokens {
+            switch match.output {
+            case "(": depth += 1
+            case ")": depth -= 1; first = false
+            case ",": first = depth == 0
+            default:
+                if names.contains(String(match.output)) {
+                    let ambiguousCity = hint == "광주" && match.output == "광주시"
+                    weight += depth == 0 && first && !ambiguousCity ? 1 : 2
+                }
+                first = false
+            }
+        }
+        return weight > 0 && depth != 0 ? 2 : weight
     }
 
     public static func tomorrow(at now: Date) -> String {

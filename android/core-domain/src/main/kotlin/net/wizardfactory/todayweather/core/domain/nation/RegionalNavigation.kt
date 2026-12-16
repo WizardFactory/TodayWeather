@@ -67,6 +67,12 @@ object RegionalNavigation {
             ?: DeepLinkTarget.Coordinate(anchor.lat, anchor.lon, anchor.name, WeatherView.AIR, metric)
     }
 
+    fun isValid(entry: RegionalEntry): Boolean = when (entry) {
+        is RegionalEntry.Forecast -> weatherTarget(entry.region, entry.view ?: WeatherView.HOURLY) != null
+        is RegionalEntry.Air -> airTarget(entry.region, entry.metric) != null
+        is RegionalEntry.Warning -> true
+    }
+
     fun reading(region: String, code: String, nation: NationResponse?): RegionalReading? {
         val anchor = air[region] ?: return null
         val metric = metric(code) ?: return null
@@ -74,6 +80,44 @@ object RegionalNavigation {
         val value = row?.value(metric)
         return RegionalReading(region, metric, if (Js.present(value)) Js.display(value) else "—",
             row?.raw("dataTime")?.let(Js::display), row?.raw("coverage")?.let(Js::display), anchor.name)
+    }
+
+    private val warningSuffixes = listOf("", "시", "도", "광역시", "특별시", "특별자치시", "특별자치도")
+    private val areaTokens = Regex("""[(),]|[^(),\s]+""")
+
+    /** A subordinate occurrence makes the hint ambiguous, even with one top-level match. */
+    fun warningForSummary(hint: String, cards: List<WarningCard>): WarningSelection? {
+        val names = warningSuffixes.map { hint + it }.toSet()
+        val candidates = cards.flatMap { card ->
+            card.situations.flatMap { section ->
+                section.locations.zip(section.lines).mapNotNull { (area, line) ->
+                    val weight = warningAreaWeight(hint, names, area)
+                    if (weight == 0) null else WarningSelection(card, section, line) to weight
+                }
+            }
+        }
+        return candidates.singleOrNull()?.takeIf { it.second == 1 }?.first
+    }
+
+    private fun warningAreaWeight(hint: String, names: Set<String>, area: String): Int {
+        var depth = 0
+        var first = true
+        var weight = 0
+        for (match in areaTokens.findAll(area)) {
+            when (val token = match.value) {
+                "(" -> depth++
+                ")" -> { depth--; first = false }
+                "," -> first = depth == 0
+                else -> {
+                    if (token in names) {
+                        val ambiguousCity = hint == "광주" && token == "광주시"
+                        weight += if (depth == 0 && first && !ambiguousCity) 1 else 2
+                    }
+                    first = false
+                }
+            }
+        }
+        return if (weight > 0 && depth != 0) 2 else weight
     }
 
     private fun koreanDay() = SimpleDateFormat("yyyyMMdd", Locale.ROOT).apply {

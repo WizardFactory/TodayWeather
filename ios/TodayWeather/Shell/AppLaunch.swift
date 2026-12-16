@@ -356,6 +356,7 @@ final class AppLaunch {
 
     /// The latest local action waits for restore and the start screen to finish.
     func openRegional(_ entry: RegionalEntry) {
+        guard RegionalNavigation.isValid(entry) else { return }
         guard let state = holder.state, let shell, let weather,
               !StartGate.shows(state.cordovaExtras["startVersion"]) else {
             pendingRegionalEntry = entry

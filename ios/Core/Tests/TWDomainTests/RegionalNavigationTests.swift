@@ -29,6 +29,25 @@ struct RegionalNavigationTests {
         #expect(RegionalNavigation.forecastDate(JSONObject([("date", "20261216"), ("time", .number(24))])) == "20261217")
     }
 
+    @Test func warningSummaryUsesStructuredLocationsAndRejectsEitherGwangjuAmbiguity() {
+        func cards(_ areas: [String]) -> [WarningCard] {
+            areas.map { area in
+                let situation = WarningSituation(title: "Wind", lines: ["11월 06일 오후(12시~18시) " + area],
+                                                 locations: [area])
+                return WarningCard(heading: "Fixture", imageUrl: nil, situations: [situation], note: false, comment: [])
+            }
+        }
+        let gyeonggi = "경기도(광주, 하남)"
+        let metropolitan = "광주광역시"
+        #expect(RegionalNavigation.warningForSummary("광주", cards: cards([gyeonggi])) == nil)
+        #expect(RegionalNavigation.warningForSummary("광주", cards: cards([gyeonggi, metropolitan])) == nil)
+        #expect(RegionalNavigation.warningForSummary("광주", cards: cards(["광주시", metropolitan])) == nil)
+        #expect(RegionalNavigation.warningForSummary("광주", cards: cards(["광주시"])) == nil)
+        for (hint, area) in [("광주", metropolitan), ("서울", "서울특별시"), ("세종", "세종특별자치시"), ("제주", "제주특별자치도")] {
+            #expect(RegionalNavigation.warningForSummary(hint, cards: cards([area]))?.area?.hasSuffix(area) == true)
+        }
+    }
+
     @Test func selectedMetricSurvivesPartialAirAndRecovery() {
         func record(_ pm25: JSONValue) -> JSONObject {
             JSONObject([("name", "대구"), ("airInfoList", .array([.object(JSONObject([
@@ -48,6 +67,12 @@ struct RegionalNavigationTests {
         #expect(scope.airCodeValue == .number(20))
         scope.setCode("pm10")
         scope.applyEvent(record(.number(21)), enabledCount: 1, hasPush: false)
+        #expect(scope.aqiCode == "pm10")
+        #expect(scope.airCodeValue == .number(40))
+
+        scope.setCode("pm25")
+        scope.endRegionalVisit()
+        scope.applyEvent(record(.null), enabledCount: 1, hasPush: false)
         #expect(scope.aqiCode == "pm10")
         #expect(scope.airCodeValue == .number(40))
     }

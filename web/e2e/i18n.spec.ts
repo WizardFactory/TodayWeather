@@ -1,5 +1,9 @@
 import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
+import de from "../src/i18n/de";
+import es from "../src/i18n/es";
+import fr from "../src/i18n/fr";
+import pt from "../src/i18n/pt";
 
 // Browser language and the language setting (seven UI languages).
 const API = "https://todayweather.wizardfactory.net";
@@ -121,7 +125,7 @@ test.describe("offline in another language", () => {
   });
 });
 
-for (const locale of ["de-DE", "fr-FR", "es-ES", "pt-BR"])
+for (const [locale, messages] of [["de-DE", de], ["fr-FR", fr], ["es-ES", es], ["pt-BR", pt]] as const)
   test.describe(`${locale} on a 320 px phone`, () => {
     test.use({ locale, viewport: { width: 320, height: 694 }, hasTouch: true });
     test("long translations fit", async ({ page }) => {
@@ -133,9 +137,19 @@ for (const locale of ["de-DE", "fr-FR", "es-ES", "pt-BR"])
         "lang",
         locale.slice(0, 2),
       );
-      const tops = await page
-        .locator(".weather-page-head .icon-button")
-        .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+      const head = page.locator(".weather-page-head");
+      const names = ["weather.refresh", "weather.share", "link.addFavorite"] as const;
+      const tops: number[] = [];
+      for (const key of names) {
+        const action = head.getByRole("button", { name: messages[key], exact: true });
+        await expect(action).toBeVisible();
+        const box = (await action.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        tops.push(box.y);
+      }
       expect(new Set(tops).size).toBe(1);
       for (const path of [
         "/weather/seoul/hourly",

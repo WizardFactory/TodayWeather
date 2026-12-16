@@ -52,6 +52,7 @@ class LinkOpener(
     }
 
     suspend fun openRegional(entry: RegionalEntry) {
+        if (!RegionalNavigation.isValid(entry)) return
         val tap = latestRegionalTap.incrementAndGet()
         val saved = state.first { it != null && !it.startShows }!!
         val route = when (entry) {

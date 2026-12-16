@@ -136,15 +136,7 @@ final class NationScreens {
                     cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.webLanguage,
                                                               timeZoneId: TimeZone.current.identifier))
                     if let warningArea, warningSelection == nil {
-                        let matches = cards.flatMap { card in
-                            card.situations.flatMap { section in
-                                section.lines.filter { line in
-                                    line.components(separatedBy: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "(),")))
-                                        .contains { [warningArea, warningArea + "시", warningArea + "광역시"].contains($0) }
-                                }.map { WarningSelection(card: card, section: section, area: $0) }
-                            }
-                        }
-                        if matches.count == 1 { warningSelection = matches[0] }
+                        warningSelection = RegionalNavigation.warningForSummary(warningArea, cards: cards)
                     }
                 }
             }

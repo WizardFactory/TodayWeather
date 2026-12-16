@@ -44,15 +44,20 @@ for (const standalone of [false, true]) {
       await page.goBack();
 
       await page.goto("/nation/air");
-      await page.getByRole("button", { name: "미세먼지", exact: true }).click();
       await page
         .locator(".region-list")
         .getByRole("button", { name: "충남 상세 보기" })
         .click();
       await expect(page.getByRole("heading", { name: "홍성" })).toBeVisible();
-      await expect(
-        page.getByRole("radio", { name: /^미세먼지/, checked: true }),
-      ).toBeVisible();
+      const pm25 = page.getByRole("radio", { name: /초미세먼지/, checked: true });
+      await expect(pm25).toContainText("—");
+      await expect(pm25).not.toContainText("좋음");
+      await expect(page.locator(".air-detail-main")).not.toContainText("초미세먼지 관측 안내 예시");
+      await page.screenshot({
+        path: testInfo.outputPath("regional-air-unavailable.png"),
+      });
+      await page.getByRole("radio", { name: /^미세먼지/ }).click();
+      await expect(page.getByRole("radio", { name: /^미세먼지/, checked: true })).toContainText("47");
       expect(await preferences(page)).toEqual(before);
       await page.screenshot({
         path: testInfo.outputPath("regional-air-preview.png"),

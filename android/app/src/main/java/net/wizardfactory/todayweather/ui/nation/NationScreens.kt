@@ -139,16 +139,10 @@ fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: St
     val colors = ShellColors.menu(theme)
     val loading = route != NationRoutes.WARNINGS && (page == null || page == NationPageState.Loading)
     val cards = (page as? NationPageState.Warnings)?.cards.orEmpty()
-    val matches = remember(cards, warningArea) {
-        if (warningArea == null) emptyList() else cards.flatMap { card ->
-            card.situations.flatMap { section ->
-                section.lines.filter { line ->
-                    line.split(Regex("[(),\\s]+")).any { it in listOf(warningArea, warningArea + "시", warningArea + "광역시") }
-                }.map { WarningSelection(card, section, it) }
-            }
-        }
+    val matched = remember(cards, warningArea) {
+        warningArea?.let { RegionalNavigation.warningForSummary(it, cards) }
     }
-    val detail = warning ?: matches.singleOrNull()
+    val detail = warning ?: matched
     val close = if (detail != null) onCloseWarning else onBack
     BackHandler { if (!loading) close() }
     Box(Modifier.fillMaxSize().background(PAGE).pointerInput(Unit) {}.testTag(NationTags.PAGE)) {

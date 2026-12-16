@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftUI
 import Testing
 import TWData
@@ -41,7 +42,9 @@ extension HostedShellTests {
                 if url.path.contains("/nation/") { return .answer(0, na) }
                 if url.path.contains("/kma/special") { return .answer(0, notices) }
                 if url.path.contains("36.601") { return .answer(0, partialAir) }
-                if url.path.contains("/weather/") { return .answer(0, city) }
+                if url.path.contains("/weather/") {
+                    return .answer(0, url.path.contains("37.56") ? partialAir : city)
+                }
                 return .fail(0, 404)
             }
             let launch = AppLaunch(store: MemoryStore(), environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil,
@@ -117,6 +120,12 @@ extension HostedShellTests {
             #expect(launch.holder.state?.placeIndex == state.placeIndex)
             try capture("air-preview")
 
+            // The ordinary Air visit on another place keeps its fallback behavior.
+            launch.weather?.session.previous()
+            try await waitFor("leaving the regional place releases PM2.5 retention") {
+                launch.weather?.regionalReading == nil && launch.weather?.airScope?.aqiCode != "pm25"
+            }
+
             nation.open(.warnings)
             try await waitFor("two warning cards load") { nation.cards.count == 2 }
             let card = try #require(nation.cards.last)
@@ -143,11 +152,102 @@ extension HostedShellTests {
             try capture("warning-detail")
         }
 
+        @Test(arguments: [
+            ["광주", "경기도(광주, 하남)"],
+            ["광주", "경기도(광주, 하남)", "광주광역시"],
+            ["광주", "광주광역시", "광주광역시 북구"],
+            ["광주", "광주시"],
+            ["광주", "광주시", "광주광역시"],
+            ["광주", "광주광역시"],
+            ["서울", "서울특별시"],
+            ["세종", "세종특별자치시"],
+            ["제주", "제주특별자치도"]
+        ])
+        func warningSummaryOnlyOpensAnUnambiguousTopLevelArea(_ fixture: [String]) async throws {
+            let hint = try #require(fixture.first)
+            let areas = Array(fixture.dropFirst())
+            let notices: [[String: Any]] = areas.map { area in
+                ["name": "Fixture", "announcement": "2026-12-16T13:00:00Z", "type": 1,
+                 "situationList": [["weatherStr": "Wind", "levelStr": "Warning",
+                                    "info": [["timeStr": "11월 06일 오후(12시~18시)", "location": area]]]]]
+            }
+            let body = try JSONSerialization.data(withJSONObject: notices)
+            let server = NationTests.Server { _ in .answer(0, body) }
+            let nation = NationScreens(shell: ShellFixture.shell(languages: ["ko-KR"]),
+                source: NationSource(baseURL: "https://regional.test.invalid", http: server))
+            nation.open(.warnings, warningArea: hint)
+            for _ in 0..<60 where nation.cards.count != areas.count {
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            try #require(nation.cards.count == areas.count)
+            if areas.count == 1, let area = areas.first, !area.contains("("), area != "광주시" {
+                #expect(nation.warningSelection?.area?.hasSuffix(area) == true)
+            } else {
+                #expect(nation.warningSelection == nil)
+            }
+        }
+
+        @Observable final class DailyFixture {
+            var content: WeatherPageContent
+            init(_ content: WeatherPageContent) { self.content = content }
+        }
+
+        @Test func dailyDayRowRevealsTheSameDateOncePerRegionalVisit() async throws {
+            let size = CGSize(width: 320, height: 500)
+            let metrics = ChartMetrics(bodyWidth: size.width, bodyHeight: size.height)
+            var content = try WeatherScreenshotTests.content("kma-seoul-daily", metrics: metrics)
+            let days = try #require(content.page.dayDetails)
+            try #require(days.count == 3, "the detail card shows yesterday, today and tomorrow")
+            let date = try #require(days.last?.date)
+            content.targetDate = date
+            content.regionalForecastVisit = 1
+            let model = DailyFixture(content)
+            struct DayBlock: View {
+                let model: DailyFixture
+                var body: some View {
+                    WeatherBlockView(block: .dayDetails, content: model.content, theme: .light)
+                }
+            }
+            let hosted = try HostedView(DayBlock(model: model), size: size)
+            defer { hosted.close() }
+            func horizontalRow(in view: UIView) -> UIScrollView? {
+                if let scroll = view as? UIScrollView, scroll.contentSize.width - scroll.bounds.width > 50 {
+                    return scroll
+                }
+                return view.subviews.lazy.compactMap { horizontalRow(in: $0) }.first
+            }
+            func offset(_ row: UIScrollView) -> CGFloat {
+                row.contentOffset.x + row.adjustedContentInset.left
+            }
+            func revealedRow() async throws -> UIScrollView {
+                for _ in 0..<20 {
+                    try await hosted.settle(100)
+                    if let row = horizontalRow(in: hosted.host.view), offset(row) > 50 { return row }
+                }
+                let row = try #require(horizontalRow(in: hosted.host.view), "the three day cells have over 50 points of scroll range")
+                try #require(offset(row) > 50, "the day row reveals the last date")
+                return row
+            }
+            let row = try await revealedRow()
+            row.setContentOffset(CGPoint(x: -row.adjustedContentInset.left, y: row.contentOffset.y), animated: false)
+            model.content.scrolls += 1
+            try await hosted.settle(300)
+            let refreshed = try #require(horizontalRow(in: hosted.host.view))
+            #expect(abs(offset(refreshed)) < 2, "refresh keeps the manual scroll")
+            model.content.visit += 1
+            model.content.regionalForecastVisit = 2
+            _ = try await revealedRow()
+            let selected = try #require(hosted.element("forecast-day-\(date)"))
+            #expect(selected.accessibilityTraits.contains(.selected))
+            #expect(hosted.window.frame.intersects(selected.accessibilityFrame))
+        }
+
         @Test func latestRegionalTapWaitsForRestore() throws {
             let launch = AppLaunch(store: MemoryStore(), environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil,
                 version: "fixture"), weatherCache: nil, placeSearch: { nil })
             launch.openRegional(.forecast(region: "부산"))
             launch.openRegional(.forecast(region: "대구", view: .daily, date: "20261217"))
+            launch.openRegional(.air(region: "대구", metric: "bad"))
             launch.migrationFinished(ShellFixture.state())
             #expect(launch.shell?.selected == .dailyforecast)
             #expect(launch.unsaved?.unsaved?.place.name == "대구")

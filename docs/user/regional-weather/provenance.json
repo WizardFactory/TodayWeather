@@ -3,7 +3,15 @@
     "date": "2026-12-16",
     "change": "#3486 A",
     "base": "2b4ed5fc464fcd934a886f17c1488cf43288fb69",
-    "data": "offline synthetic fixtures"
+    "data": "offline synthetic fixtures",
+    "native_screenshots": "Original fixture captures published in 63f60ca39eb9c299b93a94640d57b1e9fd9fd010.",
+    "web_screenshot": {
+      "revision_base": "63f60ca39eb9c299b93a94640d57b1e9fd9fd010",
+      "review_iteration": 3,
+      "scenario": "standalone PWA regional journey",
+      "timezone": "UTC",
+      "release_manifest_sha256": "d712a6435bfcbd801ce87b53c2fcc850c78c54aa508ede84b75cb072d7355db5"
+    }
   },
   "screenshots": {
     "screenshots/android-nation-weather.png": {
@@ -31,7 +39,7 @@
         390,
         844
       ],
-      "sha256": "d7b1b3857425458fdd152cebb492bcf0e4bc02883d9302a1700e291d134c424d"
+      "sha256": "b0b9863b58333261c22ffcfbd3ee3eef3caf31b8487c6ca87a2b552ff73aef87"
     },
     "screenshots/ios-air-unavailable.png": {
       "platform": "iOS simulator",
@@ -52,12 +60,12 @@
       "sha256": "13bdcb09fc8acfa51303590346fe739f444cb53f110d88ad4aeac31a27e21097"
     }
   },
-  "manual_sha256": "cae25bd7773502ae61aa05b9994df0dd5d1f89ff37a92a833318e4ac4ac493c6",
-  "pdf_sha256": "0ad274c70837907c6a51d9208de4dc72109061eed6c4e0f1a5e0fbc36d83308d",
+  "manual_sha256": "69d5e4c28f1bd00343e7080c3243e008ed64f41ff020311b9993137925de06a6",
+  "pdf_sha256": "7569864f6583d2b2369d549ac1106e687275ca692d6f33cd6d93c148a0b4b1d8",
   "sources": {
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/RegionalNavigationDeviceTest.kt": "b750f28e86562454d604ca1141317873d895dec616aa8beb7b92849f3ac5184b",
     "ios/TodayWeatherTests/RegionalNavigationTests.swift": "4210d2553586e7a295b9d024844867430a75b1d43928f412b60ed7af58a55288",
-    "web/e2e/regional-fixture.ts": "2894e5d5b395332a3ba738b8d0bab4499c271a8e877892683649ecc0a39c9c92",
-    "web/e2e/regional-smoke.spec.ts": "6782cba933dc14b3e9747b5c0d3fb28a6c582322766309905400b1a0dc884f98"
+    "web/e2e/regional-fixture.ts": "56fcc1120a4225721fc060819dfba05618166e45d39dc7edae84ccd496ce6eff",
+    "web/e2e/regional-smoke.spec.ts": "61a811ecdfd2ab6111d299d901f7c2d9bd487162e62381df496973b4c9a6b4e2"
   }
 }

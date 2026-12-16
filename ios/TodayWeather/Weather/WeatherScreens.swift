@@ -31,6 +31,7 @@ final class WeatherScreens {
     /// path (`$location.path`), cleared by the Locations tab (`href="#/tab/search"`). The Air tab opens on it.
     private(set) var airLink: String?
     private var forecastDate: String?
+    private var regionalVisitSequence = 0
     private(set) var regionalReading: RegionalReading?
     @ObservationIgnored private var regionalPlace: Location?
     @ObservationIgnored private var regionalTab: ShellTab?
@@ -118,6 +119,7 @@ final class WeatherScreens {
         let tab = shell.selected
         if let regionalTab, tab != regionalTab || regionalPlace != session.selected?.location {
             forecastDate = nil
+            if regionalTab == .air { airScope?.endRegionalVisit() }
             regionalReading = nil
             self.regionalTab = nil
         }
@@ -195,6 +197,7 @@ final class WeatherScreens {
     func openLinkTab(_ tab: ShellTab, pollutant: String?, focusDate: String? = nil,
                      regionalReading: RegionalReading? = nil, regional: Bool = false) {
         forecastDate = focusDate
+        if focusDate != nil { regionalVisitSequence += 1 }
         self.regionalReading = regionalReading
         regionalTab = regional ? tab : nil
         regionalPlace = regional ? session.selected?.location : nil
@@ -347,6 +350,7 @@ final class WeatherScreens {
         var content = WeatherPageContent(scope: scope, units: Self.units(state.units), texts: texts, photo: photo)
         content.visit = visits
         content.targetDate = forecastDate
+        content.regionalForecastVisit = forecastDate.map { _ in regionalVisitSequence }
         content.korean = shell.locale.catalog.hasPrefix("ko")
         content.regionalColumn = content.targetColumn(scope)
         content.regionalLoaded = scope.chartPlace != nil
@@ -368,6 +372,7 @@ final class WeatherScreens {
         var content = WeatherPageContent(scope: target, units: units, texts: texts, photo: photo)
         content.visit = visits
         content.targetDate = forecastDate
+        content.regionalForecastVisit = forecastDate.map { _ in regionalVisitSequence }
         content.korean = shell.locale.catalog.hasPrefix("ko")
         content.regionalColumn = content.targetColumn(target)
         content.regionalLoaded = target.chartPlace != nil

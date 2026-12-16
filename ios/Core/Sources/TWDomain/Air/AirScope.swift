@@ -117,6 +117,11 @@ public struct AirScope: Sendable {
         return copy
     }
 
+    /// Moving to another place restores the ordinary pollutant fallback on its next apply.
+    public mutating func endRegionalVisit() {
+        retainsMetric = false
+    }
+
     /// `applyEvent`: back to the first station, then the apply.
     public mutating func applyEvent(_ city: JSONObject?, enabledCount: Int, hasPush: Bool) {
         stnIndex = 0

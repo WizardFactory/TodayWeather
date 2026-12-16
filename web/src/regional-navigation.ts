@@ -27,26 +27,27 @@ type AirRegion = readonly [
   city: string,
   latitude: number,
   longitude: number,
+  englishName: string,
 ];
 // Representative points from server/lib/air/nationAir.js, kept independent of localized display text.
 const airRegions: AirRegion[] = [
-  ["서울", "서울", 37.5665, 126.978],
-  ["부산", "부산", 35.1796, 129.0756],
-  ["대구", "대구", 35.8714, 128.6014],
-  ["인천", "인천", 37.4563, 126.7052],
-  ["광주", "광주", 35.1595, 126.8526],
-  ["대전", "대전", 36.3504, 127.3845],
-  ["울산", "울산", 35.5384, 129.3114],
-  ["경기", "수원", 37.2636, 127.0286],
-  ["강원", "춘천", 37.8813, 127.7298],
-  ["충북", "청주", 36.6424, 127.489],
-  ["충남", "홍성", 36.6012, 126.6608],
-  ["전북", "전주", 35.8242, 127.148],
-  ["전남", "목포", 34.8118, 126.3922],
-  ["경북", "안동", 36.5684, 128.7294],
-  ["경남", "창원", 35.228, 128.6811],
-  ["제주", "제주", 33.4996, 126.5312],
-  ["세종", "세종", 36.48, 127.289],
+  ["서울", "서울", 37.5665, 126.978, "Seoul"],
+  ["부산", "부산", 35.1796, 129.0756, "Busan"],
+  ["대구", "대구", 35.8714, 128.6014, "Daegu"],
+  ["인천", "인천", 37.4563, 126.7052, "Incheon"],
+  ["광주", "광주", 35.1595, 126.8526, "Gwangju"],
+  ["대전", "대전", 36.3504, 127.3845, "Daejeon"],
+  ["울산", "울산", 35.5384, 129.3114, "Ulsan"],
+  ["경기", "수원", 37.2636, 127.0286, "Suwon"],
+  ["강원", "춘천", 37.8813, 127.7298, "Chuncheon"],
+  ["충북", "청주", 36.6424, 127.489, "Cheongju"],
+  ["충남", "홍성", 36.6012, 126.6608, "Hongseong"],
+  ["전북", "전주", 35.8242, 127.148, "Jeonju"],
+  ["전남", "목포", 34.8118, 126.3922, "Mokpo"],
+  ["경북", "안동", 36.5684, 128.7294, "Andong"],
+  ["경남", "창원", 35.228, 128.6811, "Changwon"],
+  ["제주", "제주", 33.4996, 126.5312, "Jeju"],
+  ["세종", "세종", 36.48, 127.289, "Sejong"],
 ];
 
 export const regionNames = (air: boolean) =>
@@ -68,8 +69,8 @@ export function regionAnchor(region: string, air: boolean) {
   }
   const row = airRegions.find(([name]) => name === region);
   if (!row) return;
-  const [, name, latitude, longitude] = row;
-  return { catalog: catalogCities[name], name, latitude, longitude };
+  const [, name, latitude, longitude, englishName] = row;
+  return { catalog: catalogCities[name], name, latitude, longitude, englishName };
 }
 
 export function savedRegion(
@@ -103,9 +104,11 @@ export type RegionalVisit =
   | { kind: "forecast"; date: string }
   | { kind: "air"; reading: RegionalReading };
 
-export function koreanDate(at: string | number | Date) {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return "";
+// Forecast rows are already normalized wall times at the forecast location.
+export const forecastDate = (at: string) => at.slice(0, 10);
+
+export function koreanTomorrow(now = Date.now()) {
+  const date = new Date(now + 86_400_000);
   return new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Seoul",
     year: "numeric",
@@ -114,5 +117,26 @@ export function koreanDate(at: string | number | Date) {
   }).format(date);
 }
 
-export const koreanTomorrow = (now = Date.now()) =>
-  koreanDate(now + 86_400_000);
+const warningAreaSuffixes = ["", "시", "도", "광역시", "특별시", "특별자치시", "특별자치도"];
+
+// A subordinate occurrence makes the hint ambiguous, even with one top-level match.
+export function warningAreaWeight(hint: string, area: string) {
+  const names = new Set(warningAreaSuffixes.map((suffix) => hint + suffix));
+  let depth = 0;
+  let first = true;
+  let weight = 0;
+  for (const token of area.match(/[(),]|[^(),\s]+/g) ?? []) {
+    switch (token) {
+      case "(": depth++; break;
+      case ")": depth--; first = false; break;
+      case ",": first = depth === 0; break;
+      default:
+        if (names.has(token)) {
+          const ambiguousCity = hint === "광주" && token === "광주시";
+          weight += depth === 0 && first && !ambiguousCity ? 1 : 2;
+        }
+        first = false;
+    }
+  }
+  return weight > 0 && depth !== 0 ? 2 : weight;
+}

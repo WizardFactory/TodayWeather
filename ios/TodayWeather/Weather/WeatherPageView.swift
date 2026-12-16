@@ -39,6 +39,7 @@ struct WeatherPageContent {
     }
 
     var targetDate: String?
+    var regionalForecastVisit: Int?
     var korean = false
 
     func targetColumn(_ scope: ForecastScope) -> Int? {
@@ -196,6 +197,7 @@ struct WeatherBlockView: View {
             Card(title: page.detailWeatherTitle, colors: colors, s: s) {
                 DayCells(days: page.dayDetails ?? [], theme: theme, colors: colors, s: s, scrolls: chartOffset == nil,
                          targetDate: content.targetDate)
+                    .id(content.regionalForecastVisit)
             }
         case .attribution:
             if let attribution = page.attribution {

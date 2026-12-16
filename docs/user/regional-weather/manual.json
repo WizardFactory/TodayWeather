@@ -20,7 +20,7 @@
       "title": "Choose a regional air reading",
       "instruction": "Open Nationwide fine dust, choose a pollutant, then select a region. Choose Add to favorites on the WebApp or the outline star in the iOS or Android app if you want to keep a previewed place.",
       "screenshot": "screenshots/web-air-preview.png",
-      "caption": "The standalone WebApp shows Chungnam's province average and the local PM10 reading separately.",
+      "caption": "The standalone WebApp shows Chungnam's province average above the local station. The station has no PM2.5 reading or grade.",
       "expected": "The selected region opens with the chosen pollutant. Opening the preview leaves your favorites as they were."
     },
     {
@@ -35,7 +35,7 @@
       "instruction": "Open Weather warnings. Tap a section or the row for the affected area you want to read.",
       "screenshot": "screenshots/android-warning-detail.png",
       "caption": "The Android example shows the original test notice for Dong-gu, Daegu, and its issue time.",
-      "expected": "The detail keeps the bulletin and area you selected. An unverified status means current validity is unknown."
+      "expected": "The detail keeps the bulletin and area you selected. If a weather summary cannot identify a single affected area, it opens the warning list. An unverified status means current validity is unknown."
     }
   ]
 }

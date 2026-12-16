@@ -2004,6 +2004,29 @@ body {
     gap: 4px;
   }
 }
+@media (max-width: 480px) {
+  .weather-page-head-preview {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .weather-page-head-preview > :first-child,
+  .weather-page-head-preview .button-row {
+    max-width: 100%;
+  }
+  .weather-page-head-preview .button-row {
+    align-items: stretch;
+  }
+  .weather-page-head-preview .icon-button {
+    flex: 0 0 44px;
+    height: auto;
+  }
+  .weather-page-head-preview .button {
+    min-width: 44px;
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,

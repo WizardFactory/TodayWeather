@@ -1,4 +1,4 @@
-import { koreanDate } from "./regional-navigation";
+import { forecastDate } from "./regional-navigation";
 import {
   useEffect,
   useId,
@@ -213,7 +213,7 @@ export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartPr
   const { display, setDisplay } = useApp(),
     lang = useLanguage();
   const model = useMemo(() => hourlyChart(w), [w]);
-  const focusIndex = focusDate ? model.rows.findIndex((row) => koreanDate(row.point.at) === focusDate) : -1;
+  const focusIndex = focusDate ? model.rows.findIndex((row) => forecastDate(row.point.at) === focusDate) : -1;
   const focusedVisit = useRef<string | undefined>(undefined);
   const n = model.rows.length;
   const ref = useRef<HTMLDivElement>(null),
@@ -357,7 +357,7 @@ export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartPr
           onKeyDown={keyDown}
           onScroll={handleScroll}
           data-cursor={cursor}
-          data-cursor-date={koreanDate(row.point.at)}
+          data-cursor-date={forecastDate(row.point.at)}
         >
           <div className="chart-timeline" style={{ width }}>
             <div className="chart-columns hourly-columns">
@@ -366,7 +366,7 @@ export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartPr
                   key={r.point.at}
                   className={`chart-column ${i === model.currentIndex ? "current-column" : ""}`}
                   aria-current={i === focusIndex ? "date" : undefined}
-                  data-forecast-date={focusDate && i === focusIndex ? koreanDate(r.point.at) : undefined}
+                  data-forecast-date={focusDate && i === focusIndex ? forecastDate(r.point.at) : undefined}
                   data-forecast-index={i}
                   data-forecast-at={r.point.at}
                   style={{ left: x(i) - column * 0.5, width: column }}
@@ -642,7 +642,7 @@ export function DailyChart({ weather: w, focusDate, visitKey }: ForecastChartPro
     ref = useRef<HTMLDivElement>(null),
     { rem, width: viewport, measured } = useMetrics(ref, n > 0),
     lang = useLanguage();
-  const focusIndex = focusDate ? model.rows.findIndex((row) => koreanDate(row.point.at) === focusDate) : -1;
+  const focusIndex = focusDate ? model.rows.findIndex((row) => forecastDate(row.point.at) === focusDate) : -1;
   const focusedVisit = useRef<string | undefined>(undefined);
   const hasSplitIcons = model.rows.some((r) => !r.mergedIcons);
   const headers = useMemo(
@@ -792,7 +792,7 @@ export function DailyChart({ weather: w, focusDate, visitKey }: ForecastChartPro
         onKeyDown={keyDown}
         onScroll={handleScroll}
         data-cursor={cursor}
-          data-cursor-date={koreanDate(row.point.at)}
+          data-cursor-date={forecastDate(row.point.at)}
       >
         <div className="chart-timeline" style={{ width }}>
           <div
@@ -802,7 +802,7 @@ export function DailyChart({ weather: w, focusDate, visitKey }: ForecastChartPro
               <div
                 className={`chart-column ${r.today ? "today-column" : ""} ${r.past ? "past" : ""}`}
                 aria-current={i === focusIndex ? "date" : undefined}
-                  data-forecast-date={focusDate && i === focusIndex ? koreanDate(r.point.at) : undefined}
+                  data-forecast-date={focusDate && i === focusIndex ? forecastDate(r.point.at) : undefined}
                   data-forecast-index={i}
                   data-forecast-at={r.point.at}
                 key={r.point.at}

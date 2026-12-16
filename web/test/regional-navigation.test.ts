@@ -20,15 +20,16 @@ test("all national weather and air marks resolve to the catalog or their declare
     "utf8",
   );
   const anchors = Array.from(
-    source.matchAll(/\['([^']+)','[A-Za-z]+',([\d.]+),([\d.]+)\]/g),
-    ([, name, lat, lon]) => [name, Number(lat), Number(lon)],
+    source.matchAll(/\['([^']+)','([A-Za-z]+)',([\d.]+),([\d.]+)\]/g),
+    ([, name, englishName, lat, lon]) => [name, englishName, Number(lat), Number(lon)],
   );
   expect(anchors).toHaveLength(17);
   expect(regionNames(true)).toEqual(anchors.map(([name]) => name));
-  for (const [name, latitude, longitude] of anchors) {
+  for (const [name, englishName, latitude, longitude] of anchors) {
     expect(regionAnchor(String(name), true)).toMatchObject({
       latitude,
       longitude,
+      englishName,
     });
   }
   expect(

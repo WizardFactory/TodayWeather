@@ -95,7 +95,7 @@ import {
 } from "./components";
 import WeatherPage from "./Weather";
 import {
-  koreanTomorrow, regionAnchor, regionNames, regionalMetrics, savedRegion,
+  koreanTomorrow, regionAnchor, regionNames, regionalMetrics, savedRegion, warningAreaWeight,
   type RegionalVisit,
 } from "./regional-navigation";
 import { AppQrCode } from "./AppQrCode";
@@ -117,6 +117,7 @@ import {
   forecastDescription,
   gradeClass,
   gradeLabel,
+  observedAir,
   pollutantUnit,
   standardName,
 } from "./air";
@@ -1460,9 +1461,14 @@ function NationPage() {
     const localName = t(regionKeys[name]);
     if (air) {
       const reading = data.air.find((row) => row.name.startsWith(name));
-      const metric = reading?.station.pollutants[pollutant];
+      const metric = reading && observedAir(pollutant, reading.station.pollutants[pollutant]);
       const at = reading?.station.observedAt;
       const scope = reading?.coverage;
+      const anchor = regionAnchor(name, true);
+      let city = reading?.representativeCity;
+      if (scope === "representative-point" && anchor && city === anchor.englishName) {
+        city = anchor.catalog ? placeName(anchor.catalog) : language() === "ko" ? anchor.name : city;
+      }
       return {
         name, localName, at, icon: "", grade: metric?.grade,
         value: metric?.value == null ? "—" :
@@ -1472,7 +1478,7 @@ function NationPage() {
           kind: "air",
           reading: {
             region: localName, metric: pollutant, value: metric?.value ?? null, at: at ?? undefined,
-            scope, city: reading?.representativeCity,
+            scope, city,
           },
         } satisfies RegionalVisit,
       };
@@ -1678,12 +1684,11 @@ function Warnings() {
   const hint = route.state?.warningArea;
   const matched = !showList && typeof hint === "string" ? q.data?.items.flatMap((bulletin) =>
     bulletin.sections.flatMap((section) =>
-      section.areas.filter((area) => area.split(/[(),\s]+/).some((part) =>
-        ["", "시", "도", "광역시", "특별시", "특별자치시", "특별자치도"].some((suffix) => part === hint + suffix),
-      )).map((area) => ({ bulletin, section, area })),
+      section.areas.map((area) => ({ bulletin, section, area, weight: warningAreaWeight(hint, area) }))
+        .filter(({ weight }) => weight > 0),
     ),
   ) : undefined;
-  const detail = selection ?? (matched?.length === 1 ? matched[0] : undefined);
+  const detail = selection ?? (matched?.length === 1 && matched[0].weight === 1 ? matched[0] : undefined);
   if (detail) {
     return (
       <section className="panel bulletin" aria-label={t("nav.warnings")}>
