@@ -8,7 +8,6 @@
     <string name="widget_entry_title">Open another place</string>
     <string name="widget_entry_place_gone">This widget\'s place is no longer in your saved places. Choose a place to open.</string>
     <string name="widget_entry_no_place">Add a place or turn one on in %1$s to open it from a widget.</string>
-    <string name="push_entry_view">View</string>
     <string name="push_entry_place_gone">The notified place is unavailable. Choose a saved place.</string>
     <string name="push_entry_no_place">Add or enable a place in Locations.</string>
     <string name="push_delete_pending">The previous alerts are still being removed. Retry the removal, then save again.</string>

@@ -43,7 +43,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -66,7 +65,6 @@ import net.wizardfactory.todayweather.core.storage.PushRegistration
 import net.wizardfactory.todayweather.core.storage.PushState
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.core.storage.closeStart
-import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.search.BundledTowns
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
@@ -94,7 +92,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * S09 in the app's screens (#2893): the bells open it for their place, Cancel and Save with O11, O12 and O13, the picker,
- * Android back, the bells of a new S02 visit after a save, O06 over the tabs and O07 one message at a time. The page,
+ * Android back, the bells of a new S02 visit after a save, and O06 over the tabs. The page,
  * session and repository run over a fake server and an in-memory state; notifications are a double.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -113,7 +111,6 @@ class AlarmsScreenTest {
     private val saves = mutableListOf<Pair<Int, List<JsonObject>>>()
     private val settingsOpened = mutableListOf<String>()
     private val answers = mutableListOf<Boolean>()
-    private val messages = MutableSharedFlow<PushMessage>(extraBufferCapacity = 4)
     private lateinit var memory: Memory
     private lateinit var host: AlarmsHost
 
@@ -185,7 +182,7 @@ class AlarmsScreenTest {
                     { listOf("ko-KR") }), Device, s, removeAlarms = {}, openPlace = {})
             }
             AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, startTab = tab, places = placesHost, alarms = alarms,
-                messages = messages, alertIntro = alertIntro, openAppSettings = { settingsOpened += "app" })
+                alertIntro = alertIntro, openAppSettings = { settingsOpened += "app" })
         }
         rule.waitForIdle()
     }
@@ -287,7 +284,7 @@ class AlarmsScreenTest {
                 }
                 state?.let {
                     AppContent(it, entries, loading, retry, session, host, "test", onExit = {}, startTab = Tab.LOCATIONS, places = placesHost,
-                        alarms = alarms, messages = messages, openAppSettings = {})
+                        alarms = alarms, openAppSettings = {})
                 }
             }
             rule.waitForIdle()
@@ -519,19 +516,5 @@ class AlarmsScreenTest {
         assertEquals(0, popupTitle())
     }
 
-    @Test
-    fun foregroundMessagesShowOneAtATime() {
-        show()
-        messages.tryEmit(PushMessage("서울 맑음 3˚", "내일 아침 -1˚, 낮 9˚", emptyMap(), "1", false))
-        messages.tryEmit(PushMessage(null, "only a body", emptyMap(), "2", false))
-        rule.waitForIdle()
-        rule.onNodeWithText(string(R.string.LOC_WEATHER), useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("서울 맑음 3˚\n내일 아침 -1˚, 낮 9˚", substring = true, useUnmergedTree = true).assertExists()
-        rule.onNodeWithText(string(R.string.LOC_OK), useUnmergedTree = true).performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText("only a body", substring = true, useUnmergedTree = true).assertExists()
-        rule.onNodeWithText(string(R.string.LOC_OK), useUnmergedTree = true).performClick()
-        rule.waitForIdle()
-        assertEquals(0, popupTitle())
-    }
+
 }

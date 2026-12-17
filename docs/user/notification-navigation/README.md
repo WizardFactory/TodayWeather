@@ -1,10 +1,10 @@
 # Open a TodayWeather notification
 
-This guide covers versioned notification navigation on iOS and Android in [#3488](https://github.com/WizardFactory/TodayWeather/issues/3488). See the [illustrated guide](manual.pdf), [editable source](manual.json) and [capture record](provenance.json). The screenshots show a Korean-language app with synthetic Daegu weather and warnings.
+This guide covers versioned notification navigation on iOS and Android in [#3488](https://github.com/WizardFactory/TodayWeather/issues/3488) and foreground presentation in [#3502](https://github.com/WizardFactory/TodayWeather/issues/3502). See the [illustrated guide](manual.pdf), [editable source](manual.json) and [capture record](provenance.json). The screenshots show a Korean-language app with synthetic Daegu weather and warnings.
 
 ## Open an alert
 
-- Tap the notification in the system notification list. If TodayWeather is already visible, tap **View** in the alert. Tap **Close** to dismiss it while keeping the current place and tab.
+- Tap the system banner or open the notification from Notification Center on iOS or the notification shade on Android. Dismiss it using the system controls to keep your current place and tab. Your device settings control where the notification appears.
 - A weather-only alert opens the forecast. An air or combined weather-and-air alert opens Air quality on the pollutant that triggered it.
 - A regional warning opens the original bulletin and affected area, with its issue time in KST. **Current status unverified** means TodayWeather could not confirm that the warning still applies. **Warning ended** appears when the app has a known end or cancellation.
 

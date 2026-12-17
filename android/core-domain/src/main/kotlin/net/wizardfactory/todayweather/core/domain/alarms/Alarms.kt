@@ -61,15 +61,3 @@ object AlarmRow {
 object NotificationTap {
     fun placeIndex(cityIndex: String?): Double? = cityIndex?.let { EntryLink.parseInt(it).takeUnless(Double::isNaN) }
 }
-
-/** The foreground popup O07 (TabCtrl's `notificationEvent`): the title, a break when both are there, then the body. */
-object ForegroundMessage {
-    fun template(title: String?, body: String?): String {
-        var template = title.orEmpty()
-        if (!body.isNullOrEmpty()) {
-            if (template.isNotEmpty()) template += "<br>"
-            template += body
-        }
-        return template
-    }
-}

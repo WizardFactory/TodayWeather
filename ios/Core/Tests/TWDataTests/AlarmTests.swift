@@ -331,7 +331,7 @@ struct AlarmRequestGoldenTests {
     }
 }
 
-/// ionic-timepicker, the notification payloads and O07's text against the Cordova code.
+/// ionic-timepicker and notification taps against the Cordova code.
 struct AlarmDomainGoldenTests {
     @Test func thePickerAsIonicTimepicker() {
         for c in AlarmsGolden.cases("picker") {
@@ -366,28 +366,13 @@ struct AlarmDomainGoldenTests {
             let payload = c["payload"]!.objectValue!
             let events = c["events"]!.arrayValue!
             let label = JSONValue.object(payload).jsonText
+            guard payload["tap"]?.stringValue != nil else { continue }
             #expect(c["threw"]! == .null)
-            if payload["tap"]?.stringValue != nil {
-                let index = NotificationTap.placeIndex(payload["cityIndex"]?.stringValue)
-                let expected = events.first { $0[0]?.stringValue == "setCityIndex" }?[1]?.numberValue?.double
-                #expect(index == expected, "\(label) index")
-                #expect(events.contains { $0[0]?.stringValue == "reloadEvent" } == (expected != nil), "\(label) reload")
-            } else {
-                let data = try? #require(events.first { $0[0]?.stringValue == "notificationEvent" }?[1]?.objectValue, "\(label)")
-                let expected = ForegroundMessage.template(title: data?["title"].flatMap { Js.truthy($0) ? $0.stringValue : nil },
-                                                          body: data?["message"].flatMap { Js.truthy($0) ? $0.stringValue : nil })
-                #expect(ForegroundMessage.template(payload: payload) == expected, "\(label) O07")
-            }
+            let index = NotificationTap.placeIndex(payload["cityIndex"]?.stringValue)
+            let expected = events.first { $0[0]?.stringValue == "setCityIndex" }?[1]?.numberValue?.double
+            #expect(index == expected, "\(label) index")
+            #expect(events.contains { $0[0]?.stringValue == "reloadEvent" } == (expected != nil), "\(label) reload")
         }
-    }
-
-    @Test func foregroundText() {
-        #expect(ForegroundMessage.template(title: "명동 맑음", body: "내일 아침") == "명동 맑음<br>내일 아침")
-        #expect(ForegroundMessage.template(title: nil, body: "b") == "b")
-        #expect(ForegroundMessage.template(title: "t", body: nil) == "t")
-        #expect(ForegroundMessage.lines("a <b>bold</b> &amp; title<br>x") == ["a bold & title", "x"])
-        #expect(ForegroundMessage.template(payload: JSONObject([("aps", .object(JSONObject([("badge", 1)])))])) == nil,
-                "an aps without alert throws in Cordova: no popup")
     }
 
     @Test func alarmRowText() {

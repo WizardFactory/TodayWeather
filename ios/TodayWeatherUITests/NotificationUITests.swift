@@ -9,7 +9,7 @@ import XCTest
 ///
 /// 1. 서울 from S01 and 부산 from S02; S02's bell for 서울 opens S09, which asks for the notification permission as the
 ///    Cordova iOS app does (`Push.grantPermission`): the system alert is answered Allow; Save stores the defaults.
-/// 2. `foreground`: a message while the app shows is O07 (날씨, its title and body, OK) and changes no place.
+/// 2. Dismiss an ordinary foreground banner, check a silent update, and open a flagged banner.
 /// 3. `warm`: the app resumes from a legacy banner with the place picker, then the user chooses 부산광역시.
 /// 4. `cold`: a legacy banner starts the app and offers the picker again, then the user chooses 서울.
 @MainActor
@@ -76,6 +76,26 @@ final class NotificationUITests: XCTestCase {
         springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// SpringBoard can expose a banner while its entrance animation still prevents a tap.
+    func foregroundBanner(_ title: String, capture name: String) throws -> XCUIElement {
+        let banner = notification(title)
+        let deadline = Date().addingTimeInterval(8)
+        var sawMatch = false
+        var ready: XCUIElement?
+        repeat {
+            if banner.exists {
+                sawMatch = true
+                if banner.isHittable {
+                    ready = banner
+                    break
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < deadline
+        shot(ready == nil ? "\(name)-timeout" : name)
+        return try XCTUnwrap(ready, "Foreground banner '\(title)' was \(sawMatch ? "visible but never hittable" : "never matched")")
+    }
+
     /// Taps the delivered notification: its banner while it shows, else its entry in Notification Center (swiped down
     /// from the top of the screen).
     func tapNotification(_ text: String, _ name: String) {
@@ -131,17 +151,31 @@ final class NotificationUITests: XCTestCase {
         tap("shell-tab-forecast")
         XCTAssertTrue(waitForTitle("서울"), "Hourly for 서울 (selected by S09): \(title)")
 
-        // A message while the app shows: O07, no place change.
         try deliver("foreground")
-        let popup = element("popup")
-        XCTAssertTrue(popup.waitForExistence(timeout: 30), "O07")
-        shot("foreground-message")
-        // The popup's Korean lines carry zero-width spaces between syllables (WebKit's break opportunities).
-        let texts = popup.staticTexts.allElementsBoundByIndex.map { $0.label.replacingOccurrences(of: "\u{200B}", with: "") }
-        XCTAssertTrue(texts.contains("날씨"), "O07's title: \(texts)")
-        XCTAssertTrue(texts.contains { $0.contains("부산 맑음") }, "O07's lines: \(texts)")
-        tap("popup-button-0")
-        XCTAssertEqual(title, "서울", "a message does not change the place")
+        let ordinary = try foregroundBanner("부산 맑음 3˚", capture: "foreground-system-banner")
+        XCTAssertFalse(element("popup").exists)
+        ordinary.swipeUp()
+        XCTAssertTrue(ordinary.waitForNonExistence(timeout: 8), "dismissed banner")
+        XCTAssertEqual(title, "서울")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected)
+        XCTAssertFalse(element("popup").exists)
+
+        try deliver("silent")
+        XCTAssertFalse(notification("3502-silent").waitForExistence(timeout: 3))
+        XCTAssertFalse(element("popup").exists)
+        XCTAssertEqual(title, "서울")
+
+        try deliver("flagged")
+        let flagged = try foregroundBanner("부산 맑음 6˚", capture: "flagged-system-banner")
+        XCTAssertFalse(element("popup").exists)
+        XCTAssertEqual(title, "서울")
+        flagged.tap()
+        tap("widget-place-choice-1")
+        XCTAssertTrue(waitForTitle("부산광역시"))
+        shot("foreground-opened")
+        tap("shell-tab-search")
+        tap("places-row-1")
+        XCTAssertTrue(waitForTitle("서울"))
 
         // Warm start: the banner tapped while the app is in the background.
         XCUIDevice.shared.press(.home)

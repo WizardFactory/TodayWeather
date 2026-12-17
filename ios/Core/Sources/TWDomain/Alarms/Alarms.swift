@@ -111,68 +111,6 @@ public enum NotificationTap {
     }
 }
 
-/// The foreground popup O07 (TabCtrl's `notificationEvent`) for a message the iOS plugin hands over while the app is
-/// open: `_notificationCallback` takes the title and body of `aps.alert` (iOS), else the data's `body`; the popup's
-/// template is the title, a break when both are there, then the body.
-public enum ForegroundMessage {
-    public static func template(title: String?, body: String?) -> String {
-        var template = title ?? ""
-        if let body, !body.isEmpty {
-            if !template.isEmpty { template += "<br>" }
-            template += body
-        }
-        return template
-    }
-
-    /// The template for a message's payload (the APNs `userInfo` as JSON). Nil where the Cordova callback throws before
-    /// broadcasting (an `aps` without `alert`), so no popup shows. A non-string title or body counts as absent where it
-    /// is falsy and is written as JavaScript's `String` otherwise.
-    public static func template(payload: JSONObject) -> String? {
-        let title: JSONValue?
-        let message: JSONValue?
-        if let aps = payload["aps"], Js.truthy(aps) {
-            // `result.aps.alert.title`: a string alert has no members; no alert throws.
-            guard let alert = aps.objectValue?["alert"], alert != .null else { return nil }
-            title = alert.objectValue?["title"]
-            message = alert.objectValue?["body"]
-        } else {
-            title = payload["title"]
-            message = payload["body"]
-        }
-        return template(title: Js.truthy(title) ? text(title) : nil, body: Js.truthy(message) ? text(message) : nil)
-    }
-
-    /// The lines of the popup's HTML template: split at its breaks, tags removed and the common entities decoded, as
-    /// the WebView shows them.
-    public static func lines(_ template: String) -> [String] {
-        template.components(separatedBy: "<br>").map(plainText)
-    }
-
-    static func text(_ value: JSONValue?) -> String {
-        switch value {
-        case .string(let s): s
-        case .number(let n): n.text
-        case .bool(let b): b ? "true" : "false"
-        case .array, .object: value.map { _ in "[object Object]" } ?? ""
-        default: ""
-        }
-    }
-
-    static func plainText(_ html: String) -> String {
-        var out = ""
-        var inTag = false
-        for c in html {
-            if c == "<" { inTag = true; continue }
-            if c == ">" && inTag { inTag = false; continue }
-            if !inTag { out.append(c) }
-        }
-        for (entity, char) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&nbsp;", "\u{A0}"), ("&amp;", "&")] {
-            out = out.replacingOccurrences(of: entity, with: char)
-        }
-        return out
-    }
-}
-
 /// JavaScript number conversions the alarms need.
 public enum JsNumber {
     /// `parseInt(s)` without a radix: leading white space (ECMAScript's), a sign, `0x` for hexadecimal, then the digits

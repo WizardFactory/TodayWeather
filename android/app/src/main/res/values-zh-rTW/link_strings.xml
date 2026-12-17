@@ -8,7 +8,6 @@
     <string name="widget_entry_title">開啟其他地點</string>
     <string name="widget_entry_place_gone">此小工具的地點已不在已儲存的地點中。請選擇要開啟的地點。</string>
     <string name="widget_entry_no_place">請在%1$s中新增或開啟一個地點，以便從小工具開啟。</string>
-    <string name="push_entry_view">查看</string>
     <string name="push_entry_place_gone">找不到通知中的地點。請選擇已儲存的地點。</string>
     <string name="push_entry_no_place">請在地點列表中新增或啟用地點。</string>
     <string name="push_delete_pending">仍在刪除舊通知。請重試刪除，再重新儲存。</string>

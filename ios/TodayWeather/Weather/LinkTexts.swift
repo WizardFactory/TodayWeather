@@ -46,7 +46,6 @@ struct LinkTexts: Equatable {
 
 /// Native notification text shared with the Android app's `link_strings.xml`.
 struct PushEntryTexts: Equatable {
-    let view: String
     let placeGone: String
     let noPlace: String
     let deletePending: String
@@ -55,38 +54,32 @@ struct PushEntryTexts: Equatable {
 
     static func of(_ catalog: String) -> PushEntryTexts {
         switch catalog {
-        case "ko": PushEntryTexts(view: "보기",
-                           placeGone: "알림의 장소를 찾을 수 없습니다. 열 장소를 선택하세요.",
+        case "ko": PushEntryTexts(placeGone: "알림의 장소를 찾을 수 없습니다. 열 장소를 선택하세요.",
                            noPlace: "장소 목록에서 장소를 추가하거나 켜세요.",
                            deletePending: "이전 알림을 삭제하는 중입니다. 삭제를 다시 시도한 뒤 저장하세요.",
                            repairCurrent: "새 알림을 저장하기 전에 이전 현재 위치 알림을 삭제하시겠습니까?",
                            placeUnavailable: "이 장소를 사용할 수 없습니다. 알림 설정을 다시 열어 수정하세요.")
-        case "de": PushEntryTexts(view: "Ansehen",
-                           placeGone: "Der Ort der Mitteilung ist nicht verfügbar. Wähle einen gespeicherten Ort.",
+        case "de": PushEntryTexts(placeGone: "Der Ort der Mitteilung ist nicht verfügbar. Wähle einen gespeicherten Ort.",
                            noPlace: "Füge einen Ort hinzu oder aktiviere ihn in der Ortsliste.",
                            deletePending: "Die bisherigen Benachrichtigungen werden noch entfernt. Wiederhole den Vorgang und speichere erneut.",
                            repairCurrent: "Alte Benachrichtigungen für den aktuellen Standort vor dem Speichern entfernen?",
                            placeUnavailable: "Dieser Ort ist nicht mehr verfügbar. Öffne seine Benachrichtigungseinstellungen erneut.")
-        case "ja": PushEntryTexts(view: "表示",
-                           placeGone: "通知の地点が見つかりません。保存済みの地点を選んでください。",
+        case "ja": PushEntryTexts(placeGone: "通知の地点が見つかりません。保存済みの地点を選んでください。",
                            noPlace: "地点一覧で地点を追加するか、有効にしてください。",
                            deletePending: "以前の通知を削除中です。削除を再試行してから保存してください。",
                            repairCurrent: "新しい通知を保存する前に、現在地の以前の通知を削除しますか？",
                            placeUnavailable: "この地点は利用できません。通知設定を開き直してください。")
-        case "zh-CN": PushEntryTexts(view: "查看",
-                           placeGone: "找不到通知中的地点。请选择已保存的地点。",
+        case "zh-CN": PushEntryTexts(placeGone: "找不到通知中的地点。请选择已保存的地点。",
                            noPlace: "请在地点列表中添加或启用地点。",
                            deletePending: "仍在删除旧通知。请重试删除，然后再次保存。",
                            repairCurrent: "要先删除当前位置的旧通知，再保存新通知吗？",
                            placeUnavailable: "此地点已不可用。请重新打开通知设置后编辑。")
-        case "zh-TW": PushEntryTexts(view: "查看",
-                           placeGone: "找不到通知中的地點。請選擇已儲存的地點。",
+        case "zh-TW": PushEntryTexts(placeGone: "找不到通知中的地點。請選擇已儲存的地點。",
                            noPlace: "請在地點列表中新增或啟用地點。",
                            deletePending: "仍在刪除舊通知。請重試刪除，再重新儲存。",
                            repairCurrent: "要先刪除目前位置的舊通知，再儲存新通知嗎？",
                            placeUnavailable: "此地點已無法使用。請重新開啟通知設定後編輯。")
-        default: PushEntryTexts(view: "View",
-                           placeGone: "The notified place is unavailable. Choose a saved place.",
+        default: PushEntryTexts(placeGone: "The notified place is unavailable. Choose a saved place.",
                            noPlace: "Add or enable a place in Locations.",
                            deletePending: "The previous alerts are still being removed. Retry the removal, then save again.",
                            repairCurrent: "Remove the old current-location alerts before saving new ones?",

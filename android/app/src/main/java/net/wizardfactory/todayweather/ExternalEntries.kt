@@ -22,7 +22,6 @@ internal class ExternalEntries {
 
     private var sequence = 0L
     private val accepted = MutableStateFlow<Set<String>>(emptySet())
-    val acceptedPushReceipts = accepted.asStateFlow()
     private val pending = MutableStateFlow<Action?>(null)
     val entries = pending.asStateFlow()
 

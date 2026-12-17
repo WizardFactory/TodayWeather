@@ -1,13 +1,19 @@
 package net.wizardfactory.todayweather
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
+import android.service.notification.StatusBarNotification
+import android.util.Log
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -53,6 +59,8 @@ import org.junit.runner.RunWith
 class NotificationNavigationDeviceTest {
     private val app get() = ApplicationProvider.getApplicationContext<TestTodayWeatherApp>()
     private val rule = createEmptyComposeRule()
+    private val notifications get() = app.getSystemService(NotificationManager::class.java)
+    private val systemUI get() = InstrumentationRegistry.getInstrumentation().uiAutomation
     private val daegu = Place(false, false, "대구", "대한민국 대구광역시", "KR", Location(35.871, 128.601))
     private val seoul = Place(false, false, "서울", "서울특별시 중구", "KR", Location(37.567, 126.978))
     private val busan = Place(false, false, "부산", "대한민국 부산광역시", "KR", Location(35.179, 129.075))
@@ -68,6 +76,7 @@ class NotificationNavigationDeviceTest {
     private var launchIntent: Intent? = null
 
     @After fun close() {
+        notifications.cancelAll()
         restoreScenarioIntent()
         scenario?.close()
     }
@@ -210,61 +219,97 @@ class NotificationNavigationDeviceTest {
         rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).assertIsSelected()
     }
 
-    @Test fun foregroundViewOpensTheTriggeredMetric() {
+    private fun allowNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            systemUI.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun posted(title: String): StatusBarNotification {
+        fun matches() = notifications.activeNotifications.filter {
+            it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title
+        }
+        rule.waitUntil(10_000) { matches().size == 1 }
+        return matches().single()
+    }
+
+    /** The host smoke driver can perform the gesture in System UI via adb. */
+    private fun notificationAction(action: String, fallback: () -> Unit) {
+        if (TestRunner.args.getString("notificationShade") == "host") {
+            Log.i("TWNotificationSmoke", action)
+        } else {
+            fallback()
+        }
+    }
+
+    @Test fun foregroundSystemNotificationDismissAndOpen() {
         val data = seed() + mapOf("navKind" to "air", "navMetric" to "pm25")
+        allowNotifications()
         launch()
         shows("서울", Tab.DAILY)
-        fun foreground(id: String) = app.receive(PushMessage("대구 가상 알림", "대구광역시 동구", data, id, false))
-        foreground("dismiss")
-        visible(PopupTags.POPUP)
-        assertEquals("서울", selected())
-        capture("foreground-view")
-        rule.onNodeWithText(text(R.string.LOC_CLOSE)).performClick()
-        assertEquals("서울", selected())
-        foreground("view")
-        visible(PopupTags.POPUP)
-        rule.onNodeWithText(text(R.string.push_entry_view)).performClick()
+        val ordinary = PushMessage("대구 가상 알림", "대구광역시 동구", data, "dismiss")
+        app.receive(ordinary)
+        val dismiss = posted(checkNotNull(ordinary.title))
+        rule.onNodeWithTag(PopupTags.POPUP).assertDoesNotExist()
+        shows("서울", Tab.DAILY)
+
+        notificationAction("dismiss") { notifications.cancel(dismiss.id) }
+        rule.waitUntil(10_000) { notifications.activeNotifications.isEmpty() }
+        shows("서울", Tab.DAILY)
+        rule.onNodeWithTag(PopupTags.POPUP).assertDoesNotExist()
+
+        app.receive(PushMessage(null, null, data, "silent"))
+        assertEquals(0, notifications.activeNotifications.size)
+        shows("서울", Tab.DAILY)
+        rule.onNodeWithTag(PopupTags.POPUP).assertDoesNotExist()
+
+        val flagged = ordinary.copy(title = "대구 가상 대기 알림", data = data + ("notification_foreground" to "true"),
+            id = "air-open", deliveryId = "air-open")
+        app.receive(flagged)
+        val item = posted(checkNotNull(flagged.title))
+        val open = item.notification.contentIntent
+        shows("서울", Tab.DAILY)
+        rule.onNodeWithTag(PopupTags.POPUP).assertDoesNotExist()
+        notificationAction("open") {
+            open.send()
+            notifications.cancel(item.id)
+        }
         shows("대구", Tab.AIR)
+        rule.waitUntil(10_000) { notifications.activeNotifications.isEmpty() }
         metric()
         capture("daegu-pm25")
         change { it.copy(placeIndex = 1) }
-        deliver(push(data, "view"))
+        app.receive(flagged)
+        rule.waitUntil(10_000) { notifications.activeNotifications.isEmpty() }
+        open.send()
         shows("서울", Tab.AIR)
     }
 
-    @Test fun staleTapClosesOnlyItsMatchingForegroundAlert() {
+    @Test fun staleSystemTapOffersPickerWithoutReplayingTheReceipt() {
         val data = seed()
+        allowNotifications()
         launch()
         shows("서울", Tab.DAILY)
         change { it.copy(places = listOf(it.places[0], seoul, daejeon, busan)) }
-        val matching = PushMessage("Matching foreground alert", "Synthetic message", data, "stale-with-popup", false)
-        val unrelated = PushMessage("Unrelated foreground alert", "Synthetic message", data, "unrelated-foreground", false)
-        fun popupText(label: String) = hasText(label, substring = true) and hasAnyAncestor(hasTestTag(PopupTags.BODY))
-        val matchingText = popupText(checkNotNull(matching.title))
-        val unrelatedText = popupText(checkNotNull(unrelated.title))
-        rule.runOnIdle { app.receive(matching) }
-        visible(PopupTags.POPUP)
-        rule.waitUntil(10_000) { rule.onAllNodes(matchingText, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
-        rule.onNode(matchingText, useUnmergedTree = true).assertIsDisplayed()
-
-        rule.runOnIdle { app.receive(unrelated) }
-        deliver(push(data, matching.deliveryId))
-        val choice = WidgetPromptTags.choice(1)
-        visible(choice)
-        val picker = hasTestTag(PopupTags.POPUP) and hasAnyDescendant(hasTestTag(choice))
-        val close = hasTestTag(PopupTags.BUTTON) and hasAnyDescendant(hasText(text(R.string.LOC_CLOSE)))
-        rule.onNode(close and hasAnyAncestor(picker), useUnmergedTree = true).performClick()
-        visible(PopupTags.POPUP)
-        rule.waitUntil(10_000) { rule.onAllNodes(unrelatedText, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
-        rule.onNode(unrelatedText, useUnmergedTree = true).assertIsDisplayed()
-        rule.onNode(matchingText, useUnmergedTree = true).assertDoesNotExist()
+        val stale = PushMessage("Stale synthetic alert", "Synthetic message", data, "stale-system")
+        app.receive(stale)
+        val open = posted(checkNotNull(stale.title)).notification.contentIntent
+        rule.onNodeWithTag(PopupTags.POPUP).assertDoesNotExist()
+        open.send()
+        visible(WidgetPromptTags.choice(1))
+        rule.onNodeWithText(text(R.string.LOC_CLOSE)).performClick()
+        open.send()
+        shows("서울", Tab.DAILY)
+        rule.onNodeWithTag(WidgetPromptTags.choice(1)).assertDoesNotExist()
     }
 
     @Test fun rainOnlyOpensWeather() {
         val data = seed()
         launch()
         shows("서울", Tab.DAILY)
-        deliver(push(data + ("navMetric" to "pm25"), "rain"))
+        allowNotifications()
+        app.receive(PushMessage("Rain fixture", "Weather only", data + ("navMetric" to "pm25"), "rain"))
+        posted("Rain fixture").notification.contentIntent.send()
         shows("대구", Tab.DAILY)
         visible(ForecastTags.PAGE)
         capture("daegu-weather")
@@ -278,13 +323,16 @@ class NotificationNavigationDeviceTest {
         deliver(push(data, "warning"))
         visible("warning-affected-area")
         visible("warning-issued-at")
-        val korean = text(R.string.push_entry_view) == "보기"
+        val korean = app.resources.configuration.locales[0].language == "ko"
         rule.onNodeWithTag("warning-status").assertTextContains(if (korean) "현재 발효 여부 미확인" else "Current status unverified")
         rule.onNodeWithTag("warning-affected-area").assertTextContains("대구광역시 동구", substring = true)
         capture("matched-warning")
         recreate()
         visible("warning-affected-area")
-        deliver(push(data + ("endTime" to "200011070945"), "warning-ended"))
+        allowNotifications()
+        val ended = data + ("endTime" to "200011070945")
+        app.receive(PushMessage("대구 가상 특보", "대구광역시 동구", ended, "warning-ended"))
+        posted("대구 가상 특보").notification.contentIntent.send()
         rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("warning-status")
             .assertTextContains(if (korean) "종료된 특보" else "Warning ended") }.isSuccess }
         capture("warning-ended")

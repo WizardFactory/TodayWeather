@@ -27,7 +27,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.wizardfactory.todayweather.ads.BannerAdapter
 import net.wizardfactory.todayweather.ads.TwAds
@@ -50,7 +49,6 @@ import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.Settings
 import net.wizardfactory.todayweather.core.storage.UnitSettings
-import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.ui.alarms.AlarmsHost
 import net.wizardfactory.todayweather.ui.alarms.AlarmsTags
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
@@ -62,7 +60,9 @@ import net.wizardfactory.todayweather.ui.nation.NationLoads
 import net.wizardfactory.todayweather.ui.nation.NationTags
 import net.wizardfactory.todayweather.ui.settings.SettingsTags
 import net.wizardfactory.todayweather.ui.shell.MenuRow
-import net.wizardfactory.todayweather.ui.shell.PopupTags
+import net.wizardfactory.todayweather.ui.shell.WidgetPrompt
+import net.wizardfactory.todayweather.ui.shell.WidgetPromptTags
+import net.wizardfactory.todayweather.widget.WidgetOptions
 import net.wizardfactory.todayweather.ui.shell.ShellBanner
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import net.wizardfactory.todayweather.ui.start.LocationPopupTags
@@ -124,10 +124,9 @@ class PagesOverTabsBannerTest {
     private val adapter = Adapter()
     private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
     private lateinit var session: WeatherSession
-    /** Messages while the app shows (O07). */
-    private val messages = MutableSharedFlow<PushMessage>(extraBufferCapacity = 4)
     /** A link to apply, as the activity hands it over; null once handled. */
     private var pending by mutableStateOf<LinkRequest?>(null)
+    private var placePrompt by mutableStateOf<WidgetPrompt?>(null)
 
     /** The app's screens on Hourly with Seoul saved; [link] is applied at the first composition, as a launch's link. */
     private fun show(link: LinkRequest? = null) {
@@ -161,7 +160,8 @@ class PagesOverTabsBannerTest {
             val context = LocalContext.current
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
             AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, settings = SettingsActions(memory, session) {},
-                nation = nation, alarms = alarms, startTab = Tab.HOURLY, messages = messages, link = pending, onLinkHandled = { pending = null },
+                nation = nation, alarms = alarms, startTab = Tab.HOURLY, link = pending, onLinkHandled = { pending = null },
+                widgetPrompt = placePrompt, onWidgetChoice = { placePrompt = null },
                 banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place) { Box(Modifier.fillMaxSize()) })
         }
         session.reload(WeatherSession.Sender.INIT)
@@ -407,18 +407,18 @@ class PagesOverTabsBannerTest {
     }
 
     /**
-     * CODEX-3386-12, the reviewer's sequence: O07's message shows over Hourly with its loaded banner, a link opens the
-     * warnings page over it, another link closes the page a minute later and the message stays. The message is the
+     * CODEX-3386-12, the reviewer's sequence: the saved-place picker shows over Hourly with its loaded banner, a link opens the
+     * warnings page over it, another link closes the page a minute later and the dialog stays. The dialog is the
      * shell's, so the tab's plan keeps it under the page: in the first frame after the close the tab is as it was under the
-     * message alone (its viewport, no strip, no banner view), and stays so; answering the message brings the banner back
+     * dialog alone (its viewport, no strip, no banner view), and stays so; answering the dialog brings the banner back
      * with no new request.
      */
     @Test
     fun BA_6_aShellPopupThatOutlivesAPageKeepsTheTabAsUnderThePopupAlone() {
         val requests = loadedBanner()
-        messages.tryEmit(PushMessage("title", "body", emptyMap(), "m1", foreground = true))
+        placePrompt = WidgetPrompt.Choose(listOf(WidgetOptions.key(seoul)))
         settle()
-        assertTrue("O07 shows", exists(PopupTags.POPUP))
+        assertTrue("the picker shows", exists(WidgetPromptTags.choice(0)))
         assertFalse("no banner view under it", bannerShown())
         assertFalse("its strip is released", exists(ShellTags.BANNER_STRIP))
         val alone = tabViewportBottom()
@@ -432,7 +432,7 @@ class PagesOverTabsBannerTest {
         var waited = 0
         while (exists(NationTags.PAGE) && waited++ < 30) frames(1)
         assertFalse("closed", exists(NationTags.PAGE))
-        assertTrue("O07 stays", exists(PopupTags.POPUP))
+        assertTrue("the picker stays", exists(WidgetPromptTags.choice(0)))
         fun asUnderThePopup(moment: String) {
             assertEquals("$moment: the tab's viewport as under the popup alone", alone, tabViewportBottom(), 0.5f)
             assertFalse("$moment: no strip", exists(ShellTags.BANNER_STRIP))
@@ -448,7 +448,7 @@ class PagesOverTabsBannerTest {
         asUnderThePopup("a second later")
         androidBack()
         settle()
-        assertFalse("answered", exists(PopupTags.POPUP))
+        assertFalse("answered", exists(WidgetPromptTags.choice(0)))
         assertTrue("the banner shows again", bannerShown())
         assertTrue(exists(ShellTags.BANNER_STRIP))
         assertEquals("no new request", requests, adapter.widths)
@@ -456,8 +456,8 @@ class PagesOverTabsBannerTest {
 
     /**
      * CODEX-3386-17, the reviewer's sequence: a link opens the warnings page at launch, before any banner request; Android
-     * back closes it and O07's message arrives with it. The tab returns under the message: no request is made while the
-     * message shows, frame by frame; answering it requests the banner for the tab.
+     * back closes it and the saved-place picker arrives with it. The tab returns under the dialog: no request is made while the
+     * dialog shows, frame by frame; answering it requests the banner for the tab.
      */
     @Test
     fun BA_6_aShellPopupArrivingAsAPageClosesRequestsNothingUnderIt() {
@@ -468,23 +468,23 @@ class PagesOverTabsBannerTest {
         assertEquals("no request while the page shows", emptyList<Int>(), adapter.widths)
         rule.mainClock.autoAdvance = false
         androidBack()
-        messages.tryEmit(PushMessage("title", "body", emptyMap(), "m2", foreground = true))
+        placePrompt = WidgetPrompt.Choose(listOf(WidgetOptions.key(seoul)))
         var shown = false
         repeat(30) {
             frames(1)
-            if (exists(PopupTags.POPUP)) shown = true
-            if (shown) assertEquals("no request while O07 shows (page shown: ${exists(NationTags.PAGE)})", emptyList<Int>(), adapter.widths)
+            if (exists(WidgetPromptTags.choice(0))) shown = true
+            if (shown) assertEquals("no request while the picker shows (page shown: ${exists(NationTags.PAGE)})", emptyList<Int>(), adapter.widths)
         }
-        assertTrue("O07 shows", shown)
+        assertTrue("the picker shows", shown)
         assertFalse("closed", exists(NationTags.PAGE))
         rule.mainClock.autoAdvance = true
         settle()
         rule.mainClock.advanceTimeBy(10_000)
         rule.waitForIdle()
-        assertEquals("still none under O07", emptyList<Int>(), adapter.widths)
+        assertEquals("still none under the picker", emptyList<Int>(), adapter.widths)
         androidBack()
         settle()
-        assertFalse("answered", exists(PopupTags.POPUP))
+        assertFalse("answered", exists(WidgetPromptTags.choice(0)))
         assertEquals("one request once the tab shows", 1, adapter.widths.size)
     }
 

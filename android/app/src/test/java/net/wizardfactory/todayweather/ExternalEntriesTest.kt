@@ -9,6 +9,7 @@ import net.wizardfactory.todayweather.widget.Kind
 import net.wizardfactory.todayweather.widget.WidgetTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalEntriesTest {
@@ -40,7 +41,7 @@ class ExternalEntriesTest {
         entries.submit(ExternalTarget.Push(stale))
         val action = checkNotNull(entries.entries.value)
         entries.consume(action)
-        assertEquals(setOf(stale.receipt), entries.acceptedPushReceipts.value)
+        assertTrue(entries.wasAccepted(stale.receipt))
         assertFalse(entries.wasAccepted(unrelated.receipt))
         entries.submit(ExternalTarget.Push(stale))
         assertEquals(null, entries.entries.value)

@@ -8,7 +8,6 @@
     <string name="widget_entry_title">Anderen Ort öffnen</string>
     <string name="widget_entry_place_gone">Der Ort dieses Widgets ist nicht mehr unter Ihren gespeicherten Orten. Wählen Sie einen Ort zum Öffnen.</string>
     <string name="widget_entry_no_place">Fügen Sie unter %1$s einen Ort hinzu oder schalten Sie einen ein, um ihn über ein Widget zu öffnen.</string>
-    <string name="push_entry_view">Ansehen</string>
     <string name="push_entry_place_gone">Der Ort der Mitteilung ist nicht verfügbar. Wähle einen gespeicherten Ort.</string>
     <string name="push_entry_no_place">Füge einen Ort hinzu oder aktiviere ihn in der Ortsliste.</string>
     <string name="push_delete_pending">Die bisherigen Benachrichtigungen werden noch entfernt. Wiederhole den Vorgang und speichere erneut.</string>
