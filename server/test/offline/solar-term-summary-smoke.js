@@ -736,6 +736,8 @@ async function precipitationEvidenceRoutes() {
                 minutes: stn => [20, 22, 24, 26].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0}))
             })).body.current;
             assert.equal(cleared.pty, 0);
+            assert.equal(cleared.ptyStr, undefined);
+            assert.equal(cleared.rn1Str, undefined);
             assert.equal(cleared.skyIcon, 'cloud');
             assert.equal(cleared.weather, '흐림');
             assert.equal(cleared.weatherType, 3);
@@ -746,9 +748,32 @@ async function precipitationEvidenceRoutes() {
                 minutes: stn => [20, 22, 24, 26].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0}))
             })).body.current;
             assert.equal(clearedThunder.pty, 0);
+            assert.equal(clearedThunder.ptyStr, undefined);
             assert.equal(clearedThunder.lgt, 0);
             assert.equal(clearedThunder.skyIcon, 'cloud');
             assert.equal(clearedThunder.weather, '흐림');
+            for (const [raw, expectedType, expectedWeather, expectedLgt, expectedIcon] of [
+                ['황사', 12, '황사', 0, 'cloud'],
+                ['안개강해짐', 8, '안개 짙어짐', 0, 'cloud'],
+                ['박무', 4, '박무', 0, 'cloud'],
+                ['안개 끝', 9, '안개 끝', 0, 'cloud'],
+                ['번개', 55, '번개', 1, 'cloud_lightning'],
+                ['천둥번개 끝', 57, '천둥번개 끝', 0, 'cloud']
+            ]) {
+                const preserved = (await request({
+                    now: '2026-12-16T00:28:00Z',
+                    city: {weather: raw, cloud: 10},
+                    district: {pty: 1, sky: 4, lgt: 0, rn1: 0},
+                    minutes: stn => [20, 22, 24, 26].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0}))
+                })).body.current;
+                assert.equal(preserved.pty, 0, db + '/' + raw + ' pty');
+                assert.equal(preserved.ptyStr, undefined, db + '/' + raw + ' ptyStr');
+                assert.equal(preserved.rn1Str, undefined, db + '/' + raw + ' rn1Str');
+                assert.equal(preserved.lgt, expectedLgt, db + '/' + raw + ' lgt');
+                assert.equal(preserved.weatherType, expectedType, db + '/' + raw + ' weatherType');
+                assert.equal(preserved.weather, expectedWeather, db + '/' + raw + ' weather');
+                assert.equal(preserved.skyIcon, expectedIcon, db + '/' + raw + ' skyIcon');
+            }
         }
     }
     console.log('#3481 precipitation evidence passed in both DB modes and units');

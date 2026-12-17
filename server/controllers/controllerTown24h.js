@@ -1692,15 +1692,32 @@ function ControllerTown24h() {
                 var observed = observedWeather.resolve(req.kmaRankedObservation, Date.now());
                 if (observed && observed.pty === 0) {
                     current.pty = 0;
+                    delete current.ptyStr;
+                    var rn1Total = precipitation.get(current, 'rn1');
+                    if (!(rn1Total && rn1Total.amount > 0)) {
+                        delete current.rn1Str;
+                    }
                     if (Number.isInteger(observed.sky) && observed.sky >= 1 && observed.sky <= 4) {
                         current.sky = observed.sky;
                     }
                     var drySky = Number.isInteger(current.sky) && current.sky >= 1 && current.sky <= 4 ? current.sky : 4;
-                    if (!observed.weather && !(current.dongnae && current.dongnae.lgt === 1)) {
+                    var dryWeather = observed.weather && Number.isInteger(observed.weather.type) &&
+                        observed.weather.type >= 0 ? observed.weather : null;
+                    if (dryWeather && (dryWeather.type === 55 || dryWeather.type === 56)) {
+                        current.lgt = 1;
+                    } else if (dryWeather && dryWeather.type === 57) {
+                        current.lgt = 0;
+                    } else if (!(current.dongnae && current.dongnae.lgt === 1)) {
                         current.lgt = current.dongnae && current.dongnae.lgt >= 0 ? current.dongnae.lgt : 0;
                     }
-                    current.weatherType = drySky - 1;
-                    current.weather = ControllerWeatherDesc.getWeatherStr(current.weatherType, res);
+                    if (dryWeather) {
+                        current.weatherType = dryWeather.type;
+                        current.weather = (typeof res.getLocale === 'function' && res.getLocale() === 'ko' && dryWeather.text) ||
+                            ControllerWeatherDesc.getWeatherStr(dryWeather.type, res);
+                    } else {
+                        current.weatherType = drySky - 1;
+                        current.weather = ControllerWeatherDesc.getWeatherStr(current.weatherType, res);
+                    }
                     current.skyIcon = self._parseSkyStateLowCase(drySky, 0, current.lgt, Boolean(current.night));
                 }
             }

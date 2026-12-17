@@ -124,7 +124,15 @@ shortest cycle within six hours. A conflict at the earliest candidate wet hour
 suppresses the timed forecast, including any later slot in that cycle. The row
 expires by the slot or cycle cutoff. An untyped wet signal retains `강수` if
 there is no eligible slot or the combined wording exceeds 20 characters.
-The response fields, legacy weather, warning precedence and row actions remain unchanged.
+When verified minute or district observations resolve to dry (`pty === 0`)
+while `current.pty > 0` still carries a stale hourly precipitation state,
+`current` clears `pty`, `ptyStr`, non-kept `rn1Str`, and stale non-district
+`lgt` (retaining `lgt = 1` for active dry lightning types `55` and `56`, and
+clearing `lgt = 0` for thunder-ended type `57`), recomputes
+`skyIcon`, and preserves any corroborated non-precipitation or ended
+`observed.weather` (`황사`, `안개`, `박무`, `비 끝`, `천둥번개 끝`,
+`천둥번개, 강수없음`) instead of flattening it to plain sky. Warning
+precedence and row actions remain unchanged.
 
 Verified specific current rain takes precedence over a generic all-day or
 ongoing label. A Seoul replay for 2026-12-16 09:09 KST yields
