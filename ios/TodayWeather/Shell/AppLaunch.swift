@@ -72,6 +72,11 @@ final class AppLaunch {
     @ObservationIgnored private(set) var linkOpener: LinkOpener?
     /// A place link showed the tabs over S01 without closing it; the star closes it (specs/deeplink.md §6.2.3).
     @ObservationIgnored private var pendingRegionalEntry: RegionalEntry?
+    /// The newest widget tap while S01 shows (#3487); after S01 it opens only its own place.
+    @ObservationIgnored private var pendingWidgetLink: WidgetSharing.Link?
+    /// The popup owned by a stale widget tap (#3487). A place choice also carries the requested forecast tab.
+    @ObservationIgnored private var widgetPrompt: (id: UUID, choiceTab: ShellTab?)?
+    @ObservationIgnored private(set) var widgetChoiceRows: [WidgetPlaceChoice.Row] = []
     @ObservationIgnored private var startBypassed = false
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "launch")
     @ObservationIgnored private var network: NWPathMonitor?
@@ -324,15 +329,8 @@ final class AppLaunch {
 
     private func handle(_ event: EntryEvent) {
         log.info("entry event \(String(describing: event), privacy: .private)")
-        if case .link(let url) = event, let link = WidgetSharing.Link(url),
-           let shell, case .tab = shell.screen, let state = holder.state {
-            closeForLink()
-            shell.select(.forecast)
-            if let id = link.placeID, let index = state.places.firstIndex(where: { !$0.disable && WidgetSharing.id($0) == id }) {
-                weather?.session.openPlace(index)
-            } else {
-                weather?.session.reload(.deeplink)
-            }
+        if case .link(let url) = event, let link = WidgetSharing.Link(url), shell != nil {
+            openWidget(link)
             return
         }
         // `link.todayweather.ai` (#3097): Universal Links that the scene accepted (web browsing activities only).
@@ -343,6 +341,98 @@ final class AppLaunch {
         // `checkLocationMode` on each return to the foreground (app.js `resume`), IN-10.
         if event == .resume { location?.check() }
         shell?.handle(event)
+    }
+
+    /// A widget's tap (IN-16, #3487): the place is named by its id now, so a reorder, delete or add since the widget
+    /// drew cannot open another place. It opens on the forecast its link asks for, else Hourly. A gone place offers the
+    /// enabled saved places to choose from; with none enabled Locations opens with a note. While S01 shows the newest
+    /// tap waits, and after S01 it opens only its own place.
+    private func openWidget(_ link: WidgetSharing.Link, heldThroughStart: Bool = false) {
+        guard let shell, let weather, let state = holder.state else { return }
+        // S01, also behind the tabs a place link showed over it, holds the newest tap; one without a place does not replace
+        // one with a place (as on Android).
+        guard case .tab = shell.screen, !StartGate.shows(state.cordovaExtras["startVersion"]) else {
+            if link.placeID != nil || pendingWidgetLink == nil { pendingWidgetLink = link }
+            return
+        }
+        closeWidgetPrompt()
+        let tab: ShellTab = link.view == .daily ? .dailyforecast : .forecast
+        guard let id = link.placeID else {
+            // A widget without a place: the tabs on Hourly with a load, as before (IN-16).
+            guard !heldThroughStart else { return }
+            closeForLink()
+            shell.select(.forecast)
+            weather.session.reload(.deeplink)
+            return
+        }
+        if let index = WidgetSharing.index(of: id, in: state) {
+            openWidgetPlace(index, tab: tab)
+            return
+        }
+        guard !heldThroughStart else { return }
+        let choices = state.places.indices.filter { WidgetSharing.index(of: WidgetSharing.id(state.places[$0]), in: state) == $0 }
+        let catalog = Catalog(code: locale.catalog)
+        let texts = LinkTexts.of(locale.catalog)
+        // The prompt owns the screen: the retry confirmations close and earlier loads stay silent.
+        weather.session.beginWidgetEntry()
+        guard !choices.isEmpty else {
+            closeForLink()
+            shell.select(.search)
+            let popup = Popup(title: "TodayWeather", lines: [texts.widgetNoPlace(catalog(ShellTab.search.textKey))],
+                              buttons: [Popup.Button(text: catalog("LOC_OK"), style: .positive) { [weak self] in
+                                  self?.widgetPrompt = nil
+                              }])
+            showWidgetPrompt(popup)
+            return
+        }
+        let labels = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"))
+        let rows = choices.map { index in
+            let place = state.places[index]
+            return WidgetPlaceChoice.Row(id: WidgetSharing.id(place), label: PlaceRows.label(
+                name: place.name, address: place.address, currentPosition: place.currentPosition,
+                language: locale.webLanguage, texts: labels).joined(separator: ","))
+        }
+        var popup = Popup(title: texts.widgetTitle, lines: [texts.widgetPlaceGone], buttons: [])
+        popup.custom = AnyView(WidgetPlaceChoice(title: texts.widgetTitle, note: texts.widgetPlaceGone, rows: rows,
+                                                 close: catalog("LOC_CLOSE")) { [weak self] in self?.chooseWidgetPlace($0) })
+        widgetChoiceRows = rows
+        showWidgetPrompt(popup, choiceTab: tab)
+    }
+
+    /// The place chosen for a widget tap whose place is gone, by its id at the choice (one deleted while the choice
+    /// showed opens nothing); nil closes the choice. Nothing is saved or turned on.
+    func chooseWidgetPlace(_ id: String?) {
+        guard let tab = widgetPrompt?.choiceTab else { return }
+        closeWidgetPrompt()
+        guard let id, let state = holder.state, let index = WidgetSharing.index(of: id, in: state) else { return }
+        openWidgetPlace(index, tab: tab)
+    }
+
+    private func showWidgetPrompt(_ popup: Popup, choiceTab: ShellTab? = nil) {
+        widgetPrompt = (popup.id, choiceTab)
+        shell?.showFirst(popup)
+    }
+
+    private func closeWidgetPrompt() {
+        if let widgetPrompt { shell?.dismiss(widgetPrompt.id) }
+        widgetPrompt = nil
+        widgetChoiceRows = []
+    }
+
+    /// A widget's saved place opens on `tab` as a saved place's link does: what covers the tabs closes and an open
+    /// retry confirmation no longer stops its load.
+    private func openWidgetPlace(_ index: Int, tab: ShellTab) {
+        guard let weather else { return }
+        closeForLink()
+        weather.session.beginWidgetEntry()
+        weather.openLinkTab(tab, pollutant: nil)
+        weather.session.openPlace(index)
+    }
+
+    private func resumeWidgetLink() {
+        guard let link = pendingWidgetLink else { return }
+        pendingWidgetLink = nil
+        openWidget(link, heldThroughStart: true)
     }
 
     /// A link closes the menu, the settings stack, a nationwide or warning page and the alarm page (an edited alarm keeps
@@ -427,6 +517,7 @@ final class AppLaunch {
             startPage?.abandon()
             startPage = nil
             if let weather { alarms?.startClosed(session: weather.session) }
+            resumeWidgetLink()
         }
     }
 
@@ -474,6 +565,7 @@ final class AppLaunch {
         // A notification tap held while S01 showed, then O06's 500 ms (IN-14).
         if let weather { alarms?.startClosed(session: weather.session) }
         resumeRegionalEntry()
+        resumeWidgetLink()
     }
 }
 

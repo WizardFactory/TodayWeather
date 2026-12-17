@@ -4,4 +4,8 @@
     <string name="link_add_favorite">添加到收藏</string>
     <string name="link_added_favorite">已添加到收藏</string>
     <string name="header_search">搜索地点</string>
+    <!-- A widget tap whose place is no longer an enabled saved place (#3487). -->
+    <string name="widget_entry_title">打开其他地点</string>
+    <string name="widget_entry_place_gone">此小组件的地点已不在已保存的地点中。请选择要打开的地点。</string>
+    <string name="widget_entry_no_place">请在%1$s中添加或开启一个地点，以便从小组件打开。</string>
 </resources>

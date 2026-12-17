@@ -166,6 +166,19 @@ class WeatherSession(
         loadWeatherData()
     }
 
+    private var widgetVisit = 0L
+
+    /**
+     * A widget destination owns the retry state (#3487): open confirmations and O02 close, and a weather load or a
+     * current position lookup that started before does not open its confirmation over the widget's place or prompt.
+     */
+    fun beginWidgetEntry() {
+        widgetVisit++
+        closeRetry()
+        closePositionRetry()
+        startPopupShown.value = false
+    }
+
     /**
      * `branchInit` for `todayweather://N` (A20) and a notification tap (`_notificationCallback`, AN-14): `setCityIndex`
      * selects [index] when it is within the places, then `reloadEvent` ([sender]) loads the selected place at once, unless
@@ -304,6 +317,7 @@ class WeatherSession(
         val place = s.places.getOrNull(s.placeIndex) ?: return
         if (!repository.canLoad(place)) return
         val units = s.units
+        val visit = widgetVisit
         scope.launch {
             val started = clock()
             val result = repository.load(place, units, languages(), force = false)
@@ -323,7 +337,7 @@ class WeatherSession(
                     onWeatherLoadSettled(false)
                     // One confirmation at a time: a new one closes the open one (`showRetryConfirm`).
                     // Skip tripping `retry` if the app moved to the background before the failure settled (#3403).
-                    if (foreground) {
+                    if (foreground && visit == widgetVisit) {
                         positionConfirm.value = null
                         retryShown.value = true
                     }
@@ -345,6 +359,7 @@ class WeatherSession(
         val access = location ?: return
         if (locatingNow.value) return
         locatingNow.value = true
+        val visit = widgetVisit
         scope.launch {
             try {
                 val enabled = access.enabled()
@@ -371,7 +386,7 @@ class WeatherSession(
                     LocationStep.UseSaved -> null
                     LocationStep.AskHighAccuracy -> TabLocation.afterHighAccuracy(access.requestHighAccuracy())
                 }
-                if (message != null) {
+                if (message != null && visit == widgetVisit) {
                     retryShown.value = false
                     positionConfirm.value = TabLocation.retry(message, recorded, access.enabled())
                 }

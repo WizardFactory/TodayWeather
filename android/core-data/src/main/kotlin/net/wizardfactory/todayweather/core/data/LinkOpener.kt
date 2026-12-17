@@ -13,8 +13,11 @@ import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.startShows
 
-/** A link for the screens to apply once: [id] tells the same link opened twice apart. */
-data class LinkRequest(val id: Long, val route: LinkRoute, val regional: RegionalEntry? = null)
+/**
+ * A link for the screens to apply once: [id] tells the same link opened twice apart. A [widget] tap (#3487) keeps its Air
+ * pollutant selected while the place loads, as a regional Air reading does.
+ */
+data class LinkRequest(val id: Long, val route: LinkRoute, val regional: RegionalEntry? = null, val widget: Boolean = false)
 
 /**
  * Applies `link.todayweather.ai` links in order (specs/deeplink.md §6.2) over the saved [state], which is null until it
@@ -81,11 +84,26 @@ class LinkOpener(
                 }
             }
         }
-        synchronized(queue) {
-            if (regional != null) queue.removeAll { it.regional != null }
-            queue.addLast(LinkRequest(++next, route, regional))
-            pending.value = queue.first()
-        }
+        enqueue(LinkRequest(0, route, regional))
+    }
+
+    /**
+     * A widget's saved place (#3487), named by its key when the app took the tap: selected and loaded as a link's saved
+     * place is, then the screens close what covers the tabs and open [view] (Air on [pollutant]); without a view the
+     * tab stays. An older widget tap the screens have not applied yet gives way.
+     */
+    fun openSaved(index: Int, view: WeatherView?, pollutant: String?) {
+        unblock()
+        openPlace(index)
+        val route = if (view == null) LinkRoute.App else LinkRoute.Weather(view, pollutant.takeIf { view == WeatherView.AIR }, index, null)
+        enqueue(LinkRequest(0, route, widget = true))
+    }
+
+    private fun enqueue(request: LinkRequest) = synchronized(queue) {
+        if (request.regional != null) queue.removeAll { it.regional != null }
+        if (request.widget) queue.removeAll { it.widget }
+        queue.addLast(request.copy(id = ++next))
+        pending.value = queue.first()
     }
 
     /**

@@ -6,12 +6,9 @@ import net.wizardfactory.todayweather.notify.NotificationChannels
 import net.wizardfactory.todayweather.notify.NotificationPoster
 import net.wizardfactory.todayweather.notify.NotificationTaps
 import net.wizardfactory.todayweather.notify.PushMessage
-import android.content.Intent
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.storage.startShows
 import net.wizardfactory.todayweather.widget.WidgetOptions
+import net.wizardfactory.todayweather.widget.WidgetEntries
 import android.app.Application
 import android.content.res.Resources
 import android.net.ConnectivityManager
@@ -204,19 +201,19 @@ open class TodayWeatherApp : Application() {
     /** The place indexes of `todayweather://N` links, for the open app's session (AN-16). */
     val entryLinks = EntryLinks()
 
+    /**
+     * The widget taps (#3487) for the open app's session: the newest one waits for the saved state and S01, and its place
+     * is named by key only when it is taken, so a reorder, delete or add in between cannot open another place.
+     */
+    internal val widgetEntries = WidgetEntries()
+
     /** The place indexes of notification taps (AN-14), for the open app's session. */
     val notificationTaps = NotificationTaps()
 
     /** Handles an entry intent after the migration: links and notification taps. */
     protected open fun onEntryIntent(intent: android.content.Intent) {
         if (intent.action == WidgetOptions.OPEN) {
-            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-            val pinned = intent.getStringExtra(WidgetOptions.PLACE_KEY) ?: return
-            appScope.launch(Dispatchers.Main.immediate) {
-                val state = appState.state.filterNotNull().first { !it.startShows }
-                val place = WidgetOptions.resolve(state, pinned) ?: return@launch
-                entryLinks.indexes.trySend(state.places.indexOf(place).toDouble())
-            }
+            WidgetOptions.entry(intent)?.let(widgetEntries::submit)
         } else if (!entryLinks.accept(intent)) notificationTaps.accept(intent)
     }
 

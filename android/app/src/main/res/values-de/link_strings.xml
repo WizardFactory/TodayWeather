@@ -4,4 +4,8 @@
     <string name="link_add_favorite">Zu Favoriten hinzufügen</string>
     <string name="link_added_favorite">Zu den Favoriten hinzugefügt</string>
     <string name="header_search">Orte suchen</string>
+    <!-- A widget tap whose place is no longer an enabled saved place (#3487). -->
+    <string name="widget_entry_title">Anderen Ort öffnen</string>
+    <string name="widget_entry_place_gone">Der Ort dieses Widgets ist nicht mehr unter Ihren gespeicherten Orten. Wählen Sie einen Ort zum Öffnen.</string>
+    <string name="widget_entry_no_place">Fügen Sie unter %1$s einen Ort hinzu oder schalten Sie einen ein, um ihn über ein Widget zu öffnen.</string>
 </resources>

@@ -1,0 +1,69 @@
+{
+  "title": "Open the place and forecast a widget shows",
+  "scenario": "TodayWeather widgets on the Android and iOS home screens open the place they show, and forecast widgets open the forecast they show. The captures were taken on physical phones with live weather. Each figure shows the widget on the home screen and the app screen that its tap opened.",
+  "steps": [
+    {
+      "title": "Open Daily from a daily forecast widget",
+      "instruction": "On Android, set a Forecast widget to a place and to Daily, then tap the widget.",
+      "screenshot": "screenshots/android-forecast-daily.png",
+      "caption": "Android phone. The widget is set to Daegu and Daily. TodayWeather was not running and had last shown Busan on Hourly.",
+      "expected": "TodayWeather opens Daegu on Daily, not the place or tab it showed last."
+    },
+    {
+      "title": "Open Hourly from an hourly forecast widget",
+      "instruction": "Set another Forecast widget to Hourly and tap it while TodayWeather is open in the background.",
+      "screenshot": "screenshots/android-forecast-hourly.png",
+      "caption": "Android phone. The widget is set to Busan and Hourly. TodayWeather was in the background on Daegu, Daily.",
+      "expected": "The open app moves to Busan on Hourly. Reopening TodayWeather from Recents later does not repeat the widget tap."
+    },
+    {
+      "title": "Refresh a widget without opening the app",
+      "instruction": "On Android, tap the refresh control beside the widget's update time.",
+      "screenshot": "screenshots/android-refresh.png",
+      "caption": "Android phone. The red frame marks the update time and its refresh control on a widget set to manual refresh.",
+      "expected": "Only the widget refreshes. The home screen stays and TodayWeather does not open."
+    },
+    {
+      "title": "Open a pollutant or the air overview from the Air widget",
+      "instruction": "On Android, tap a pollutant cell of the Air widget, or tap elsewhere on the widget.",
+      "screenshot": "screenshots/android-air.png",
+      "caption": "Android phone. The Air widget is set to Seoul. The red frame marks the PM10 cell that was tapped first.",
+      "expected": "A pollutant cell opens Air quality with that pollutant, here PM10 at 7 µg/m³. The rest of the widget opens the air overview."
+    },
+    {
+      "title": "Open the forecast row you tap on a tall clock widget",
+      "instruction": "On Android, make the Clock widget tall enough to show two forecast rows, then tap a row.",
+      "screenshot": "screenshots/android-clock-rows.png",
+      "caption": "Android phone. The clock widget is set to Daegu and Daily, so its first row is daily and its second row is hourly.",
+      "expected": "The first row opens Daegu on Daily and the second row opens Daegu on Hourly. A clock widget with one row opens the view of that row."
+    },
+    {
+      "title": "Choose a place when the widget's place is gone on Android",
+      "instruction": "On Android, delete the widget's place in TodayWeather, return to the home screen and tap the widget.",
+      "screenshot": "screenshots/android-place-gone.png",
+      "caption": "Android phone. Daegu was deleted and the widget now asks for a place. The app was open on Daejeon, Daily; the choice lists the saved places and Busan was chosen.",
+      "expected": "TodayWeather asks which saved place to open. The chosen place opens on the current tab, here Daily. Close discards the tap, and nothing is saved."
+    },
+    {
+      "title": "Open Daily from a medium iOS widget",
+      "instruction": "On iOS, edit a medium TodayWeather widget, choose a place, leave Hourly forecast off, then tap the widget.",
+      "screenshot": "screenshots/ios-medium-daily.png",
+      "caption": "iPhone. The widget is set to Daegu with the daily forecast. TodayWeather was not running and starts on Hourly.",
+      "expected": "TodayWeather opens Daegu on Daily."
+    },
+    {
+      "title": "Open Hourly from a medium iOS widget",
+      "instruction": "Turn on Hourly forecast in the medium widget's settings and tap it while TodayWeather is open on another place.",
+      "screenshot": "screenshots/ios-medium-hourly.png",
+      "caption": "iPhone. The widget is set to Busan with the hourly forecast. The app was open on Daegu, Daily.",
+      "expected": "The open app moves to Busan on Hourly. A small widget keeps opening its place on Hourly."
+    },
+    {
+      "title": "Choose a place when the widget's place is gone on iOS",
+      "instruction": "On iOS, delete the widget's place in TodayWeather, return to the home screen and tap the widget.",
+      "screenshot": "screenshots/ios-place-gone.png",
+      "caption": "iPhone. Busan was deleted; the widget asks you to check the place in the app. Daegu was chosen.",
+      "expected": "TodayWeather asks which saved place to open, and the chosen place opens on the widget's forecast, here Hourly."
+    }
+  ]
+}

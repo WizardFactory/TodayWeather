@@ -4,4 +4,8 @@
     <string name="link_add_favorite">즐겨찾기 추가</string>
     <string name="link_added_favorite">즐겨찾기에 추가했습니다</string>
     <string name="header_search">지역 검색</string>
+    <!-- A widget tap whose place is no longer an enabled saved place (#3487). -->
+    <string name="widget_entry_title">다른 장소 열기</string>
+    <string name="widget_entry_place_gone">이 위젯의 장소가 저장된 장소에 없습니다. 열 장소를 선택하세요.</string>
+    <string name="widget_entry_no_place">위젯에서 열려면 %1$s에서 장소를 추가하거나 켜세요.</string>
 </resources>

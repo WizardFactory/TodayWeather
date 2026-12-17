@@ -61,6 +61,28 @@ class LinkOpenerTest {
         assertEquals(WeatherView.DAILY, (t.opener.requests.value?.route as LinkRoute.Weather).view)
     }
 
+    /** #3487: a widget's saved place opens its tab like a saved place's link; without a tab the screens keep theirs. */
+    @Test
+    fun aWidgetPlaceOpensItsTabAndTheNewestWidgetTapWins() = runTest {
+        val t = setup(started)
+        t.opener.open(DeepLinkTarget.Coordinate(37.383, 127.119, "분당구", WeatherView.DAILY, null))
+        val link = t.opener.requests.value!!
+        t.opener.openSaved(1, WeatherView.DAILY, "pm10")
+        t.opener.openSaved(1, WeatherView.AIR, "pm10")
+        assertEquals(listOf("unblock", "reload", "unblock", "open 1", "unblock", "open 1"), t.calls)
+        assertEquals(link, t.opener.requests.value, "a link not yet applied is not replaced")
+        t.opener.handled(link.id)
+        val widget = t.opener.requests.value!!
+        assertEquals(LinkRoute.Weather(WeatherView.AIR, "pm10", 1, null), widget.route, "only the newest widget tap is left")
+        assertEquals(true, widget.widget)
+        t.opener.handled(widget.id)
+        assertNull(t.opener.requests.value)
+        t.opener.openSaved(0, null, null)
+        assertEquals(LinkRoute.App, t.opener.requests.value?.route, "the place alone keeps the tab")
+        t.opener.openSaved(0, WeatherView.HOURLY, "pm10")
+        assertEquals(LinkRoute.Weather(WeatherView.HOURLY, null, 0, null), t.opener.requests.value?.route, "a pollutant belongs to Air only")
+    }
+
     /** CODEX-3164-12: requests queue, so a link the screens have not applied yet is never replaced by the next. */
     @Test
     fun linksAreAppliedOneAtATimeInOrder() = runTest {

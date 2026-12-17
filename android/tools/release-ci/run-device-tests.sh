@@ -163,10 +163,11 @@ shift
 # pages with a stand-in banner and the device keyboard (#3259) three times: gesture navigation, the largest font with
 # three-button navigation (a phone keeps the banner in both) and landscape with gesture navigation (compact: omitted; the
 # navigation bar stays at the bottom, the tightest height, release CI run 46758598106). The test asserts the mode in
-# effect on API 29+; API 24 to 28 have three-button navigation only, which it checks instead.
+# effect on API 29+; API 24 to 28 have three-button navigation only, which it checks instead. WidgetEntryDeviceTest
+# delivers the intents of widget taps to the open app with the offline weather fixture (#3487).
 [ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest EntryIntentTest:migration=hold \
     AppOpenDeviceTest:appOpen=fixture ScrollOffsetDeviceTest:appOpen=fixture BottomAreaDeviceTest:nav=gestural,strip=present BottomAreaDeviceTest:font=2.0,nav=threebutton,strip=present \
-    BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted
+    BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted WidgetEntryDeviceTest:regionalNavigation=fixture,ads=off
 APP=$HERE/../../app/build/outputs/apk
 SOURCES=$HERE/../../app/src/androidTest/java/net/wizardfactory/todayweather
 offline_started=1

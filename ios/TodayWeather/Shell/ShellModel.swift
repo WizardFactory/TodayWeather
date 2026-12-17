@@ -163,6 +163,11 @@ final class ShellModel {
         popups.append(popup)
     }
 
+    /// Shows a popup immediately and keeps the remaining popups in their existing order.
+    func showFirst(_ popup: Popup) {
+        popups.insert(popup, at: 0)
+    }
+
     /// Closes a popup without a tap (IN-10: `confirmPopup.close()`, a new retry confirmation closing the open one, and
     /// the start choice's own OK).
     func dismiss(_ id: UUID) {

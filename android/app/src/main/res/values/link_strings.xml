@@ -4,4 +4,8 @@
     <string name="link_add_favorite">Add to favorites</string>
     <string name="link_added_favorite">Added to favorites</string>
     <string name="header_search">Search locations</string>
+    <!-- A widget tap whose place is no longer an enabled saved place (#3487). -->
+    <string name="widget_entry_title">Open another place</string>
+    <string name="widget_entry_place_gone">This widget\'s place is no longer in your saved places. Choose a place to open.</string>
+    <string name="widget_entry_no_place">Add a place or turn one on in %1$s to open it from a widget.</string>
 </resources>
