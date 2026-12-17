@@ -28,6 +28,8 @@ struct TabContent {
 extension EnvironmentValues {
     /// The shell's insets for a tab's page, which lies under the header bar (IN-11: S02 starts its list under it).
     @Entry var shellInsets: ShellInsets = .zero
+    /// The side menu, a page over the tabs or a shell popup covers the tab.
+    @Entry var shellTabCovered = false
 }
 
 /// The insets of the Cordova iOS layout. The WebView starts under the status bar (`StatusBarOverlaysWebView` false),
@@ -319,6 +321,7 @@ struct ShellFrame: View {
         // A page over the tabs covers the menu, so it shows no banner (#3383): it gets the window's insets, with no strip
         // space, from its first layout.
         let over = page.flatMap { $0(insets) }
+        let tabCovered = model.menuOpen || over != nil || !model.popups.isEmpty
         // BA-6: what hides the banner in the tab's own plan, each term the shell's or the tab's: the keyboard (a tab
         // field's: no page over the tabs has a text field), the side menu, the popups the shell shows over everything (a
         // page's own popup is drawn inside the page and is not among them), the tab's loading overlay and editing, and
@@ -392,6 +395,7 @@ struct ShellFrame: View {
                 .clipped()
                 .padding(.bottom, keyboard)
             }
+            .environment(\.shellTabCovered, tabCovered)
             .accessibilityHidden(over != nil)
             // The floating menu at the bottom, above the home indicator; it never moves (BA-5).
             VStack(spacing: 0) {
@@ -493,7 +497,8 @@ struct ShellFrame: View {
         // reads the two together, as `TwAds` does: nothing is requested or shown under a cover (CODEX-3387-2). The slot
         // is this body's, the current window's, also in the update that changes the window or closes a page: a strip
         // of another size is reported beside it and gets no request.
-        .background(ShellWindowProbe(reservation: reservation, decision: decision, inputs: inputs, banner: banner) { height in
+        .background(ShellWindowProbe(reservation: reservation, decision: decision, inputs: inputs,
+                                     banner: banner, tabCovered: tabCovered) { height in
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
     }

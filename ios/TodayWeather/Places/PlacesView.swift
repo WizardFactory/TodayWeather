@@ -89,6 +89,7 @@ struct PlacesHeader: View {
     let colors: ShellColors
     /// False: the input drawn as its text (the screenshot tests render it; `ImageRenderer` cannot draw a text field).
     var live = true
+    @Environment(\.shellTabCovered) private var tabCovered
     @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -112,12 +113,19 @@ struct PlacesHeader: View {
             .accessibilityIdentifier("places-mode")
         }
         .padding(.top, PlacesMetrics.fieldTop)
-        .onChange(of: focused) { _, now in screens.focusChanged(now) }
+        .onChange(of: focused) { _, now in screens.focusChanged(now && !tabCovered) }
         .onChange(of: screens.focusRequest) { _, _ in
             if focused { focused = false } else { screens.focusChanged(false) }
         }
+        .onChange(of: tabCovered, initial: true) { _, covered in
+            guard covered else { return }
+            focused = false
+            screens.dismissKeyboard()
+        }
         // The weather header's search button (#3180): the input takes the focus once the field shows.
-        .task(id: screens.focusIn) { if screens.takeFocusRequest() { focused = true } }
+        .task(id: screens.focusIn) {
+            if !tabCovered && screens.takeFocusRequest() { focused = true }
+        }
     }
 
     private func field(_ catalog: Catalog) -> some View {
