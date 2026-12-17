@@ -1696,6 +1696,9 @@ function ControllerTown24h() {
                         current.sky = observed.sky;
                     }
                     var drySky = Number.isInteger(current.sky) && current.sky >= 1 && current.sky <= 4 ? current.sky : 4;
+                    if (!observed.weather && !(current.dongnae && current.dongnae.lgt === 1)) {
+                        current.lgt = current.dongnae && current.dongnae.lgt >= 0 ? current.dongnae.lgt : 0;
+                    }
                     current.weatherType = drySky - 1;
                     current.weather = ControllerWeatherDesc.getWeatherStr(current.weatherType, res);
                     current.skyIcon = self._parseSkyStateLowCase(drySky, 0, current.lgt, Boolean(current.night));
