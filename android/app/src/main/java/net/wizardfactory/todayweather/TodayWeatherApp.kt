@@ -8,7 +8,6 @@ import net.wizardfactory.todayweather.notify.NotificationTaps
 import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.core.storage.startShows
 import net.wizardfactory.todayweather.widget.WidgetOptions
-import net.wizardfactory.todayweather.widget.WidgetEntries
 import android.app.Application
 import android.content.res.Resources
 import android.net.ConnectivityManager
@@ -24,6 +23,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import android.os.SystemClock
 import net.wizardfactory.todayweather.ads.AdsPlatform
 import net.wizardfactory.todayweather.ads.AppEntries
@@ -58,6 +58,7 @@ import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.AppStateStore
 import net.wizardfactory.todayweather.core.domain.start.TownSearch
 import net.wizardfactory.todayweather.core.storage.CordovaMigrator
+import net.wizardfactory.todayweather.core.storage.restorePushPlaces
 import net.wizardfactory.todayweather.location.AndroidLocationAccess
 import net.wizardfactory.todayweather.review.InAppReviewCoordinator
 import net.wizardfactory.todayweather.review.InAppReviewPlatform
@@ -193,27 +194,28 @@ open class TodayWeatherApp : Application() {
     /** The Cordova data migration, started on every process start; it does nothing after the first one. */
     val migration: Deferred<AppState> by lazy { appScope.async(Dispatchers.IO) { migrate() } }
 
-    protected open suspend fun migrate(): AppState = CordovaMigrator(this).migrateIfNeeded()
+    protected open suspend fun migrate(): AppState {
+        val state = CordovaMigrator(this).migrateIfNeeded()
+        val restored = state.restorePushPlaces()
+        return if (state == restored) state else AppStateStore.get(this).updateData { restored }
+    }
 
     /** Entry intents (launcher, notification taps), handled in order once the migration has finished. */
     val entryIntents: EntryIntents by lazy { EntryIntents(appScope, migration, ::onEntryIntent) }
 
-    /** The place indexes of `todayweather://N` links, for the open app's session (AN-16). */
-    val entryLinks = EntryLinks()
-
-    /**
-     * The widget taps (#3487) for the open app's session: the newest one waits for the saved state and S01, and its place
-     * is named by key only when it is taken, so a reorder, delete or add in between cannot open another place.
-     */
-    internal val widgetEntries = WidgetEntries()
-
-    /** The place indexes of notification taps (AN-14), for the open app's session. */
-    val notificationTaps = NotificationTaps()
+    /** External targets share a sequence. Older numeric widget links retain their established handling. */
+    internal val externalEntries = ExternalEntries()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val entryLinks = EntryLinks { target ->
+        // EntryIntents awaits migration before delivering. The holder can still be loading its first state.
+        externalEntries.submitPublic(target, appStateHolder?.current() ?: migration.getCompleted())
+    }
+    val notificationTaps = NotificationTaps { externalEntries.submit(ExternalTarget.Push(it)) }
 
     /** Handles an entry intent after the migration: links and notification taps. */
     protected open fun onEntryIntent(intent: android.content.Intent) {
         if (intent.action == WidgetOptions.OPEN) {
-            WidgetOptions.entry(intent)?.let(widgetEntries::submit)
+            WidgetOptions.entry(intent)?.let { externalEntries.submit(ExternalTarget.Widget(it)) }
         } else if (!entryLinks.accept(intent)) notificationTaps.accept(intent)
     }
 
@@ -228,6 +230,7 @@ open class TodayWeatherApp : Application() {
      * in the foreground too, it is posted (firebasex's `showNotification`).
      */
     open fun receive(message: PushMessage) {
+        if (message.entry?.let { externalEntries.wasAccepted(it.receipt) } == true) return
         val shown = foreground.offer(message)
         if (!shown || message.foreground) NotificationPoster.post(this, message)
     }
@@ -242,7 +245,9 @@ open class TodayWeatherApp : Application() {
      * Every saved state is handed back to the Cordova suite for a fallback build (AN-17).
      */
     val appState: AppStateHolder by lazy {
-        AppStateHolder(AppStateStore.get(this), appScope, migration, onSaved = handBack::write).also { appStateHolder = it }
+        AppStateHolder(AppStateStore.get(this), appScope, migration, onPushSlotsRetired = { slots ->
+            appScope.launch(Dispatchers.IO) { slots.sorted().forEach { push.removeCity(it) } }
+        }, onSaved = handBack::write).also { appStateHolder = it }
     }
 
     /** The rollback hand-back ([HandBackWriter]); each write of the analytics choice hands the last saved state back again. */

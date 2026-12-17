@@ -14,9 +14,23 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import net.wizardfactory.todayweather.core.data.GeocodeClient
+import net.wizardfactory.todayweather.core.data.LocationAccess
+import net.wizardfactory.todayweather.core.data.PlacesPage
+import net.wizardfactory.todayweather.core.data.StartFlow
+import net.wizardfactory.todayweather.core.data.WeatherRepository
+import net.wizardfactory.todayweather.core.data.WeatherSession
 import net.wizardfactory.todayweather.core.data.PushSync
+import net.wizardfactory.todayweather.core.domain.start.PermissionStatus
 import net.wizardfactory.todayweather.core.data.answerAlertIntro
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.Location
+import net.wizardfactory.todayweather.core.storage.Place
+import net.wizardfactory.todayweather.core.storage.PlaceList
+import net.wizardfactory.todayweather.core.storage.bindPushSlot
+import net.wizardfactory.todayweather.core.storage.restorePushPlaces
 import net.wizardfactory.todayweather.core.storage.PushRegistration
 import net.wizardfactory.todayweather.core.storage.PushRequest
 import net.wizardfactory.todayweather.core.storage.PushState
@@ -30,6 +44,46 @@ import org.junit.Test
  * whose save failed stays and is saved with the next write.
  */
 class AppStateHolderTest {
+    @Test fun bothDisablePathsRetireDisabledSettingsOnceAndPreserveOtherSlots() = runTest {
+        for (search in listOf(false, true)) for (credential in listOf(false, true)) {
+            val moving = Place(true, false, name = "Daegu", location = Location(35.871, 128.601))
+            val location = JsonObject(mapOf("lat" to JsonPrimitive(35.871), "long" to JsonPrimitive(128.601)))
+            val retired = JsonObject(mapOf("cityIndex" to JsonPrimitive(0), "name" to JsonPrimitive("Daegu"),
+                "location" to location, "enable" to JsonPrimitive(false), "category" to JsonPrimitive("alarm")))
+            val other = JsonObject(mapOf("cityIndex" to JsonPrimitive(3), "category" to JsonPrimitive("alarm")))
+            val state = AppState(places = listOf(moving, Place(false, false, name = "Busan")),
+                push = PushState(registrationId = if (credential) "legacy" else null,
+                    records = listOf(retired, JsonObject(retired + ("category" to JsonPrimitive("alert"))), other)))
+                .restorePushPlaces()
+            val store = Store(state)
+            val slots = mutableListOf<Set<Int>>()
+            val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+            val holder = AppStateHolder(store, scope, CompletableDeferred(state), onPushSlotsRetired = { slots += it })
+            runCurrent()
+            val repository = WeatherRepository("https://weather.test.invalid", null, { _, _ -> error("Unexpected request") })
+            val session = WeatherSession(repository, scope, holder, { listOf("en") }, { null })
+            val device = object : LocationAccess {
+                override fun enabled() = false
+                override fun status() = PermissionStatus.DENIED_ALWAYS
+                override suspend fun request() = error("Unexpected permission request")
+                override suspend fun position() = error("Unexpected position request")
+                override suspend fun requestHighAccuracy() = error("Unexpected accuracy request")
+            }
+            val flow = StartFlow(holder, repository, GeocodeClient("https://weather.test.invalid"), device, { listOf("en") })
+            val page = PlacesPage(holder, repository, session, flow, device, scope,
+                removeAlarms = { error("Duplicate legacy removal") }, openPlace = {})
+            repeat(2) {
+                if (search) session.searchInsteadOfPosition() else page.setCurrentPosition(false)
+            }
+            holder.change { PlaceList.disableCurrent(it, false).copy(expandShortChart = true) }
+            runCurrent()
+            assertEquals(if (credential) listOf(setOf(0)) else emptyList<Set<Int>>(), slots)
+            assertEquals(listOf(other), store.value.value.push.records)
+            assertEquals(if (credential) null else 0, store.value.value.bindPushSlot(0)?.second)
+            assertTrue(store.value.value.expandShortChart)
+        }
+    }
+
     /** Runs dispatched work when the test says, newest first. */
     private class Lifo : CoroutineDispatcher() {
         private val tasks = ArrayDeque<Runnable>()

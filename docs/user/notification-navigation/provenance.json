@@ -1,0 +1,120 @@
+{
+  "capture": {
+    "date": "2026-12-17",
+    "change": "#3488 C of #3484",
+    "base_revision": "8746c7026581a2a3e6c10ee744d9b2d37990cac3",
+    "data": "Synthetic Korean weather and warnings in an uncommitted implementation worktree.",
+    "platforms": {
+      "iOS": "Hosted app on a simulator, coordinator iOS WIP4",
+      "Android": "Emulator API 36, coordinator Android run 3"
+    },
+    "locale": "ko-KR",
+    "composition": "Each panel is a real rendered app capture. Images are cropped and scaled to show the relevant controls and results. The platform labels are outside the screenshots.",
+    "android_artifact_sha256": {
+      "app-debug.apk": "c5def91f00d02a771d97415f7d82464982a3332597759133f9d19b2f1882404a",
+      "app-debug-androidTest.apk": "3ef00961882e9433565551040f808fe72972dbbdfdfaf4b799d7b9f7f57e9c58"
+    },
+    "manual_pdf_sha256": "12c3134483833a99a5c250e950cb0cab886db8b95d43427e72a79d80188c585b",
+    "verification": "Seven pages rendered and visually inspected. PDF text matches all step titles, instructions, captions and expected outcomes. The iteration 4 text update reused the unchanged synthetic captures and verified all seven image hashes."
+  },
+  "screenshots": {
+    "screenshots/foreground-view.png": {
+      "scenario": "S8",
+      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/foregroundViewOpensTheTriggeredMetric()",
+      "android_test": "NotificationNavigationDeviceTest#foregroundViewOpensTheTriggeredMetric",
+      "source_sha256": {
+        "iOS": "061c1695145e2df85bc43e9e914b8b5590ce4305e0c9fca2713aac99b2516f04",
+        "Android": "d63e5e0ac54b7cc23439549633f89ccc741228c6572f26fb835067dfc6637332"
+      },
+      "size": [
+        1448,
+        795
+      ],
+      "sha256": "00f2a082a3968b889f79790e505efaf105701cd87fa1b9f029ce69513dc44a47"
+    },
+    "screenshots/daegu-pm25.png": {
+      "scenario": "S8",
+      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/foregroundViewOpensTheTriggeredMetric()",
+      "android_test": "NotificationNavigationDeviceTest#foregroundViewOpensTheTriggeredMetric",
+      "source_sha256": {
+        "iOS": "566a51cc6b1deff8c500ad92827fcfab0eaf70af4769f368a431734575b26807",
+        "Android": "d35c6fbcbdedbda5326184df0401540a679004c5dc673b4bc608fd1a0a730844"
+      },
+      "size": [
+        1448,
+        1124
+      ],
+      "sha256": "fb3e7978834ea3678855a16a36bcc3a10bc83a68cc1e6054330cff9c394db751"
+    },
+    "screenshots/daegu-weather.png": {
+      "scenario": "S8",
+      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/rainOnlyOpensWeather()",
+      "android_test": "NotificationNavigationDeviceTest#rainOnlyOpensWeather",
+      "source_sha256": {
+        "iOS": "e521cfd992f69fcbdf82166b730583e13461f8c972019c6cf69e10cd555c5b7a",
+        "Android": "4453612d4884a129f4530b5f5914c7d2de21dcd8da11b1b83c28cad78afa0d9c"
+      },
+      "size": [
+        1448,
+        1495
+      ],
+      "sha256": "9dee7de1f77360f51edc75198b8c5e6a7cd17458e3fe777742521061acd0d7dd"
+    },
+    "screenshots/matched-warning.png": {
+      "scenario": "S9",
+      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/warningUsesTheMatchedSnapshot()",
+      "android_test": "NotificationNavigationDeviceTest#warningUsesTheMatchedSnapshot",
+      "source_sha256": {
+        "iOS": "290f4eb1edcf612c2c73e5db9a990753669e4bc1dfabdfc6d4cfb21395b9711d",
+        "Android": "ec92bdf9fead99ccb24b1259ef2f71603c147dfce6bfbf4c84dcb5cdecf3e2ff"
+      },
+      "size": [
+        1448,
+        539
+      ],
+      "sha256": "1268ae3db93ba1875906d6ef81be266d0a7a73580ad861eac222702a759ee2c7"
+    },
+    "screenshots/warning-ended.png": {
+      "scenario": "S9",
+      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/warningUsesTheMatchedSnapshot()",
+      "android_test": "NotificationNavigationDeviceTest#warningUsesTheMatchedSnapshot",
+      "source_sha256": {
+        "iOS": "f348fe861d6f056e7a921b5eb0d864fdce1ac486a3bca0998d80909fabbb3069",
+        "Android": "61150d0588288fbad76f20fd0eebb3909dbc1d80caeeb3b82500ab844265a11f"
+      },
+      "size": [
+        1448,
+        539
+      ],
+      "sha256": "b57d98060121a666caf9976c3576893948da2242a3626dbe9a29d823deb02679"
+    },
+    "screenshots/stale-picker.png": {
+      "scenario": "S7",
+      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/staleTargetsOfferChoiceOrGuidance()",
+      "android_test": "NotificationNavigationDeviceTest#staleTargetsOfferChoiceOrGuidance",
+      "source_sha256": {
+        "iOS": "e13e3c433e3ff0c1c0022144722aaef59e8fa929bc6ab20660728b12a96d8218",
+        "Android": "730535ecd3f5631fa2e8101e98bae17891a42d6144d4326b6240784390d7b131"
+      },
+      "size": [
+        1448,
+        981
+      ],
+      "sha256": "3c1d768bbb403073fd772da6491e6bc16a6593251de552006cd074079d0413ef"
+    },
+    "screenshots/empty-guidance.png": {
+      "scenario": "S7",
+      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/staleTargetsOfferChoiceOrGuidance()",
+      "android_test": "NotificationNavigationDeviceTest#staleTargetsOfferChoiceOrGuidance",
+      "source_sha256": {
+        "iOS": "4e83491b6f7059adfb1d852366d3d3a318ff4537f2fdea68e8857439da02d2a1",
+        "Android": "c7892fa81b9e58a1c4530ca37b871cd258c7e247660b4253b83baba026dc5be0"
+      },
+      "size": [
+        1448,
+        903
+      ],
+      "sha256": "34ed8a2d37c7fef150a84255b2fdafe47c7d2bd1991f6b602743e2e3eac3fe15"
+    }
+  }
+}

@@ -66,7 +66,8 @@ class NotificationsTest {
         // A data message: notification_title and notification_body, its own id, the foreground flag.
         val d = PushMessage.of(remote("notification_title" to "T", "notification_body" to "B", "notification_android_id" to "7",
             "notification_foreground" to "true", "cityIndex" to "1"))
-        assertEquals(PushMessage("T", "B", d.data, "7", true), d)
+        assertEquals(listOf("T", "B", "7"), listOf(d.title, d.body, d.id))
+        assertTrue(d.foreground)
         // Without text nothing is posted; the id is a number up to 50.
         val bare = PushMessage.of(remote("cityIndex" to "1"))
         assertFalse(bare.hasText)
@@ -118,21 +119,23 @@ class NotificationsTest {
 
     @Test
     fun tapsComeFromFcmsAndTheAppsNotifications() {
-        val taps = NotificationTaps()
+        val entries = mutableListOf<net.wizardfactory.todayweather.core.data.PushEntry>()
+        val taps = NotificationTaps(entries::add)
         fun intent(vararg pairs: Pair<String, Any>) = Intent(Intent.ACTION_MAIN).apply {
             pairs.forEach { (k, v) -> if (v is Boolean) putExtra(k, v) else putExtra(k, v.toString()) }
         }
         assertTrue(taps.accept(intent("google.message_id" to "0:1", "cityIndex" to "2")))
-        assertEquals(2.0, taps.indexes.tryReceive().getOrNull())
+        assertEquals("platform:0:1", entries.single().receipt)
+        assertNull(entries.single().kind)
         assertTrue(taps.accept(intent(NotificationTaps.MARKER to true, "cityIndex" to "0x1")))
-        assertEquals(1.0, taps.indexes.tryReceive().getOrNull())
+        assertEquals(1, entries.size)
         // No number, or no cityIndex: taken, nothing selected.
         assertTrue(taps.accept(intent("google.message_id" to "0:2", "cityIndex" to "abc")))
         assertTrue(taps.accept(intent("google.message_id" to "0:3")))
-        assertNull(taps.indexes.tryReceive().getOrNull())
+        assertEquals(1, entries.size)
         // Reopened from Recents: the tap that started the task selects nothing again.
         assertTrue(taps.accept(intent("google.message_id" to "0:4", "cityIndex" to "1").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
-        assertNull(taps.indexes.tryReceive().getOrNull())
+        assertEquals(1, entries.size)
         // A launcher intent is no tap.
         assertFalse(taps.accept(Intent(Intent.ACTION_MAIN)))
         assertFalse(taps.accept(intent("cityIndex" to "1")))

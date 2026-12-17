@@ -1,0 +1,55 @@
+{
+  "title": "Open a TodayWeather notification",
+  "scenario": "For TodayWeather on iOS and Android. Allow notifications and set up an alert for a saved place. Open a notification from the system list, or use View when an alert appears inside the app. The screenshots show Korean app screens with synthetic Daegu weather and warnings.",
+  "steps": [
+    {
+      "title": "Open an alert while TodayWeather is visible",
+      "instruction": "When the alert appears, tap View to open it. Tap Close to stay on the current screen.",
+      "screenshot": "screenshots/foreground-view.png",
+      "caption": "The foreground panel shows View and Close over the previous forecast.",
+      "expected": "Receiving or closing an alert leaves your current place and tab selected."
+    },
+    {
+      "title": "Find the pollutant that triggered the alert",
+      "instruction": "Tap an air-quality notification from the notification tray, or tap View in the app.",
+      "screenshot": "screenshots/daegu-pm25.png",
+      "caption": "The fixture opens Daegu. The pollutant label reads PM2.5.",
+      "expected": "Air and combined weather-and-air alerts open Air quality for the specific pollutant. If a reading is missing, that pollutant remains selected."
+    },
+    {
+      "title": "Open the forecast from a weather alert",
+      "instruction": "Tap a weather notification, such as a rain alert.",
+      "screenshot": "screenshots/daegu-weather.png",
+      "caption": "Daegu is open on Daily, the fixture's startup preference.",
+      "expected": "A weather-only alert opens the forecast. Air readings in the notification data do not switch it to Air quality."
+    },
+    {
+      "title": "Read the warning for the affected area",
+      "instruction": "Tap a regional warning and check its affected area and issue time.",
+      "screenshot": "screenshots/matched-warning.png",
+      "caption": "This synthetic bulletin names Daegu Dong-gu. The issue time is shown in KST.",
+      "expected": "TodayWeather shows the notice that triggered the alert. Current status unverified means the app could not confirm it is still active."
+    },
+    {
+      "title": "Recognize an ended warning",
+      "instruction": "Open an older warning to read its original details.",
+      "screenshot": "screenshots/warning-ended.png",
+      "caption": "Both screens show Warning ended above the original issue time and affected area.",
+      "expected": "A known end or cancellation marks the same notice as ended. The app keeps the affected area and issue time visible."
+    },
+    {
+      "title": "Choose a place when the alert's place is unavailable",
+      "instruction": "If TodayWeather asks you to choose a place, select an enabled saved place or tap Close.",
+      "screenshot": "screenshots/stale-picker.png",
+      "caption": "The alert referred to Daegu after Daegu was removed. The picker now lists enabled saved places.",
+      "expected": "Your choice opens the selected place's Hourly or Daily forecast. Close dismisses the picker and keeps the current screen."
+    },
+    {
+      "title": "Add or enable a place",
+      "instruction": "If no saved place is enabled, close the note and use Locations to add or enable a place.",
+      "screenshot": "screenshots/empty-guidance.png",
+      "caption": "Locations is open behind the add-or-enable guidance.",
+      "expected": "The original alert has been handled. Adding a place does not replay it."
+    }
+  ]
+}

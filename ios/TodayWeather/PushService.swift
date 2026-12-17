@@ -58,8 +58,10 @@ final class PushService: PushUnitsUpdating {
         let appVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let sync = PushSync(state: state, queue: queue,
                             transport: transport ?? HTTPPushTransport(baseURL: serverURL)) { state in
-            PushRegistration.Context(deviceId: deviceId, language: CordovaLanguage.navigatorLanguage(),
-                                     appVersion: appVersion, units: state.units, now: Date(), zone: .current)
+            var context = PushRegistration.Context(deviceId: deviceId, language: CordovaLanguage.navigatorLanguage(),
+                                                   appVersion: appVersion, units: state.units, now: Date(), zone: .current)
+            context.navigation = state
+            return context
         }
         self.sync = sync
         let (stream, continuation) = AsyncStream.makeStream(of: Event.self)

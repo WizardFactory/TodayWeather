@@ -21,6 +21,11 @@ import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.Flow
 import net.wizardfactory.todayweather.core.domain.alarms.ForegroundMessage
+import net.wizardfactory.todayweather.core.data.PushEntry
+import net.wizardfactory.todayweather.core.data.LinkRoutes
+import net.wizardfactory.todayweather.core.domain.nation.RegionalReading
+import androidx.compose.runtime.saveable.listSaver
+import java.security.MessageDigest
 import net.wizardfactory.todayweather.core.data.AlarmPage
 import net.wizardfactory.todayweather.core.data.LinkOpener
 import net.wizardfactory.todayweather.core.data.LinkPage
@@ -79,7 +84,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.widget.WidgetAccess
-import net.wizardfactory.todayweather.widget.WidgetEntry
 import net.wizardfactory.todayweather.widget.WidgetOutcome
 import net.wizardfactory.todayweather.widget.WidgetTarget
 import net.wizardfactory.todayweather.ui.shell.WidgetPrompt
@@ -356,15 +360,17 @@ class MainActivity : ComponentActivity() {
                 // nothing here (#3297, CODEX-3348-21).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
                     presentation = opened.appOpenPresentation) { BannerSlot(banner) }
+                val acceptedPushReceipts by app.externalEntries.acceptedPushReceipts.collectAsState()
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
                     openAppSettings = { AndroidLocationAccess.openAppSettings(this) },
                     openLocationSettings = { AndroidLocationAccess.openLocationSettings(this) }, places = opened.places,
                     alarms = opened.alarms, messages = app.foreground.messages, alertIntro = opened.alertIntro,
+                    acceptedPushReceipts = acceptedPushReceipts,
                     link = link, onLinkHandled = opened.links::handled, preview = previewPlace != null,
                     onRegional = { entry -> lifecycleScope.launch { opened.links.openRegional(entry) } },
-                    widgetPrompt = widgetPrompt, onWidgetChoice = opened::chooseWidgetPlace,
+                    widgetPrompt = widgetPrompt, onWidgetChoice = opened::chooseWidgetPlace, onPushView = opened::viewPush,
                     onAddPreview = {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
@@ -547,6 +553,7 @@ fun AppContent(
     alarms: AlarmsHost? = null,
     /** Messages while the app shows, as O07 (#2893). */
     messages: Flow<PushMessage>? = null,
+    acceptedPushReceipts: Set<String> = emptySet(),
     /** O06 for alarms of the legacy `pushData` (#2893). */
     alertIntro: AlertIntro? = null,
     /** A link to apply once, then reported with [onLinkHandled]. */
@@ -557,6 +564,7 @@ fun AppContent(
     widgetPrompt: WidgetPrompt? = null,
     /** The place key chosen in [widgetPrompt]; null: closed without a choice. */
     onWidgetChoice: (String?) -> Unit = {},
+    onPushView: (PushEntry) -> Unit = {},
     /**
      * The last place of [state] is shown without being saved. While it is selected a star stands in the bell's position
      * and saves it ([onAddPreview]); S02 does not list it.
@@ -592,15 +600,15 @@ fun AppContent(
     // The pollutant S05 shows, which a share from it sends; an Air link opens S05 anew on its pollutant (`airLinks`).
     var airShown by remember { mutableStateOf<String?>(null) }
     var airLinks by rememberSaveable { mutableIntStateOf(0) }
-    var focusDate by remember { mutableStateOf<String?>(null) }
-    var regionalAir by remember { mutableStateOf<RegionalEntry.Air?>(null) }
+    var focusDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var regionalAir by rememberSaveable(stateSaver = regionalAirSaver) { mutableStateOf<RegionalEntry.Air?>(null) }
     // A widget's pollutant (#3487) stays selected, showing unavailable when the place has no reading of it.
     var widgetMetric by rememberSaveable { mutableStateOf(false) }
-    var regionalTab by remember { mutableStateOf<Tab?>(null) }
-    var regionalPlace by remember { mutableStateOf<String?>(null) }
-    var regionalVisit by remember { mutableIntStateOf(0) }
-    var reachedRegionalPlace by remember { mutableStateOf(false) }
-    val activePlace = state.places.getOrNull(state.placeIndex)?.let { WeatherRepository.key(it) }
+    var regionalTab by rememberSaveable { mutableStateOf<Tab?>(null) }
+    var regionalPlace by rememberSaveable { mutableStateOf<String?>(null) }
+    var regionalVisit by rememberSaveable { mutableIntStateOf(0) }
+    var reachedRegionalPlace by rememberSaveable { mutableStateOf(false) }
+    val activePlace = state.places.getOrNull(state.placeIndex)?.let { regionalPlaceID(WeatherRepository.key(it)) }
     LaunchedEffect(navigation.selected, activePlace, regionalVisit) {
         if (regionalTab != null) {
             if (regionalPlace == activePlace) reachedRegionalPlace = true
@@ -611,8 +619,8 @@ fun AppContent(
             }
         }
     }
-    var warning by remember { mutableStateOf<WarningSelection?>(null) }
-    var warningArea by remember { mutableStateOf<String?>(null) }
+    var warning by rememberSaveable(stateSaver = regionalWarningSaver) { mutableStateOf<WarningSelection?>(null) }
+    var warningArea by rememberSaveable { mutableStateOf<String?>(null) }
     // The settings pages (SettingsRoutes) and the nationwide and warning pages (NationRoutes) open over the tabs, last on
     // top; a saved route this version does not have is dropped. About is a popup over the menu (O10).
     val known = { route: String -> SettingsRoutes.known(route) || NationRoutes.known(route) || (alarms != null && AlarmRoutes.known(route)) }
@@ -629,7 +637,13 @@ fun AppContent(
     // Each return from the pages over the tabs starts the tabs' views anew (`cache: false`): S02 reads its bells again.
     var returns by rememberSaveable { mutableIntStateOf(0) }
     fun back() {
-        pages.lastOrNull()?.takeIf(NationRoutes::known)?.let { nation?.close(it) }
+        pages.lastOrNull()?.takeIf(NationRoutes::known)?.let {
+            nation?.close(it)
+            if (it == NationRoutes.WARNINGS) {
+                warning = null
+                warningArea = null
+            }
+        }
         val remaining = saved.filter(known).dropLast(1)
         saved = remaining
         if (remaining.isEmpty()) {
@@ -653,6 +667,13 @@ fun AppContent(
     fun closeForLink() {
         navigation.menuOpen = false
         about = false
+        warning = null
+        warningArea = null
+        focusDate = null
+        regionalAir = null
+        regionalTab = null
+        regionalPlace = null
+        widgetMetric = false
         val over = saved.filter(known)
         if (over.isEmpty()) return
         over.filter(NationRoutes::known).forEach { nation?.close(it) }
@@ -728,7 +749,17 @@ fun AppContent(
     }
     // O07: one message at a time while the tabs show (Ionic's popups wait in a queue).
     val foregroundMessages = remember { mutableStateListOf<PushMessage>() }
-    if (messages != null) LaunchedEffect(messages) { messages.collect { foregroundMessages += it } }
+    val acceptedReceipts by rememberUpdatedState(acceptedPushReceipts)
+    LaunchedEffect(acceptedPushReceipts) {
+        foregroundMessages.removeAll { message -> message.entry?.receipt in acceptedPushReceipts }
+    }
+    if (messages != null) LaunchedEffect(messages) { messages.collect { message ->
+        val receipt = message.entry?.receipt
+        if (foregroundMessages.size < 16 && (receipt == null ||
+                (receipt !in acceptedReceipts && foregroundMessages.none { it.entry?.receipt == receipt }))) {
+            foregroundMessages += message
+        }
+    } }
     // O06: 500 ms after the open, over the tabs, once per app open while the introduction is due.
     var intro by remember { mutableStateOf(false) }
     if (alertIntro != null && state.push.needsAlertIntro) {
@@ -751,6 +782,7 @@ fun AppContent(
         LaunchedEffect(link.id) {
             when (val route = link.route) {
                 is LinkRoute.Weather -> {
+                    val hadRegional = regionalTab != null
                     closeForLink()
                     airCode = if (route.view == WeatherView.AIR) route.pollutant else null
                     widgetMetric = link.widget && airCode != null
@@ -762,10 +794,10 @@ fun AppContent(
                     }
                     focusDate = (link.regional as? RegionalEntry.Forecast)?.date
                     regionalAir = link.regional as? RegionalEntry.Air
-                    if (link.regional != null || regionalTab != null) regionalVisit++
+                    if (link.regional != null || hadRegional) regionalVisit++
                     regionalTab = tab.takeIf { link.regional != null }
                     val destination = route.preview ?: route.index?.let { state.places.getOrNull(it) }
-                    regionalPlace = destination?.let { WeatherRepository.key(it) }
+                    regionalPlace = destination?.let { regionalPlaceID(WeatherRepository.key(it)) }
                     reachedRegionalPlace = regionalPlace == activePlace
                     navigation.selected = tab
                 }
@@ -789,7 +821,7 @@ fun AppContent(
         }
     }
     // A widget tap with no enabled place (#3487): what covers the tabs closes and Locations opens under the note.
-    if (widgetPrompt == WidgetPrompt.NoPlace) {
+    if (widgetPrompt == WidgetPrompt.NoPlace || widgetPrompt == WidgetPrompt.PushNoPlace) {
         LaunchedEffect(widgetPrompt) {
             closeForLink()
             openLocations()
@@ -939,12 +971,19 @@ fun AppContent(
                         onBack = { answer(null) })
                 }
                 foregroundMessages.firstOrNull()?.let { message ->
-                    // `notificationEvent`: the title and body as HTML, a break between them; OK closes it.
-                    val lines = ForegroundMessage.template(message.title, message.body).split("<br>")
+                    val entry = message.entry
+                    val lines = if (entry == null) ForegroundMessage.template(message.title, message.body).split("<br>")
                         .map { AnnotatedString.fromHtml(it).text }
-                    IonicPopup(stringResource(R.string.LOC_WEATHER), lines, listOf(PopupButton(stringResource(R.string.LOC_OK), dark = true) {
-                        foregroundMessages.removeAt(0)
-                    }), onBack = { foregroundMessages.removeAt(0) })
+                        else listOfNotNull(message.title, message.body).filter { it.isNotEmpty() }.map { it.take(500) }
+                    val close = PopupButton(stringResource(if (entry == null) R.string.LOC_OK else R.string.LOC_CLOSE), dark = entry == null) {
+                        foregroundMessages.remove(message)
+                    }
+                    val buttons = if (entry == null) listOf(close) else listOf(close,
+                        PopupButton(stringResource(R.string.push_entry_view), dark = true) {
+                            foregroundMessages.remove(message)
+                            onPushView(entry)
+                        })
+                    IonicPopup(stringResource(R.string.LOC_WEATHER), lines, buttons, onBack = { foregroundMessages.remove(message) })
                 }
                 if (savingWithdrawal) {
                     AnalyticsWithdrawalProgress()
@@ -1078,7 +1117,8 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** `link.todayweather.ai` links of this app open, applied in order (specs/deeplink.md §6.2). */
     val links = LinkOpener(twApp.appState.state, preview, openPlace = { session.openPlace(it.toDouble()) },
         reload = { session.reload(WeatherSession.Sender.DEEPLINK) },
-        unblock = { session.closeRetry(); session.closePositionRetry() })
+        unblock = { session.closeRetry(); session.closePositionRetry() },
+        openPushedPlace = { session.openPlace(it.toDouble(), WeatherSession.Sender.PUSH) })
 
     /**
      * The star of a place shown without being saved: it is saved and selected (on S01, as its first place). True when
@@ -1106,7 +1146,8 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     val alarms = AlarmsHost { scope, openSettings ->
         // S09 opened for a saved place selects it, the user's choice: an unsaved place gives way (CODEX-3190-15).
         AlarmPage(twApp.appState, twApp.notifications, post = { index -> twApp.appScope.launch(Dispatchers.IO) { twApp.push.postPlace(index) } },
-            openSettings = openSettings, scope = scope, chosen = preview::savedChosen)
+            openSettings = openSettings, scope = scope,
+            retryRemoval = { slot -> twApp.appScope.launch(Dispatchers.IO) { twApp.push.removeCity(slot) } }, chosen = preview::savedChosen)
     }
 
     /** O06 of this app open: shown once (`showAlertInfoEvent` after the start); OK's post goes in the app's scope. */
@@ -1196,56 +1237,90 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** The open nationwide and warning pages' requests, kept across configuration changes while a page is open. */
     val nation = NationLoads(twApp.nation, viewModelScope, { twApp.appState.current()?.units }, ::languages)
 
-    /** A widget tap whose place is gone (#3487), until the user chooses or closes it. */
-    private val widgetChoice = MutableStateFlow<WidgetOutcome.Choose?>(null)
-    private val widgetNote = MutableStateFlow(false)
-    val widgetPrompt: StateFlow<WidgetPrompt?> = combine(widgetChoice, widgetNote) { choice, note ->
-        choice?.let { WidgetPrompt.Choose(it.choices) } ?: WidgetPrompt.NoPlace.takeIf { note }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val entryPrompt = MutableStateFlow<WidgetPrompt?>(null)
+    val widgetPrompt: StateFlow<WidgetPrompt?> = entryPrompt
+    private var widgetChoice: WidgetTarget? = null
 
-    /**
-     * A widget's place (#3487) opens as a saved place's link does: an earlier load's failure no longer opens the retry
-     * confirmation over it.
-     */
     private fun openWidget(index: Int, target: WidgetTarget) {
         session.beginWidgetEntry()
-        links.openSaved(index, target.view, target.metric)
+        links.openSaved(index, target.view, target.metric, replacePending = true)
     }
 
-    /** The place chosen for a widget tap whose place is gone, by key at the choice; null closes the choice or the note. */
+    fun viewPush(entry: PushEntry) {
+        twApp.externalEntries.submit(ExternalTarget.Push(entry))
+    }
+
     fun chooseWidgetPlace(key: String?) {
-        val choice = widgetChoice.value
-        widgetChoice.value = null
-        widgetNote.value = false
+        val prompt = entryPrompt.value as? WidgetPrompt.Choose
+        val widget = widgetChoice
+        entryPrompt.value = null
+        widgetChoice = null
         val state = twApp.appState.current() ?: return
-        val index = key?.let { WidgetTarget.uniqueIndex(state, it) } ?: return
-        if (choice != null) openWidget(index, choice.target)
+        if (key == null || prompt == null || key !in prompt.keys) return
+        if (prompt.fromNotification) {
+            val index = state.pushPlaces?.indexOfFirst { it.key == key } ?: return
+            if (state.places.getOrNull(index)?.disable == false) openPush(index, state, null)
+        } else if (widget != null) {
+            WidgetTarget.uniqueIndex(state, key)?.let { openWidget(it, widget) }
+        }
     }
 
-    /**
-     * A widget tap (#3487): the newest one waits for the saved state and S01's close, and for an edited S09 to go back;
-     * then its place is named by key. One that waited through S01 opens only its own place.
-     */
-    private suspend fun takeWidget(entry: WidgetEntry) {
-        val held = twApp.appState.state.first { it != null }!!.startShows
-        twApp.appState.state.first { it != null && !it.startShows }
+    private fun openPush(index: Int, state: AppState, kind: PushEntry.Kind?) {
+        session.beginWidgetEntry()
+        val ordinary = if (state.settings.startupPage == "1") WeatherView.DAILY else WeatherView.HOURLY
+        val metric = (kind as? PushEntry.Kind.Air)?.metric
+        val warning = (kind as? PushEntry.Kind.Notice)?.selection(System.currentTimeMillis())?.let(RegionalEntry::Warning)
+        links.openPush(index, if (metric != null) WeatherView.AIR else ordinary, metric, warning)
+    }
+
+    private suspend fun takeExternal(action: ExternalEntries.Action) {
+        val target = action.target
+        val initial = twApp.appState.state.first { it != null }!!
+        val held = initial.startShows
+        if (target is ExternalTarget.Public) {
+            val route = LinkRoutes.of(target.target, initial, matchSaved = !held)
+            if (route == null || held && route !is LinkRoute.Weather) {
+                twApp.externalEntries.consume(action)
+                return
+            }
+        } else {
+            twApp.appState.state.first { it != null && !it.startShows }
+        }
         val leave = alarms.leave()
-        if (!twApp.widgetEntries.consume(entry) || !leave) return
-        widgetChoice.value = null
-        widgetNote.value = false
+        if (!twApp.externalEntries.consume(action) || !leave) return
         val state = twApp.appState.current() ?: return
-        when (val outcome = entry.target.outcome(state, held)) {
-            is WidgetOutcome.Open -> openWidget(outcome.index, entry.target)
-            // The prompt owns the screen: O02 and the retry confirmations close and earlier loads stay silent (GEM-4).
-            is WidgetOutcome.Choose -> {
+        entryPrompt.value = null
+        widgetChoice = null
+        when (target) {
+            is ExternalTarget.Public -> {
                 session.beginWidgetEntry()
-                widgetChoice.value = outcome
+                links.open(target.target, replacePending = true)
             }
-            WidgetOutcome.NoPlace -> {
-                session.beginWidgetEntry()
-                widgetNote.value = true
+            is ExternalTarget.Push -> {
+                val index = target.entry.index(state)
+                if (index != null) openPush(index, state, target.entry.kind)
+                else {
+                    session.beginWidgetEntry()
+                    val keys = state.pushPlaces.orEmpty().mapIndexedNotNull { i, row ->
+                        row.key.takeIf { state.places.getOrNull(i)?.disable == false }
+                    }
+                    entryPrompt.value = if (keys.isEmpty()) WidgetPrompt.PushNoPlace
+                        else WidgetPrompt.Choose(keys, fromNotification = true)
+                }
             }
-            WidgetOutcome.Stay -> {}
+            is ExternalTarget.Widget -> when (val outcome = target.target.outcome(state, held)) {
+                is WidgetOutcome.Open -> openWidget(outcome.index, target.target)
+                is WidgetOutcome.Choose -> {
+                    session.beginWidgetEntry()
+                    widgetChoice = outcome.target
+                    entryPrompt.value = WidgetPrompt.Choose(outcome.choices)
+                }
+                WidgetOutcome.NoPlace -> {
+                    session.beginWidgetEntry()
+                    entryPrompt.value = WidgetPrompt.NoPlace
+                }
+                WidgetOutcome.Stay -> {}
+            }
         }
     }
 
@@ -1257,13 +1332,7 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         // `todayweather://N`: the place is selected and loads (`branchInit`, `reloadEvent 'deeplink'`), once the start page has closed.
         // An index from outside names saved places only: one past them is no place, never the unsaved one (CODEX-3190-3).
         viewModelScope.launch { twApp.entryLinks.deliver(twApp.appState.state, ready = { !it.startShows }) { session.openPlace(savedOnly(it)) } }
-        // `link.todayweather.ai`: a place opens at once, also over S01; a page waits for S01 to close (LinkOpener).
-        viewModelScope.launch { twApp.entryLinks.deliverTargets(twApp.appState.state, links::open) }
-        // A notification tap: the place is selected and loads (`reloadEvent 'push'`), once the start page has closed.
-        viewModelScope.launch {
-            twApp.notificationTaps.deliver(twApp.appState.state, ready = { !it.startShows }) { session.openPlace(savedOnly(it), WeatherSession.Sender.PUSH) }
-        }
-        viewModelScope.launch { twApp.widgetEntries.entries.filterNotNull().collectLatest(::takeWidget) }
+        viewModelScope.launch { twApp.externalEntries.entries.filterNotNull().collectLatest(::takeExternal) }
         loadPhotos()
         connectivity.registerDefaultNetworkCallback(online)
         viewModelScope.launch {
@@ -1290,6 +1359,40 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         ads.unfollow()
     }
 }
+
+private fun regionalPlaceID(key: String): String =
+    MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+
+private val regionalAirSaver = listSaver<RegionalEntry.Air?, String>(
+    save = { air ->
+        if (air == null) emptyList() else listOf(air.region.take(80), air.metric.take(16)) +
+            (air.reading?.let { listOf(it.region.take(80), it.metric.take(16), it.value.take(80),
+                it.observedAt.orEmpty().take(40), it.scope.orEmpty().take(40), it.city.take(80)) } ?: emptyList())
+    },
+    restore = { values ->
+        if (values.size < 2) null else RegionalEntry.Air(values[0], values[1],
+            if (values.size != 8) null else RegionalReading(values[2], values[3], values[4],
+                values[5].ifEmpty { null }, values[6].ifEmpty { null }, values[7]))
+    },
+)
+
+private val regionalWarningSaver = listSaver<WarningSelection?, String>(
+    save = { notice ->
+        if (notice == null) emptyList() else listOf(notice.card.heading.take(500), notice.section.title.take(500),
+            notice.area.orEmpty().take(500), notice.status.name, notice.issuedAt.orEmpty().take(40),
+            notice.card.note.toString(), notice.section.lines.take(12).joinToString("\u0001") { it.take(256) },
+            notice.card.comment.take(12).joinToString("\u0001") { it.take(256) })
+    },
+    restore = { values ->
+        if (values.size != 8) null else {
+            val section = net.wizardfactory.todayweather.core.domain.nation.WarningSituation(values[1],
+                values[6].split('\u0001').filter { it.isNotEmpty() })
+            val card = net.wizardfactory.todayweather.core.domain.nation.WarningCard(values[0], null, listOf(section),
+                values[5].toBoolean(), values[7].split('\u0001').filter { it.isNotEmpty() })
+            WarningSelection(card, section, values[2].ifEmpty { null }, WarningSelection.Status.valueOf(values[3]), values[4].ifEmpty { null })
+        }
+    },
+)
 
 /** The Cordova state name of a page over the tabs (`screen_view`). */
 private fun screenName(route: String): String = when {

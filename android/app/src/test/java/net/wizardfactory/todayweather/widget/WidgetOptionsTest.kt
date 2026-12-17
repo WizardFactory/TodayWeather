@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather.widget
 
+import net.wizardfactory.todayweather.ExternalEntries
+import net.wizardfactory.todayweather.ExternalTarget
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import net.wizardfactory.todayweather.MainActivity
@@ -145,19 +147,19 @@ class WidgetOptionsTest {
     }
 
     @Test fun theNewestTapWaitsAndAFreshTapOnTheSameWidgetIsANewEntry() {
-        val entries = WidgetEntries()
+        val entries = ExternalEntries()
         val daily = tap(WidgetOptions.key(daegu), Kind.FORECAST, WeatherView.DAILY)
         val hourly = tap(WidgetOptions.key(busan), Kind.FORECAST, WeatherView.HOURLY)
-        entries.submit(daily)
-        entries.submit(hourly)
-        entries.submit(WidgetTarget(null, null, null, null))
+        entries.submit(ExternalTarget.Widget(daily))
+        entries.submit(ExternalTarget.Widget(hourly))
+        entries.submit(ExternalTarget.Widget(WidgetTarget(null, null, null, null)))
         val newest = entries.entries.value!!
-        assertEquals(hourly, newest.target)
+        assertEquals(ExternalTarget.Widget(hourly), newest.target)
         assertTrue(entries.consume(newest))
         assertFalse("taken once", entries.consume(newest))
-        entries.submit(hourly)
+        entries.submit(ExternalTarget.Widget(hourly))
         val again = entries.entries.value!!
-        assertEquals(hourly, again.target)
+        assertEquals(ExternalTarget.Widget(hourly), again.target)
         assertNotEquals(newest.id, again.id)
     }
 }

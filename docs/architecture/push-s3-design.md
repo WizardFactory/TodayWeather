@@ -151,6 +151,12 @@ Proposed campaign freshness is 5 minutes after coordinator detection, bounded by
 
 One notification per `(product, endpoint generation, campaign revision)` across overlapping subscribed regions. For tap navigation choose a matching current-position registration first, otherwise the lowest matching cityIndex, deterministically. Distinct warning revisions may notify again. This does not guarantee exactly-once device display.
 
+### Native notification identity and warning detail
+
+The registry carries the optional v1 place key and the client-owned current-point version through IPC and durable manifests. Full slot replacement clears omitted identity fields. A token-only mutation preserves them. For a moving row, the current-point version in the wire group must agree with the point shared by the stored registrations. The internal location counter still fences queued work.
+
+The coordinator keeps each zone’s original KMA snapshot when it groups warning work or expands an existing campaign with a late zone. Immediately before submission it chooses a matching active zone for the current winning record and uses that zone’s issue time, sequence, type and valid expiry. If the first overlapping zone has ended, a second overlapping active zone supplies its own snapshot. A cancelled campaign with no active match produces no submission. This supplements the persisted campaign and transport rules with the optional server1 wire group. [Registry](../../server/lib/pushCoordinator/registry.js), [campaign selection](../../server/lib/pushCoordinator/engine.js), [transport contract](push-notifications.md#native-notification-routing-3488).
+
 ### Detection latency
 
 Measure `sourcePublishedAt -> collectorObservedAt -> coordinatorDetectedAt -> FCM acceptedAt -> deviceReceivedAt` separately. The provisional 30-second fan-out target starts at coordinator detection; the existing three-minute collector cannot guarantee 30 seconds from publication. A faster 30-second status poll is only an optional rollout change after checking provider quota and isolating it from slow collector tasks. At that interval status polling alone is 2,880 requests/day, versus 480 at three minutes; detail requests are additional. Existing event readiness and source publication delay remain outside a send-worker optimization.

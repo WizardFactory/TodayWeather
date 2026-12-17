@@ -148,25 +148,3 @@ internal sealed interface WidgetOutcome {
     /** The app opens as it is. */
     data object Stay : WidgetOutcome
 }
-
-internal data class WidgetEntry(val id: Long, val target: WidgetTarget)
-
-/**
- * The newest widget tap not yet taken. A tap without a place does not replace one with a place; a fresh tap on the same
- * widget is a new entry. A task reopened from Recents or a recreated activity submits nothing ([WidgetOptions.entry],
- * `MainActivity.onCreate`).
- */
-internal class WidgetEntries {
-    private var sequence = 0L
-    private val pending = MutableStateFlow<WidgetEntry?>(null)
-    val entries = pending.asStateFlow()
-
-    fun submit(target: WidgetTarget) {
-        if (target.placeKey != null || pending.value == null) {
-            pending.value = WidgetEntry(++sequence, target)
-        }
-    }
-
-    /** Takes [entry] once; false when a newer tap replaced it or it was taken. */
-    fun consume(entry: WidgetEntry): Boolean = pending.compareAndSet(entry, null)
-}

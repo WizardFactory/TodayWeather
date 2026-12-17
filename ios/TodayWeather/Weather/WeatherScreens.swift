@@ -79,7 +79,7 @@ final class WeatherScreens {
             update()
             refreshSummary()
             session.reload(.resume)
-        case .notification, .link: break
+        case .push, .link: break
         }
     }
 
@@ -314,8 +314,9 @@ final class WeatherScreens {
 
     /// `Push.hasPushInfo(cityIndex)`: an enabled alert or alarm record of the selected place.
     private func hasPush(_ state: AppState) -> Bool {
-        state.push.records.contains { record in
-            record["cityIndex"]?.numberValue?.double == Double(state.placeIndex) && Js.truthy(record["enable"])
+        guard let slot = state.pushSlot(for: state.placeIndex) else { return false }
+        return state.push.records.contains { record in
+            record["cityIndex"]?.numberValue?.double == Double(slot) && Js.truthy(record["enable"])
         }
     }
 

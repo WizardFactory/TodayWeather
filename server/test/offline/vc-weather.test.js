@@ -1161,6 +1161,7 @@ test('R2-1/F9: 429s are classified by body; requester edge cases', async () => {
 
 test('R2-8: alerts skip overseas weather older than 30 minutes', () => {
     const AlertPush = load('controllers/alert.push.controller.js', {
+        '../lib/pushNavigation': require('../../lib/pushNavigation'),
         'async': async, 'request': () => { throw new Error('network'); }, 'i18n': {}, 'sprintf': {},
         '../config/config': {serviceServer: {url: 'http://service.invalid'}}, '../lib/pushStore': {},
         '../lib/kmaTimeLib': kmaTimeLib, './controllerPush': function () {}, '../lib/aqi.converter': {},
@@ -1395,6 +1396,7 @@ test('#2585 grid: overseas coordinates share a 0.02° cell; the response keeps t
 // ---------------------------------------------------------------- push, legacy, config
 test('push paths accept VC and legacy DSF registrations', async () => {
     const AlertPush = load('controllers/alert.push.controller.js', {
+        '../lib/pushNavigation': require('../../lib/pushNavigation'),
         'async': async, 'request': () => { throw new Error('network'); }, 'i18n': {}, 'sprintf': {},
         '../config/config': {serviceServer: {url: 'http://service.invalid'}}, '../lib/pushStore': {},
         '../lib/kmaTimeLib': kmaTimeLib, './controllerPush': function () {}, '../lib/aqi.converter': {},
@@ -1415,6 +1417,7 @@ test('push paths accept VC and legacy DSF registrations', async () => {
 
     const routed = [];
     const Push = load('controllers/controllerPush.js', {
+        '../lib/pushNavigation': require('../../lib/pushNavigation'),
         '../lib/pushProviders': {}, 'node-gcm': {Sender: function () {}}, '../config/config': {serviceServer: {url: 'http://service.invalid'}, push: {}},
         '../lib/pushStore': {}, 'async': async, 'request': () => { throw new Error('network'); },
         './controllerTown24h': function () {}, '../lib/unitConverter': {initUnits: u => u || {}}, '../lib/aqi.converter': {},

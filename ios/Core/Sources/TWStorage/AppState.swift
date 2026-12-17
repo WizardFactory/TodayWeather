@@ -20,6 +20,8 @@ public struct AppState: Hashable, Sendable {
     /// start gate (IN-10) and the rollback hand-back (IN-17).
     public var cordovaExtras: JSONObject
     public var migration: MigrationInfo?
+    public var pushPlaces: [PushPlace]?
+    public var pendingPushDeletes: Set<Int> = []
 
     public init(schemaVersion: Int = 1, places: [Place] = [.currentPositionPlaceholder], placeIndex: Int = -1,
                 units: UnitSettings = .defaults(region: nil), settings: Settings = Settings(),
@@ -263,6 +265,8 @@ extension AppState {
         o["schemaVersion"] = .number(schemaVersion)
         o["places"] = .array(places.map(\.json))
         o["placeIndex"] = .number(placeIndex)
+        if let pushPlaces { o["pushPlaces"] = .array(pushPlaces.map(\.json)) }
+        if !pendingPushDeletes.isEmpty { o["pendingPushDeletes"] = .array(pendingPushDeletes.sorted().map(JSONValue.number)) }
         o["units"] = .object(JSONObject(UnitSettings.keys.map { ($0, .string(units.value($0))) }))
         o["settings"] = .object(JSONObject([("startupPage", .string(settings.startupPage)),
                                             ("refreshInterval", .string(settings.refreshInterval)),
@@ -344,6 +348,11 @@ extension AppState {
                             needsAlertIntro: try bool(push["needsAlertIntro"], "needsAlertIntro")),
             expandShortChart: try bool(o["expandShortChart"], "expandShortChart"), cordovaExtras: extras,
             migration: migration)
+        if let metadata = o["pushPlaces"]?.arrayValue {
+            let rows = metadata.compactMap(PushPlace.init(json:))
+            if rows.count == metadata.count { pushPlaces = rows }
+        }
+        pendingPushDeletes = Set((o["pendingPushDeletes"]?.arrayValue ?? []).compactMap(PushRecords.integer).filter { $0 >= 0 })
     }
 }
 

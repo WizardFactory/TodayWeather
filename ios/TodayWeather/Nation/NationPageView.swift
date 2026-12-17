@@ -673,6 +673,7 @@ private struct RegionalWarningView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(notice.card.heading).font(.headline)
             Text(status).accessibilityIdentifier("warning-status")
+            if let issuedAt = notice.issuedAt { Text(issuedAt).accessibilityIdentifier("warning-issued-at") }
             Text(notice.section.title).font(.headline)
             if let area = notice.area {
                 Text((korean ? "대상 지역: " : "Affected area: ") + area)

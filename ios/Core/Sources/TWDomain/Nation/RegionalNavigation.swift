@@ -25,12 +25,14 @@ public struct WarningSelection: Sendable {
     public let section: WarningSituation
     public let area: String?
     public let status: Status
+    public let issuedAt: String?
 
-    public init(card: WarningCard, section: WarningSituation, area: String?, status: Status = .unverified) {
+    public init(card: WarningCard, section: WarningSituation, area: String?, status: Status = .unverified, issuedAt: String? = nil) {
         self.card = card
         self.section = section
         self.area = area
         self.status = status
+        self.issuedAt = issuedAt
     }
 }
 

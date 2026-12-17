@@ -9,7 +9,14 @@ import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.domain.AddressFormat
 import net.wizardfactory.todayweather.core.domain.alarms.TimePicker
 import net.wizardfactory.todayweather.core.storage.AlarmSettings
+import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.retireUnboundCurrentPushSlot
 import net.wizardfactory.todayweather.core.storage.PushRegistration
+import net.wizardfactory.todayweather.core.storage.bindPushSlot
+import net.wizardfactory.todayweather.core.storage.editablePushRecords
+import net.wizardfactory.todayweather.core.storage.pushSlot
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 
 /** The push plugin's view of notifications, as S09 asks it (firebasex `hasPermission`/`grantPermission`). */
 interface NotificationAccess {
@@ -35,6 +42,10 @@ sealed class AlarmPopup(val title: String?, val body: String?, val buttons: List
     /** O13, `onOkay` with equal hours: an alert without a title. */
     data object EqualHours : AlarmPopup(null, "LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME", listOf("LOC_CLOSE" to false))
 
+    data object RegistrationPending : AlarmPopup(null, "LOC_PUSH_DELETE_PENDING", listOf("LOC_CLOSE" to false, "LOC_RETRY" to true))
+    data object RepairCurrentRegistration : AlarmPopup(null, "LOC_PUSH_REPAIR_CURRENT", listOf("LOC_CLOSE" to false, "LOC_DELETE" to true))
+    data object PlaceUnavailable : AlarmPopup(null, "LOC_PUSH_PLACE_UNAVAILABLE", listOf("LOC_CLOSE" to false))
+
     /** O14 for the alarm at [index] (or the add row at the end): Set, Delete, Close. */
     data class Picker(val index: Int, val time: TimePicker) : AlarmPopup(null, null, listOf("LOC_SETTING" to false, "LOC_DELETE" to false, "LOC_CLOSE" to false))
 }
@@ -59,6 +70,7 @@ class AlarmPage(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> TimeZone = TimeZone::getDefault,
+    private val retryRemoval: (Int) -> Unit = {},
     /** [open] selected a saved place (`setCityIndex(fav)`): the user's choice of it. */
     private val chosen: () -> Unit = {},
 ) {
@@ -89,9 +101,11 @@ class AlarmPage(
         val current = state.current() ?: return
         val index = current.placeIndex
         val city = current.places.getOrNull(index) ?: return
+        editorKey = current.pushPlaces?.getOrNull(index)?.key
         _title.value = city.name?.takeIf { it.isNotEmpty() } ?: AddressFormat.shorten(city.address)
         // The records as the Cordova list in memory had them: repaired by `loadPushInfo` at the start.
-        val records = current.push.records.map { PushRegistration.repair(it, current.places) }
+        val records = if (current.pushPlaces == null) current.push.records.map { PushRegistration.repair(it, current.places) }
+            else current.editablePushRecords(index)
         _settings.value = AlarmSettings.load(records, index, current.places, clock(), zone())
         if (!notifications.available) return
         scope.launch {
@@ -99,6 +113,8 @@ class AlarmPage(
             if (!notifications.enabled()) _popup.value = AlarmPopup.Permission
         }
     }
+
+    private var editorKey: String? = null
 
     private fun edit(update: (AlarmSettings) -> AlarmSettings) {
         _settings.value = _settings.value?.let(update)
@@ -148,17 +164,54 @@ class AlarmPage(
             return
         }
         if (!notifications.available || notifications.enabled()) {
-            persist(s)
-            _closed.value = true
+            _closed.value = persist(s)
         } else {
             _popup.value = AlarmPopup.Permission
         }
     }
 
-    private fun persist(s: AlarmSettings) {
-        val list = s.toSave(clock(), zone()) ?: return
-        state.change { it.copy(push = PushRegistration.onPlaceSaved(it.push, it.places, list, s.cityIndex, null).state) }
-        post(s.cityIndex)
+    private fun persist(s: AlarmSettings): Boolean {
+        val list = s.toSave(clock(), zone()) ?: return true
+        val owner = editorKey
+        fun row(current: AppState): Int = current.pushPlaces?.indexOfFirst { it.key == owner } ?: s.cityIndex
+        fun reportBlock(current: AppState?): Boolean {
+            _popup.value = when {
+                current == null || current.places.getOrNull(row(current))?.disable != false -> AlarmPopup.PlaceUnavailable
+                0 in current.pendingPushDeletes -> AlarmPopup.RegistrationPending
+                else -> AlarmPopup.RepairCurrentRegistration
+            }
+            return false
+        }
+        val shown = state.current() ?: return reportBlock(null)
+        val index = row(shown)
+        if (shown.places.getOrNull(index)?.disable != false || shown.bindPushSlot(index) == null) return reportBlock(shown)
+        state.change { current ->
+            val liveIndex = row(current)
+            if (current.places.getOrNull(liveIndex)?.disable != false) return@change current
+            val (bound, slot) = current.bindPushSlot(liveIndex) ?: return@change current
+            val registered = list.map {
+                PushRegistration.repair(JsonObject(it + ("cityIndex" to JsonPrimitive(slot))), bound.places, bound)
+            }
+            bound.copy(push = PushRegistration.onPlaceSaved(bound.push, bound.places, registered, slot, null, bound).state)
+        }
+        val after = state.current()
+        val slot = after?.pushSlot(row(after)) ?: return reportBlock(after)
+        post(slot)
+        return true
+    }
+
+    fun answerRegistrationBlock(confirm: Boolean) {
+        val blocked = _popup.value
+        _popup.value = null
+        if (!confirm) return
+        when (blocked) {
+            AlarmPopup.RegistrationPending -> retryRemoval(0)
+            AlarmPopup.RepairCurrentRegistration -> {
+                val owner = editorKey
+                state.change { it.retireUnboundCurrentPushSlot(owner) }
+            }
+            else -> Unit
+        }
     }
 
     /** O11: Settings opens the app's page; either button closes it. */
@@ -200,6 +253,6 @@ class AlarmPage(
  * [PushSync.postList]) follows after the registrations before it.
  */
 fun answerAlertIntro(state: StateAccess, enable: Boolean, post: () -> Unit) {
-    state.change { it.copy(push = PushRegistration.onAlertIntro(it.push, it.places, enable, null).state) }
+    state.change { it.copy(push = PushRegistration.onAlertIntro(it.push, it.places, enable, null, it).state) }
     if (enable) post()
 }

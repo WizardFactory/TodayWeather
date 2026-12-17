@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Push Delivery \u2014 S3 Coordinator",
+    "title": "Push Delivery — S3 Coordinator",
     "quality_profile": "showcase",
     "views": [
       {
@@ -47,14 +47,20 @@
         ]
       }
     ],
-    "output": "docs/architecture/diagrams/push-s3-proposal.html"
+    "output": "docs/architecture/diagrams/push-s3-proposal.html",
+    "repository": {
+      "url": "https://github.com/WizardFactory/TodayWeather",
+      "revision": "8746c7026581a2a3e6c10ee744d9b2d37990cac3",
+      "provider": "github",
+      "link_mode": "local-only"
+    }
   },
   "components": [
     {
       "id": "mobile",
       "type": "frontend",
       "label": "Mobile app",
-      "sublabel": "Settings + location",
+      "sublabel": "Saved key and current version",
       "pos": [
         40,
         280
@@ -62,13 +68,21 @@
       "size": [
         155,
         74
+      ],
+      "sources": [
+        {
+          "path": "ios/Core/Sources/TWStorage/PushRegistration.swift"
+        },
+        {
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt"
+        }
       ]
     },
     {
       "id": "api",
       "type": "backend",
       "label": "Push API",
-      "sublabel": "Existing routes",
+      "sublabel": "Existing routes + optional v1",
       "pos": [
         260,
         280
@@ -76,13 +90,21 @@
       "size": [
         155,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/ipc.js"
+        },
+        {
+          "path": "server/lib/pushStore/index.js"
+        }
       ]
     },
     {
       "id": "coordinator",
       "type": "backend",
       "label": "Coordinator",
-      "sublabel": "Latest state + indexes",
+      "sublabel": "Registry and zone snapshots",
       "tag": "One active process",
       "pos": [
         490,
@@ -91,6 +113,14 @@
       "size": [
         180,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/registry.js"
+        },
+        {
+          "path": "server/lib/pushCoordinator/engine.js"
+        }
       ]
     },
     {
@@ -111,7 +141,7 @@
       "id": "fcm",
       "type": "external",
       "label": "FCM",
-      "sublabel": "Parallel token sends",
+      "sublabel": "Text and optional navigation",
       "pos": [
         1000,
         280
@@ -119,6 +149,11 @@
       "size": [
         165,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/transport.js"
+        }
       ]
     },
     {
@@ -187,7 +222,7 @@
     {
       "from": "api",
       "to": "coordinator",
-      "label": "Local IPC"
+      "label": "Registration IPC"
     },
     {
       "from": "coordinator",
@@ -206,7 +241,7 @@
     {
       "from": "coordinator",
       "to": "dispatch",
-      "label": "Select"
+      "label": "Cause and zone"
     },
     {
       "from": "weather",
@@ -267,16 +302,17 @@
       "dot": "amber",
       "title": "Latest received location",
       "items": [
-        "No expiry by location age",
-        "Recheck before provider submission"
+        "Keep the client moving version separate from the location counter.",
+        "Recheck the registration and matched active zone before FCM."
       ]
     },
     {
       "dot": "rose",
       "title": "Burst delivery first",
       "items": [
-        "Reserve capacity for warnings",
-        "Measure acceptance and receipt separately"
+        "Reserve capacity for warnings.",
+        "Each grouped zone retains its own issue and expiry snapshot.",
+        "Measure acceptance and receipt separately."
       ]
     },
     {

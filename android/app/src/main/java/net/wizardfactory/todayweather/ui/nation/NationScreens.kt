@@ -522,6 +522,7 @@ private fun RegionalWarning(notice: WarningSelection, korean: Boolean, texts: Ch
         .padding(16.dp).testTag("warning-detail"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(notice.card.heading, fontWeight = FontWeight.Bold, color = Color.Black)
         Text(status, color = Color.DarkGray, modifier = Modifier.testTag("warning-status"))
+        notice.issuedAt?.let { Text(it, modifier = Modifier.testTag("warning-issued-at")) }
         Text(notice.section.title, fontWeight = FontWeight.Bold, color = Color.Black)
         if (notice.area != null) {
             Text((if (korean) "대상 지역: " else "Affected area: ") + notice.area, color = Color.Black,

@@ -386,7 +386,7 @@ class Dispatcher {
                 this.finish(item, 'expired');
                 return;
             }
-            if (job.guard && !job.guard()) {
+            if (job.guard && !job.guard(payload)) {
                 this.finish(item, 'superseded');
                 return;
             }

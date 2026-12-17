@@ -29,7 +29,10 @@ struct DeepLinkLaunchTests {
         #expect(launch.shell?.selected == .dailyforecast)
         let shown = try #require(launch.unsaved?.unsaved)
         #expect(shown.place.name == "부산" && shown.selected)
-        #expect(launch.holder.state == ShellFixture.state(), "nothing saved")
+        var expected = ShellFixture.state()
+        expected.pushPlaces = launch.holder.state?.pushPlaces
+        #expect(launch.holder.state == expected, "nothing saved")
+        #expect(expected.pushPlaces?.count == expected.places.count)
         let state = try #require(launch.weather?.session.state)
         #expect(state.places.count == 3 && state.placeIndex == 2)
         #expect(launch.weather?.isUnsaved(state) == true, "the header shows the star")
@@ -75,7 +78,10 @@ struct DeepLinkLaunchTests {
         }
         #expect(launch.shell?.selected == .dailyforecast)
         #expect(launch.unsaved?.unsaved == nil)
-        #expect(launch.holder.state == ShellFixture.state())
+        var expected = ShellFixture.state()
+        expected.pushPlaces = launch.holder.state?.pushPlaces
+        #expect(launch.holder.state == expected)
+        #expect(expected.pushPlaces?.count == expected.places.count)
     }
 
     /// Over S01 a place link shows the tabs on the unsaved place without closing S01; pages wait. The star saves it as the

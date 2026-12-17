@@ -31,8 +31,7 @@ final class AlarmsScreens {
     /// The time zone of the visit's times (the device's).
     @ObservationIgnored var zone: () -> TimeZone = { TimeZone.current }
     @ObservationIgnored private var introShown = false
-    /// The taps that came while S01 showed (their `cityIndex`), in order: delivered once S01 closed (CODEX-IN14-1, -3).
-    @ObservationIgnored private var heldTaps: [String?] = []
+    @ObservationIgnored private var deferredEntry: (() -> Void)?
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "alarms")
 
     init(shell: ShellModel, makePage: @escaping () -> AlarmPage, postList: @escaping () -> Void) {
@@ -67,6 +66,9 @@ final class AlarmsScreens {
     private func close() {
         page = nil
         onClosed()
+        let entry = deferredEntry
+        deferredEntry = nil
+        entry?()
     }
 
     /// What S09 shows now.
@@ -98,12 +100,19 @@ final class AlarmsScreens {
             return Popup(title: "", lines: [], buttons: [], custom: AnyView(
                 TimePickerView(time: time, catalog: catalog, turn: { page.turnPicker($0) }, set: { page.pickerSet() },
                                delete: { page.answerPicker(0) }, close: { page.answerPicker(nil) })))
-        case .permission, .saveChanges, .equalHours:
+        case .permission, .saveChanges, .equalHours, .registrationPending, .repairCurrentRegistration, .placeUnavailable:
             return Self.standardPopup(popup, catalog: catalog) { i in
                 switch popup {
-                case .permission: page.answerPermission(settings: i == 1)
+                case .permission:
+                    self.deferredEntry = nil
+                    page.answerPermission(settings: i == 1)
                 case .saveChanges: page.answerSaveChanges(save: i == 1)
-                default: page.closeEqualHours()
+                case .registrationPending, .repairCurrentRegistration, .placeUnavailable:
+                    self.deferredEntry = nil
+                    page.answerRegistrationBlock(confirm: i == 1)
+                default:
+                    self.deferredEntry = nil
+                    page.closeEqualHours()
                 }
             }
         }
@@ -114,34 +123,23 @@ final class AlarmsScreens {
         let buttons = popup.buttons.enumerated().map { i, b in
             Popup.Button(text: catalog(b.key), style: b.dark ? .dark : .standard) { answer(i) }
         }
-        return Popup(title: popup.title ?? "", lines: popup.body.map { [catalog($0)] } ?? [], buttons: buttons)
+        let texts = PushEntryTexts.of(catalog.code)
+        let lines: [String] = switch popup {
+        case .registrationPending: [texts.deletePending]
+        case .repairCurrentRegistration: [texts.repairCurrent]
+        case .placeUnavailable: [texts.placeUnavailable]
+        default: popup.body.map { [catalog($0)] } ?? []
+        }
+        return Popup(title: popup.title ?? "", lines: lines, buttons: buttons)
     }
 
     // MARK: Taps, O06 and O07
 
-    /// A notification's tap (`_notificationCallback` with `tap`): `setCityIndex(parseInt(cityIndex))`, which refuses an
-    /// index outside the places, then `reloadEvent 'push'`. The page shown stays. Nothing without a number. While S01
-    /// shows the tap waits until S01 has closed, as the Android app holds its delivery while the start page shows
-    /// (`startClosed`, in order with any other held taps); otherwise S01's add would select its own place over the
-    /// notification's (CODEX-IN14-1).
-    func notificationTapped(_ cityIndex: String?, session: WeatherSession) {
-        if case .start = shell.screen {
-            heldTaps.append(cityIndex)
-            return
-        }
-        guard let index = NotificationTap.placeIndex(cityIndex), let state = shell.holder.state else { return }
-        let valid = index >= 0 && index < Double(state.places.count)
-        session.openPlace(valid ? Int(index) : -1, sender: .push)
-    }
-
-    /// S01 closed and the tabs show (`AppLaunch.startClosed`): the taps held meanwhile are delivered in their order (a
-    /// later one without a number or outside the places does not undo an earlier selection), and O06 is due 500 ms later,
-    /// as on a start that opens on the tabs (CODEX-IN14-2, -3).
-    func startClosed(session: WeatherSession) {
-        let held = heldTaps
-        heldTaps = []
-        for cityIndex in held { notificationTapped(cityIndex, session: session) }
-        scheduleIntro()
+    /// S09 keeps its normal save/discard confirmation before changing destination.
+    func afterLeavingForEntry(_ action: @escaping () -> Void) {
+        guard let page else { action(); return }
+        deferredEntry = action
+        if page.popup != .saveChanges { page.cancel() }
     }
 
     /// `showAlertInfoEvent` 500 ms from now; it shows only over the tabs and once per process (`showIntroIfDue`).
@@ -254,6 +252,7 @@ final class NotificationEvents: NSObject, UNUserNotificationCenterDelegate, @unc
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let info = notification.request.content.userInfo
         let payload = Self.payload(info)
+        let identifier = notification.request.identifier
         let aps = payload["aps"]?.objectValue
         var options: UNNotificationPresentationOptions = []
         if info["notification_foreground"] != nil {
@@ -264,23 +263,46 @@ final class NotificationEvents: NSObject, UNUserNotificationCenterDelegate, @unc
         let message = payload["messageType"]?.stringValue != "data"
         let handler = Handler(completionHandler)
         DispatchQueue.main.async {
-            if message { MainActor.assumeIsolated { AppLaunch.shared.message(payload) } }
+            if message { MainActor.assumeIsolated { Self.foreground(payload, requestID: identifier, in: .shared) } }
             handler.call(options)
         }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let cityIndex = Self.payload(response.notification.request.content.userInfo)["cityIndex"]?.stringValue
+        let request = response.notification.request
+        let payload = Self.payload(request.content.userInfo)
+        let identifier = request.identifier
+        let opens = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         let handler = Handler(completionHandler)
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                // E-8: an entry from a notification is no App Open opportunity (#3260).
-                Monetization.shared.appOpenRouted(.notification)
-                AppLaunch.shared.entries.submit(.notification(cityIndex: cityIndex))
+                if opens {
+                    // E-8: an entry from a notification is no App Open opportunity (#3260).
+                    Monetization.shared.appOpenRouted(.notification)
+                    Self.tap(payload, requestID: identifier, in: .shared)
+                }
             }
             handler.call(())
         }
+    }
+
+    @MainActor static func tap(_ payload: JSONObject, requestID: String?, in launch: AppLaunch) {
+        if let entry = entry(payload, requestID: requestID) { launch.entries.submit(.push(entry)) }
+    }
+
+    @MainActor static func foreground(_ payload: JSONObject, requestID: String?, in launch: AppLaunch) {
+        let alert = payload["aps"]?["alert"]
+        launch.message(payload, entry: entry(payload, requestID: requestID),
+                       title: alert?["title"]?.stringValue, body: alert?["body"]?.stringValue ?? alert?.stringValue)
+    }
+
+    private static func entry(_ payload: JSONObject, requestID: String?) -> PushEntry? {
+        let alert = payload["aps"]?["alert"]
+        let strings = Dictionary(uniqueKeysWithValues: payload.compactMap { key, value in value.stringValue.map { (key, $0) } })
+        return PushEntry(data: strings, title: alert?["title"]?.stringValue,
+                         body: alert?["body"]?.stringValue ?? alert?.stringValue,
+                         platformID: strings["gcm.message_id"] ?? strings["google.message_id"] ?? requestID)
     }
 
     /// A completion handler UserNotifications gives, called once on the main thread.

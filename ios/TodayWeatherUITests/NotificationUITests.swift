@@ -10,8 +10,8 @@ import XCTest
 /// 1. 서울 from S01 and 부산 from S02; S02's bell for 서울 opens S09, which asks for the notification permission as the
 ///    Cordova iOS app does (`Push.grantPermission`): the system alert is answered Allow; Save stores the defaults.
 /// 2. `foreground`: a message while the app shows is O07 (날씨, its title and body, OK) and changes no place.
-/// 3. `warm`: the app in the background, the banner tapped: the app resumes on 부산광역시 (`cityIndex` "2").
-/// 4. `cold`: the app ended, the notification tapped: the app starts on 서울 (`cityIndex` "1").
+/// 3. `warm`: the app resumes from a legacy banner with the place picker, then the user chooses 부산광역시.
+/// 4. `cold`: a legacy banner starts the app and offers the picker again, then the user chooses 서울.
 @MainActor
 final class NotificationUITests: XCTestCase {
     let directory = ProcessInfo.processInfo.environment["TW_NOTIFY_DIR"]
@@ -148,7 +148,9 @@ final class NotificationUITests: XCTestCase {
         try deliver("warm")
         tapNotification("부산 맑음", "warm")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
-        XCTAssertTrue(waitForTitle("부산광역시"), "the tap selected 부산광역시: \(title)")
+        XCTAssertEqual(title, "서울", "legacy index did not redirect")
+        tap("widget-place-choice-1")
+        XCTAssertTrue(waitForTitle("부산광역시"), "the explicit choice selected 부산광역시: \(title)")
         shot("warm-opened")
 
         // Cold start: the app ended, the notification tapped.
@@ -156,7 +158,8 @@ final class NotificationUITests: XCTestCase {
         try deliver("cold")
         tapNotification("서울 맑음", "cold")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
-        XCTAssertTrue(waitForTitle("서울", 90), "the tap selected 서울: \(title)")
+        tap("widget-place-choice-0", 90)
+        XCTAssertTrue(waitForTitle("서울", 90), "the explicit choice selected 서울: \(title)")
         shot("cold-opened")
     }
 }

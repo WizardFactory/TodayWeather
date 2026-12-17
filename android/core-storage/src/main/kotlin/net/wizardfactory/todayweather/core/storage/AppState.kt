@@ -21,6 +21,8 @@ data class AppState(
     /** Cordova onboarding/update values kept for the rollback hand-back (AN-17). */
     val cordovaExtras: Map<String, JsonElement> = emptyMap(),
     val migration: MigrationInfo? = null,
+    @Serializable(with = PushPlacesSerializer::class) val pushPlaces: List<PushPlace>? = null,
+    val pendingPushDeletes: Set<Int> = emptySet(),
 )
 
 /**

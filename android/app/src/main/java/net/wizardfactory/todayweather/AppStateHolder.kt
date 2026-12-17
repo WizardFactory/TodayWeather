@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.data.StateAccess
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.followPushPlaces
+import java.util.UUID
 
 /**
  * The saved app state of the process, once the migration has finished: the only writer of the store from then on.
@@ -27,6 +29,7 @@ class AppStateHolder(
     private val store: DataStore<AppState>,
     private val scope: CoroutineScope,
     migration: Deferred<AppState>,
+    private val onPushSlotsRetired: (Set<Int>) -> Unit = {},
     /** Each state saved to the store, and the one read after the migration, in order (the hand-back, AN-17). */
     private val onSaved: (AppState) -> Unit = {},
 ) : StateAccess {
@@ -76,7 +79,12 @@ class AppStateHolder(
             onSaved(initial)
             for (write in writes) {
                 // Earlier changes whose save failed go first in this one (only this writer changes the list).
-                val retry = synchronized(lock) { failed.toList() }
+                val (retry, previousDeletes) = synchronized(lock) { failed.toList() to saved?.pendingPushDeletes.orEmpty() }
+                fun reportSave(state: AppState) {
+                    onSaved(state)
+                    val retired = state.pendingPushDeletes - previousDeletes
+                    if (retired.isNotEmpty()) onPushSlotsRetired(retired)
+                }
                 fun withRetry(state: AppState) = retry.fold(state) { s, update -> update(s) }
                 when (write) {
                     is Write.Change -> {
@@ -86,12 +94,15 @@ class AppStateHolder(
                             result.onSuccess { failed.clear(); saved = it }.onFailure { failed += write.update }
                             publish()
                         }
-                        result.onSuccess(onSaved)
+                        result.onSuccess(::reportSave)
                     }
                     is Write.Update -> {
-                        val result = save { write.transform(withRetry(it)) }
+                        val result = save {
+                            val before = withRetry(it)
+                            write.transform(before).followPushPlaces(before)
+                        }
                         result.onSuccess { synchronized(lock) { failed.clear(); saved = it; publish() } }
-                        result.onSuccess(onSaved)
+                        result.onSuccess(::reportSave)
                         result.fold(write.done::complete, write.done::completeExceptionally)
                     }
                 }
@@ -104,8 +115,18 @@ class AppStateHolder(
     override fun change(update: (AppState) -> AppState) {
         synchronized(lock) {
             if (saved == null) return
-            unsaved.addLast(update)
-            writes.trySend(Write.Change(update))
+            val keys = mutableListOf<String>()
+            val reconciled: (AppState) -> AppState = { before ->
+                var i = 0
+                update(before).followPushPlaces(before) {
+                    synchronized(keys) {
+                        if (i == keys.size) keys += UUID.randomUUID().toString().replace("-", "")
+                        keys[i++]
+                    }
+                }
+            }
+            unsaved.addLast(reconciled)
+            writes.trySend(Write.Change(reconciled))
             publish()
         }
     }

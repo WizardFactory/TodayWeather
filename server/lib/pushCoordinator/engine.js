@@ -104,6 +104,7 @@ class Engine {
             var existing = this.campaigns.get(id);
             if (kind === 'warning') {
                 existing.event.zones = Array.from(new Set(existing.event.zones.concat(event.zones)));
+                existing.event.zoneSnapshots = Object.assign(Object.create(null), existing.event.zoneSnapshots, event.zoneSnapshots);
                 existing.dirty = true;
                 this.changed = true;
             }
@@ -219,26 +220,23 @@ class Engine {
         );
         return this.flushing;
     }
+    matchedWarningZone(c, r) {
+        var now = this.now();
+        if (r.category !== 'alert' || !inside(r, new Date(now))) return undefined;
+        return (c.event.zones || [c.event.areaCode]).find((zone) => {
+            var snapshot = c.event.zoneSnapshots && c.event.zoneSnapshots[zone] || c.event;
+            var end = require('./warningFeed').publishedAt(snapshot.endTime || snapshot.allEndTime);
+            var active = this.activeZones[zone + '|' + snapshot.warnVar];
+            return r.zoneIds.indexOf(zone) >= 0 && (!Number.isFinite(end) || now < end) &&
+                active && active.active && active.eventTmFc === snapshot.tmFc &&
+                active.eventTmSeq === snapshot.tmSeq && active.warnStress === snapshot.warnStress;
+        });
+    }
     eligible(c, r) {
         if (!r) return false;
         var state = this.state[r.ref];
         if (state && state.disabled && state.generation === r.generation) return false;
-        if (c.kind === 'warning') {
-            var end = require('./warningFeed').publishedAt(c.event.endTime || c.event.allEndTime);
-            if (Number.isFinite(end) && this.now() >= end) return false;
-            if (r.category !== 'alert' || !inside(r, new Date(this.now()))) return false;
-            return (c.event.zones || [c.event.areaCode]).some((z) => {
-                var active = this.activeZones[z + '|' + c.event.warnVar];
-                return (
-                    r.zoneIds.indexOf(z) >= 0 &&
-                    active &&
-                    active.active &&
-                    active.eventTmFc === c.event.tmFc &&
-                    active.eventTmSeq === c.event.tmSeq &&
-                    active.warnStress === c.event.warnStress
-                );
-            });
-        }
+        if (c.kind === 'warning') return !!this.matchedWarningZone(c, r);
         if (c.kind === 'alarm') {
             if (r.category !== 'alarm') return false;
             var slot = new Date(c.createdAt),
@@ -256,7 +254,7 @@ class Engine {
                 eventId: c.id
             };
         if (c.kind === 'warning')
-            return { notification: this.runtime.warning(c.event, r), record: r, eventId: c.id };
+            return {notification: this.runtime.warning(c.event, r, this.matchedWarningZone(c, r)), record: r, eventId: c.id};
         var current = this.state[r.ref];
         if (current && current.generation !== r.generation) current = null;
         // Preserve the legacy store's coupled prefilter; severe warnings do not use it.
@@ -347,9 +345,13 @@ class Engine {
                         },
                         ref: record.ref,
                         generation: record.generation,
-                        guard: function () {
+                        guard: function (payload) {
                             var fresh = self.registry.get(job.ref);
-                            return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh);
+                            if (!fresh || fresh.deviceRevision !== revision || !self.eligible(c, fresh)) return false;
+                            if (payload && c.kind === 'warning') {
+                                payload.notification = self.runtime.warning(c.event, fresh, self.matchedWarningZone(c, fresh));
+                            }
+                            return true;
                         },
                         prepare: async function () {
                             var payload = await self.prepare(c, job, record);
@@ -431,12 +433,14 @@ class Engine {
                     if (!groups.has(key))
                         groups.set(key, {
                             id: key,
-                            event: Object.assign({}, e, { zones: [] }),
+                            event: Object.assign({}, e, {zones: [], zoneSnapshots: Object.create(null)}),
                             at: item.observedAt,
                             ids: []
                         });
-                    groups.get(key).event.zones.push(e.areaCode);
-                    groups.get(key).ids.push(item.id);
+                    var group = groups.get(key);
+                    group.event.zones.push(e.areaCode);
+                    group.event.zoneSnapshots[e.areaCode] = e;
+                    group.ids.push(item.id);
                 } else this.seen.add(item.id);
             }
             for (var group of groups.values()) {

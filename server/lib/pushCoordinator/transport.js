@@ -1,5 +1,6 @@
 'use strict';
 // One HTTP v1 attempt per admission: no hidden SDK messaging retries or unbounded sockets.
+var navigation = require('../pushNavigation');
 var https = require('https'),
     http = require('http');
 function create(options) {
@@ -20,11 +21,13 @@ function create(options) {
                             title: String(payload.notification.title || ''),
                             body: String(payload.notification.text || payload.notification.body || '')
                         },
-                        data: { cityIndex: String(r.cityIndex), eventId: payload.eventId },
+                        data: null,
                         token: r.fcmToken,
                         android: { ttl: '300s', priority: payload.urgent ? 'HIGH' : 'NORMAL' },
                         apns: { headers: { 'apns-expiration': String(Math.floor(Date.now() / 1000) + 300) } }
                     };
+                message.data = navigation.data(r, payload.notification.navigation,
+                    message.notification, payload.eventId);
                 var body = JSON.stringify({ message: message }),
                     done = false,
                     timer,

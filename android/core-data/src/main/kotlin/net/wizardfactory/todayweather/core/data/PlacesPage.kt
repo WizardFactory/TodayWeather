@@ -17,6 +17,7 @@ import net.wizardfactory.todayweather.core.domain.places.SearchQuery
 import net.wizardfactory.todayweather.core.domain.start.RetryButton
 import net.wizardfactory.todayweather.core.domain.start.Town
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.pushSlot
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.PlaceList
 
@@ -93,9 +94,12 @@ class PlacesPage(
     fun delete(index: Int) {
         val s = state.current() ?: return
         if (s.places.getOrNull(index)?.currentPosition != false) return
-        if (bells.value.getOrElse(index) { false }) scope.launch { removeAlarms(index) }
+        val wasOn = bells.value.getOrElse(index) { false }
         bells.value = bells.value.filterIndexed { i, _ -> i != index }
         state.change { PlaceList.remove(it, index) }
+        s.pushSlot(index)?.takeIf { wasOn && s.pushPlaces == null }?.let { slot ->
+            scope.launch { removeAlarms(slot) }
+        }
         telemetry.track("favorite_change", mapOf("action" to "remove"))
     }
 
@@ -105,7 +109,7 @@ class PlacesPage(
         val current = s.places.firstOrNull()?.takeIf { it.currentPosition } ?: return
         state.change { PlaceList.disableCurrent(it, !on) }
         if (!on) {
-            if (bells.value.firstOrNull() == true) scope.launch { removeAlarms(0) }
+            if (s.pushPlaces == null && bells.value.firstOrNull() == true) scope.launch { removeAlarms(0) }
         } else if (!hasTemperature(current)) {
             perform {
                 when (val located = flow.locate { loadingNow.value = it }) {
@@ -215,7 +219,7 @@ class PlacesPage(
     private companion object {
         /** `Push.hasPushInfo(index)`: an enabled record naming the index. */
         fun hasAlarm(state: AppState, index: Int): Boolean = state.push.records.any { r ->
-            (r["cityIndex"] as? JsonPrimitive)?.intOrNull == index && (r["enable"] as? JsonPrimitive)?.content == "true"
+            (r["cityIndex"] as? JsonPrimitive)?.intOrNull == state.pushSlot(index) && (r["enable"] as? JsonPrimitive)?.content == "true"
         }
     }
 }
