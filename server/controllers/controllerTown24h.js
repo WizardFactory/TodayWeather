@@ -1703,8 +1703,10 @@ function ControllerTown24h() {
                     var drySky = Number.isInteger(current.sky) && current.sky >= 1 && current.sky <= 4 ? current.sky : 4;
                     var dryWeather = observed.weather && Number.isInteger(observed.weather.type) &&
                         observed.weather.type >= 0 ? observed.weather : null;
-                    if (dryWeather && dryWeather.type === 56) {
+                    if (dryWeather && (dryWeather.type === 55 || dryWeather.type === 56)) {
                         current.lgt = 1;
+                    } else if (dryWeather && dryWeather.type === 57) {
+                        current.lgt = 0;
                     } else if (!(current.dongnae && current.dongnae.lgt === 1)) {
                         current.lgt = current.dongnae && current.dongnae.lgt >= 0 ? current.dongnae.lgt : 0;
                     }

@@ -757,6 +757,7 @@ async function precipitationEvidenceRoutes() {
                 ['안개강해짐', 8, '안개 짙어짐', 0, 'cloud'],
                 ['박무', 4, '박무', 0, 'cloud'],
                 ['안개 끝', 9, '안개 끝', 0, 'cloud'],
+                ['번개', 55, '번개', 1, 'cloud_lightning'],
                 ['천둥번개 끝', 57, '천둥번개 끝', 0, 'cloud']
             ]) {
                 const preserved = (await request({

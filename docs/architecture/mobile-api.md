@@ -127,7 +127,8 @@ there is no eligible slot or the combined wording exceeds 20 characters.
 When verified minute or district observations resolve to dry (`pty === 0`)
 while `current.pty > 0` still carries a stale hourly precipitation state,
 `current` clears `pty`, `ptyStr`, non-kept `rn1Str`, and stale non-district
-`lgt` (retaining `lgt = 1` for dry thunder `type === 56`), recomputes
+`lgt` (retaining `lgt = 1` for active dry lightning types `55` and `56`, and
+clearing `lgt = 0` for thunder-ended type `57`), recomputes
 `skyIcon`, and preserves any corroborated non-precipitation or ended
 `observed.weather` (`황사`, `안개`, `박무`, `비 끝`, `천둥번개 끝`,
 `천둥번개, 강수없음`) instead of flattening it to plain sky. Warning
