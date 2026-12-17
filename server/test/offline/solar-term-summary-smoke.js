@@ -774,6 +774,38 @@ async function precipitationEvidenceRoutes() {
                 assert.equal(preserved.weather, expectedWeather, db + '/' + raw + ' weather');
                 assert.equal(preserved.skyIcon, expectedIcon, db + '/' + raw + ' skyIcon');
             }
+            // Route-level hourly air forecast: inject airInfoList[0] before convertUnits
+            const airEnv = seoulObservation(db, {
+                now: '2026-12-16T00:28:00Z',
+                city: {weather: '', cloud: 0},
+                district: {pty: 0, sky: 1, lgt: 0, rn1: 0},
+                hourlyPty: [0, 0, 0, 0, 0, 0],
+                shortPty: 0,
+                minutes: stn => [20, 22, 24, 26].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0}))
+            });
+            const airRoute = airEnv.env.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+            const convertIdx = airEnv.env.methods.indexOf('convertUnits');
+            const origConvert = airRoute.stack[convertIdx].handle;
+            airRoute.stack[convertIdx].handle = (req, res, next) => {
+                req.current.arpltn = {
+                    stationName: '중구', dataTime: '2026-12-16 09:00',
+                    pm25Value: 18, pm25Grade: 2, pm10Value: 35, pm10Grade: 2
+                };
+                req.airInfoList = [{
+                    forecastSource: 'airkorea',
+                    forecastStationName: '중구',
+                    pollutants: {
+                        pm25: {hourly: [
+                            {date: '2026-12-16 10:00', val: 42, grade: 3, pubDate: '2026-12-16 05:00'},
+                            {date: '2026-12-16 11:00', val: 48, grade: 3, pubDate: '2026-12-16 05:00'}
+                        ]}
+                    }
+                }];
+                origConvert(req, res, next);
+            };
+            const airOut = (await directRequest(airEnv.env.router, {temperatureUnit})).body.current;
+            assert.equal(airOut.summary1st, '10시부터 초미세먼지 나쁨, 맑음', db + '/' + temperatureUnit + ' hourly air onset');
+            assert.equal(airOut.summary1stMeta.kind, 'air');
         }
     }
     console.log('#3481 precipitation evidence passed in both DB modes and units');

@@ -41,6 +41,21 @@ events can stand alone.
 The lead active local warning is chosen by severity, then weather code, with a count of other distinct hazards across matched zones. Level 4 major warnings rank highest. A typhoon suppresses redundant land wind while timed precipitation and distinct marine hazards remain eligible. Ranked Korean warning strings omit the location prefix because the forecast header supplies it. Raw warning fields retain their location, and shares and notifications use their existing location context. Severe air, dangerous weather and thermal extremes come next. Air requires a valid reading for its grade and uses the requested converted scale. AirKorea and AirKorea WHO qualify at grade 3 and enter the severe tier at grade 4. AirNow and AQICN qualify at 4 and enter the severe tier at 5. A pollutant beats the aggregate in a grade tie. Dangerous weather uses the existing KMA weather codes. Temperature thresholds are ≥33°C or ≤−12°C for the actual reading, and ≥33°C or ≤−10°C for feels-like.
 
 Less severe bad air precedes current precipitation and timed changes.
+When current air observations are fresh (within 8 hours) and `airInfoList[0]`
+carries a verified hourly `pm25`/`pm10` forecast (`airkorea` ≤9h old or `kaq`
+≤15h old, with `forecastStationName`), the selector can add an hourly air
+onset (`kind: 'air'`, `topic: 'air'`) within the next 12 hours when at least
+two consecutive hourly slots from the newest valid publication reach the target
+grade and the immediately preceding hour is proven below that grade (preventing
+one-hour quantization spikes and delayed-observation sliding). Severe/hazardous
+onsets (grade > bad, including AirNow/AQICN grade 6) rank at 4.5 (below
+precipitation at 5, above wind/UV at 4) and bad onsets rank at 3.5 (above
+temperature delta/swing at 3), selecting highest grade → earliest onset →
+`pm25` over `pm10`. When the current row is already bad on `pm25`/`pm10` and
+matches `forecastStationName`, a further worsening of the same pollutant is
+combined onto the current row (for example `초미세먼지 나쁨, 15시 매우나쁨`,
+subject to the 20-character limit) while keeping priority 6. Forecast expiry caps
+`expiresAt` at the onset time and publication freshness cutoff.
 The selector uses PTY rather than amount or probability. An exact boundary
 requires adjacent valid hourly slots from the same shortest issue, less than
 three hours old. One dry slot followed by the same precipitation family is
