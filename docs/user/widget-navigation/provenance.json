@@ -4,7 +4,7 @@
     "change": "#3487 B",
     "data": "live production weather on physical phones",
     "composition": "Each figure crops the widget from a home-screen capture and the app screens it opened, without status bars, other widgets or icons, then scales and quantizes the composite.",
-    "manual_pdf_sha256": "b9e8b837598ac8c4c16a6d06fd9c7a39ca569c2a94cf46d23b6323e528b9787a"
+    "manual_pdf_sha256": "c4f0efa740ffcdf9992fae8663c8f2709f1f8ed6fff2a5168a07c6757eeeb304"
   },
   "screenshots": {
     "screenshots/android-air.png": {
@@ -44,13 +44,13 @@
       "sha256": "c0a11d47fe61af473a5129f7631f328ec44d377025af83c8a88f34ff4091e9de"
     },
     "screenshots/android-place-gone.png": {
-      "platform": "Android phone, debug build of 9ab2b1d54",
-      "scenario": "Daegu deleted in the app, tap its Forecast widget, choose Busan",
+      "platform": "Android phone, debug build of e239e1b64",
+      "scenario": "Forecast widget set to Daegu; Daegu deleted and Daejeon added, the widget redrew to ask for a place; tap with the app on Daejeon Daily, choose Busan",
       "size": [
         1256,
         775
       ],
-      "sha256": "f9e7c933ae734412b74b7cdfb5ef9bba638f5c23d9fbbdf20de96978c2905de0"
+      "sha256": "a82e6cfed70ab01fe9f6065c01975e3ee1f9ae47fb1a9b0e0ca8551e78aa2eef"
     },
     "screenshots/android-refresh.png": {
       "platform": "Android phone, debug build of 9ab2b1d54",

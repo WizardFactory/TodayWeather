@@ -39,10 +39,10 @@
     },
     {
       "title": "Choose a place when the widget's place is gone on Android",
-      "instruction": "On Android, delete the widget's place in TodayWeather, then tap the widget.",
+      "instruction": "On Android, delete the widget's place in TodayWeather, return to the home screen and tap the widget.",
       "screenshot": "screenshots/android-place-gone.png",
-      "caption": "Android phone. Daegu was deleted. The choice lists the saved places; Busan was chosen.",
-      "expected": "TodayWeather asks which saved place to open. The chosen place opens on the widget's view, here Daily. Close discards the tap, and nothing is saved."
+      "caption": "Android phone. Daegu was deleted and the widget now asks for a place. The app was open on Daejeon, Daily; the choice lists the saved places and Busan was chosen.",
+      "expected": "TodayWeather asks which saved place to open. The chosen place opens on the current tab, here Daily. Close discards the tap, and nothing is saved."
     },
     {
       "title": "Open Daily from a medium iOS widget",
