@@ -17,8 +17,9 @@ import UIKit
 /// The window gets `xxxLarge` both in SwiftUI's environment and as the hosting controller's trait, so UIKit's metrics
 /// see it too. In each state every accessibility element with an identifier that shows in the window must lie inside it:
 /// across its whole width (rows that scroll sideways, as the Cordova tables did, are exempt: the air detail and station
-/// cells and S11's pollutant tabs), and from its top; popups and the time picker also above the window's bottom (the
-/// pages scroll, so their content may continue below). Each state's window is drawn to the app's
+/// cells, S11's pollutant tabs and S04's day cells), and from its top; popups and the time picker also above the window's
+/// bottom (the pages scroll, so their content may continue below). The bottom menu's container frame is not checked
+/// (its tabs are; see `containers`). Each state's window is drawn to the app's
 /// `tmp/ipad-fit/<language>-<window>-<state>.png` for a visual check.
 ///
 /// iPadOS 26.5 rejects a programmatic orientation change of the test host's scene (`UISceneErrorDomain` 101, see
@@ -34,17 +35,23 @@ struct IPadFitTests {
         ("stage", CGSize(width: 500, height: 600)),
     ]
 
-    /// Identifier prefixes of rows that scroll sideways.
-    static let sideways = ["air-code-", "air-station-", "nation-tab-"]
+    /// Identifier prefixes of rows that scroll sideways. S04's day row (`DayCells`, identifiers since #3486) scrolls
+    /// sideways when the window is narrower than its cells.
+    static let sideways = ["air-code-", "air-station-", "nation-tab-", "forecast-day-"]
     /// Identifiers of dialogs, which must fit the window whole.
     static let dialogs = ["popup", "picker"]
+    /// Identifiers of containers whose own frame is not checked; the elements inside them are. After the window shrinks
+    /// from a wide size, SwiftUI can keep the frame of the bottom menu's container node (not an accessibility element
+    /// itself) stale, as (0, y, 616, 77) in a 320 or 500 pt window, while its `shell-tab-*` tabs and the drawn menu fit
+    /// (#3494). `FoldableContentColumnTests` ignores it too.
+    static let containers = ["shell-bottom-menu"]
 
     /// What is wrong with the frame of the identified element `id` in a window of `size`; empty when nothing is. Content
-    /// scrolled above or below the window is not checked (the pages scroll); content beside it is cut, unless its row
-    /// scrolls sideways; a dialog is checked wherever it is (CODEX-IN18P1-1: an element wholly outside the window was
-    /// skipped before, so a dialog pushed off the window passed).
+    /// scrolled above or below the window is not checked (the pages scroll), nor the frame of one of `containers`;
+    /// content beside it is cut, unless its row scrolls sideways; a dialog is checked wherever it is (CODEX-IN18P1-1: an
+    /// element wholly outside the window was skipped before, so a dialog pushed off the window passed).
     static func problems(id: String, frame: CGRect, size: CGSize) -> [String] {
-        guard frame.width > 0, frame.height > 0 else { return [] }
+        guard frame.width > 0, frame.height > 0, !containers.contains(id) else { return [] }
         let dialog = dialogs.contains(where: { id == $0 || id.hasPrefix($0 + "-") })
         if !dialog && (frame.maxY <= 0 || frame.minY >= size.height) { return [] }
         var found: [String] = []
@@ -60,7 +67,8 @@ struct IPadFitTests {
 
     /// The oracle catches what it is for (CODEX-IN18P1-1): a dialog or an element pushed out of the window sideways,
     /// wholly or in part, fails; content scrolled above or below the window does not; rows that scroll sideways may
-    /// leave it at the sides; a dialog must also end above the window's bottom.
+    /// leave it at the sides; a dialog must also end above the window's bottom; the bottom menu's container frame is not
+    /// checked, its tabs are.
     @Test func theOracleCatchesWhatLeavesTheWindow() {
         let size = CGSize(width: 320, height: 1032)
         #expect(!Self.problems(id: "popup", frame: CGRect(x: 330, y: 400, width: 270, height: 200), size: size).isEmpty,
@@ -78,6 +86,15 @@ struct IPadFitTests {
                 "a row scrolled above the window")
         #expect(Self.problems(id: "air-code-pm25", frame: CGRect(x: 300, y: 300, width: 81, height: 54), size: size).isEmpty,
                 "a sideways row may leave at the side")
+        #expect(Self.problems(id: "forecast-day-20261109", frame: CGRect(x: 330, y: 600, width: 69, height: 180),
+                              size: size).isEmpty,
+                "S04's day row scrolls sideways")
+        #expect(Self.problems(id: "shell-bottom-menu", frame: CGRect(x: 0, y: 955, width: 616, height: 77), size: size).isEmpty,
+                "the bottom menu's container frame is not checked")
+        #expect(!Self.problems(id: "shell-tab-air", frame: CGRect(x: 330, y: 959, width: 68, height: 48), size: size).isEmpty,
+                "a tab wholly beside the window")
+        #expect(!Self.problems(id: "shell-tab-air", frame: CGRect(x: 280, y: 959, width: 68, height: 48), size: size).isEmpty,
+                "a tab cut at the side")
         #expect(Self.problems(id: "places-row-1", frame: CGRect(x: 0, y: 100, width: 320, height: 60), size: size).isEmpty)
     }
 
