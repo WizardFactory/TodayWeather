@@ -107,12 +107,19 @@ internal data class Display(
 internal fun waitingDisplay(options: WidgetOptions, key: String, title: String) = Display(key, title, daily = options.daily,
     style = options.style, message = R.string.widget_display_no_weather, manualRefresh = options.manualRefresh)
 
+/**
+ * A widget whose place the app no longer has (#3487): it keeps the configured key, so its tap offers the saved places
+ * instead of only opening the app; a widget following the selection has none.
+ */
+internal fun missingDisplay(options: WidgetOptions) =
+    Display(options.placeKey, style = options.style, message = R.string.widget_display_no_place)
+
 private suspend fun loadDisplay(context: Context, id: Int): Display {
     val options = WidgetOptions.read(context, id)
     if (!WidgetAccess.allowed(context)) return Display(options.placeKey, style = options.style, message = R.string.widget_display_expired)
     val app = context.applicationContext as TodayWeatherApp
     val state = app.appState.state.filterNotNull().first()
-    val place = WidgetOptions.resolve(state, options.placeKey) ?: return Display(style = options.style, message = R.string.widget_display_no_place)
+    val place = WidgetOptions.resolve(state, options.placeKey) ?: return missingDisplay(options)
     val entry = app.weather.cachedForWidget(place)
     val title = place.name?.takeIf(String::isNotBlank) ?: place.address ?: context.getString(R.string.app_name)
     if (entry == null) return waitingDisplay(options, WidgetOptions.key(place), title)

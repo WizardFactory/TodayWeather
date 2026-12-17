@@ -119,8 +119,11 @@ class WidgetLayoutTest {
         val expired = Display(display.placeKey, message = R.string.widget_display_expired)
         for (kind in Kind.entries) {
             assertEquals(setOf(target(kind, null)), render("tap-expired-$kind", kind, expired, 172, 224).taps())
+            // A deleted pinned place keeps its key, so the tap offers the saved places; a following widget has none.
+            assertEquals(setOf(target(kind, null, key = "gone")),
+                render("tap-no-place-$kind", kind, missingDisplay(WidgetOptions("gone")), 172, 224).taps())
             assertEquals(setOf(target(kind, null, key = null)),
-                render("tap-no-place-$kind", kind, Display(message = R.string.widget_display_no_place), 172, 224).taps())
+                render("tap-no-selection-$kind", kind, missingDisplay(WidgetOptions(null)), 172, 224).taps())
         }
     }
 
