@@ -160,10 +160,18 @@ final class NotificationUITests: XCTestCase {
         XCTAssertTrue(element("shell-tab-forecast").isSelected)
         XCTAssertFalse(element("popup").exists)
 
+        // The hosted presentation test checks empty OS options. Observe the app during delivery here.
         try deliver("silent")
-        XCTAssertFalse(notification("3502-silent").waitForExistence(timeout: 3))
-        XCTAssertFalse(element("popup").exists)
-        XCTAssertEqual(title, "서울")
+        let silentDeadline = Date().addingTimeInterval(3)
+        while true {
+            XCTAssertEqual(app.state, .runningForeground, "app stays active after the silent push")
+            XCTAssertEqual(title, "서울", "silent push preserves the selected place")
+            XCTAssertTrue(element("shell-tab-forecast").isSelected, "silent push preserves the selected tab")
+            XCTAssertTrue(element("forecast-header").exists, "forecast stays open after the silent push")
+            XCTAssertFalse(element("popup").exists, "silent push opens no in-app popup")
+            if Date() >= silentDeadline { break }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
 
         try deliver("flagged")
         let flagged = try foregroundBanner("부산 맑음 6˚", capture: "flagged-system-banner")

@@ -119,7 +119,8 @@ tap_text Close
 tap_text 닫기
 PLACE=$(place)
 BEFORE=$(posted | grep -c NotificationRecord || true)
-deliver "명동 맑음 Foreground" "foreground" 1 "0:native-foreground"
+FOREGROUND_TITLE="명동 맑음 Foreground"
+deliver "$FOREGROUND_TITLE" "foreground" 1 "0:native-foreground"
 posted > "$OUT/5-posted.txt"
 AFTER=$(grep -c NotificationRecord "$OUT/5-posted.txt" || true)
 on_channel "$OUT/5-posted.txt"
@@ -127,10 +128,17 @@ test "$AFTER" -eq "$((BEFORE + 1))"
 test "$(place)" = "$PLACE"
 adb shell uiautomator dump /sdcard/tw-ui.xml >/dev/null 2>&1
 adb exec-out cat /sdcard/tw-ui.xml > "$OUT/5-forecast.xml"
-if grep -q "명동 맑음 Foreground" "$OUT/5-forecast.xml"; then
-    echo "unexpected in-app notification" >&2
-    exit 1
-fi
+python3 - "$OUT/5-forecast.xml" "$PKG" "$FOREGROUND_TITLE" <<'PY'
+import sys
+from xml.etree import ElementTree
+
+path, package, title = sys.argv[1:]
+nodes = [node for node in ElementTree.parse(path).iter("node") if node.get("package") == package]
+if not nodes:
+    sys.exit(f"cannot check for an in-app notification: no {package} nodes in {path}")
+if any(title in node.get(attribute, "") for node in nodes for attribute in ("text", "content-desc")):
+    sys.exit("unexpected in-app notification")
+PY
 adb shell cmd statusbar expand-notifications; sleep 2
 adb exec-out screencap -p > "$OUT/5-foreground.png"
 adb shell cmd statusbar collapse
