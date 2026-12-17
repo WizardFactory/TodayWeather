@@ -1,8 +1,8 @@
 # Which two messages would a reader see?
 
-[Selection and detail rules](issue-3464.md) · [Integration plan](../plans/issue-3464.md) · [Existing regional requirements](issue-2613-regional-ux.md#51-country-priority-profiles-viewed-city-country--allow-list--priority-rank)
+[Selection and detail rules](issue-3464.md) · [December 18 review](issue-3464-master-delta.md) · [Integration plan](../plans/issue-3464.md) · [Existing regional requirements](issue-2613-regional-ux.md#51-country-priority-profiles-viewed-city-country--allow-list--priority-rank)
 
-**Stage 3 design for #3464 · 2026-12-16 · pending AK review.** Each example uses invented inputs to exercise a choice. The copy is for editorial review in one supported UI language per city. It is neither an observed forecast nor final translation approval. Assume valid inputs for the named facts and no unmentioned higher-priority event. A city represents its profile, never a fixed forecast or a claim about residents' preferences.
+**Stage 3 design for #3464 · revised 2026-12-18 · pending AK review.** Each example in the original 22-city table uses invented inputs to exercise a choice. The copy is for editorial review in one supported UI language per city. It is neither an observed forecast nor final translation approval. Assume valid inputs for the named facts and no unmentioned higher-priority event. A city represents its profile, never a fixed forecast or a claim about residents' preferences.
 
 ## Read the tables in order
 
@@ -63,6 +63,17 @@
 | AR · Buenos Aires (es-AR) | Ráfagas de 58 km/h a las 18 h | Sensación térmica de 30 °C | Gusts and a 4°C thermal gap. Show direction changes only with adjacent valid samples. Do not infer a front. |
 | UY · Montevideo (es-UY) | Viento de 43 km/h a las 16 h | Sensación térmica de 11 °C | No gust evidence, sustained wind 43 km/h and thermal gap. Name sustained wind only. No coordinate pollen. |
 | DEFAULT · Singapore (en-SG) | Rain this afternoon | Feels like 32°C now | Non-focus city, supported afternoon rain type and thermal gap. Use local time. Unknown country also uses this profile, with no invented agency or pollen. |
+
+## Recheck against saved inputs, December 18
+
+These proposed outcomes use the December 14 inputs at 00:20 UTC, assuming valid issue times, support for each named forecast and no higher event. The invented cases above isolate individual choices. The actual app has not been changed.
+
+| City and local clock | First | Second | Reason |
+| --- | --- | --- | --- |
+| Dallas · Dec 13, 18:20 | Light rain forecast for 7 PM | Feels like 35°F now | Rain type at 19:00 and 20:00. Avoid promising an exact start or stop. Keep the 07:00 gust in Hourly tomorrow. |
+| Sydney · Dec 14, 11:20 | Light rain forecast for noon | UV 3+ noon–7 pm · peak 9 | Three upcoming rain samples. Keep the 19:00 gust in Hourly. The hourly UV index falls from 3 at 18:00 to 2 at 19:00. |
+| Miami · Dec 13, 19:20 | Gusts to 34 mph at 2 AM tomorrow | Use the next eligible fact or fallback | A 23.7°C calendar minimum cannot establish the remaining night. Test without other regional triggers. |
+| Recife · Dec 13, 21:20 | Sensação térmica de 31,2 °C | Use the next eligible fact or fallback | Today's UV peak of 10 is past. A repeated 23:00 cannot supply tomorrow's midnight. |
 
 ## Hold the weather constant
 

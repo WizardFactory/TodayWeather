@@ -1,6 +1,6 @@
 # Hourly and Daily information priorities
 
-**Stage 3 proposal, revised 2026-12-16, pending AK review.** [Intent](../intent/issue-3464.md) · [Issue](https://github.com/WizardFactory/TodayWeather/issues/3464) · [21 countries and DEFAULT](issue-3464-markets.md) · [Earlier city comparisons](../docs/evidence/ux/forecast-review-2026-12-14/README.md) · [Delivery plan](../plans/issue-3464.md)
+**Stage 3 proposal, revised 2026-12-18, pending AK review.** [Intent](../intent/issue-3464.md) · [Issue](https://github.com/WizardFactory/TodayWeather/issues/3464) · [21 countries and DEFAULT](issue-3464-markets.md) · [Master review and country checks](issue-3464-master-delta.md) · [Earlier city comparisons](../docs/evidence/ux/forecast-review-2026-12-14/README.md) · [Delivery plan](../plans/issue-3464.md)
 
 ## Scope and precedence
 
@@ -20,7 +20,7 @@ After acceptance, revise MN-5 through MN-8 and section 5.2 where they specify pl
 
 ## What master already decides
 
-[#3480](https://github.com/WizardFactory/TodayWeather/pull/3480) records the server1 0.9.1 release. The underlying changes include [server ranking](https://github.com/WizardFactory/TodayWeather/pull/3471), [native presentation](https://github.com/WizardFactory/TodayWeather/pull/3472), [Web](https://github.com/WizardFactory/TodayWeather/pull/3474) and [precipitation timing](https://github.com/WizardFactory/TodayWeather/pull/3479). Use the [contract at 85b6c7ef1](https://github.com/WizardFactory/TodayWeather/blob/85b6c7ef1bbbef05ef7b61f794710eaae46b085d/docs/architecture/mobile-api.md#korean-ranked-forecast-rows-and-annual-solar-terms) and its [selector](https://github.com/WizardFactory/TodayWeather/blob/85b6c7ef1bbbef05ef7b61f794710eaae46b085d/server/lib/kmaRankedSummary.js#L261-L442) as the combined candidate's domestic baseline. This is a source review. Production rollout is unverified.
+[#3480](https://github.com/WizardFactory/TodayWeather/pull/3480) records the server1 0.9.1 release. The underlying changes include [server ranking](https://github.com/WizardFactory/TodayWeather/pull/3471), [native presentation](https://github.com/WizardFactory/TodayWeather/pull/3472), [Web](https://github.com/WizardFactory/TodayWeather/pull/3474) and [precipitation timing](https://github.com/WizardFactory/TodayWeather/pull/3479). Use the [contract at 85b6c7ef1](https://github.com/WizardFactory/TodayWeather/blob/85b6c7ef1bbbef05ef7b61f794710eaae46b085d/docs/architecture/mobile-api.md#korean-ranked-forecast-rows-and-annual-solar-terms) and its [selector](https://github.com/WizardFactory/TodayWeather/blob/85b6c7ef1bbbef05ef7b61f794710eaae46b085d/server/lib/kmaRankedSummary.js#L261-L442) as the historical baseline. Apply the [December 18 changes through 8f7cb5f69](issue-3464-master-delta.md#what-to-preserve-from-master) on top. This is a source review. Production rollout is unverified.
 
 Korean-language v000903 KMA requests need a resolved domestic coordinate or mapped town, a current record and list, and today's KST observation aged 0 to under 180 minutes. Other locales, older versions, the nation endpoint and overseas responses cannot rely on these optional fields.
 
@@ -30,11 +30,13 @@ Korean-language v000903 KMA requests need a resolved domestic coordinate or mapp
 | 7 | Severe air, dangerous observed weather or thermal extremes | AirKorea/WHO grade 4, AirNow/AQICN grade 5–6. Prefer a specific pollutant on a tie. Apparent ≥33°C or ≤−10°C, otherwise actual ≥33°C or ≤−12°C. |
 | 6 | Other qualifying poor air | AirKorea/WHO grade 3, AirNow/AQICN grade 4. |
 | 5 | Current precipitation or supported change | State the phenomenon and useful timing together. |
+| 4.5 | Verified severe hourly air onset | Below precipitation, above ordinary wind and UV. |
 | 4 | Visibility, apparent gap ≥3°C, wind ≥9 m/s (very strong ≥14), high discomfort or eligible dry daylight UV ≥6 | Use the server's own freshness, daylight and input checks. |
+| 3.5 | Verified bad hourly air onset | Above a comparison. Keep current and matching deterioration together when supported. |
 | 3 | Absolute change from yesterday ≥3°C or daily spread ≥12°C | Avoid a second lead for the same temperature family. |
 | 2, 1 | Featured, then spare Korean solar term | Require confirmed warning coverage and a matching KST date. |
 
-Equal scores use Korean seasonal weighting then insertion order. Keep that calendar logic scoped to this selector. Discard repeated IDs, text and families. With no event, use supported observed conditions or comparison with sky where available. With a vacant position, use today's complete high then low. The server can add short context such as apparent temperature with a heat warning or yesterday's change to a compatible row within its 20-character composition limit. A range, count or compound message already uses that space. A row's metadata identifies only its lead. Preserve both server strings intact.
+Equal scores use Korean seasonal weighting then insertion order. Keep that calendar logic scoped to this selector. Discard repeated IDs, text and families. With no event, use supported observed conditions or comparison with sky where available. With a vacant position, use today's complete high then low. The server can add short context such as apparent temperature with a heat warning or yesterday's change to a compatible row within its 20-character composition limit. A range, count or compound message already uses that space. A row's metadata identifies only its lead. Preserve both server strings intact. After composition a compatible night forecast can replace a range or vacant second position. Honor the shortened expiry.
 
 For Korean precipitation use the [timing selector](https://github.com/WizardFactory/TodayWeather/blob/85b6c7ef1bbbef05ef7b61f794710eaae46b085d/server/lib/kmaPrecipitationSummary.js). Adjacent PTY slots from one shortest issue under three hours old can support precise timing. One dry slot with a same-family return is a pause, two establish a break, three or more wet/dry transitions indicate intermittent conditions. Gaps break continuity. Look through 22:00 KST with at least six hours, or through tomorrow 09:00 from 18:00. Short forecasts under six hours old can extend coverage coarsely. Probability and amount alone cannot establish a start or end time.
 
@@ -63,12 +65,12 @@ With no winner, prefer a reliable same-local-hour comparison with sky or an info
 
 | Regional input | Qualification and representative fact |
 | --- | --- |
-| Air | Current AirKorea grade 3–4, US EPA AQI ≥101 or OWM grade 4–5. Forecast within 24h on those supported scales, including labelled US EPA/NowCast local AQI ≥101, or UAQI 0–39 within 12h. Use the source's scale and direction. Current outranks forecast. |
+| Air | Current AirKorea grade 3–4, US EPA AQI ≥101 or OWM grade 4–5. Forecast within 24h on those supported scales, including labelled US EPA/NowCast local AQI ≥101, or UAQI 0–39 within 12h. Use the source's scale and direction. Current outranks forecast. A single eligible forecast supports a point only. Require a preceding below-threshold hour and two elevated hours for an onset. Keep ordinary forecast air in the regional tier. |
 | Feels and WBGT | Absolute apparent gap ≥3°C now or in 12h. Prefer now, otherwise largest absolute gap with its local time. This is not a daily minimum. Japan can use peak WBGT ≥25°C in 24h. Present one thermal lead per decision, retaining the other readings in detail. |
 | Wind | Qualifying gust ≥10.8 m/s in 24h, otherwise sustained ≥10.8 m/s only at hours missing a valid gust. Use peak and time, label the measurement explicitly. |
 | UV | AU, NZ and CL use the first remaining contiguous daylight interval ≥3 today, with peak if ≥6. Preserve gaps. Elsewhere require current or evidenced remaining daylight ≥6. An untimed daily peak alone stays in Daily. |
 | Pollen | Local KMA grade ≥2 of 3, CAMS local daily species maximum ≥10 grains/m³, or Google index ≥3 of 5 on its UTC date. Keep date basis, species, scale, source and required attribution. No concentration-to-grade invention. |
-| Night | In an enabled profile, require low ≥20°C for a verified overnight interval. A calendar-day minimum alone belongs to Daily. |
+| Night | In an enabled profile, require low ≥20°C for a [verified local overnight interval](issue-3464-master-delta.md#what-would-change-outside-the-korean-pair). A calendar-day minimum alone belongs to Daily. |
 
 A fresh current event outranks an equivalent forecast. Use the earliest occurrence for equal peaks, then stable source order and ID. Thresholds are evaluated before unit conversion. The city's country controls eligibility. Device region retains its tab and default-unit roles. The chosen UI language (ko, en, ja, de, fr, es, pt, otherwise en) controls presentation. A change that crosses the Korean ranked-response boundary can change the available evidence. Re-fetch and validate the new owner before rendering. Test this transition separately from reformatting identical evidence. Respect explicit units. Use city-local dates and daylight transitions. Missing time zones suppress relative and calendar claims. Country ranks never change with month. Neither provider coverage nor hazard severity follows from language.
 
@@ -84,7 +86,7 @@ A fresh current event outranks an equivalent forecast. Use the earliest occurren
 
 ## Decisions for AK
 
-1. Keep the Korean pair intact and use the proposed common order plus 21 profiles and DEFAULT elsewhere. Confirm the tighter evidence rules for UV and night heat.
+1. Keep the Korean pair intact and use the proposed common order plus 21 profiles and DEFAULT elsewhere. Confirm the tighter time evidence for rain, air changes, remaining UV and night heat. Keep FR and ES night priority only with full interval evidence.
 2. Prefer distinct topics in Dallas. Keep tomorrow's apparent value at 06:00 in Hourly and show a qualifying gust or the range second. This supersedes the earlier two-apparent-temperature mock.
 3. Review chart-first Hourly and date-bound Daily independently. Both can be deferred while the header proceeds.
 

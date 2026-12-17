@@ -28,13 +28,15 @@ On 2026-12-16 the read-only `git merge-tree --write-tree --name-only` rehearsal 
 
 After AK's review, refresh both tips and rehearse again. Keep strategy A. Start A1 from integration and merge the full master history there. Preserve both parents through reconciliation. Review the resulting diff against each parent including auto-merged files. Never resolve a whole side by default. Return A1 to integration through review, retaining master ancestry. If intermediate presentation would reintroduce duplicate messages, stack B and C on A1 and return the reviewed set together. No standalone release from a work branch.
 
-| Area | Rehearsal conflicts | Preserve together and test |
+On 2026-12-18 the same rehearsal between master `8f7cb5f69` and unchanged integration `2630b4f46` reported **58 conflicting paths**. The counts below supersede the earlier map. Read the [country checks and preserved behavior](../specs/issue-3464-master-delta.md) before resolving. A conflict-free file still needs semantic review.
+
+| Area | Conflicting paths | Preserve together and test |
 | --- | --- | --- |
-| server1 · 2 | `kmaForecastNarrativeResponse.js`, `gateway.js` | Korean eligibility, ranking, PTY timing, legacy compatibility and ordered expiry alongside language negotiation, requested units, translated warnings and optional coordinate providers. Test both DB modes, non-Korean KR and overseas payloads. Inspect cache variation, cookies, validators and conditional responses across locales and evidence deadlines. |
-| Web · 4 | `Weather.tsx`, `api.ts`, `direct-api.ts`, `review-2616.test.ts` | Direct and proxied request identity, PWA and desktop presentation, both tabs, fallback, detail actions, expiry and locale switch. Prevent a second strip. |
-| iOS · 5 | `WeatherRepository.swift`, `ShareMessage.swift`, `routes.json`, `WeatherShare.swift`, `WeatherScreens.swift` | Request keys, route fixtures, valid rows and actions, share at tap time, localized units, three/four-tab navigation, warning refresh and selected-hour context. |
-| Android · 5 | `TestRunner.kt`, `MainActivity.kt`, `WeatherTab.kt`, `WeatherRepository.kt`, `routes.json` | Retain both test registrations and route expectations. Check matching headers, actions, sharing, resume, locale and place switches, regional units and navigation. |
-| Architecture · 1 | `docs/architecture/mobile-api.md` | Document both contracts and the boundary between them. Follow repository diagram rules for changes to response or route behavior. |
+| server1 | 11 | Reconcile narrative and gateway eligibility, requested locale and units, translated warnings, ranked expiry, caches and legacy fallback in both DB modes. Reconcile push engine, registry, runtime, transports, both stores and registration routes together. Check removed Node 10 coverage against replacement checks. |
+| Web | 8 | Preserve direct and proxied request identity, charts, navigation, two tabs, PWA and desktop layout, expiry and language switching in unit and browser tests. |
+| iOS | 17 | Preserve date identity alongside localized labels, air metric, national targets, widget, notification entry, storage, routes, sharing and layout assertions. Keep three- and four-tab navigation working. |
+| Android | 18 | Reconcile session and state, forecast and air presentation, entry actions, widget and link resources, route fixtures, test registration and release CI. Exercise origin tab, deleted place and locale changes. |
+| Documentation | 4 | Merge the mobile API contract and push diagram sources. Regenerate affected HTML through Archify from reconciled sources and verify both diagrams. |
 
 Before #3374 lands, record master, integration and the exact test merge SHAs. Verify the reconciled integration tip contains both reviewed histories with `git merge-base --is-ancestor` for each pinned parent. Repeat the checks for the final test merge with the then-current master. Re-run impacted checks after any tip moves. Ancestry alone cannot prove the behavior survived. Require the same semantic winners on that revision for all 22 profiles, both tabs, both Web modes and both native apps. Test supported sharing, older clients against the new server, new clients against legacy responses and disabled providers. Keep the release decision separate.
 
