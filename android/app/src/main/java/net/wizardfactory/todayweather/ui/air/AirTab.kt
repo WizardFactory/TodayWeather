@@ -67,7 +67,7 @@ fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading:
     LaunchedEffect(place) { place?.let { host.readCache(it) } }
     val entry = place?.let { entries[WeatherRepository.key(it)] }
     val record = remember(place, entry) { place?.let { cityRecord(it, entry) } }
-    val hasPush = remember(state.push, index) { hasPushInfo(state, index) }
+    val hasPush = remember(state.push, state.pushPlaces, index) { hasPushInfo(state, index) }
     val enabled = PlaceIndex.enabledCount(state.places.map { it.disable })
     // The `applyEvent` count the visit has seen; null until it opened.
     val seen = remember(visit) { arrayOfNulls<Int>(1) }

@@ -9,20 +9,20 @@
       1240,
       590
     ],
+    "output": "docs/architecture/diagrams/push-notifications.html",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "def509aa5737962eb5f408dc127f6674c7869b4a",
+      "revision": "8746c7026581a2a3e6c10ee744d9b2d37990cac3",
       "provider": "github",
       "link_mode": "local-only"
-    },
-    "output": "docs/architecture/diagrams/push-notifications.html"
+    }
   },
   "components": [
     {
       "id": "settings",
       "type": "frontend",
       "label": "App push settings",
-      "sublabel": "Valid token + local pushData2",
+      "sublabel": "Token and saved-row identity",
       "pos": [
         40.0,
         85
@@ -33,12 +33,10 @@
       ],
       "sources": [
         {
-          "path": "client/www/js/service.push.js",
-          "line": 808,
-          "end_line": 828
+          "path": "ios/Core/Sources/TWStorage/PushRegistration.swift"
         },
         {
-          "path": "client/www/js/service.firebase.js"
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt"
         }
       ]
     },
@@ -60,7 +58,7 @@
       "id": "push-api",
       "type": "backend",
       "label": "Service push API",
-      "sublabel": "tw-svc POST / PUT / DELETE",
+      "sublabel": "Validate optional v1 identity",
       "pos": [
         680.0,
         85
@@ -85,7 +83,7 @@
       "id": "push-store",
       "type": "database",
       "label": "SQLite push file",
-      "sublabel": "tw-svc PUSH_DB_PATH",
+      "sublabel": "Settings and optional identity",
       "pos": [
         1000.0,
         85
@@ -99,9 +97,6 @@
           "path": "server/lib/pushStore/sqlite.js"
         },
         {
-          "path": "server/lib/sqliteFileStore.js"
-        },
-        {
           "path": "server/lib/pushStore/mongo.js"
         }
       ]
@@ -110,7 +105,7 @@
       "id": "notification",
       "type": "frontend",
       "label": "Notification handling",
-      "sublabel": "Tap: select city + reload",
+      "sublabel": "OS tap or foreground View",
       "pos": [
         40.0,
         365
@@ -121,7 +116,10 @@
       ],
       "sources": [
         {
-          "path": "client/www/js/service.push.js"
+          "path": "ios/TodayWeather/Alarms/AlarmsScreens.swift"
+        },
+        {
+          "path": "android/app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt"
         }
       ]
     },
@@ -234,14 +232,14 @@
       "id": "send-push",
       "from": "jobs",
       "to": "delivery",
-      "label": "send payload",
+      "label": "Send cause",
       "variant": "emphasis"
     },
     {
       "id": "device-delivery",
       "from": "delivery",
       "to": "notification",
-      "label": "notify device",
+      "label": "FCM navigation",
       "variant": "dashed"
     }
   ],
@@ -250,19 +248,19 @@
       "dot": "cyan",
       "title": "Settings and token changes",
       "items": [
-        "Ignore empty SDK callbacks; keep A until valid B.",
-        "POST /v000902/push-list saves alarm / alert settings on tw-svc.",
-        "PUT /v000902/push moves every record of the old token; DELETE by city.",
-        "Ten service workers write one SQLite file: async lock, temp file, rename."
+        "POST /v000903/push-list saves alarm and alert settings.",
+        "Optional v1 keys belong to saved rows. Server slots survive reorder.",
+        "PUT replaces the token. Full POST replacement clears omitted keys.",
+        "SQLite file writes use a lock and atomic rename."
       ]
     },
     {
       "dot": "emerald",
       "title": "One delivery process on tw-svc",
       "items": [
-        "Alarm: every minute; match UTC time and local weekday.",
-        "Alert: UTC minutes 7 / 17 / 35 / 50; window and 6-hour repeat guard.",
-        "No MongoDB connection with PUSH_STORE=sqlite; FCM on first send."
+        "Alarms use UTC schedule and local weekday.",
+        "Alerts retain trigger windows and repeat guards.",
+        "Weather, pollutant and warning navigation reflect the send decision."
       ]
     },
     {

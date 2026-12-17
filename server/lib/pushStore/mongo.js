@@ -7,6 +7,7 @@
 'use strict';
 
 var async = require('async');
+var navigation = require('../pushNavigation');
 
 var PushInfo = require('../../models/modelPush');
 var AlertPush = require('../../models/alert.push.model');
@@ -34,17 +35,28 @@ function keyQuery(info) {
     return query;
 }
 
+function replacement(info) {
+    var clean = navigation.cleanRegistration(Object.assign({}, info));
+    var update = {$set: clean};
+    navigation.fields.forEach(function (field) {
+        if (clean[field] === undefined) {
+            if (!update.$unset) update.$unset = {};
+            update.$unset[field] = 1;
+        }
+    });
+    return update;
+}
+
 function removeWithResult(Model, name, selector, callback) {
     var query = tokenQuery(selector);
-    log.info('remove ' + name + ' push ' + JSON.stringify(query));
     Model.remove(query, function (err, result) {
         if (err) {
             return callback(err);
         }
         if (!result) {
-            return callback(new Error('Fail to get ' + name + ' result query:' + JSON.stringify(query)));
+            return callback(new Error('Fail to get ' + name + ' result'));
         }
-        log.debug('remove ' + name + ' result ' + JSON.stringify(result));
+        log.debug('Removed ' + name + ' push records');
         callback(undefined, result);
     });
 }
@@ -92,7 +104,6 @@ function removeDuplicates(Model, name, callback) {
         if (results.length <= 0) {
             return callback(null);
         }
-        log.info('duplicates:', JSON.stringify(results));
 
         async.mapSeries(results,
             function (obj, callback) {
@@ -119,7 +130,7 @@ module.exports = {
     kind: 'mongo',
 
     upsertAlarm: function (pushInfo, callback) {
-        PushInfo.update(keyQuery(pushInfo), pushInfo, {upsert: true}, function (err, result) {
+        PushInfo.update(keyQuery(pushInfo), replacement(pushInfo), {upsert: true}, function (err, result) {
             if (err) {
                 return callback(err);
             }
@@ -155,13 +166,16 @@ module.exports = {
                     return callback(err);
                 }
                 if (list.length === 0) {
-                    (new AlertPush(alertPush)).save(callback);
+                    (new AlertPush(replacement(alertPush).$set)).save(function (error, saved) {
+                        if (error) return callback(error);
+                        callback(null, saved && {_id: saved._id});
+                    });
                 }
                 else {
                     if (list.length > 1) {
-                        log.error('alert push was duplicated list:' + JSON.stringify(list));
+                        log.error('Duplicate alert registrations: ' + list.length);
                     }
-                    AlertPush.update(query, {$set: alertPush}, callback);
+                    AlertPush.update(query, replacement(alertPush), callback);
                 }
             });
     },

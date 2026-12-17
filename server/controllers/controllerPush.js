@@ -1,3 +1,4 @@
+var pushNavigation = require('../lib/pushNavigation');
 /**
  * Created by aleckim on 2016. 5. 2..
  */
@@ -71,16 +72,16 @@ ControllerPush.prototype.updatePushInfo = function (pushInfo, callback) {
 
     if (pushInfo.hasOwnProperty('geo')) {
        if (typeof pushInfo.geo[0] !== 'number' || typeof pushInfo.geo[1] !== 'number')  {
-           return callback(new Error('invalid geo info pushInfo:'+JSON.stringify(pushInfo)));
+           return callback(new Error('invalid geo info'));
        }
     }
     else if (pushInfo.hasOwnProperty('town')) {
         if (!pushInfo.town.hasOwnProperty('first') || pushInfo.town.first.length < 1) {
-            return callback(new Error('invalid town info pushInfo:'+JSON.stringify(pushInfo)));
+            return callback(new Error('invalid town info'));
         }
     }
     else {
-        return callback(new Error('invalid info pushInfo:'+JSON.stringify(pushInfo)));
+        return callback(new Error('invalid push info'));
     }
 
     if (pushInfo.id == undefined) {
@@ -118,7 +119,7 @@ ControllerPush.prototype.makeRemoveSelector = function (pushInfo) {
 ControllerPush.prototype.removePushInfo = function (pushInfo, callback) {
     var selector = this.makeRemoveSelector(pushInfo);
     if (!selector) {
-        return callback(new Error(`unknown fcm token or registrationId pushInfo:${JSON.stringify(pushInfo)}`));
+        return callback(new Error("Push credential missing"));
     }
 
     pushStore.get().removeAlarms(selector, callback);
@@ -184,9 +185,9 @@ ControllerPush.prototype.sendFcmNotification = function(pushInfo, notification, 
             title: notification.title,
             body: notification.text
         },
-        data: {
-            cityIndex: ""+pushInfo.cityIndex
-        },
+        data: pushNavigation.data(pushInfo, notification.navigation, {
+            title: String(notification.title || ''), body: String(notification.text || '')
+        }, notification.eventId),
         token: pushInfo.fcmToken
     };
 
@@ -207,13 +208,12 @@ ControllerPush.prototype.sendFcmNotification = function(pushInfo, notification, 
 };
 
 ControllerPush.prototype.sendAndroidNotification = function (pushInfo, notification, callback) {
-    log.info('send android notification pushInfo='+JSON.stringify(pushInfo)+
-                ' notification='+JSON.stringify(notification));
+    log.info('Submitting legacy Android notification');
     if (pushInfo.registrationId) {
         this.sendGcmAndroidNotification(pushInfo, notification, callback);
     }
     else {
-        var err = new Error('GCM registration id is invalid pushInfo:'+JSON.stringify(pushInfo));
+        var err = new Error('Invalid GCM registration id');
         callback(err);
     }
 };
@@ -998,7 +998,7 @@ ControllerPush.prototype.requestDailySummary = function (pushInfo, callback) {
 
     if (pushInfo.cityIndex === 0 && pushInfo.geo) {
         //source 지정방식으로 변경되면 삭제되어야 함
-        log.warn('cityIndex is 0, so request daily summary by geo'+JSON.stringify(pushInfo));
+        log.warn('Moving alarm requests a daily summary');
         self._requestDailySummaryByGeo(pushInfo, callback);
     }
     else if (pushInfo.source == 'VC' || pushInfo.source == 'DSF') {
@@ -1009,7 +1009,7 @@ ControllerPush.prototype.requestDailySummary = function (pushInfo, callback) {
         self._requestKmaDailySummary(pushInfo, callback);
     }
     else if (pushInfo.geo) {
-        log.error('unknown source pushInfo:'+JSON.stringify(pushInfo));
+        log.error('Unknown alarm weather source');
         self._requestDailySummaryByGeo(pushInfo, callback);
     }
     else if (pushInfo.town && pushInfo.town.first && pushInfo.town.first.length > 0)
@@ -1018,7 +1018,7 @@ ControllerPush.prototype.requestDailySummary = function (pushInfo, callback) {
         self._requestKmaDailySummary(pushInfo, callback);
     }
     else {
-       return callback(new Error('INVALID PUSHINFO '+JSON.stringify(pushInfo)));
+       return callback(new Error('Invalid alarm registration'));
     }
 
     return this;
@@ -1032,7 +1032,7 @@ ControllerPush.prototype.sendNotification = function (pushInfo, callback) {
     var self = this;
 
     //make title, message
-    log.info('send notification push info='+JSON.stringify(pushInfo));
+    log.info('Preparing scheduled notification');
 
     self.requestDailySummary(pushInfo, function (err, dailySummary) {
         if (err) {
@@ -1050,7 +1050,7 @@ ControllerPush.prototype.sendNotification = function (pushInfo, callback) {
                 if (err) {
                     if (err.errorInfo &&
                         err.errorInfo.code === 'messaging/registration-token-not-registered') {
-                        log.warn('disable this fcm token ', pushInfo.fcmToken);
+                        log.warn('Disabling rejected FCM registration');
                         self.disableByFcm(pushInfo.fcmToken, function(err) {
                             if (err) {
                                 log.error(err)
@@ -1094,7 +1094,7 @@ ControllerPush.prototype._removeOldList = function (pushList, callback) {
                 if (pushInfo.updatedAt.getTime() < current.getTime()) {
                     updatedCount++;
                     //remove
-                    log.info('remove pushInfo:'+JSON.stringify(pushInfo));
+                    log.info('Removing outdated alarm registration');
                     self.removePushInfo(pushInfo, function (err, result) {
                         if (err) {
                             log.error(err);
@@ -1108,7 +1108,7 @@ ControllerPush.prototype._removeOldList = function (pushList, callback) {
             }
             else {
                 updatedCount++;
-                log.info('add updatedAt pushInfo:'+JSON.stringify(pushInfo));
+                log.info('Updating alarm registration timestamp');
                 //updatedAt이 없는 경우 지정해줌.
                 self.updatePushInfo(pushInfo, function (err, result) {
                     if (err) {
@@ -1138,7 +1138,7 @@ ControllerPush.prototype._filterByDayOfWeek = function (pushList, current) {
     return pushList.filter(function (pushInfo) {
         if (pushInfo.dayOfWeek && pushInfo.dayOfWeek.length > 0) {
             if (!pushInfo.hasOwnProperty('timezoneOffset')) {
-                log.error("timezone offset is undefined pushInfo:"+JSON.stringify(pushInfo));
+                log.error('Alarm registration has no time zone offset');
                 return false;
             }
             //convert clientLocalTime
@@ -1147,7 +1147,7 @@ ControllerPush.prototype._filterByDayOfWeek = function (pushList, current) {
 
             var send = pushInfo.dayOfWeek[day];
             if (send === false) {
-               log.info('skip day:', day, ', pushInfo:', pushInfo);
+               log.info('Skipping alarm weekday', day);
             }
             return send;
         }
@@ -1201,8 +1201,7 @@ ControllerPush.prototype.sendPush = function (time, callback) {
                 async.mapLimit(pushList, 6, function (pushInfo, mCallback) {
                     self.sendNotification(pushInfo, function (err, result) {
                         if (err) {
-                            err.message += ' ' + JSON.stringify(pushInfo);
-                            log.error(err);
+                            log.error('Scheduled notification failed');
                             //return mCallback(err);
                         }
                         mCallback(undefined, result);
@@ -1267,7 +1266,7 @@ ControllerPush.prototype.updatePushInfoList = function (language, pushList, call
                     pushInfo.geo = [pushInfo.location.long, pushInfo.location.lat];
                 }
 
-                log.info('pushInfo : '+ JSON.stringify(pushInfo));
+                log.info('Received push registration');
             }
             catch (err) {
                 return callback (err);

@@ -123,6 +123,9 @@ final class AppStartup {
     private func startPush() {
         if push == nil, state != nil, let deviceId {
             push = makePush(deviceId)
+            if push != nil {
+                AppLaunch.shared.holder.movingRegistrationChanged = { [weak self] in self?.push?.postPlace(0) }
+            }
             if push == nil { log.info("no server URL: push registration off") }
             push?.resume()
             for token in tokensBeforePush { push?.receive(token: token) }

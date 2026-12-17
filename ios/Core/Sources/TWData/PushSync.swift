@@ -13,6 +13,7 @@ public protocol PushStateAccess: Sendable {
     func savedPushState() async throws -> AppState
     /// Changes the push state over the state as it is now and returns once saved; throws when it could not be saved.
     func changePush(_ change: @escaping @Sendable (inout PushState) -> Void) async throws
+    func acknowledgePushDelete(_ slot: Int) async throws
 }
 
 extension AppStateHolder: PushStateAccess {
@@ -20,6 +21,10 @@ extension AppStateHolder: PushStateAccess {
 
     public func storePushToken(_ token: String?) async throws {
         try await update { $0.push.fcmToken = token }
+    }
+
+    public func acknowledgePushDelete(_ slot: Int) async throws {
+        try await update { $0.pendingPushDeletes.remove(slot) }
     }
 
     public func savedPushState() async throws -> AppState {
@@ -70,10 +75,19 @@ public actor PushSync {
     public func open(token: @escaping @Sendable () async -> String?) async -> Outcome? {
         await serialized { [self] in
             _ = await self.registerQueued()
-            guard let current = await self.state.pushState(), let ctx = self.context(current) else { return nil }
-            let result = PushRegistration.onStart(current.push, places: current.places, token: await token(),
-                                                  context: ctx)
-            return await self.send(result, over: current)
+            guard let shown = await self.state.pushState(), self.context(shown) != nil else { return nil }
+            let current = shown.pushPlaces == nil ? shown : try? await self.state.savedPushState()
+            guard let current, let ctx = self.context(current) else { return nil }
+            let result = PushRegistration.onStart(current.push, places: current.places, token: await token(), context: ctx)
+            guard let outcome = await self.send(result, over: current) else { return nil }
+            var requests = outcome.requests, statuses = outcome.statuses
+            for slot in current.pendingPushDeletes.sorted() {
+                if let removed = await self.removeRegistration(slot) {
+                    requests += removed.requests
+                    statuses += removed.statuses
+                }
+            }
+            return Outcome(requests: requests, statuses: statuses)
         }
     }
 
@@ -116,19 +130,26 @@ public actor PushSync {
     /// when the records cannot be saved, and nothing fails then. Nil when no request can be built.
     @discardableResult
     public func removeCity(_ index: Int) async -> Outcome? {
-        await serialized { [self] in
-            guard let current = try? await self.state.savedPushState(), let ctx = self.context(current) else { return nil }
-            let result = PushRegistration.onCityRemoved(current.push, index: index, context: ctx)
-            if result.requests.isEmpty { return Outcome(requests: [], statuses: []) }
+        await serialized { [self] in await self.removeRegistration(index) }
+    }
+
+    private func removeRegistration(_ slot: Int) async -> Outcome? {
+        guard let current = try? await state.savedPushState(), let ctx = context(current) else { return nil }
+        let managed = current.pushPlaces != nil
+        if managed && !current.pendingPushDeletes.contains(slot) { return nil }
+        let result = PushRegistration.onCityRemoved(current.push, index: slot, context: ctx)
+        if result.requests.isEmpty { return Outcome(requests: [], statuses: []) }
+        if !managed {
             do {
-                try await self.state.changePush { $0 = PushRegistration.onCityRemoved($0, index: index, context: ctx).state }
-            } catch {
-                return nil
-            }
-            var statuses: [Int?] = []
-            for request in result.requests { statuses.append(await self.transport.send(request)) }
-            return Outcome(requests: result.requests, statuses: statuses)
+                try await state.changePush { $0 = PushRegistration.onCityRemoved($0, index: slot, context: ctx).state }
+            } catch { return nil }
         }
+        var statuses: [Int?] = []
+        for request in result.requests { statuses.append(await transport.send(request)) }
+        if managed, statuses.allSatisfy({ $0.map { (200..<300).contains($0) } == true }) {
+            try? await state.acknowledgePushDelete(slot)
+        }
+        return Outcome(requests: result.requests, statuses: statuses)
     }
 
     /// The post after an S09 save (`_postPushList`, IN-14 #2963; the Android `postPlace` of AN-14). The save itself is a

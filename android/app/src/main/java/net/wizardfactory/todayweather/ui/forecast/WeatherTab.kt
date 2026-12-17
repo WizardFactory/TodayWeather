@@ -96,6 +96,7 @@ import net.wizardfactory.todayweather.core.domain.forecast.PollenRow
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.pushSlot
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
 import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
@@ -200,7 +201,7 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val languageTags = languages()
     val request = place?.let { WeatherRepository.summaryRequest(it, state.units, languageTags) }
     val record = remember(place, entry, request) { place?.let { cityRecord(it, entry, request) } }
-    val hasPush = remember(state.push, index) { hasPushInfo(state, index) }
+    val hasPush = remember(state.push, state.pushPlaces, index) { hasPushInfo(state, index) }
     // Whether the visit has opened, and whether it found no enabled place when it did.
     val opened = remember(visit) { BooleanArray(2) }
     // The apply is the visit's own state, so it runs while composing, before the page reads it. A load starting applies
@@ -337,7 +338,7 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
 
 /** `Push.hasPushInfo(cityIndex)`: an enabled alarm of the place at [index]. */
 internal fun hasPushInfo(state: AppState, index: Int): Boolean =
-    state.push.records.any { r -> (r["cityIndex"] as? JsonPrimitive)?.intOrNull == index && r["enable"].let { it is JsonPrimitive && it.content == "true" } }
+    state.push.records.any { r -> (r["cityIndex"] as? JsonPrimitive)?.intOrNull == state.pushSlot(index) && r["enable"].let { it is JsonPrimitive && it.content == "true" } }
 
 /**
  * `[photo-url]`: the picture for [url] once it has loaded (with the veil), `img/bg.png` when it fails (without);

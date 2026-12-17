@@ -27,6 +27,7 @@ public final class AppStateHolder {
 
     @ObservationIgnored private let store: any AppStateSaving
     @ObservationIgnored private let onSaved: (@Sendable (AppState) -> Void)?
+    @ObservationIgnored public var movingRegistrationChanged: (() -> Void)?
     @ObservationIgnored private var lastSave: Task<Void, any Error>?
 
     public init(store: any AppStateSaving, onSaved: (@Sendable (AppState) -> Void)? = nil) {
@@ -70,7 +71,9 @@ public final class AppStateHolder {
 
     private func enqueue(_ update: (inout AppState) -> Void) -> (AppState, Task<Void, any Error>)? {
         guard var next = state else { return nil }
+        let previousState = next
         update(&next)
+        next.followPushPlaces(from: previousState)
         state = next
         let previous = lastSave, store = self.store, snapshot = next, onSaved = self.onSaved
         let task = Task.detached {
@@ -79,6 +82,10 @@ public final class AppStateHolder {
             onSaved?(snapshot)
         }
         lastSave = task
+        if let row = next.pushPlaces?.first, row.slot == 0,
+           previousState.pushPlaces?.first?.movingVersion != row.movingVersion {
+            movingRegistrationChanged?()
+        }
         return (next, task)
     }
 }

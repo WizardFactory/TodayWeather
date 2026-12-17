@@ -1,3 +1,4 @@
+const pushNavigation = require('../lib/pushNavigation');
 /**
  * Created by aleckim on 2018. 2. 7..
  */
@@ -66,7 +67,7 @@ class AlertPushController {
         let source = pushInfo.source.toLowerCase();
 
         if (source == undefined || source == '') {
-            log.error('unknown source pushInfo:'+JSON.stringify(pushInfo));
+            log.error('Unknown alert weather source');
         }
         // Overseas weather keeps the /dsf/coord route; VC (Visual Crossing, #2585) and legacy DSF share it.
         if (source === 'vc') {
@@ -194,8 +195,7 @@ class AlertPushController {
             //         //It is snow but too late to send push
             //     }
             // }
-            log.error('rns and pty are different.',
-                JSON.stringify(alertPush.geo), JSON.stringify({current: current}));
+            log.error('rns and pty differ');
         }
 
         if (current.hasOwnProperty('rnsStnName')) {
@@ -245,10 +245,7 @@ class AlertPushController {
                        weather.forecast = forecastObj;
                    }
                    else {
-                       log.error("parseWeatherAirData : Fail to find shortest",
-                           strForecastTime,
-                           JSON.stringify(alertPush.geo));
-                       log.error(JSON.stringify({currentTime: weather.dateObj, shortest: resData.shortest}));
+                       log.error('Could not find short precipitation forecast');
                    }
                }
                //didn't find forecast from short
@@ -370,9 +367,7 @@ class AlertPushController {
 
            if (air.forecast) {
                if (air.forecast.grade > alertPush.airAlertsBreakPoint) {
-                   log.info('send air forecast alert '+JSON.stringify(air));
-                   //for slack
-                   log.error('send air forecast air:'+JSON.stringify(air)+' alert:'+JSON.stringify(alertPush));
+                   log.info('Forecast air candidate omitted');
                }
                delete air.forecast;
            }
@@ -388,7 +383,6 @@ class AlertPushController {
      * @private
      */
     _updateDb(alertPush, callback) {
-        log.info(JSON.stringify({alertPush: alertPush}));
         pushStore.get().updateAlertState(alertPush, callback);
     }
 
@@ -467,7 +461,6 @@ class AlertPushController {
             alertPush.airAlerts.pushTime = time;
         }
 
-        log.debug(JSON.stringify({newAlertPush: alertPush}));
     }
 
     /**
@@ -481,8 +474,6 @@ class AlertPushController {
         let limitPushTime = new Date();
         let send = 'none';
 
-        log.info(JSON.stringify({alertPush: alertPush}));
-        log.info(JSON.stringify({infoObj: infoObj}));
 
         if (infoObj == undefined) {
             throw new Error('info obj is undefined on compare with last info');
@@ -671,7 +662,7 @@ class AlertPushController {
                 if (err) {
                     if (err.errorInfo &&
                         err.errorInfo.code === 'messaging/registration-token-not-registered') {
-                        log.warn('disable this fcm token ', pushInfo.fcmToken);
+                        log.warn('Disabling rejected FCM registration');
                         this._disableByFcm(pushInfo.fcmToken, (err)=> {
                             if (err) {
                                 log.error(err);
@@ -723,13 +714,11 @@ class AlertPushController {
                     }
 
                     this._updateDb(alertPush, (err, result)=> {
-                        if (err) {
-                            log.error(err);
-                        }
-                        log.verbose(result);
+                        if (err) log.error('Could not update alert state');
+                        else if (result) log.debug('Updated alert state');
                     });
 
-                    log.info({send:send, fcmToken: alertPush.fcmToken, registrationId: alertPush.registrationId});
+                    log.info({send: send});
                     callback(null, {send:send, data: infoObj});
                 },
                 (pushWithWeather, callback) => {
@@ -740,8 +729,7 @@ class AlertPushController {
                     let notification;
                     try {
                         notification = this._convertToNotification(alertPush, pushWithWeather.data);
-                        log.error({send:pushWithWeather.send, notification: notification,
-                            infoObj:pushWithWeather.data, alertPush: alertPush});
+                        notification.navigation = pushNavigation.alert(pushWithWeather.send, pushWithWeather.data);
                     }
                     catch(err) {
                         return callback(err);
@@ -752,8 +740,7 @@ class AlertPushController {
             ],
             (err, result) => {
                 if (err) {
-                    err.message += ' geoInfo:' + alertPush.geo[1]+','+alertPush.geo[0];
-                    log.error(err);
+                    log.error('Conditional notification failed');
                 }
                 log.debug(result);
                 callback();
@@ -878,16 +865,16 @@ class AlertPushController {
     updateAlertPush(alertPush, callback) {
         if (alertPush.hasOwnProperty('geo')) {
             if (typeof alertPush.geo[0] !== 'number' || typeof alertPush.geo[1] !== 'number')  {
-                return callback(new Error('invalid geo info alertPush:'+JSON.stringify(alertPush)));
+                return callback(new Error('invalid geo info'));
             }
         }
         else if (alertPush.hasOwnProperty('town')) {
             if (!alertPush.town.hasOwnProperty('first') || alertPush.town.first.length < 1) {
-                return callback(new Error('invalid town info alertPush:'+JSON.stringify(alertPush)));
+                return callback(new Error('invalid town info'));
             }
         }
         else {
-            return callback(new Error('invalid info alertPush:'+JSON.stringify(alertPush)));
+            return callback(new Error('invalid push info'));
         }
 
         alertPush.updatedAt = new Date();
@@ -900,7 +887,7 @@ class AlertPushController {
     removeAlertPush(pushInfo, callback) {
         let selector = ControllerPush.prototype.makeRemoveSelector(pushInfo);
         if (!selector) {
-            return callback(new Error(`unknown fcm token or registrationId pushInfo:${JSON.stringify(pushInfo)}`));
+            return callback(new Error("Push credential missing"));
         }
         pushStore.get().removeAlerts(selector, callback);
     }

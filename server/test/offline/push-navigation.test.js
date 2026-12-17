@@ -1,0 +1,392 @@
+'use strict';
+
+var assert = require('assert');
+var h = require('./push-harness');
+var tests = h.runner();
+global.log = h.logger();
+h.stubModules(h.controllerStubs({i18n: {configure: function (options) {
+    if (options.register) {
+        options.register.setLocale = function () {};
+        options.register.__ = function (key) { return key; };
+    }
+}}}));
+global.manager = {leadingZeros: function (value, count) { return String(value).padStart(count, '0'); }};
+
+var key = '0123456789abcdef0123456789abcdef';
+var version = 'fedcba9876543210fedcba9876543210';
+var fixed = {cityIndex: 2, navVersion: '1', placeKey: key};
+
+tests.test('existing legacy FCM sender carries the keyed registration to the device', async function () {
+    var messages = [];
+    var providers = require('../../lib/pushProviders');
+    providers.firebase = function () { return {messaging: function () { return {
+        send: function (message) { messages.push(message); return Promise.resolve('fixture'); }
+    }; }}; };
+    var Controller = require('../../controllers/controllerPush');
+    await new Promise(function (resolve, reject) {
+        new Controller().sendFcmNotification(Object.assign({fcmToken: 'fixture-token'}, fixed),
+            {title: 'Daegu', text: 'Fixture rain'}, function (error) { if (error) reject(error); else resolve(); });
+    });
+    assert.deepStrictEqual(messages[0].data,
+        {cityIndex: '2', navVersion: '1', placeKey: key, navKind: 'weather'});
+});
+
+tests.test('keyed data follows the send decision and drops an oversized group', function () {
+    var nav = require('../../lib/pushNavigation');
+    var parsed = {air: {name: 'pm25', grade: 4}, weather: {pty: 1}};
+    assert.deepStrictEqual(nav.data(fixed, nav.alert('weather', parsed), {title: 'Daegu', body: 'Rain'}, 'fixture-1'), {
+        cityIndex: '2', eventId: 'fixture-1', navVersion: '1', placeKey: key, navKind: 'weather'
+    });
+    ['air', 'all'].forEach(function (cause) {
+        assert.strictEqual(nav.data(fixed, nav.alert(cause, parsed), {title: 'Daegu', body: 'Rain'}).navMetric, 'pm25');
+    });
+    assert.deepStrictEqual(nav.data(fixed, nav.alert('air', parsed), {title: '', body: '가'.repeat(1300)}), {
+        cityIndex: '2'
+    });
+    assert.deepStrictEqual(nav.data({cityIndex: 0, navVersion: '1', placeKey: key}, {}, {}), {cityIndex: '0'});
+    assert.strictEqual(nav.data({cityIndex: 0, navVersion: '1', placeKey: key,
+        currentLocationVersion: version}, {}, {}).currentLocationVersion, version);
+});
+
+tests.test('registration keeps a complete identity and clears fields as a group', function () {
+    var nav = require('../../lib/pushNavigation');
+    assert.deepStrictEqual(nav.registration(fixed), {navVersion: '1', placeKey: key});
+    var row = Object.assign({unrelated: true}, fixed, {currentLocationVersion: version});
+    nav.cleanRegistration(row);
+    assert.deepStrictEqual(row, {cityIndex: 2, unrelated: true});
+});
+
+tests.test('grouped notice uses the matched zone snapshot and validated KST end time', function () {
+    var event = {zones: ['A', 'B'], areaCode: 'A', tmFc: 202611072357, tmSeq: 4,
+        warnVar: 2, warnStress: 0, command: '1', zoneSnapshots: {B: {areaCode: 'B', tmFc: 202611072357,
+            tmSeq: 4, warnVar: 2, warnStress: 0, command: '1', endTime: 202611080030}}};
+    var runtime = require('../../lib/pushCoordinator/runtime').create();
+    var notification = runtime.warning(event, Object.assign({zoneIds: ['B'], lang: 'en'}, fixed));
+    var data = require('../../lib/pushNavigation').data(fixed, notification.navigation, {title: 'Daegu', body: 'Rain'});
+    assert.strictEqual(data.areaCode, 'B');
+    assert.strictEqual(data.tmFc, '202611072357');
+    assert.strictEqual(data.endTime, '202611080030');
+    event.zoneSnapshots.B.tmFc = 202602300100;
+    notification = runtime.warning(event, Object.assign({zoneIds: ['B'], lang: 'en'}, fixed));
+    assert.strictEqual(require('../../lib/pushNavigation').data(fixed, notification.navigation, {title: 'Daegu', body: 'Rain'}).navKind, undefined);
+    runtime.close();
+});
+
+function call(object, method) {
+    var args = Array.prototype.slice.call(arguments, 2);
+    return new Promise(function (resolve, reject) {
+        object[method].apply(object, args.concat(function (error, value) {
+            if (error) reject(error);
+            else resolve(value);
+        }));
+    });
+}
+
+function route(router, method, body) {
+    return new Promise(function (resolve) {
+        var response = {code: 200, status: function (code) { this.code = code; return this; },
+            send: function (value) { resolve({code: this.code, value: value}); }};
+        router.stack.find(function (layer) { return layer.route && layer.route.methods[method]; })
+            .route.stack[0].handle({body: body, headers: {'accept-language': 'ko'}}, response);
+    });
+}
+
+function enrollment(override) {
+    return Object.assign({fcmToken: 'synthetic-token', type: 'ios', uuid: 'fake-install', package: 'todayWeather',
+        cityIndex: 2, id: 1, category: 'alarm', pushTime: 3600, timezoneOffset: 540,
+        location: {lat: 35.871, long: 128.601}, name: 'synthetic-place', source: 'KMA', enable: true}, override);
+}
+
+tests.test('single and list SQLite enrollments round-trip, rotate, replace and redact failures', async function () {
+    var fs = require('fs'), path = require('path'), os = require('os');
+    var dir = fs.mkdtempSync(path.join(process.env.PUSH_NAV_TEST_TMP || os.tmpdir(), 'push-nav-'));
+    var file = path.join(dir, 'push.sqlite');
+    var env = {store: process.env.PUSH_STORE, path: process.env.PUSH_DB_PATH};
+    process.env.PUSH_STORE = 'sqlite';
+    process.env.PUSH_DB_PATH = file;
+    var logger = global.log, lines = [];
+    global.log = h.logger(lines);
+    try {
+        var single = require('../../routes/v000705/routePushNotification');
+        var batch = require('../../routes/v000902/route.push.update.list');
+        var alarm = enrollment({navVersion: '1', placeKey: key});
+        var alert = enrollment({category: 'alert', startTime: 0, endTime: 86399, navVersion: '1', placeKey: key});
+        assert.strictEqual((await route(single, 'post', alarm)).code, 200);
+        assert.strictEqual((await route(batch, 'post', [alert, enrollment({cityIndex: 3})])).code, 200);
+        var sqlite = require('../../lib/pushStore/sqlite');
+        var restored = sqlite.create(file);
+        assert.strictEqual((await call(restored, 'getAlarmsByTime', 3600))[0].placeKey, key);
+        assert.strictEqual((await call(restored, 'getAlertsByTime', 3600))[0].placeKey, key);
+        assert.strictEqual((await route(single, 'put', {oldToken: alarm.fcmToken, newToken: 'rotated-sentinel'})).code, 200);
+        var rotated = (await call(restored, 'getAlertsByTime', 3600))[0];
+        assert.strictEqual(rotated.placeKey, key);
+        assert.strictEqual(rotated.fcmToken, 'rotated-sentinel');
+        var replacement = enrollment({fcmToken: 'rotated-sentinel'});
+        assert.strictEqual((await route(single, 'post', replacement)).code, 200);
+        assert.strictEqual((await route(batch, 'post', [Object.assign({}, alert, replacement, {
+            category: 'alert', navVersion: '2', placeKey: 'malformed-sentinel'.repeat(50)
+        })])).code, 200);
+        assert.strictEqual((await call(restored, 'getAlertsByTime', 3600))[0].placeKey, undefined);
+        var rows = await call(restored, 'getAlarmsByTime', 3600);
+        assert.strictEqual(rows.length, 2);
+        assert(rows.every(function (row) { return row.placeKey === undefined; }));
+
+        var active = require('../../lib/pushStore').get();
+        var original = active.upsertAlarm;
+        active.upsertAlarm = function (_info, callback) { callback(new Error('synthetic-error-body ' + key)); };
+        try {
+            var failed = await route(single, 'post', alarm);
+            assert.strictEqual(failed.code, 500);
+            assert.strictEqual(failed.value, 'Push registration failed');
+            var partial = await route(batch, 'post', [alarm]);
+            assert.strictEqual(partial.code, 200);
+            assert(!JSON.stringify(partial.value).includes(key));
+        } finally { active.upsertAlarm = original; }
+        assert.strictEqual((await route(single, 'delete', {fcmToken: 'rotated-sentinel', cityIndex: 2})).code, 200);
+        var logs = lines.join('\n');
+        [key, alarm.fcmToken, alarm.name, '35.871', 'rotated-sentinel', 'malformed-sentinel', 'synthetic-error-body'].forEach(function (secret) {
+            assert(!logs.includes(secret), 'registration value leaked to worker log');
+        });
+    } finally {
+        global.log = logger;
+        if (env.store === undefined) delete process.env.PUSH_STORE; else process.env.PUSH_STORE = env.store;
+        if (env.path === undefined) delete process.env.PUSH_DB_PATH; else process.env.PUSH_DB_PATH = env.path;
+        fs.readdirSync(dir).forEach(function (name) { fs.unlinkSync(path.join(dir, name)); });
+        fs.rmdirSync(dir);
+    }
+});
+
+tests.test('Mongo schemas retain identities and full replacement issues explicit unsets', async function () {
+    var Alarm = require('../../models/modelPush');
+    var Alert = require('../../models/alert.push.model');
+    [Alarm, Alert].forEach(function (model) {
+        ['navVersion', 'placeKey', 'currentLocationVersion'].forEach(function (field) {
+            assert.strictEqual(model.schema.path(field).instance, 'String');
+        });
+    });
+    var docs = {alarm: {}, alert: {}};
+    function update(doc) {
+        return function (_selector, change, options, cb) {
+            if (typeof options === 'function') cb = options;
+            Object.assign(doc, change.$set);
+            Object.keys(change.$unset || {}).forEach(function (field) { delete doc[field]; });
+            cb(null, {n: 1});
+        };
+    }
+    var original = [Alarm.update, Alert.update, Alert.find];
+    Alarm.update = update(docs.alarm);
+    Alert.update = update(docs.alert);
+    Alert.find = function () { return {lean: function () { return this; }, exec: function (cb) { cb(null, [docs.alert]); }}; };
+    try {
+        var store = require('../../lib/pushStore/mongo');
+        await call(store, 'upsertAlarm', enrollment(fixed));
+        await call(store, 'upsertAlert', enrollment(fixed));
+        assert.strictEqual(docs.alarm.placeKey, key);
+        assert.strictEqual(docs.alert.placeKey, key);
+        await call(store, 'updateAlarmToken', 'fcmToken', 'rotated', 'synthetic-token');
+        assert.strictEqual(docs.alarm.placeKey, key);
+        await call(store, 'upsertAlarm', enrollment());
+        await call(store, 'upsertAlert', enrollment());
+        assert.strictEqual(docs.alarm.placeKey, undefined);
+        assert.strictEqual(docs.alert.placeKey, undefined);
+    } finally {
+        Alarm.update = original[0];
+        Alert.update = original[1];
+        Alert.find = original[2];
+    }
+});
+
+tests.test('late group snapshots survive revalidation after the first zone is cancelled', async function () {
+    var Engine = require('../../lib/pushCoordinator/engine').Engine;
+    var Dispatcher = require('../../lib/pushCoordinator/dispatcher').Dispatcher;
+    var runtime = require('../../lib/pushCoordinator/runtime').create();
+    var now = require('../../lib/pushCoordinator/warningFeed').publishedAt(202612170930);
+    var sent = [], release, cancelled, documents = new Map();
+    var clock = function () { return now; };
+    var row = enrollment(Object.assign({}, fixed, {zoneIds: ['KR1', 'KR2'], category: 'alert', startTime: 0, endTime: 86399,
+        ref: 'fixture-ref', deviceKey: 'fixture-device', deviceRevision: 1, generation: 1, lang: 'ko'}));
+    var registry = new (require('events').EventEmitter)();
+    registry.get = function () { return row; };
+    registry.warningRefs = function () { return [row.ref]; };
+    function item(code, end, id) {
+        return {id: id, observedAt: now, sourceAt: now, notify: true, event: {command: '1', areaCode: code,
+            areaName: code, tmFc: 202612170929, tmSeq: 7, warnVar: 2, warnStress: 0, allEndTime: end, rank: 1}};
+    }
+    var first = item('KR1', 202612170950, 'first');
+    var second = item('KR2', 202612171100, 'second');
+    for (var late of [false, true]) {
+        var queue = late ? [first] : [first, second];
+        documents.clear();
+        sent.length = 0;
+        var dispatcher = new Dispatcher({now: clock, send: async function (payload) { sent.push(payload); }});
+        var storage = {get: async function (key) { return documents.get(key); },
+            put: async function (key, value) { documents.set(key, JSON.parse(JSON.stringify(value))); }};
+        var waiting = new Promise(function (resolve) {
+            runtime.authorize = function () { return new Promise(function (ready) { release = ready; resolve(); }); };
+        });
+        var engine = new Engine({storage: storage, registry: registry, now: clock, warnings: true, runtime: runtime, dispatcher: dispatcher,
+            feed: {read: async function () { return queue; }}});
+        try {
+            await engine.pollWarnings();
+            if (late) { queue = [first, second]; await engine.pollWarnings(); }
+            var campaign = Array.from(engine.campaigns.values())[0];
+            assert.strictEqual(campaign.event.zoneSnapshots.KR2.allEndTime, 202612171100);
+            await engine.admit(campaign);
+            var timer;
+            try {
+                await Promise.race([waiting, new Promise(function (_, reject) {
+                    timer = setTimeout(function () { reject(new Error('Warning did not reach authorization')); }, 1000);
+                })]);
+            } finally { clearTimeout(timer); }
+            cancelled = Object.assign({}, first.event, {command: '2', tmFc: 202612170930, tmSeq: 8});
+            require('../../lib/kmaWarningZones').applyEvents(engine.activeZones, [cancelled]);
+            release({projectId: 'fixture-project'});
+            await dispatcher.idle();
+            assert.strictEqual(sent.length, 1);
+            var data = require('../../lib/pushNavigation').data(row, sent[0].notification.navigation,
+                {title: sent[0].notification.title, body: sent[0].notification.text}, 'fixture');
+            assert.strictEqual(data.areaCode, 'KR2');
+            assert.strictEqual(data.endTime, '202612171100');
+            assert.strictEqual(data.notification_body, 'KR2');
+        } finally {
+            if (release) release({projectId: 'fixture-project'});
+            dispatcher.close();
+        }
+    }
+    runtime.close();
+});
+
+/** Synthetic HTTP boundary for IPC and FCM. No socket is opened. */
+function fakeRequest(handler) {
+    return function (options, response) {
+        var req = new (require('events').EventEmitter)();
+        req.setTimeout = function () {};
+        req.destroy = function () {};
+        req.end = function (body) {
+            Promise.resolve().then(function () { return handler(options, JSON.parse(body)); }).then(function (reply) {
+                var res = new (require('events').EventEmitter)();
+                res.statusCode = reply.status;
+                res.headers = {};
+                response(res);
+                res.emit('data', JSON.stringify(reply.body));
+                res.emit('end');
+            }).catch(function (error) { req.emit('error', error); });
+        };
+        return req;
+    };
+}
+
+tests.test('S3 IPC accepts both enrollments and preserves only the latest moving binding after restart', async function () {
+    var storage = new Map();
+    var options = {storage: {get: async function (id) { return storage.has(id) ? JSON.parse(storage.get(id)) : null; },
+        put: async function (id, object) { storage.set(id, JSON.stringify(object)); },
+        list: async function (prefix) { return Array.from(storage.keys()).filter(function (id) { return id.startsWith(prefix); }); }},
+        resolve: async function (point) { return {weatherKey: String(point.lat), zones: ['KR2']}; }};
+    var Registry = require('../../lib/pushCoordinator/registry').Registry;
+    var registry = new Registry(options);
+    await registry.init();
+    var ipc = require('../../lib/pushCoordinator/ipc');
+    var http = require('http'), original = http.request, previous = process.env.PUSH_STORE;
+    process.env.PUSH_STORE = 's3';
+    http.request = fakeRequest(async function (options, command) {
+        assert.strictEqual(options.path, '/command');
+        var result;
+        if (command.op === 'upsert') result = await registry.upsert(command.rows);
+        else if (command.op === 'rotate') result = await registry.rotate(command.oldToken, command.newToken, command.kind);
+        else if (command.op === 'remove') result = await registry.remove(command.selector);
+        else assert.fail('Unknown IPC command');
+        return {status: 200, body: result};
+    });
+    function submit(list, method, body) {
+        return new Promise(function (resolve) {
+            ipc.middleware(list)({method: method, body: body, headers: {'accept-language': 'ko'}},
+                {send: resolve, status: function (code) { assert.fail('Unexpected IPC HTTP ' + code); }}, assert.fail);
+        });
+    }
+    try {
+        var alarm = enrollment({cityIndex: 0, navVersion: '1', placeKey: key, currentLocationVersion: version});
+        var alert = Object.assign({}, alarm, {category: 'alert', startTime: 0, endTime: 86399});
+        await submit(false, 'POST', alarm);
+        await submit(true, 'POST', [alert, enrollment({cityIndex: 2, navVersion: '1', placeKey: key})]);
+        await submit(false, 'PUT', {oldToken: alarm.fcmToken, newToken: 'rotated'});
+        registry = new Registry(options);
+        await registry.init();
+        await registry.settled();
+        var rows = Array.from(registry.records.values());
+        assert.strictEqual(rows.length, 3);
+        assert(rows.every(function (row) { return row.fcmToken === 'rotated' && row.placeKey === key; }));
+        await submit(false, 'POST', Object.assign({}, alarm, {fcmToken: 'rotated',
+            location: {lat: 37.5, long: 127}, currentLocationVersion: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}));
+        await registry.settled();
+        rows = Array.from(registry.records.values());
+        assert.strictEqual(rows.find(function (row) { return row.category === 'alert'; }).placeKey, undefined);
+        await submit(true, 'POST', [enrollment({fcmToken: 'rotated', cityIndex: 2})]);
+        await submit(false, 'DELETE', {fcmToken: 'rotated', cityIndex: 0});
+        rows = Array.from(registry.records.values());
+        assert.strictEqual(rows.length, 1);
+        assert.strictEqual(rows[0].placeKey, undefined);
+    } finally {
+        http.request = original;
+        if (previous === undefined) delete process.env.PUSH_STORE; else process.env.PUSH_STORE = previous;
+    }
+});
+
+tests.test('legacy and coordinator decisions agree at their final transport boundaries', async function () {
+    var Alert = require('../../controllers/alert.push.controller');
+    var providers = require('../../lib/pushProviders');
+    var https = require('https'), original = https.request, legacy = [], modern = [], weather;
+    var oldProvider = providers.firebase;
+    providers.firebase = function () { return {messaging: function () { return {
+        send: function (message) { legacy.push(message); return Promise.resolve('fixture'); }
+    }; }}; };
+    var source = require('../../lib/pushCoordinator/weatherSource');
+    var oldCreate = source.create;
+    source.create = function () { return {get: async function () { return weather; }}; };
+    https.request = fakeRequest(async function (_options, payload) {
+        modern.push(payload.message);
+        return {status: 200, body: {name: 'fixture'}};
+    });
+    var runtime = require('../../lib/pushCoordinator/runtime').create();
+    var now = new Date('2026-11-08T03:35:00Z');
+    try {
+        for (var example of [
+            {rain: true, air: true, gated: true, kind: 'weather'},
+            {rain: false, air: true, kind: 'air'},
+            {rain: true, air: true, kind: 'air'},
+            {rain: false, air: false, kind: null}
+        ]) {
+            var record = enrollment(Object.assign({}, fixed, {category: 'alert', airAlertsBreakPoint: 3,
+                lang: 'ko', geo: [128.601, 35.871], country: 'KR', startTime: 0, endTime: 86399}));
+            if (example.gated) record.airAlerts = {lastGrade: 4};
+            var next = new Date(now.getTime() + 3600000);
+            next.setMinutes(0);
+            weather = {source: 'KMA', name: 'Daegu', current: {pty: example.rain ? 1 : 0, rns: example.rain, dateObj: now.toISOString()},
+                airInfo: {last: {pm25Grade: example.air ? 4 : 1, pm25Value: 80, pm25Str: 'Poor', dataTime: now.toISOString()},
+                    pollutants: {pm25: {hourly: [{date: require('../../lib/kmaTimeLib').convertDateToYYYY_MM_DD_HHoMM(next), grade: 4}]}}}};
+            var alert = new Alert();
+            alert.time = 3 * 3600 + 35 * 60;
+            alert._getWeatherData = function (_row, cb) { cb(null, JSON.parse(JSON.stringify(weather))); };
+            alert._updateDb = function (_row, cb) { cb(null, {n: 1}); };
+            var coordinatorRecord = JSON.parse(JSON.stringify(record));
+            await call(alert, '_sendAlertPush', record);
+            var result = await runtime.conditional(coordinatorRecord, undefined, now);
+            if (result.notification) await runtime.send({record: coordinatorRecord, notification: result.notification,
+                eventId: 'fixture', authorization: {projectId: 'fixture-project', token: 'fixture-auth'}});
+            assert.strictEqual(legacy.length, example.kind ? 1 : 0);
+            assert.strictEqual(modern.length, example.kind ? 1 : 0);
+            if (example.kind) {
+                for (var message of [legacy.pop(), modern.pop()]) {
+                    assert.strictEqual(message.data.navKind, example.kind);
+                    assert.strictEqual(message.data.navMetric, example.kind === 'air' ? 'pm25' : undefined);
+                }
+            }
+        }
+    } finally {
+        runtime.close();
+        https.request = original;
+        providers.firebase = oldProvider;
+        source.create = oldCreate;
+    }
+});
+
+tests.run().then(function (failed) { process.exitCode = failed ? 1 : 0; });

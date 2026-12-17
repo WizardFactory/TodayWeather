@@ -8,7 +8,6 @@ import net.wizardfactory.todayweather.notify.NotificationTaps
 import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.core.storage.startShows
 import net.wizardfactory.todayweather.widget.WidgetOptions
-import net.wizardfactory.todayweather.widget.WidgetEntries
 import android.app.Application
 import android.content.res.Resources
 import android.net.ConnectivityManager
@@ -45,6 +44,10 @@ import net.wizardfactory.todayweather.analytics.FirebaseRemoteConfigSource
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.data.GeocodeClient
 import net.wizardfactory.todayweather.core.data.HttpGet
+import net.wizardfactory.todayweather.core.data.LinkRoute
+import net.wizardfactory.todayweather.core.data.LinkRoutes
+import net.wizardfactory.todayweather.core.domain.share.DeepLinkCatalog
+import net.wizardfactory.todayweather.core.domain.share.DeepLinkTarget
 import net.wizardfactory.todayweather.core.data.HttpPushTransport
 import net.wizardfactory.todayweather.core.data.OkHttpGet
 import net.wizardfactory.todayweather.core.data.WeatherRequests
@@ -58,6 +61,7 @@ import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.AppStateStore
 import net.wizardfactory.todayweather.core.domain.start.TownSearch
 import net.wizardfactory.todayweather.core.storage.CordovaMigrator
+import net.wizardfactory.todayweather.core.storage.restorePushPlaces
 import net.wizardfactory.todayweather.location.AndroidLocationAccess
 import net.wizardfactory.todayweather.review.InAppReviewCoordinator
 import net.wizardfactory.todayweather.review.InAppReviewPlatform
@@ -193,27 +197,30 @@ open class TodayWeatherApp : Application() {
     /** The Cordova data migration, started on every process start; it does nothing after the first one. */
     val migration: Deferred<AppState> by lazy { appScope.async(Dispatchers.IO) { migrate() } }
 
-    protected open suspend fun migrate(): AppState = CordovaMigrator(this).migrateIfNeeded()
+    protected open suspend fun migrate(): AppState {
+        val state = CordovaMigrator(this).migrateIfNeeded()
+        val restored = state.restorePushPlaces()
+        return if (state == restored) state else AppStateStore.get(this).updateData { restored }
+    }
 
     /** Entry intents (launcher, notification taps), handled in order once the migration has finished. */
     val entryIntents: EntryIntents by lazy { EntryIntents(appScope, migration, ::onEntryIntent) }
 
-    /** The place indexes of `todayweather://N` links, for the open app's session (AN-16). */
-    val entryLinks = EntryLinks()
-
-    /**
-     * The widget taps (#3487) for the open app's session: the newest one waits for the saved state and S01, and its place
-     * is named by key only when it is taken, so a reorder, delete or add in between cannot open another place.
-     */
-    internal val widgetEntries = WidgetEntries()
-
-    /** The place indexes of notification taps (AN-14), for the open app's session. */
-    val notificationTaps = NotificationTaps()
+    /** External targets share a sequence. Older numeric widget links retain their established handling. */
+    internal val externalEntries = ExternalEntries()
+    val entryLinks = EntryLinks { target ->
+        val state = appStateHolder?.current()
+        val validCatalog = target !is DeepLinkTarget.Place || DeepLinkCatalog.find(target.slug) != null
+        val allowedDuringStart = state == null || !state.startShows ||
+            LinkRoutes.of(target, state, matchSaved = false) is LinkRoute.Weather
+        if (validCatalog && allowedDuringStart) externalEntries.submit(ExternalTarget.Public(target))
+    }
+    val notificationTaps = NotificationTaps { externalEntries.submit(ExternalTarget.Push(it)) }
 
     /** Handles an entry intent after the migration: links and notification taps. */
     protected open fun onEntryIntent(intent: android.content.Intent) {
         if (intent.action == WidgetOptions.OPEN) {
-            WidgetOptions.entry(intent)?.let(widgetEntries::submit)
+            WidgetOptions.entry(intent)?.let { externalEntries.submit(ExternalTarget.Widget(it)) }
         } else if (!entryLinks.accept(intent)) notificationTaps.accept(intent)
     }
 
@@ -228,6 +235,7 @@ open class TodayWeatherApp : Application() {
      * in the foreground too, it is posted (firebasex's `showNotification`).
      */
     open fun receive(message: PushMessage) {
+        if (message.entry?.let { externalEntries.wasAccepted(it.receipt) } == true) return
         val shown = foreground.offer(message)
         if (!shown || message.foreground) NotificationPoster.post(this, message)
     }

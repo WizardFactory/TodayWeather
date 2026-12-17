@@ -240,6 +240,10 @@ Native screens re-evaluate on place, request settings, payload, tab, foreground 
 
 See the [field usage matrix](forecast-summaries.md), [client flow diagram](diagrams/issue-3050-client.html), [delivery plan](../../plans/issue-3050.md), [calendar operations](../operations/solar-terms.md) and [illustrated forecast guide](../user/solar-terms/manual.pdf).
 
+## Native notification registration and entry
+
+The native push clients post registration lists at `/v000903/push-list` and use `/v000903/push` for endpoint replacement and scoped deletion. The optional v1 identity binds a server registration slot to an opaque saved-row key after local migration. It stays separate from public links and widget identity. Only an OS tap or foreground View routes through the app’s entry owner. The latest ready action resolves against enabled saved rows and can select forecast, the triggering pollutant or the matched warning snapshot. Browser and PWA routes use the existing public link contract. [Push architecture](push-notifications.md#native-notification-routing-3488), [deep-link specification](../../specs/deeplink.md#64-native-notification-entry-3488).
+
 ## Historical Cordova entry and refresh lifecycle
 
 The main application uses Ionic/Angular controllers and services. `controller.start.js` handles initial location/weather loading; `controller.tabctrl.js` handles existing city refreshes, resume and presentation. Both call `WeatherUtil.getWeatherByGeoInfo()`.

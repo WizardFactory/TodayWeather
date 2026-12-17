@@ -1,4 +1,5 @@
 'use strict';
+var navigation = require('../pushNavigation');
 var zones = require('../kmaWarningZones');
 function call(target, method, args) {
     return new Promise(function (resolve, reject) {
@@ -62,19 +63,20 @@ function create(options) {
                 info = worker._parseWeatherAirData(settings, body);
             var send = worker._compareWithLastInfo(settings, info);
             worker._updateAlertPush(settings, info, send);
-            return {
-                state: { airAlerts: settings.airAlerts, precipAlerts: settings.precipAlerts },
-                notification: send === 'none' ? null : worker._convertToNotification(settings, info)
-            };
+            var notification = send === 'none' ? null : worker._convertToNotification(settings, info);
+            if (notification) notification.navigation = navigation.alert(send, info);
+            return {state: {airAlerts: settings.airAlerts, precipAlerts: settings.precipAlerts}, notification: notification};
         },
-        warning: function (event, r) {
+        warning: function (event, r, matchedZone) {
             var weather = zones.weatherOf(event.warnVar),
                 level = zones.levelOf(event.warnStress);
-            var area =
+            var area = matchedZone ||
                 (event.zones || [event.areaCode]).find(function (z) {
                     return r.zoneIds.indexOf(z) >= 0;
                 }) || event.areaCode;
-            var name = zones.zoneName(area) || event.areaName || '';
+            var snapshot = event.zoneSnapshots && event.zoneSnapshots[area];
+            var name = zones.zoneName(area) || (snapshot && snapshot.areaName) ||
+                (area === event.areaCode ? event.areaName : '') || area || '';
             var english = {
                 1: 'Strong wind',
                 2: 'Heavy rain',
@@ -94,7 +96,8 @@ function create(options) {
                     : (english[event.warnVar] || 'Severe weather') +
                       ' ' +
                       (event.warnStress === 0 ? 'advisory' : 'warning');
-            return { title: title, text: name };
+            return {title: title, text: name, navigation: navigation.warning(snapshot || (area === event.areaCode ? event :
+                Object.assign({}, event, {endTime: undefined, allEndTime: undefined})), area)};
         },
         authorize: function (product) {
             var old = auth.get(product);

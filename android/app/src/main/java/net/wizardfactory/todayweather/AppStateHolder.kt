@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.data.StateAccess
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.followPushPlaces
+import java.util.UUID
 
 /**
  * The saved app state of the process, once the migration has finished: the only writer of the store from then on.
@@ -89,7 +91,10 @@ class AppStateHolder(
                         result.onSuccess(onSaved)
                     }
                     is Write.Update -> {
-                        val result = save { write.transform(withRetry(it)) }
+                        val result = save {
+                            val before = withRetry(it)
+                            write.transform(before).followPushPlaces(before)
+                        }
                         result.onSuccess { synchronized(lock) { failed.clear(); saved = it; publish() } }
                         result.onSuccess(onSaved)
                         result.fold(write.done::complete, write.done::completeExceptionally)
@@ -104,8 +109,18 @@ class AppStateHolder(
     override fun change(update: (AppState) -> AppState) {
         synchronized(lock) {
             if (saved == null) return
-            unsaved.addLast(update)
-            writes.trySend(Write.Change(update))
+            val keys = mutableListOf<String>()
+            val reconciled: (AppState) -> AppState = { before ->
+                var i = 0
+                update(before).followPushPlaces(before) {
+                    synchronized(keys) {
+                        if (i == keys.size) keys += UUID.randomUUID().toString().replace("-", "")
+                        keys[i++]
+                    }
+                }
+            }
+            unsaved.addLast(reconciled)
+            writes.trySend(Write.Change(reconciled))
             publish()
         }
     }

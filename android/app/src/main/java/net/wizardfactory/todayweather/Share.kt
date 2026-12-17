@@ -61,7 +61,7 @@ class WeatherShare(
  * fallback `todayweather://link.todayweather.ai/...` handoffs, specs/deeplink.md / #3219), whose targets it queues in
  * [targets]. The open app's session takes them, on cold and warm starts alike.
  */
-class EntryLinks {
+class EntryLinks(private val onTarget: ((DeepLinkTarget) -> Unit)? = null) {
     val indexes = Channel<Double>(Channel.UNLIMITED)
     val targets = Channel<DeepLinkTarget>(Channel.UNLIMITED)
 
@@ -76,7 +76,7 @@ class EntryLinks {
         when (val target = DeepLink.parse(url)) {
             is DeepLinkTarget.LegacyWidgetIndex -> indexes.trySend(target.index)
             null -> {}
-            else -> targets.trySend(target)
+            else -> if (onTarget == null) targets.trySend(target) else onTarget.invoke(target)
         }
         return true
     }

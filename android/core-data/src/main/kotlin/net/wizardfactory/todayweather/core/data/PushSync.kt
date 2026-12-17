@@ -30,7 +30,9 @@ class PushSync(
     suspend fun onStart(token: suspend () -> String?): Outcome? = lock.withLock {
         val state = store.data.first()
         val ctx = context(state) ?: return null
-        send(state, PushRegistration.onStart(state.push, state.places, token(), ctx))
+        val outcome = send(state, PushRegistration.onStart(state.push, state.places, token(), ctx))
+        val deletions = state.pendingPushDeletes.sorted().mapNotNull { removeRegistration(it) }
+        Outcome(outcome.requests + deletions.flatMap { it.requests }, outcome.statuses + deletions.flatMap { it.statuses })
     }
 
     /** A token FCM delivered (`onNewToken`). */
@@ -76,7 +78,8 @@ class PushSync(
         if (result.state == state.push) return@withLock Outcome(emptyList(), emptyList())
         val statuses = result.requests.map { transport.send(it) }
         // Applied to the records as stored now: an S09 save or an O06 answer saved meanwhile (a page change) stays.
-        save { st -> st.copy(push = st.push.copy(records = PushRegistration.onCityChanged(st.push, st.places, index, ctx).state.records)) }
+        save { st -> st.copy(push = st.push.copy(records = PushRegistration.onCityChanged(st.push, st.places, index,
+            ctx.copy(navigation = ctx.navigation?.let { st })).state.records)) }
         Outcome(result.requests, statuses)
     }
 
@@ -85,19 +88,25 @@ class PushSync(
      * sent once and its answer ignored; nothing without a token or a registration ID. When the records cannot be saved
      * (a full disk) nothing is sent and nothing fails (#2925 F1).
      */
-    suspend fun removeCity(index: Int): Outcome? = lock.withLock {
+    suspend fun removeCity(index: Int): Outcome? = lock.withLock { removeRegistration(index) }
+
+    private suspend fun removeRegistration(index: Int): Outcome? {
         val state = try {
             store.updateData { it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@withLock null
+            return null
         }
-        val ctx = context(state) ?: return@withLock null
+        val ctx = context(state) ?: return null
+        val managed = state.pushPlaces != null
+        if (managed && index !in state.pendingPushDeletes) return null
         val result = PushRegistration.onCityRemoved(state.push, index, ctx)
-        if (result.requests.isEmpty()) return@withLock Outcome(emptyList(), emptyList())
-        if (!save { it.copy(push = PushRegistration.onCityRemoved(it.push, index, ctx).state) }) return@withLock null
-        Outcome(result.requests, result.requests.map { transport.send(it) })
+        if (result.requests.isEmpty()) return Outcome(emptyList(), emptyList())
+        if (!managed && !save { it.copy(push = PushRegistration.onCityRemoved(it.push, index, ctx).state) }) return null
+        val statuses = result.requests.map { transport.send(it) }
+        if (managed && statuses.all { it in 200..299 }) save { it.copy(pendingPushDeletes = it.pendingPushDeletes - index) }
+        return Outcome(result.requests, statuses)
     }
 
     /**

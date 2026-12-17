@@ -15,8 +15,8 @@ enum EntryEvent: Equatable, Sendable {
     case launch
     /// The app came back to the foreground (a warm start, Cordova's `resume`).
     case resume
-    /// A tap on a delivered notification; `cityIndex` as its payload carries it (a string). IN-04 and IN-14 submit it.
-    case notification(cityIndex: String?)
+    /// An explicit OS tap or foreground View action.
+    case push(PushEntry)
     /// A URL that opened the app, including the configured weather widget's saved place.
     case link(URL)
 }
@@ -74,6 +74,12 @@ final class AppLaunch {
     @ObservationIgnored private var pendingRegionalEntry: RegionalEntry?
     /// The newest widget tap while S01 shows (#3487); after S01 it opens only its own place.
     @ObservationIgnored private var pendingWidgetLink: WidgetSharing.Link?
+    @ObservationIgnored private var pendingPush: PushEntry?
+    @ObservationIgnored private var consumedPush: [String] = []
+    @ObservationIgnored private var pushMessages: [String: UUID] = [:]
+    @ObservationIgnored private var pushPrompt: UUID?
+    @ObservationIgnored private var acceptingRestoredEntries = false
+    @ObservationIgnored private var restoredEntry: EntryEvent?
     /// The popup owned by a stale widget tap (#3487). A place choice also carries the requested forecast tab.
     @ObservationIgnored private var widgetPrompt: (id: UUID, choiceTab: ShellTab?)?
     @ObservationIgnored private(set) var widgetChoiceRows: [WidgetPlaceChoice.Row] = []
@@ -197,9 +203,12 @@ final class AppLaunch {
 
     /// The migration has finished with `state`: the holder takes it over, the shell opens (S01 or the startup page's
     /// tab) and the entry events held so far are handled in order. Later calls change nothing.
-    func migrationFinished(_ state: AppState) {
+    func migrationFinished(_ migrated: AppState) {
         guard shell == nil else { return }
+        var state = migrated
+        state.restorePushPlaces()
         holder.load(state)
+        if state != migrated { holder.change { _ in } }
         // The Watch catalog of the migrated state (the holder's `onSaved` sends later saves).
         watchSync?.publish(state)
         let shell = ShellModel(holder: holder, locale: locale, version: environment.version)
@@ -244,17 +253,16 @@ final class AppLaunch {
         weather.onWarningSummary = { [weak self] area in self?.nation?.open(.warnings, warningArea: area) }
         let alarms = makeAlarms(shell, weather: weather)
         self.alarms = alarms
-        // A notification's tap selects its place and reloads (IN-14); the weather pages handle the others.
-        shell.onEntry = { [weak weather, weak alarms] event in
-            if case .notification(let cityIndex) = event {
-                if let weather { alarms?.notificationTapped(cityIndex, session: weather.session) }
-            } else {
-                weather?.handle(event)
-            }
-        }
+        shell.onEntry = { [weak weather] event in weather?.handle(event) }
         onShell(shell)
         entries.open { [weak self] event in self?.handle(event) }
-        resumeRegionalEntry()
+        acceptingRestoredEntries = true
+        if let entry = restoredEntry {
+            restoredEntry = nil
+            handle(entry)
+        } else {
+            resumeRegionalEntry()
+        }
         onInitialScreen(shell)
         // O06, 500 ms after the app opened over the tabs (`showAlertInfoEvent`); after S01 when it opened there.
         alarms.scheduleIntro()
@@ -282,8 +290,21 @@ final class AppLaunch {
     }
 
     /// A message that arrived while the app shows (O07, IN-14); nothing before the shell exists.
-    func message(_ payload: JSONObject) {
-        alarms?.showMessage(payload)
+    func message(_ payload: JSONObject, entry: PushEntry? = nil, title: String? = nil, body: String? = nil) {
+        guard let entry else { alarms?.showMessage(payload); return }
+        let lines = [title, body].compactMap { $0 }.filter { !$0.isEmpty }.map { String($0.prefix(500)) }
+        guard let shell, !lines.isEmpty, !consumedPush.contains(entry.receipt), pushMessages[entry.receipt] == nil,
+              pushMessages.count < 16 else { return }
+        let catalog = Catalog(code: locale.catalog)
+        let popup = Popup(title: catalog("LOC_WEATHER"), lines: lines, buttons: [
+            .init(text: catalog("LOC_CLOSE")) { [weak self] in self?.pushMessages[entry.receipt] = nil },
+            .init(text: locale.catalog == "ko" ? "보기" : "View", style: .dark) { [weak self] in
+                self?.pushMessages[entry.receipt] = nil
+                self?.entries.submit(.push(entry))
+            }
+        ])
+        pushMessages[entry.receipt] = popup.id
+        shell.show(popup)
     }
 
     /// The process's UI started: the photo feed loads when the app opens and when a network comes back
@@ -328,19 +349,118 @@ final class AppLaunch {
     }
 
     private func handle(_ event: EntryEvent) {
-        log.info("entry event \(String(describing: event), privacy: .private)")
-        if case .link(let url) = event, let link = WidgetSharing.Link(url), shell != nil {
-            openWidget(link)
+        switch event {
+        case .push(let entry):
+            if !acceptingRestoredEntries { restoredEntry = event; return }
+            guard !consumedPush.contains(entry.receipt) else { return }
+            consumedPush.append(entry.receipt)
+            if consumedPush.count > 128 { consumedPush.removeFirst() }
+            pendingRegionalEntry = nil
+            pendingWidgetLink = nil
+            openPush(entry)
+        case .link(let url):
+            if let link = WidgetSharing.Link(url) {
+                if !acceptingRestoredEntries {
+                    if link.placeID == nil {
+                        if case .push = restoredEntry { return }
+                        if case .link(let previous) = restoredEntry, WidgetSharing.Link(previous)?.placeID != nil { return }
+                    }
+                    restoredEntry = event
+                    return
+                }
+                if link.placeID == nil, pendingPush != nil { return }
+                pendingRegionalEntry = nil
+                pendingPush = nil
+                alarms?.afterLeavingForEntry { [weak self] in self?.openWidget(link) }
+            } else if url.scheme?.lowercased() == "https", let target = DeepLink.parse(url.absoluteString) {
+                guard canOpenPublicLink(target) else { return }
+                if !acceptingRestoredEntries { restoredEntry = event; return }
+                alarms?.afterLeavingForEntry { [weak self] in self?.openLink(target) }
+            } else {
+                shell?.handle(event)
+            }
+        case .launch, .resume:
+            if event == .resume { location?.check() }
+            shell?.handle(event)
+        }
+    }
+
+    private func openPush(_ entry: PushEntry) {
+        guard let state = holder.state, let shell else { return }
+        if StartGate.shows(state.cordovaExtras["startVersion"]) {
+            pendingPush = entry
             return
         }
-        // `link.todayweather.ai` (#3097): Universal Links that the scene accepted (web browsing activities only).
-        if case .link(let url) = event, url.scheme?.lowercased() == "https", let target = DeepLink.parse(url.absoluteString) {
-            openLink(target)
-            return
+        alarms?.afterLeavingForEntry { [weak self] in
+            guard let self, let newest = holder.state else { return }
+            closeForLink()
+            shell.popups.filter { pushMessages.values.contains($0.id) }.forEach { shell.dismiss($0.id) }
+            pushMessages.removeAll()
+            weather?.session.beginWidgetEntry()
+            if let index = entry.index(in: newest) {
+                showPushedPlace(index, kind: entry.kind)
+            } else {
+                showPushChoice(newest)
+            }
         }
-        // `checkLocationMode` on each return to the foreground (app.js `resume`), IN-10.
-        if event == .resume { location?.check() }
-        shell?.handle(event)
+    }
+
+    private func showPushedPlace(_ index: Int, kind: PushEntry.Kind?) {
+        guard let weather, let shell, let state = holder.state else { return }
+        let ordinary = StartupPage.tab(state.settings.startupPage) == .dailyforecast ? ShellTab.dailyforecast : .forecast
+        weather.session.openPlace(index, sender: .push)
+        switch kind {
+        case .air(let metric):
+            weather.openLinkTab(.air, pollutant: metric, regional: true)
+        case .warning(let notice):
+            weather.openLinkTab(ordinary, pollutant: nil)
+            nation?.showWarning(notice.selection(now: weather.session.now))
+        default:
+            weather.openLinkTab(ordinary, pollutant: nil)
+        }
+        shell.closeMenu()
+    }
+
+    private func showPushChoice(_ state: AppState) {
+        guard let shell, let identities = state.pushPlaces else { return }
+        let catalog = Catalog(code: locale.catalog)
+        let korean = locale.catalog == "ko"
+        let title = LinkTexts.of(locale.catalog).widgetTitle
+        let note = korean ? "알림의 장소를 찾을 수 없습니다. 열 장소를 선택하세요." :
+            "The notified place is unavailable. Choose a saved place."
+        let labels = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"))
+        let rows = state.places.indices.filter { !state.places[$0].disable && identities.indices.contains($0) }.map { index in
+            let place = state.places[index]
+            return WidgetPlaceChoice.Row(id: identities[index].key, label: PlaceRows.label(
+                name: place.name, address: place.address, currentPosition: place.currentPosition,
+                language: locale.webLanguage, texts: labels).joined(separator: ","))
+        }
+        var popup: Popup
+        if rows.isEmpty {
+            shell.select(.search)
+            let guidance = korean ? "장소 목록에서 장소를 추가하거나 켜세요." : "Add or enable a place in Locations."
+            popup = Popup(title: title, lines: [guidance], buttons: [.init(text: catalog("LOC_OK")) { [weak self] in
+                self?.pushPrompt = nil
+            }])
+        } else {
+            popup = Popup(title: title, lines: [note], buttons: [])
+            popup.custom = AnyView(WidgetPlaceChoice(title: title, note: note, rows: rows, close: catalog("LOC_CLOSE")) { [weak self] key in
+                guard let self, pushPrompt != nil else { return }
+                closeEntryPrompts()
+                guard let key, let current = holder.state,
+                      let index = current.pushPlaces?.firstIndex(where: { $0.key == key }),
+                      current.places.indices.contains(index), !current.places[index].disable else { return }
+                showPushedPlace(index, kind: nil)
+            })
+        }
+        pushPrompt = popup.id
+        shell.showFirst(popup)
+    }
+
+    private func resumePush() {
+        guard let entry = pendingPush else { return }
+        pendingPush = nil
+        openPush(entry)
     }
 
     /// A widget's tap (IN-16, #3487): the place is named by its id now, so a reorder, delete or add since the widget
@@ -355,7 +475,7 @@ final class AppLaunch {
             if link.placeID != nil || pendingWidgetLink == nil { pendingWidgetLink = link }
             return
         }
-        closeWidgetPrompt()
+        closeEntryPrompts()
         let tab: ShellTab = link.view == .daily ? .dailyforecast : .forecast
         guard let id = link.placeID else {
             // A widget without a place: the tabs on Hourly with a load, as before (IN-16).
@@ -437,7 +557,14 @@ final class AppLaunch {
 
     /// A link closes the menu, the settings stack, a nationwide or warning page and the alarm page (an edited alarm keeps
     /// its normal save/discard confirmation), as the widget link does (specs/deeplink.md §6.2.1).
+    private func closeEntryPrompts() {
+        closeWidgetPrompt()
+        if let pushPrompt { shell?.dismiss(pushPrompt) }
+        pushPrompt = nil
+    }
+
     private func closeForLink() {
+        closeEntryPrompts()
         shell?.closeMenu()
         while settings?.top != nil { settings?.back() }
         if nation?.page != nil { nation?.closePage() }
@@ -447,6 +574,8 @@ final class AppLaunch {
     /// The latest local action waits for restore and the start screen to finish.
     func openRegional(_ entry: RegionalEntry) {
         guard RegionalNavigation.isValid(entry) else { return }
+        pendingPush = nil
+        pendingWidgetLink = nil
         guard let state = holder.state, let shell, let weather,
               !StartGate.shows(state.cordovaExtras["startVersion"]) else {
             pendingRegionalEntry = entry
@@ -466,7 +595,7 @@ final class AppLaunch {
             focusDate = nil
             reading = regionalReading
         case .warning(let notice):
-            shell.closeMenu()
+            closeForLink()
             nation?.showWarning(notice)
             return
         }
@@ -486,8 +615,21 @@ final class AppLaunch {
     /// unsaved and loads it; then what covers the tabs closes and the route's tab (Air with its pollutant) or page opens.
     /// A place link over S01 shows the tabs without closing S01 (no `startVersion`); the star closes it. Links that change
     /// nothing (an unknown city, a page or `/open` over S01) leave the screens as they are.
+    private func canOpenPublicLink(_ target: DeepLinkTarget) -> Bool {
+        guard let state = holder.state else { return false }
+        let start = StartGate.shows(state.cordovaExtras["startVersion"])
+        guard let route = LinkRoutes.route(target, state, matchSaved: !start) else { return false }
+        if case .weather = route { return true }
+        return !start
+    }
+
     private func openLink(_ target: DeepLinkTarget) {
-        guard let shell, let weather, let route = linkOpener?.open(target) else { return }
+        guard let shell, let weather, canOpenPublicLink(target) else { return }
+        weather.session.beginWidgetEntry()
+        guard let route = linkOpener?.open(target) else { return }
+        pendingPush = nil
+        pendingWidgetLink = nil
+        pendingRegionalEntry = nil
         closeForLink()
         switch route {
         case .app:
@@ -516,7 +658,8 @@ final class AppLaunch {
             startBypassed = false
             startPage?.abandon()
             startPage = nil
-            if let weather { alarms?.startClosed(session: weather.session) }
+            alarms?.scheduleIntro()
+            resumePush()
             resumeWidgetLink()
         }
     }
@@ -563,7 +706,8 @@ final class AppLaunch {
         startPage = nil
         weather?.session.reload(.initial)
         // A notification tap held while S01 showed, then O06's 500 ms (IN-14).
-        if let weather { alarms?.startClosed(session: weather.session) }
+        alarms?.scheduleIntro()
+        resumePush()
         resumeRegionalEntry()
         resumeWidgetLink()
     }

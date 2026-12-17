@@ -28,6 +28,7 @@ data class RegionalReading(
 
 data class WarningSelection(
     val card: WarningCard, val section: WarningSituation, val area: String?, val status: Status = Status.UNVERIFIED,
+    val issuedAt: String? = null,
 ) {
     enum class Status { UNVERIFIED, ENDED, UNAVAILABLE }
 }

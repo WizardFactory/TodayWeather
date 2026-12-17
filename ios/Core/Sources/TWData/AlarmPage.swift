@@ -115,9 +115,12 @@ public final class AlarmPage {
         guard let current = holder.state, current.places.indices.contains(current.placeIndex) else { return }
         let index = current.placeIndex
         let city = current.places[index]
+        editorKey = current.pushPlaces?.indices.contains(index) == true ? current.pushPlaces?[index].key : nil
         title = city.name.flatMap { $0.isEmpty ? nil : $0 } ?? AddressFormat.shorten(city.address)
         // The records as the Cordova list in memory had them: repaired by `loadPushInfo` at the start.
-        let records = current.push.records.map { PushRegistration.repair($0, places: current.places) }
+        let records = current.pushPlaces == nil
+            ? current.push.records.map { PushRegistration.repair($0, places: current.places) }
+            : current.editablePushRecords(for: index)
         settings = AlarmSettings.load(records, cityIndex: index, places: current.places, now: now(), zone: zone())
         guard notifications.available else { return }
         let notifications = self.notifications
@@ -126,6 +129,8 @@ public final class AlarmPage {
             if !(await notifications.enabled()) { self?.popup = .permission }
         }
     }
+
+    @ObservationIgnored private var editorKey: String?
 
     private func edit(_ change: (AlarmSettings) -> AlarmSettings) {
         if let s = settings { settings = change(s) }
@@ -198,11 +203,19 @@ public final class AlarmPage {
 
     private func persist(_ s: AlarmSettings) {
         guard let list = s.toSave(now: now(), zone: zone()) else { return }
+        var postedSlot: Int?
         holder.change { state in
-            state.push = PushRegistration.onPlaceSaved(state.push, places: state.places, list: list, index: s.cityIndex,
-                                                      context: nil).state
+            let index = state.pushPlaces == nil ? s.cityIndex : state.pushPlaces?.firstIndex { $0.key == editorKey }
+            guard let index, state.places.indices.contains(index), !state.places[index].disable,
+                  let slot = state.bindPushSlot(for: index) else { return }
+            let registered = list.map {
+                PushRegistration.repair($0.setting("cityIndex", .number(slot)), places: state.places, navigation: state)
+            }
+            state.push = PushRegistration.onPlaceSaved(state.push, places: state.places, list: registered, index: slot,
+                                                      context: nil, navigation: state).state
+            postedSlot = slot
         }
-        post(s.cityIndex)
+        if let postedSlot { post(postedSlot) }
     }
 
     /// O11: Settings opens the app's page; either button closes it.
@@ -236,7 +249,7 @@ public enum AlertIntro {
 
     public static func answer(_ holder: AppStateHolder, enable: Bool, post: () -> Void) {
         holder.change { state in
-            state.push = PushRegistration.onAlertIntro(state.push, places: state.places, enable: enable, context: nil).state
+            state.push = PushRegistration.onAlertIntro(state.push, places: state.places, enable: enable, context: nil, navigation: state).state
         }
         if enable { post() }
     }

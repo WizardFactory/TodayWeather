@@ -10,6 +10,11 @@ import net.wizardfactory.todayweather.core.domain.AddressFormat
 import net.wizardfactory.todayweather.core.domain.alarms.TimePicker
 import net.wizardfactory.todayweather.core.storage.AlarmSettings
 import net.wizardfactory.todayweather.core.storage.PushRegistration
+import net.wizardfactory.todayweather.core.storage.bindPushSlot
+import net.wizardfactory.todayweather.core.storage.editablePushRecords
+import net.wizardfactory.todayweather.core.storage.pushSlot
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 
 /** The push plugin's view of notifications, as S09 asks it (firebasex `hasPermission`/`grantPermission`). */
 interface NotificationAccess {
@@ -89,9 +94,11 @@ class AlarmPage(
         val current = state.current() ?: return
         val index = current.placeIndex
         val city = current.places.getOrNull(index) ?: return
+        editorKey = current.pushPlaces?.getOrNull(index)?.key
         _title.value = city.name?.takeIf { it.isNotEmpty() } ?: AddressFormat.shorten(city.address)
         // The records as the Cordova list in memory had them: repaired by `loadPushInfo` at the start.
-        val records = current.push.records.map { PushRegistration.repair(it, current.places) }
+        val records = if (current.pushPlaces == null) current.push.records.map { PushRegistration.repair(it, current.places) }
+            else current.editablePushRecords(index)
         _settings.value = AlarmSettings.load(records, index, current.places, clock(), zone())
         if (!notifications.available) return
         scope.launch {
@@ -99,6 +106,8 @@ class AlarmPage(
             if (!notifications.enabled()) _popup.value = AlarmPopup.Permission
         }
     }
+
+    private var editorKey: String? = null
 
     private fun edit(update: (AlarmSettings) -> AlarmSettings) {
         _settings.value = _settings.value?.let(update)
@@ -157,8 +166,19 @@ class AlarmPage(
 
     private fun persist(s: AlarmSettings) {
         val list = s.toSave(clock(), zone()) ?: return
-        state.change { it.copy(push = PushRegistration.onPlaceSaved(it.push, it.places, list, s.cityIndex, null).state) }
-        post(s.cityIndex)
+        val owner = editorKey
+        fun row(current: net.wizardfactory.todayweather.core.storage.AppState): Int =
+            current.pushPlaces?.indexOfFirst { it.key == owner } ?: s.cityIndex
+        state.change { current ->
+            val index = row(current)
+            if (current.places.getOrNull(index)?.disable != false) return@change current
+            val (bound, slot) = current.bindPushSlot(index) ?: return@change current
+            val registered = list.map {
+                PushRegistration.repair(JsonObject(it + ("cityIndex" to JsonPrimitive(slot))), bound.places, bound)
+            }
+            bound.copy(push = PushRegistration.onPlaceSaved(bound.push, bound.places, registered, slot, null, bound).state)
+        }
+        state.current()?.let { it.pushSlot(row(it)) }?.let(post)
     }
 
     /** O11: Settings opens the app's page; either button closes it. */
@@ -200,6 +220,6 @@ class AlarmPage(
  * [PushSync.postList]) follows after the registrations before it.
  */
 fun answerAlertIntro(state: StateAccess, enable: Boolean, post: () -> Unit) {
-    state.change { it.copy(push = PushRegistration.onAlertIntro(it.push, it.places, enable, null).state) }
+    state.change { it.copy(push = PushRegistration.onAlertIntro(it.push, it.places, enable, null, it).state) }
     if (enable) post()
 }

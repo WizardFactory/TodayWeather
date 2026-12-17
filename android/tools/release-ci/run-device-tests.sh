@@ -167,7 +167,8 @@ shift
 # delivers the intents of widget taps to the open app with the offline weather fixture (#3487).
 [ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest EntryIntentTest:migration=hold \
     AppOpenDeviceTest:appOpen=fixture ScrollOffsetDeviceTest:appOpen=fixture BottomAreaDeviceTest:nav=gestural,strip=present BottomAreaDeviceTest:font=2.0,nav=threebutton,strip=present \
-    BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted WidgetEntryDeviceTest:regionalNavigation=fixture,ads=off
+    BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted WidgetEntryDeviceTest:regionalNavigation=fixture,ads=off \
+    NotificationNavigationDeviceTest:regionalNavigation=fixture,ads=off
 APP=$HERE/../../app/build/outputs/apk
 SOURCES=$HERE/../../app/src/androidTest/java/net/wizardfactory/todayweather
 offline_started=1

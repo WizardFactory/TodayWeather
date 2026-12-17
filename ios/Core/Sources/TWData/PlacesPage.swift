@@ -70,7 +70,7 @@ public final class PlacesPage {
     /// SearchCtrl's `init`.
     public func open() {
         guard let s = holder.state else { return }
-        hasPush = s.places.indices.map { PushRegistration.hasPush(s.push.records, index: $0) }
+        hasPush = s.places.indices.map { s.pushSlot(for: $0).map { PushRegistration.hasPush(s.push.records, index: $0) } ?? false }
         // The stored weather of every row (`city.currentWeather`), read before the rows are drawn.
         for place in s.places { _ = repository.cached(place) }
         let holder = self.holder, session = self.session
@@ -95,11 +95,11 @@ public final class PlacesPage {
     /// `OnDeleteCity(index)`: no confirmation; never the current position.
     public func delete(_ index: Int) {
         guard let s = holder.state, s.places.indices.contains(index), !s.places[index].currentPosition else { return }
-        if hasPush.indices.contains(index) {
-            if hasPush[index] { removeAlarms(index) }
-            hasPush.remove(at: index)
-        }
+        let slot = s.pushSlot(for: index)
+        let wasOn = hasPush.indices.contains(index) && hasPush[index]
+        if hasPush.indices.contains(index) { hasPush.remove(at: index) }
         holder.change { $0 = PlaceList.remove($0, index) }
+        if let slot, wasOn || s.pushPlaces != nil { removeAlarms(slot) }
         telemetry?("favorite_change", ["action": .text("remove")])
     }
 
