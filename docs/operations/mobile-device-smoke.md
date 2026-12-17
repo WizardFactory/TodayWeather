@@ -55,7 +55,7 @@ Execute all applicable scenarios in order. Scenarios reference canonical parity 
 ### Explicit out-of-scope boundaries
 
 - **Apple Watch (`TodayWeatherWatch`, `TodayWeatherWatchWidget`):** excluded until Watch provisioning profiles are configured ([Apple Watch signing](private-inputs.md#apple-watch-signing-3325)). Record Watch checks as `N/A` or `BLOCKED`.
-- **Automated physical-device XCUITest driving:** interactive iOS UI journeys use the guided-manual contract (`MANUAL_REQUIRED` when not run by the operator).
+- **Physical-device test suites:** unattended XCUITest suites remain out of scope. Use [WebDriverAgent](#iphone-xr-control-with-webdriveragent) for supervised iOS interaction within the approved run.
 
 ## CLI execution contract (`mobile_smoke.py`)
 
@@ -67,9 +67,40 @@ Execute all applicable scenarios in order. Scenarios reference canonical parity 
 
 **Platform boundaries:**
 - **Android (`adb -s "$ANDROID_SERIAL"`):** supports CLI automation for doctor, build-inputs, cold launch, screenshot capture, touch/scroll injection (`screencap`-guided coordinates when OEM `uiautomator dump` stalls), `font-scale`, and crash/ANR inspection.
-- **iOS (`xcrun devicectl --device "$IOS_UDID"`):** supports CLI automation for discovery, install receipts, lockState, doctor, push-state container checks, cold launch, screenshots, and `systemCrashLogs` diffs. In-app UI journeys are **guided manual** (`MANUAL_REQUIRED` if not executed by the operator).
+- **iOS (`xcrun devicectl --device "$IOS_UDID"`):** supports CLI automation for discovery, install receipts, lockState, doctor, push-state container checks, cold launch, screenshots, and `systemCrashLogs` diffs. For interaction or unsupported screenshot capture, follow [iPhone XR control](#iphone-xr-control-with-webdriveragent).
 
 **Manual stale-lock / lease recovery:** per-device locks live under `~/.cache/todayweather-mobile-smoke/device-locks/<sha256>.lock` and Android `font_scale` leases live under `~/.cache/todayweather-mobile-smoke/device-leases/<sha256>.json`. If a process crashes mid-run leaving a stale lock or lease, inspect the lock/lease JSON (`pid`, `out_dir`, `original_scale`), verify that PID is no longer running, manually restore Android `font_scale` to `original_scale` if a lease exists, and remove only the verified stale file before starting a fresh `--out` run.
+
+## iPhone XR control with WebDriverAgent
+
+For an authorized physical iOS UI run, check the installed **WebDriverAgent (WDA)** runner before requesting manual taps. On 2026-12-17 the XR running iOS 18.7.12 rejected both CoreDevice screenshot capture and the legacy screenshot service. The existing WDA 16.15.3 runner provided screenshots and taps over USB without an update. Check the actual device each time.
+
+1. Read the exclusions and run `mobile_smoke.py discover`. Pin the approved XR from the private inventory. An idle CoreDevice tunnel can show **disconnected** even over USB. For an unambiguously identified, approved device, query `xcrun devicectl device info lockState --device "$IOS_UDID"`, then repeat discovery in a fresh output directory. Require a unique connected match and an unlocked screen. Never try another phone as a fallback.
+2. Keep the normal install, doctor, build-inputs, push-safety and launch checks. If launch succeeds and **only** screenshot capture fails, retain the helper's blocked result and collect the missing visual evidence separately. Record whether the view was captured at launch or after reactivation. A later screenshot cannot certify a cold launch.
+3. Identify the installed runner and check for an existing session. Use the exact installed runner bundle ID as `WDA_ID`. Reuse only your own session. Leave other sessions undisturbed. With a free local port, start a USB forward and launch the runner if idle.
+
+```sh
+: "${IOS_UDID:?}" "${OUT:?}"
+mkdir -p "$OUT/ios"
+xcrun devicectl device info apps --device "$IOS_UDID" | grep WebDriverAgent
+xcrun devicectl device info processes --device "$IOS_UDID" | grep WebDriverAgent
+# Set WDA_ID from the installed apps above. Keep identifiers and logs local.
+: "${WDA_ID:?}"
+iproxy -u "$IOS_UDID" -s 127.0.0.1 18144:8100 >"$OUT/ios/iproxy.log" 2>&1 &
+proxy_pid=$!
+# Confirm this PID owns the loopback listener before sending any commands.
+lsof -nP -a -p "$proxy_pid" -iTCP:18144 -sTCP:LISTEN || exit 1
+# Only if the runner was idle.
+xcrun devicectl device process launch --device "$IOS_UDID" "$WDA_ID"
+wda=http://127.0.0.1:18144
+curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 1 \
+  --max-time 4 "$wda/status" >"$OUT/ios/wda-status.json"
+```
+
+4. Check readiness and OS locally. A connection reset during startup can be transient. Check the USB pairing, port owner, device lock and runner launch errors before updating anything. If the runner is missing, expired or incompatible, repair or update only that runner within authorization, then verify readiness again. Preserve the app under test and its data.
+5. Use WDA's local HTTP API. Create a session with `POST /session` and `{"capabilities":{"alwaysMatch":{"bundleId":"net.wizardfactory.todayweather","shouldTerminateApp":false}}}`. Read the returned session ID. Decode the base64 `value` from `GET /screenshot` under the ignored run directory. Use `GET /session/<id>/window/size` for logical dimensions. Scale screenshot coordinates into points before `POST /session/<id>/wda/tap` with numeric `x` and `y`. Recheck the screen after layout changes, especially when disabling weather warnings moves the Save button. Never tap ads or unrelated notifications.
+6. For SMK-08, verify the one approved schedule before saving, then use `POST /wda/homescreen` with `{}`. Verify the incoming app and test location before tapping the banner. If the banner disappears, swipe down from the top left to open Notification Center. On the unlocked XR a tap could reveal Open without launching the app. A full right swipe across the verified test row worked with `POST /session/<id>/wda/dragfromtoforduration` and numeric `fromX`, `fromY`, `toX`, `toY`, `duration` (0.16 seconds). Recheck the row before each gesture. Keep only the test notification crop from that screen. Record delivery, gesture, destination, any picker, and cleanup separately. Confirm the temporary records and pending deletions are gone. Live production registration still requires explicit approval.
+7. End only your session with `DELETE /session/<id>`, stop a runner you started and close only your own `iproxy` process. Verify the listener is gone. Keep raw captures private. Report WDA evidence separately from helper receipts. Use `MANUAL_REQUIRED` for remaining operator-only steps or when authorized control cannot be established, with the specific reason.
 
 ## Status vocabulary and honest reporting
 
@@ -105,6 +136,6 @@ Every scenario row uses one of six statuses:
        ├── crash-files-before.json / crashes-pre-reboot.json / new-app-crashes-pre-reboot.txt
        └── crashes-post-reboot.json / crash-files-after-post-reboot.json / new-app-crashes-post-reboot.txt  # Tier B
    ```
-2. **Sanitized PR / release summary.** Share only a sanitized table in PR or release notes: candidate commit/PR, tier (`Tier A-Core` / `Tier A-Ads` / `Tier B`), device class and OS version (never personal names, UDIDs, or serials), per-scenario status, execution mode (`CLI` vs `Guided manual`), local evidence path, and explicit limitations or `MANUAL_REQUIRED` items.
+2. **Sanitized PR / release summary.** Share only a sanitized table in PR or release notes: candidate commit/PR, tier (`Tier A-Core` / `Tier A-Ads` / `Tier B`), device class and OS version (never personal names, UDIDs, or serials), per-scenario status, execution mode (`CLI`, `WebDriverAgent` or `Guided manual`), local evidence path, and explicit limitations or `MANUAL_REQUIRED` items.
 3. **Never infer one platform or tier from another.** Passing Android CLI smoke does not pass iOS; passing Tier A does not satisfy Tier B.
 4. **Accepted `app_state.json` scope limitation.** Push-state inspection validates the `migration` and `push` contract of native `app_state.json`; full native decode validity of unrelated UI/domain fields (`Place`, `Settings`, `UnitSettings`) in a hand-edited or partially corrupted file is out of scope for this local smoke helper.
