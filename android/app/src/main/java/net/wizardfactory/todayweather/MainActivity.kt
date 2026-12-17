@@ -2,10 +2,7 @@ package net.wizardfactory.todayweather
 
 import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
 import net.wizardfactory.todayweather.core.domain.nation.WarningSelection
-import androidx.compose.ui.text.fromHtml
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.geometry.Offset
@@ -19,8 +16,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.Flow
-import net.wizardfactory.todayweather.core.domain.alarms.ForegroundMessage
 import net.wizardfactory.todayweather.core.data.PushEntry
 import net.wizardfactory.todayweather.core.data.LinkRoutes
 import net.wizardfactory.todayweather.core.domain.nation.RegionalReading
@@ -34,7 +29,6 @@ import net.wizardfactory.todayweather.core.data.LinkRequest
 import net.wizardfactory.todayweather.core.data.LinkRoute
 import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import net.wizardfactory.todayweather.core.data.answerAlertIntro
-import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.ui.alarms.AlarmsScreen
 import net.wizardfactory.todayweather.ui.alarms.AlarmsHost
 import net.wizardfactory.todayweather.ui.alarms.AlarmRoutes
@@ -360,17 +354,15 @@ class MainActivity : ComponentActivity() {
                 // nothing here (#3297, CODEX-3348-21).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
                     presentation = opened.appOpenPresentation) { BannerSlot(banner) }
-                val acceptedPushReceipts by app.externalEntries.acceptedPushReceipts.collectAsState()
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
                     openAppSettings = { AndroidLocationAccess.openAppSettings(this) },
                     openLocationSettings = { AndroidLocationAccess.openLocationSettings(this) }, places = opened.places,
-                    alarms = opened.alarms, messages = app.foreground.messages, alertIntro = opened.alertIntro,
-                    acceptedPushReceipts = acceptedPushReceipts,
+                    alarms = opened.alarms, alertIntro = opened.alertIntro,
                     link = link, onLinkHandled = opened.links::handled, preview = previewPlace != null,
                     onRegional = { entry -> lifecycleScope.launch { opened.links.openRegional(entry) } },
-                    widgetPrompt = widgetPrompt, onWidgetChoice = opened::chooseWidgetPlace, onPushView = opened::viewPush,
+                    widgetPrompt = widgetPrompt, onWidgetChoice = opened::chooseWidgetPlace,
                     onAddPreview = {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
@@ -409,7 +401,6 @@ class MainActivity : ComponentActivity() {
             val resumeReload = opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)
             opened.reloadOnResume(resumeReload)
             resumedBefore = true
-            app.foreground.resumed = true
             enterAppOpen()
             app.inAppReview.attach(inAppReviewHost)
         }
@@ -480,7 +471,6 @@ class MainActivity : ComponentActivity() {
         app.appOpen.endColdWindow()
         opened.ads.setResumed(false)
         banner.pause()
-        app.foreground.resumed = false
         super.onPause()
     }
 
@@ -516,7 +506,7 @@ class MainActivity : ComponentActivity() {
  * - the retry confirmation, the current position's confirmation (O03 `forecast`) and, with no enabled place, the start
  *   choice O02 that a weather page, a weather or Air tab tapped or a share opens (#2889).
  * - the saved places S02 in the Locations tab (#2890);
- * - S09 from the bells, the weather-alert introduction O06 and messages while the app shows (O07) (#2893);
+ * - S09 from the bells and the weather-alert introduction O06 (#2893);
  * - `link.todayweather.ai` links (#3096): [link] closes the menu and the pages over the tabs, then opens its tab or
  *   page;
  * - the weather header's search button and star (#3180): the button opens S02's search and returns to its tab; a
@@ -551,9 +541,6 @@ fun AppContent(
     places: PlacesHost? = null,
     /** S09's visits from the bells (#2893); none, bells that do nothing. */
     alarms: AlarmsHost? = null,
-    /** Messages while the app shows, as O07 (#2893). */
-    messages: Flow<PushMessage>? = null,
-    acceptedPushReceipts: Set<String> = emptySet(),
     /** O06 for alarms of the legacy `pushData` (#2893). */
     alertIntro: AlertIntro? = null,
     /** A link to apply once, then reported with [onLinkHandled]. */
@@ -564,7 +551,6 @@ fun AppContent(
     widgetPrompt: WidgetPrompt? = null,
     /** The place key chosen in [widgetPrompt]; null: closed without a choice. */
     onWidgetChoice: (String?) -> Unit = {},
-    onPushView: (PushEntry) -> Unit = {},
     /**
      * The last place of [state] is shown without being saved. While it is selected a star stands in the bell's position
      * and saves it ([onAddPreview]); S02 does not list it.
@@ -747,19 +733,6 @@ fun AppContent(
             onLocationGlyph = host.onLocationGlyph, locationEnabled = host.locationEnabled,
             onSearch = ::openSearch, unsaved = { previewShown }, onStar = { addPreview() })
     }
-    // O07: one message at a time while the tabs show (Ionic's popups wait in a queue).
-    val foregroundMessages = remember { mutableStateListOf<PushMessage>() }
-    val acceptedReceipts by rememberUpdatedState(acceptedPushReceipts)
-    LaunchedEffect(acceptedPushReceipts) {
-        foregroundMessages.removeAll { message -> message.entry?.receipt in acceptedPushReceipts }
-    }
-    if (messages != null) LaunchedEffect(messages) { messages.collect { message ->
-        val receipt = message.entry?.receipt
-        if (foregroundMessages.size < 16 && (receipt == null ||
-                (receipt !in acceptedReceipts && foregroundMessages.none { it.entry?.receipt == receipt }))) {
-            foregroundMessages += message
-        }
-    } }
     // O06: 500 ms after the open, over the tabs, once per app open while the introduction is due.
     var intro by remember { mutableStateOf(false) }
     if (alertIntro != null && state.push.needsAlertIntro) {
@@ -840,7 +813,6 @@ fun AppContent(
         activeSaveFailure != null ||
         savingWithdrawal ||
         intro ||
-        foregroundMessages.isNotEmpty() ||
         pages.isNotEmpty() ||
         startPopup ||
         retry ||
@@ -969,21 +941,6 @@ fun AppContent(
                     IonicPopup(stringResource(R.string.LOC_WEATHER_ALERT), stringResource(R.string.LOC_ADDED_BAD_WEATHER_ALERT_FUNCTION).split('\n', limit = 2),
                         listOf(PopupButton(stringResource(R.string.LOC_CLOSE)) { answer(false) }, PopupButton(stringResource(R.string.LOC_OK), dark = true) { answer(true) }),
                         onBack = { answer(null) })
-                }
-                foregroundMessages.firstOrNull()?.let { message ->
-                    val entry = message.entry
-                    val lines = if (entry == null) ForegroundMessage.template(message.title, message.body).split("<br>")
-                        .map { AnnotatedString.fromHtml(it).text }
-                        else listOfNotNull(message.title, message.body).filter { it.isNotEmpty() }.map { it.take(500) }
-                    val close = PopupButton(stringResource(if (entry == null) R.string.LOC_OK else R.string.LOC_CLOSE), dark = entry == null) {
-                        foregroundMessages.remove(message)
-                    }
-                    val buttons = if (entry == null) listOf(close) else listOf(close,
-                        PopupButton(stringResource(R.string.push_entry_view), dark = true) {
-                            foregroundMessages.remove(message)
-                            onPushView(entry)
-                        })
-                    IonicPopup(stringResource(R.string.LOC_WEATHER), lines, buttons, onBack = { foregroundMessages.remove(message) })
                 }
                 if (savingWithdrawal) {
                     AnalyticsWithdrawalProgress()
@@ -1244,10 +1201,6 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     private fun openWidget(index: Int, target: WidgetTarget) {
         session.beginWidgetEntry()
         links.openSaved(index, target.view, target.metric, replacePending = true)
-    }
-
-    fun viewPush(entry: PushEntry) {
-        twApp.externalEntries.submit(ExternalTarget.Push(entry))
     }
 
     fun chooseWidgetPlace(key: String?) {

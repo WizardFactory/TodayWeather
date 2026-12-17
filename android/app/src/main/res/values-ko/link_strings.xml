@@ -8,7 +8,6 @@
     <string name="widget_entry_title">다른 장소 열기</string>
     <string name="widget_entry_place_gone">이 위젯의 장소가 저장된 장소에 없습니다. 열 장소를 선택하세요.</string>
     <string name="widget_entry_no_place">위젯에서 열려면 %1$s에서 장소를 추가하거나 켜세요.</string>
-    <string name="push_entry_view">보기</string>
     <string name="push_entry_place_gone">알림의 장소를 찾을 수 없습니다. 열 장소를 선택하세요.</string>
     <string name="push_entry_no_place">장소 목록에서 장소를 추가하거나 켜세요.</string>
     <string name="push_delete_pending">이전 알림을 삭제하는 중입니다. 삭제를 다시 시도한 뒤 저장하세요.</string>

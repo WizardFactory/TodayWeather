@@ -23,10 +23,7 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import net.wizardfactory.todayweather.MainActivity
 import net.wizardfactory.todayweather.R
@@ -63,13 +60,12 @@ object NotificationChannels {
 
 /**
  * A message as firebasex reads it: a notification message's title and body, the data's `notification_title` and
- * `notification_body` over them, its id (the message id, `notification_android_id`, else a random number up to 50) and
- * whether it asks to show in the foreground too (`notification_foreground`).
+ * `notification_body` over them, its id (the message id, `notification_android_id`, else a random number up to 50).
  */
 data class PushMessage(val title: String?, val body: String?, val data: Map<String, String>, val id: String,
-    val foreground: Boolean, val deliveryId: String = id) {
+    val deliveryId: String = id) {
     val entry = net.wizardfactory.todayweather.core.data.PushEntry.parse(data, title, body, deliveryId)
-    val hasText: Boolean get() = !title.isNullOrEmpty() || !body.isNullOrEmpty()
+    val hasText: Boolean get() = !title.isNullOrBlank() || !body.isNullOrBlank()
 
     companion object {
         fun of(message: RemoteMessage): PushMessage {
@@ -82,35 +78,23 @@ data class PushMessage(val title: String?, val body: String?, val data: Map<Stri
             data["notification_body"]?.let { body = it }
             data["notification_android_id"]?.let { id = it }
             return PushMessage(title, body, data, id?.takeIf { it.isNotEmpty() } ?: (Random.nextInt(50) + 1).toString(),
-                "notification_foreground" in data, message.messageId ?: java.util.UUID.randomUUID().toString())
+                message.messageId ?: java.util.UUID.randomUUID().toString())
         }
     }
 }
 
 /**
- * Messages while the app is open (O07): the shown activity marks itself [resumed], and the open tabs take a message
- * ([offer]). firebasex's rule: with the app in the foreground and its callback listening, a message goes to the page
- * (O07) and posts no notification unless it asks to.
- */
-class ForegroundNotifications {
-    @Volatile var resumed = false
-    private val _messages = MutableSharedFlow<PushMessage>(extraBufferCapacity = 8)
-    val messages: SharedFlow<PushMessage> = _messages.asSharedFlow()
-
-    /** True when an open page took [message]. */
-    fun offer(message: PushMessage): Boolean = resumed && _messages.subscriptionCount.value > 0 && _messages.tryEmit(message)
-}
-
-/**
- * Posts a message as firebasex did when the page did not take it: big text, high priority, public, auto-cancel, the app
+ * Posts a visible message to the system: big text, high priority, public, auto-cancel, the app
  * icon, the color #FFFFFF, on the Cordova channel; its tap opens the app with the message's data ([NotificationTaps]).
- * Nothing without a title or body, or without the notification permission (Android 13+).
+ * App settings, channel settings and the notification permission control delivery.
  */
 object NotificationPoster {
     fun post(context: Context, message: PushMessage) {
         if (!message.hasText) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
         NotificationChannels.ensure(context)
         val extras = Bundle().apply {
             message.data.forEach { (k, v) -> putString(k, v) }
@@ -135,7 +119,7 @@ object NotificationPoster {
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
-        NotificationManagerCompat.from(context).notify(message.id.hashCode(), notification)
+        manager.notify(message.id.hashCode(), notification)
     }
 }
 

@@ -25,7 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -50,7 +49,6 @@ import net.wizardfactory.todayweather.core.storage.PushRecords
 import net.wizardfactory.todayweather.core.storage.PushState
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.core.storage.closeStart
-import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.ui.chart.ImageDiff
 import net.wizardfactory.todayweather.ui.chart.Pixels
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
@@ -76,7 +74,7 @@ import org.robolectric.annotation.GraphicsMode
  * (the WebView) and density 2 in push-reference/<lang>: the defaults of 서울 (page 21), the time picker on the add row
  * (22), the save confirmation after Cancel (23), O13 for a stored alert from 09 to 09 and O11 while notifications are
  * off. Each comparison passes within the tolerance recorded in push-reference/tolerances.json; the cards, rows, weekday
- * buttons, the bar and the popups lie where the capture has them. O06 and O07, over Hourly, are checked by their boxes.
+ * buttons, the bar and the popups lie where the capture has them. O06, over Hourly, is checked by their boxes.
  * Renders and overlays go to build/push-compare/.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -118,7 +116,6 @@ class AlarmsScreenshotTest {
     }
 
     private val access = Access()
-    private val messages = MutableSharedFlow<PushMessage>(extraBufferCapacity = 4)
 
     @Before fun zone() {
         savedZone = TimeZone.getDefault()
@@ -302,7 +299,7 @@ class AlarmsScreenshotTest {
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
             Box(Modifier.size(bodySize().first.dp, bodySize().second.dp).testTag(ROOT)) {
                 AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, startTab = Tab.HOURLY, alarms = alarms,
-                    messages = messages, alertIntro = alertIntro)
+                    alertIntro = alertIntro)
             }
         }
         // The notification captures show Hourly beneath the translucent popup.
@@ -355,9 +352,9 @@ class AlarmsScreenshotTest {
         popupBoxes("$lang/permission")
     }
 
-    /** O06 and O07 over Hourly: the popup, its title, lines and buttons where the capture has them. */
+    /** O06 over Hourly: the popup, its title, lines and buttons where the capture has them. */
     @Test
-    fun koreanIntroAndForeground() = checked { notifications("ko-KR") }
+    fun koreanIntro() = checked { notifications("ko-KR") }
 
     private fun notifications(lang: String) {
         show(PushState(fcmToken = "t", records = records(7.0, 22.0), needsAlertIntro = true), intro = true)
@@ -367,10 +364,6 @@ class AlarmsScreenshotTest {
         if (matrixSize != null) compare("$lang/intro", showsHourlyTabs = true)
         rule.onAllNodesWithTag(PopupTags.BUTTON)[0].performClick()
         rule.waitForIdle()
-        messages.tryEmit(PushMessage("서울 맑음 3˚", "내일 아침 -1˚, 낮 9˚", emptyMap(), "1", false))
-        rule.waitForIdle()
-        popupBoxes("$lang/foreground")
-        if (matrixSize != null) compare("$lang/foreground", showsHourlyTabs = true)
     }
 
     private fun rect(o: JsonObject) = o["rect"]!!.jsonObject.let { r -> listOf("x", "y", "w", "h").map { r[it]!!.jsonPrimitive.double.toFloat() } }
@@ -430,14 +423,14 @@ class AlarmsScreenshotTest {
     private fun compare(name: String, showsHourlyTabs: Boolean = false) {
         val native = rule.onNodeWithTag(ROOT).captureToImage().asAndroidBitmap().toPixels()
         val image = ImageIO.read(File(references, "$name.png"))
-        if (matrixSize != null && name in setOf("ko-KR/intro", "ko-KR/foreground")) {
+        if (matrixSize != null && name == "ko-KR/intro") {
             val hourly = File(references.parentFile, "forecast/ko-KR/kma-seoul/hourly.json")
             val header = Json.parseToJsonElement(hourly.readText()).jsonObject.getValue("blocks").jsonArray.first().jsonObject
             applyNativeTemperatureRow(image, header, project, dimmed = true)
         }
         val cordova = image.toPixels()
         val reference = if (showsHourlyTabs) {
-            // Both notification popups cover the light Hourly page with a 40% black backdrop; the native bottom area
+            // The introduction covers the light Hourly page with a 40% black backdrop; the native bottom area
             // under it replaces the Cordova tab bar (#3259).
             cordova.withNativeBottomArea(native, rule.bottomAreaTop())
         } else cordova

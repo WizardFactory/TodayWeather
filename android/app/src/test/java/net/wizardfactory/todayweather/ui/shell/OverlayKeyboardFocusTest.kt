@@ -46,8 +46,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import net.wizardfactory.todayweather.AppContent
@@ -73,7 +71,6 @@ import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.Settings
 import net.wizardfactory.todayweather.core.storage.UnitSettings
-import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.search.BundledTowns
 import net.wizardfactory.todayweather.ui.alarms.AlarmsHost
 import net.wizardfactory.todayweather.ui.alarms.AlarmsTags
@@ -196,7 +193,6 @@ class OverlayKeyboardFocusTest {
         startupTab: Tab = Tab.HOURLY,
         withAlarms: Boolean = false,
         notificationsEnabled: Boolean = true,
-        messages: Flow<PushMessage>? = null,
         failWeather: () -> Boolean = { false },
     ): WeatherSession {
         val startupPage = when (startupTab) {
@@ -276,7 +272,6 @@ class OverlayKeyboardFocusTest {
                 settings = settings,
                 places = places,
                 alarms = alarms,
-                messages = messages,
                 startTab = startupTab,
             )
         }
@@ -956,10 +951,9 @@ class OverlayKeyboardFocusTest {
     }
 
     @Test
-    fun foregroundPushArrivingBehindRetryDialogKeepsFocusAndEnterOnRetryDialog() {
-        val messages = MutableSharedFlow<PushMessage>(extraBufferCapacity = 4)
+    fun startChoiceArrivingBehindRetryDialogKeepsFocusAndEnterOnRetryDialog() {
         var failWeather = false
-        val session = setupAppContent(Tab.HOURLY, messages = messages, failWeather = { failWeather })
+        val session = setupAppContent(Tab.HOURLY, failWeather = { failWeather })
         leaveTouchMode()
 
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).requestFocus()
@@ -972,13 +966,12 @@ class OverlayKeyboardFocusTest {
         assertTrue("RetryDialog opened", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isNotEmpty())
         assertFocusStaysInside(RETRY_DIALOG, "retry open")
 
-        assertTrue(messages.tryEmit(PushMessage("Push Title", "Push Body", emptyMap(), "msg-1", foreground = true)))
+        session.openStartPopup()
         rule.waitForIdle()
-        assertEquals("Both popups mounted", 2, rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().size)
         assertTrue("RetryDialog still present", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isNotEmpty())
-        assertTrue("Push popup present behind retry", rule.onAllNodes(hasText("Push Body", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("Start choice present behind retry", rule.onAllNodesWithTag(LocationPopupTags.START_CHOICE).fetchSemanticsNodes().isNotEmpty())
 
-        assertFocusStaysInside(RETRY_DIALOG, "after push behind retry")
+        assertFocusStaysInside(RETRY_DIALOG, "after start choice behind retry")
 
         repeat(4) { step ->
             pressTab()
@@ -1001,13 +994,13 @@ class OverlayKeyboardFocusTest {
         pressEnter()
 
         assertTrue("RetryDialog closed by Enter", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isEmpty())
-        assertEquals("Push popup remains open", 1, rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().size)
-        assertEquals(PopupTags.BUTTON, focusedTag())
-        assertFocusStaysInside(PopupTags.POPUP, "push revealed after retry closes")
-
-        pressEnter()
-        assertTrue("All popups closed", rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().isEmpty())
-        assertEquals("Focus restored to opener", ShellTags.MENU_BUTTON, focusedTag())
+        assertTrue(rule.onAllNodesWithTag(LocationPopupTags.START_CHOICE).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(LocationPopupTags.startChoice(false), focusedTag())
+        assertFocusStaysInside(LocationPopupTags.START_CHOICE, "start choice revealed after retry closes")
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithTag(LocationPopupTags.START_CHOICE).fetchSemanticsNodes().isEmpty())
+        assertEquals(ShellTags.tab(Tab.LOCATIONS), focusedTag())
     }
 
     @Test

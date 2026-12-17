@@ -214,8 +214,7 @@ struct AlarmsScreenTests {
     }
 
     /// O06 over the tabs for alarms converted from `pushData` (once per process); OK turns the alerts on and posts the list.
-    /// O07 for a message while the app shows.
-    @Test func theIntroductionAndAMessage() async throws {
+    @Test func theIntroductionShowsOnce() async throws {
         let converted: [JSONObject] = [
             JSONObject([("cityIndex", 1), ("id", 1), ("startTime", "2026-11-06T22:00:00.000Z"), ("endTime", "2026-11-07T13:00:00.000Z"),
                         ("enable", false), ("category", "alert")]),
@@ -234,14 +233,7 @@ struct AlarmsScreenTests {
         #expect(f.recorded.lists == 1)
         f.alarms.showIntroIfDue()
         #expect(f.places.shell.popups.isEmpty, "once")
-        f.alarms.showMessage(JSONObject([("aps", .object(JSONObject([("alert", .object(JSONObject([("title", "서울 맑음"), ("body", "7:40")])))]))),
-                                         ("cityIndex", "1")]))
-        try await app.settle()
-        #expect(f.places.shell.popups.first?.title == "날씨")
-        #expect(f.places.shell.popups.first?.lines == ["서울 맑음", "7:40"])
-        try app.tap("popup-button-0")
-        try await app.settle()
-        #expect(f.places.shell.popups.isEmpty)
+
     }
 
     /// S01 closing as IN-10's flow does it: a place added and selected, `startVersion` stored, the shell on its tabs, then

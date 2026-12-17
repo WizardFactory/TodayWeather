@@ -18,7 +18,7 @@ Each JSON has the header (back arrow, title), the cards, items, descriptions wit
 
 ## Tests
 
-- `AlarmsScreenshotTest` (app, Robolectric native graphics, SDK 34): the S09 states and O11, O13 against the PNGs, rendered at 384×762 dp and density 2 with the same place and records; each comparison passes within the tolerance recorded for it (`ImageDiff`); the cards, titles, descriptions, weekday buttons, rows, bar, Cancel and Save, the switch, the picker's parts and the popups' boxes against the JSON within 0.6 dp. O06 and O07 are checked by their boxes only: Hourly under them depends on the clock.
+- `AlarmsScreenshotTest` (app, Robolectric native graphics, SDK 34): the S09 states and O11, O13 against the PNGs, rendered at 384×762 dp and density 2 with the same place and records; each comparison passes within the tolerance recorded for it (`ImageDiff`); the cards, titles, descriptions, weekday buttons, rows, bar, Cancel and Save, the switch, the picker's parts and the popups' boxes against the JSON within 0.6 dp. O06 is checked by its box because Hourly underneath depends on the clock. The O07 images and metadata document the historical Cordova popup. Current native foreground behavior is exercised by `NotificationNavigationDeviceTest`.
 - CI runs the JVM tests in both Android jobs; the job with `client/` also runs [`tools/emulator/check-sources.mjs`](../emulator/check-sources.mjs), which fails when a source in `client/www` no longer matches the one in `provenance.json`.
 
 ## Recapturing

@@ -18,19 +18,19 @@
     "verification": "Seven pages rendered and visually inspected. PDF text matches all step titles, instructions, captions and expected outcomes. The iteration 4 text update reused the unchanged synthetic captures and verified all seven image hashes."
   },
   "screenshots": {
-    "screenshots/foreground-view.png": {
-      "scenario": "S8",
-      "ios_test": "HostedShellTests/NotificationNavigationScreenTests/foregroundViewOpensTheTriggeredMetric()",
-      "android_test": "NotificationNavigationDeviceTest#foregroundViewOpensTheTriggeredMetric",
+    "screenshots/foreground-system.png": {
+      "scenario": "S1",
+      "ios_test": "NotificationUITests.testPermissionForegroundMessageAndTaps (simctl push)",
+      "android_test": "NotificationNavigationDeviceTest#foregroundSystemNotificationDismissAndOpen (host-driven System UI)",
       "source_sha256": {
-        "iOS": "061c1695145e2df85bc43e9e914b8b5590ce4305e0c9fca2713aac99b2516f04",
-        "Android": "d63e5e0ac54b7cc23439549633f89ccc741228c6572f26fb835067dfc6637332"
+        "iOS": "cf73fb2b91401b1443f5f32a4e1530e5622f56bbb2a408a51de993aea1c56887",
+        "Android": "07d3ca7c1a69429f4bf50c91e45b4e9b3013f0d6e7e73cab194237677a4c02f4"
       },
       "size": [
         1448,
-        795
+        671
       ],
-      "sha256": "00f2a082a3968b889f79790e505efaf105701cd87fa1b9f029ce69513dc44a47"
+      "sha256": "6ccd0d82a162b8a7367a0ea4f582d5787219fc35eb271aa3874557d281cdd138"
     },
     "screenshots/daegu-pm25.png": {
       "scenario": "S8",
@@ -116,5 +116,28 @@
       ],
       "sha256": "34ed8a2d37c7fef150a84255b2fdafe47c7d2bd1991f6b602743e2e3eac3fe15"
     }
+  },
+  "foreground_capture": {
+    "date": "2026-12-17",
+    "change": "#3502",
+    "base_revision": "65abebe64ddd5939c52c072a2ce04862d64c84f9",
+    "data": "Synthetic saved places and weather. iOS captures the system banner over the forecast. Android captures the notification shade.",
+    "platforms": {
+      "iOS": "iOS 26.5 simulator, XCUIScreen capture",
+      "Android": "Android 16 API 36 emulator, adb screencap"
+    },
+    "locale": "ko-KR app catalogs",
+    "composition": "Status and notification areas cropped from the raw captures, proportionally scaled and placed side by side. Labels sit above the screenshots.",
+    "reused": "Steps 2–7 retain the previous real captures because the destination screens and controls shown in those steps are unchanged.",
+    "android_artifact_sha256": {
+      "app-debug.apk": "ef6e787ea96dafbfda2a98e46b0153496626fe4fac754d213d9aa7c71881686e",
+      "app-debug-androidTest.apk": "c1a38709b06b8ec45d3a9f6ff2402bc851863424a14d3600636ff7745bc11dc4"
+    }
+  },
+  "manual": {
+    "change": "#3502",
+    "sha256": "24c8d17ca1f427775536d56f628f0d10a977a484929605632ee94acbda22b975",
+    "pages": 7,
+    "verification": "Rendered and inspected every page, compared step text and page numbers with the editable source, and verified all screenshot hashes."
   }
 }

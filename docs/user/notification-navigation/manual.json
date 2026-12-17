@@ -1,17 +1,17 @@
 {
   "title": "Open a TodayWeather notification",
-  "scenario": "For TodayWeather on iOS and Android. Allow notifications and set up an alert for a saved place. Open a notification from the system list, or use View when an alert appears inside the app. The screenshots show Korean app screens with synthetic Daegu weather and warnings.",
+  "scenario": "For TodayWeather on iOS and Android. Allow notifications and set up an alert for a saved place. Open the system banner or find the alert in Notification Center on iOS or the notification shade on Android. The screenshots use synthetic weather and warning data.",
   "steps": [
     {
       "title": "Open an alert while TodayWeather is visible",
-      "instruction": "When the alert appears, tap View to open it. Tap Close to stay on the current screen.",
-      "screenshot": "screenshots/foreground-view.png",
-      "caption": "The foreground panel shows View and Close over the previous forecast.",
-      "expected": "Receiving or closing an alert leaves your current place and tab selected."
+      "instruction": "Tap the system notification to open it. To keep reading, dismiss the banner or swipe the notification away in the system list.",
+      "screenshot": "screenshots/foreground-system.png",
+      "caption": "iOS shows a system banner over the forecast. Android shows the notification in the shade.",
+      "expected": "Receiving or dismissing the alert keeps your place and tab selected. Your notification settings control where it appears."
     },
     {
       "title": "Find the pollutant that triggered the alert",
-      "instruction": "Tap an air-quality notification from the notification tray, or tap View in the app.",
+      "instruction": "Open the air-quality notification from the system banner or notification list.",
       "screenshot": "screenshots/daegu-pm25.png",
       "caption": "The fixture opens Daegu. The pollutant label reads PM2.5.",
       "expected": "Air and combined weather-and-air alerts open Air quality for the specific pollutant. If a reading is missing, that pollutant remains selected."

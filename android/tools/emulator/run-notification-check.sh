@@ -7,7 +7,7 @@
 #  3. native, in the background: a message for cityIndex 1 is posted on fcm_default_channel, and a tap (warm start)
 #     selects 명동;
 #  4. native, process ended (`am kill`) after a message for cityIndex 2 was posted: a tap (cold start) selects London;
-#  5. native in the foreground: a message shows O07 and posts nothing.
+#  5. native in the foreground: a message posts once and leaves the forecast in place.
 # Channels exist from API 26 and the notification permission from API 33; below them those checks do not apply.
 #   ANDROID_SERIAL=emulator-5554 android/tools/emulator/run-notification-check.sh <cordova-debug.apk> [out-dir]
 # Requires the native debug APK (./gradlew assembleDebug, with app/google-services.json) signed like the Cordova APK.
@@ -113,18 +113,33 @@ for m in re.finditer(r"<node [^>]*>", sys.stdin.read()):
     if [ -n "$POINT" ]; then adb shell input tap $POINT; sleep 2; fi
 }
 
-# 5. In the foreground: O07, nothing posted. Offline, the place's load fails and its retry confirmation (O03) is
-# closed first: the Cordova app's popups also wait for each other.
+# 5. In the foreground, the ordinary message posts on the same channel.
 adb shell cmd statusbar collapse; sleep 2
 tap_text Close
 tap_text 닫기
+PLACE=$(place)
 BEFORE=$(posted | grep -c NotificationRecord || true)
-deliver "명동 맑음 O07" "foreground" 1 "0:native-foreground"
-AFTER=$(posted | grep -c NotificationRecord || true)
+FOREGROUND_TITLE="명동 맑음 Foreground"
+deliver "$FOREGROUND_TITLE" "foreground" 1 "0:native-foreground"
+posted > "$OUT/5-posted.txt"
+AFTER=$(grep -c NotificationRecord "$OUT/5-posted.txt" || true)
+on_channel "$OUT/5-posted.txt"
+test "$AFTER" -eq "$((BEFORE + 1))"
+test "$(place)" = "$PLACE"
 adb shell uiautomator dump /sdcard/tw-ui.xml >/dev/null 2>&1
-adb exec-out cat /sdcard/tw-ui.xml > "$OUT/5-foreground.xml"
+adb exec-out cat /sdcard/tw-ui.xml > "$OUT/5-forecast.xml"
+python3 - "$OUT/5-forecast.xml" "$PKG" "$FOREGROUND_TITLE" <<'PY'
+import sys
+from xml.etree import ElementTree
+
+path, package, title = sys.argv[1:]
+nodes = [node for node in ElementTree.parse(path).iter("node") if node.get("package") == package]
+if not nodes:
+    sys.exit(f"cannot check for an in-app notification: no {package} nodes in {path}")
+if any(title in node.get(attribute, "") for node in nodes for attribute in ("text", "content-desc")):
+    sys.exit("unexpected in-app notification")
+PY
+adb shell cmd statusbar expand-notifications; sleep 2
 adb exec-out screencap -p > "$OUT/5-foreground.png"
-echo "foreground: posted before $BEFORE, after $AFTER" | tee "$OUT/5-foreground.txt"
-test "$AFTER" = "$BEFORE"
-grep -q "명동 맑음 O07" "$OUT/5-foreground.xml"
+adb shell cmd statusbar collapse
 echo "notification check passed; evidence in $OUT"

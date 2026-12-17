@@ -15,7 +15,7 @@ enum EntryEvent: Equatable, Sendable {
     case launch
     /// The app came back to the foreground (a warm start, Cordova's `resume`).
     case resume
-    /// An explicit OS tap or foreground View action.
+    /// An explicit OS notification open.
     case push(PushEntry)
     /// A URL that opened the app, including the configured weather widget's saved place.
     case link(URL)
@@ -50,7 +50,7 @@ final class AppLaunch {
     private(set) var places: PlacesScreens?
     /// The nationwide pages S10 and S11 and the warnings S12 (IN-13), created with the shell.
     private(set) var nation: NationScreens?
-    /// S09, O06, O07 and the notification taps (IN-14), created with the shell.
+    /// S09, O06 and the notification taps (IN-14), created with the shell.
     private(set) var alarms: AlarmsScreens?
     /// S01 while the start gate holds (IN-10), created with the shell; nil once it closed.
     private(set) var startPage: StartPage?
@@ -76,7 +76,6 @@ final class AppLaunch {
     @ObservationIgnored private var pendingWidgetLink: WidgetSharing.Link?
     @ObservationIgnored private var pendingPush: PushEntry?
     @ObservationIgnored private var consumedPush: [String] = []
-    @ObservationIgnored private var pushMessages: [String: UUID] = [:]
     @ObservationIgnored private var pushPrompt: UUID?
     @ObservationIgnored private var acceptingRestoredEntries = false
     @ObservationIgnored private var restoredEntry: EntryEvent?
@@ -290,24 +289,6 @@ final class AppLaunch {
         return alarms
     }
 
-    /// A message that arrived while the app shows (O07, IN-14); nothing before the shell exists.
-    func message(_ payload: JSONObject, entry: PushEntry? = nil, title: String? = nil, body: String? = nil) {
-        guard let entry else { alarms?.showMessage(payload); return }
-        let lines = [title, body].compactMap { $0 }.filter { !$0.isEmpty }.map { String($0.prefix(500)) }
-        guard let shell, !lines.isEmpty, !consumedPush.contains(entry.receipt), pushMessages[entry.receipt] == nil,
-              pushMessages.count < 16 else { return }
-        let catalog = Catalog(code: locale.catalog)
-        let popup = Popup(title: catalog("LOC_WEATHER"), lines: lines, buttons: [
-            .init(text: catalog("LOC_CLOSE")) { [weak self] in self?.pushMessages[entry.receipt] = nil },
-            .init(text: PushEntryTexts.of(locale.catalog).view, style: .dark) { [weak self] in
-                self?.pushMessages[entry.receipt] = nil
-                self?.entries.submit(.push(entry))
-            }
-        ])
-        pushMessages[entry.receipt] = popup.id
-        shell.show(popup)
-    }
-
     /// The process's UI started: the photo feed loads when the app opens and when a network comes back
     /// (`loadCities` and the `online` listener of app.js). A second call does nothing.
     func start() {
@@ -356,7 +337,6 @@ final class AppLaunch {
             guard !consumedPush.contains(entry.receipt) else { return }
             consumedPush.append(entry.receipt)
             if consumedPush.count > 128 { consumedPush.removeFirst() }
-            if let id = pushMessages.removeValue(forKey: entry.receipt) { shell?.dismiss(id) }
             pendingRegionalEntry = nil
             pendingWidgetLink = nil
             openPush(entry)

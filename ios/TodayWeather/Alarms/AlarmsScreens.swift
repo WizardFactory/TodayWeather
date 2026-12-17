@@ -12,8 +12,7 @@ import UserNotifications
 /// S09 and the notifications of the app (IN-14, #2963), in the shell: a visit of S09 (`AlarmPage`, PushCtrl) from the
 /// weather pages' bell (`goPushPage`: the selected place) and S02's bells (`OnOpenSettingPush(index)`), shown over the tabs
 /// as the Cordova `setting-push` state; its popups O11–O14 over it; the weather-alert introduction O06 over the tabs for
-/// alarms converted from the legacy `pushData`; a message that arrives while the app shows as O07; and a notification's
-/// tap, which selects its place (`cityIndex`) and reloads (`reloadEvent 'push'`). Port of the Android `AlarmsScreen`
+/// alarms converted from the legacy `pushData`, and a notification's tap, which selects its place (`cityIndex`) and reloads (`reloadEvent 'push'`). Port of the Android `AlarmsScreen`
 /// (AN-14) with the iOS plugin's behavior (firebasex-messaging 2.0.3).
 @MainActor
 @Observable
@@ -133,7 +132,7 @@ final class AlarmsScreens {
         return Popup(title: popup.title ?? "", lines: lines, buttons: buttons)
     }
 
-    // MARK: Taps, O06 and O07
+    // MARK: Taps and O06
 
     /// S09 keeps its normal save/discard confirmation before changing destination.
     func afterLeavingForEntry(_ action: @escaping () -> Void) {
@@ -171,13 +170,6 @@ final class AlarmsScreens {
         return [String(text[..<range.lowerBound]), String(text[range.upperBound...])]
     }
 
-    /// `notificationEvent` (TabCtrl): a message while the app shows, in a popup titled 날씨 with OK; nothing for a payload
-    /// the Cordova callback could not read.
-    func showMessage(_ payload: JSONObject) {
-        guard let template = ForegroundMessage.template(payload: payload) else { return }
-        shell.show(Popup(title: catalog("LOC_WEATHER"), lines: ForegroundMessage.lines(template),
-                         buttons: [Popup.Button(text: catalog("LOC_OK"), style: .dark)]))
-    }
 }
 
 /// S09 over the tabs with its popup.
@@ -232,11 +224,7 @@ final class UserNotificationAccess: NotificationAccess {
     }
 }
 
-/// The notifications' delegate of the app (firebasex-messaging's `willPresentNotification` and
-/// `didReceiveNotificationResponse`), set before the launch finishes so a tap that started the app reaches it: a tap
-/// becomes an entry event with the payload's `cityIndex` (cold or warm start, also for a notification the Cordova build
-/// received before the update, which iOS keeps); a message while the app shows goes to O07, and the system shows it as
-/// well only when its data asks for that (`notification_foreground`). It has no state of its own.
+/// Set before launch finishes so system opens reach the entry router on cold and warm starts.
 final class NotificationEvents: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = NotificationEvents()
 
@@ -250,22 +238,26 @@ final class NotificationEvents: NSObject, UNUserNotificationCenterDelegate, @unc
     // tap, seen on the simulator).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        let info = notification.request.content.userInfo
-        let payload = Self.payload(info)
-        let identifier = notification.request.identifier
-        let aps = payload["aps"]?.objectValue
-        var options: UNNotificationPresentationOptions = []
-        if info["notification_foreground"] != nil {
-            if aps?["alert"] != nil { options.formUnion([.list, .banner]) }
-            if aps?["badge"] != nil { options.insert(.badge) }
-            if aps?["sound"] != nil { options.insert(.sound) }
-        }
-        let message = payload["messageType"]?.stringValue != "data"
+        Self.presentInForeground(notification.request.content, completionHandler: completionHandler)
+    }
+
+    nonisolated static func presentInForeground(_ content: UNNotificationContent,
+                                               completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let options = foregroundPresentation(for: content)
         let handler = Handler(completionHandler)
-        DispatchQueue.main.async {
-            if message { MainActor.assumeIsolated { Self.foreground(payload, requestID: identifier, in: .shared) } }
-            handler.call(options)
+        DispatchQueue.main.async { handler.call(options) }
+    }
+
+    nonisolated static func foregroundPresentation(for content: UNNotificationContent) -> UNNotificationPresentationOptions {
+        var options: UNNotificationPresentationOptions = []
+        if [content.title, content.subtitle, content.body].contains(where: {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) {
+            options.formUnion([.list, .banner])
         }
+        if content.badge != nil { options.insert(.badge) }
+        if content.sound != nil { options.insert(.sound) }
+        return options
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
@@ -289,12 +281,6 @@ final class NotificationEvents: NSObject, UNUserNotificationCenterDelegate, @unc
 
     @MainActor static func tap(_ payload: JSONObject, requestID: String?, in launch: AppLaunch) {
         if let entry = entry(payload, requestID: requestID) { launch.entries.submit(.push(entry)) }
-    }
-
-    @MainActor static func foreground(_ payload: JSONObject, requestID: String?, in launch: AppLaunch) {
-        let alert = payload["aps"]?["alert"]
-        launch.message(payload, entry: entry(payload, requestID: requestID),
-                       title: alert?["title"]?.stringValue, body: alert?["body"]?.stringValue ?? alert?.stringValue)
     }
 
     private static func entry(_ payload: JSONObject, requestID: String?) -> PushEntry? {

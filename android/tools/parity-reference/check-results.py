@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require every declared comparison in successful Gradle JUnit XML, not just on disk."""
+"""Require every active comparison in successful Gradle JUnit XML."""
 import json
 from pathlib import Path
 import re
@@ -15,6 +15,7 @@ def verify_results(directory, manifest):
         for name, entry in manifest['sets'].items()
         for size in manifest['sizes'] for lang in manifest['languages']
         for case in entry['cases']
+        if case.get('historical') is not True
     }
     seen, problems = set(), []
     for file in sorted(Path(directory).glob('TEST-*.xml')):

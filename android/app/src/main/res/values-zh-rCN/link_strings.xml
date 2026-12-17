@@ -8,7 +8,6 @@
     <string name="widget_entry_title">打开其他地点</string>
     <string name="widget_entry_place_gone">此小组件的地点已不在已保存的地点中。请选择要打开的地点。</string>
     <string name="widget_entry_no_place">请在%1$s中添加或开启一个地点，以便从小组件打开。</string>
-    <string name="push_entry_view">查看</string>
     <string name="push_entry_place_gone">找不到通知中的地点。请选择已保存的地点。</string>
     <string name="push_entry_no_place">请在地点列表中添加或启用地点。</string>
     <string name="push_delete_pending">仍在删除旧通知。请重试删除，然后再次保存。</string>

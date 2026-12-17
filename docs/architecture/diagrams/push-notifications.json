@@ -12,7 +12,7 @@
     "output": "docs/architecture/diagrams/push-notifications.html",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "8746c7026581a2a3e6c10ee744d9b2d37990cac3",
+      "revision": "65abebe64ddd5939c52c072a2ce04862d64c84f9",
       "provider": "github",
       "link_mode": "local-only"
     }
@@ -105,7 +105,7 @@
       "id": "notification",
       "type": "frontend",
       "label": "Notification handling",
-      "sublabel": "OS tap or foreground View",
+      "sublabel": "System display and tap",
       "pos": [
         40.0,
         365
@@ -120,6 +120,9 @@
         },
         {
           "path": "android/app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt"
+        },
+        {
+          "path": "android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt"
         }
       ]
     },
@@ -260,7 +263,8 @@
       "items": [
         "Alarms use UTC schedule and local weekday.",
         "Alerts retain trigger windows and repeat guards.",
-        "Weather, pollutant and warning navigation reflect the send decision."
+        "Weather, pollutant and warning navigation reflect the send decision.",
+        "The OS presents eligible foreground alerts. A tap routes the entry."
       ]
     },
     {

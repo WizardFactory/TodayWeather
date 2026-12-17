@@ -8,7 +8,6 @@
     <string name="widget_entry_title">別の地点を開く</string>
     <string name="widget_entry_place_gone">このウィジェットの地点は保存済みの地点にありません。開く地点を選択してください。</string>
     <string name="widget_entry_no_place">ウィジェットから開くには、%1$sで地点を追加するか、オンにしてください。</string>
-    <string name="push_entry_view">表示</string>
     <string name="push_entry_place_gone">通知の地点が見つかりません。保存済みの地点を選んでください。</string>
     <string name="push_entry_no_place">地点一覧で地点を追加するか、有効にしてください。</string>
     <string name="push_delete_pending">以前の通知を削除中です。削除を再試行してから保存してください。</string>

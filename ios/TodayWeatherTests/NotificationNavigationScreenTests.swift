@@ -6,6 +6,7 @@ import TWDomain
 import TWModel
 import TWStorage
 import UIKit
+import UserNotifications
 @testable import TodayWeather
 
 extension HostedShellTests {
@@ -47,10 +48,6 @@ extension HostedShellTests {
                 NotificationEvents.tap(data ?? payload, requestID: id, in: launch)
             }
 
-            func foreground(_ data: JSONObject? = nil) {
-                NotificationEvents.foreground(data ?? payload, requestID: "fixture-request", in: launch)
-            }
-
             func host() throws -> HostedView {
                 let shell = try #require(launch.shell)
                 return try HostedView(ShellView(model: shell, content: { launch.tabContent($0) }, page: launch.pageView),
@@ -77,6 +74,14 @@ extension HostedShellTests {
                 hosted.window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
             }
             Attachment.record(try #require(image.pngData()), named: "3488-ios-\(name).png")
+        }
+
+        @Test func ordinaryVisibleForegroundPushRequestsSystemPresentation() {
+            let content = UNMutableNotificationContent()
+            content.title = "서울"
+            content.body = "맑음"
+            content.userInfo = ["aps": ["alert": ["title": content.title, "body": content.body]]]
+            #expect(NotificationEvents.foregroundPresentation(for: content) == [.list, .banner])
         }
 
         @Test func coldTapOpensTheSavedTargetOnce() async throws {
@@ -132,55 +137,61 @@ extension HostedShellTests {
             #expect(f.launch.shell?.selected == .search)
         }
 
-        @Test func foregroundViewOpensTheTriggeredMetric() async throws {
+        @Test func foregroundCompletionRunsOnMainOnceWithTheSameOptions() async {
+            let content = UNMutableNotificationContent()
+            content.subtitle = "Resolved localized alert"
+            content.userInfo = ["notification_foreground": "true", "aps": ["alert": ["loc-key": "ALERT"]]]
+            content.sound = .default
+            content.badge = 0
+            let options: UNNotificationPresentationOptions = await withCheckedContinuation { continuation in
+                NotificationEvents.presentInForeground(content) { options in
+                    #expect(Thread.isMainThread)
+                    continuation.resume(returning: options)
+                }
+            }
+            #expect(options == [.list, .banner, .sound, .badge])
+        }
+
+        @Test func silentAndEmptyAlertsRequestNoPresentation() {
+            let content = UNMutableNotificationContent()
+            content.userInfo = ["aps": ["content-available": 1]]
+            #expect(NotificationEvents.foregroundPresentation(for: content).isEmpty)
+            content.userInfo = ["notification_foreground": "true",
+                                "aps": ["alert": NSNull(), "sound": NSNull(), "badge": NSNull()]]
+            #expect(NotificationEvents.foregroundPresentation(for: content).isEmpty)
+            content.title = "  "
+            content.body = ""
+            content.userInfo = ["aps": ["alert": ["title": "  ", "body": ""], "sound": ""]]
+            #expect(NotificationEvents.foregroundPresentation(for: content).isEmpty)
+        }
+
+        @Test func soundAndBadgeDoNotAddAnAlert() {
+            let content = UNMutableNotificationContent()
+            content.badge = 0
+            #expect(NotificationEvents.foregroundPresentation(for: content) == [.badge])
+            content.badge = nil
+            content.sound = UNNotificationSound(named: UNNotificationSoundName("fixture.caf"))
+            #expect(NotificationEvents.foregroundPresentation(for: content) == [.sound])
+        }
+
+        @Test func tapOpensTheTriggeredMetricOnce() async throws {
             let f = try Fixture(kind: "air")
             f.launch.migrationFinished(f.state)
             let hosted = try f.host()
             defer { hosted.close() }
             let air = f.payload.setting("navMetric", .string("pm25"))
-            f.foreground(air)
-            try await wait(hosted) { hosted.element("popup-button-1") != nil }
-            #expect(f.launch.holder.state?.placeIndex == 1)
-            try capture(hosted, "foreground-view")
-            try hosted.tap("popup-button-0")
-            #expect(f.launch.holder.state?.placeIndex == 1)
-            let combined = air.setting("eventId", .string("fixture-combined"))
-            f.foreground(combined)
-            try await wait(hosted) { hosted.element("popup-button-1") != nil }
-            try hosted.tap("popup-button-1")
+            f.tap(air)
             try await wait(hosted) { f.selected == "대구" && f.launch.weather?.airScope?.aqiCode == "pm25" }
             try capture(hosted, "daegu-pm25")
             f.launch.weather?.session.openPlace(1)
-            f.tap(combined)
+            f.tap(air)
             try await hosted.settle()
             #expect(f.launch.holder.state?.placeIndex == 1)
         }
 
-        @Test func staleTapClosesOnlyItsMatchingForegroundAlert() async throws {
-            let f = try Fixture()
-            f.launch.migrationFinished(f.state)
-            let hosted = try f.host()
-            defer { hosted.close() }
-            f.launch.holder.change { $0.places.remove(at: 2) }
-            f.foreground()
-            let unrelated = f.payload.setting("eventId", .string("unrelated"))
-            f.foreground(unrelated)
-            let shell = try #require(f.launch.shell)
-            let matching = try #require(shell.popups.first?.id)
-            let other = try #require(shell.popups.last?.id)
-            try #require(matching != other)
-            f.tap()
-            try await wait(hosted) { hosted.element("widget-place-choice-1") != nil }
-            try hosted.tap("popup-button-0")
-            #expect(!shell.popups.contains { $0.id == matching })
-            #expect(shell.popups.contains { $0.id == other })
-        }
-
         @Test(arguments: ["en", "ko", "de", "ja", "zh-CN", "zh-TW"])
-        func pushTextsLocalizeActionsAndGuidance(_ code: String) {
-            let views = ["en": "View", "ko": "보기", "de": "Ansehen", "ja": "表示", "zh-CN": "查看", "zh-TW": "查看"]
+        func pushTextsLocalizeGuidance(_ code: String) {
             let texts = PushEntryTexts.of(code)
-            #expect(texts.view == views[code])
             let matchesEnglish = texts.placeGone == PushEntryTexts.of("en").placeGone ||
                 texts.noPlace == PushEntryTexts.of("en").noPlace ||
                 texts.deletePending == PushEntryTexts.of("en").deletePending ||
