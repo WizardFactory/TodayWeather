@@ -293,6 +293,10 @@ received after it counts as after the release.
 | iOS | 2.0.4 | not released | TestFlight builds only; builds (2) and later hold unmerged #3228 code and must not ship |
 | Android | 2.1.0 | 2026-12-03 05:51 | Play Console submission 479 (production and open testing, 201001): published 2026-12-03 05:51 KST (read 2026-12-03; [`android/v2.1.0`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.1.0)) |
 | iOS | 2.1.0 | 2026-12-03 05:51:38 | App Store Connect API release request for 2.1.0 (1) without phased release, sent 05:51:38–05:51:47 KST; READY_FOR_SALE read back at 05:52:07 KST (release operator's session record; Apple lookup still showed 2.0.3 then) |
+| iOS | 2.2.0 | not released | TestFlight builds (1) and (2) only; superseded by 2.2.1 before production release |
+| iOS | 2.2.1 | 2026-12-16 23:23:24 | Apple lookup API `currentVersionReleaseDate` 2026-12-16T14:23:24Z (read 2026-12-18; [`ios/v2.2.1-rc.2`](https://github.com/WizardFactory/TodayWeather/releases/tag/ios/v2.2.1-rc.2)) |
+| Android | 2.2.2 | not released | Play closed testing (alpha) build 202020 only ([`android/v2.2.2-rc.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.2.2-rc.1)); production not released |
+| iOS | 2.2.2 | not released | TestFlight build (1) / App Review pending ([`ios/v2.2.2-rc.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/ios/v2.2.2-rc.1)); production not released |
 
 eCPM and ARPDAU come from AdMob earnings, not from BigQuery: ARPDAU = AdMob
 estimated earnings / Firebase active users for the same date range and platform.
