@@ -739,6 +739,16 @@ async function precipitationEvidenceRoutes() {
             assert.equal(cleared.skyIcon, 'cloud');
             assert.equal(cleared.weather, '흐림');
             assert.equal(cleared.weatherType, 3);
+            const clearedThunder = (await request({
+                now: '2026-12-16T00:28:00Z',
+                city: {weather: '천둥번개, 비', cloud: 10},
+                district: {pty: 0, sky: 4, lgt: 0},
+                minutes: stn => [20, 22, 24, 26].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0}))
+            })).body.current;
+            assert.equal(clearedThunder.pty, 0);
+            assert.equal(clearedThunder.lgt, 0);
+            assert.equal(clearedThunder.skyIcon, 'cloud');
+            assert.equal(clearedThunder.weather, '흐림');
         }
     }
     console.log('#3481 precipitation evidence passed in both DB modes and units');
