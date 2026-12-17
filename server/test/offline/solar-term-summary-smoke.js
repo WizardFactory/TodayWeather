@@ -811,6 +811,21 @@ async function precipitationEvidenceRoutes() {
                     {code: 'pm25', dataTime: '2026-12-16 11:00', val: 48, pubDate: '2026-12-16 05:00'}]);
                 assert.doesNotMatch(conflictBody.current.summary1st || '', /초미세먼지/);
                 assert.equal(JSON.stringify(conflictBody).includes('_altForecasts'), false);
+                assert.equal(JSON.stringify(conflictBody).includes('_isForecast'), false);
+            }
+            // A pubDate:null duplicate at 12:00 must not hide a newer 08:00 publication regardless of input order
+            for (const dup12 of [
+                [{code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: null},
+                 {code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: '2026-12-16 08:00'}],
+                [{code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: '2026-12-16 08:00'},
+                 {code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: null}]
+            ]) {
+                const pubOrderBody = await runAirRoute([
+                    {code: 'pm25', dataTime: '2026-12-16 10:00', val: 42, pubDate: '2026-12-16 05:00'},
+                    {code: 'pm25', dataTime: '2026-12-16 11:00', val: 48, pubDate: '2026-12-16 05:00'},
+                    ...dup12
+                ]);
+                assert.doesNotMatch(pubOrderBody.current.summary1st || '', /초미세먼지/);
             }
         }
     }
