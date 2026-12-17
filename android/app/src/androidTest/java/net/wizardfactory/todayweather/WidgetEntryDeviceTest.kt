@@ -123,7 +123,7 @@ class WidgetEntryDeviceTest {
         val choices = { rule.onAllNodes(hasTestTag(WidgetPromptTags.choice(2))).fetchSemanticsNodes().isNotEmpty() }
         tap(daegu, Kind.FORECAST, WeatherView.HOURLY)
         rule.waitUntil(10_000, choices)
-        rule.onNodeWithText(context.getString(R.string.LOC_CLOSE)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_CLOSE)).performClick()
         rule.waitUntil(10_000) { !choices() }
         rule.waitForIdle()
         assertEquals("서울", selected()?.name)
@@ -140,10 +140,13 @@ class WidgetEntryDeviceTest {
         change { s -> s.copy(places = s.places.map { it.copy(disable = true) }) }
         tap(busan, Kind.FORECAST, WeatherView.DAILY)
         rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).assertIsSelected() }.isSuccess }
-        val note = context.getString(R.string.widget_entry_no_place, context.getString(R.string.saved_locations))
+        val note = rule.activity.getString(
+            R.string.widget_entry_no_place,
+            rule.activity.getString(R.string.saved_locations),
+        )
         rule.onNode(hasText(note) and hasAnyAncestor(hasTestTag(PopupTags.POPUP)), useUnmergedTree = true).assertIsDisplayed()
         capture("no-place-note")
-        rule.onNodeWithText(context.getString(R.string.LOC_OK)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_OK)).performClick()
         rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(PopupTags.POPUP)).fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).assertIsSelected()
     }
