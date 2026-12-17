@@ -23,6 +23,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import android.os.SystemClock
 import net.wizardfactory.todayweather.ads.AdsPlatform
 import net.wizardfactory.todayweather.ads.AppEntries
@@ -44,10 +45,6 @@ import net.wizardfactory.todayweather.analytics.FirebaseRemoteConfigSource
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.data.GeocodeClient
 import net.wizardfactory.todayweather.core.data.HttpGet
-import net.wizardfactory.todayweather.core.data.LinkRoute
-import net.wizardfactory.todayweather.core.data.LinkRoutes
-import net.wizardfactory.todayweather.core.domain.share.DeepLinkCatalog
-import net.wizardfactory.todayweather.core.domain.share.DeepLinkTarget
 import net.wizardfactory.todayweather.core.data.HttpPushTransport
 import net.wizardfactory.todayweather.core.data.OkHttpGet
 import net.wizardfactory.todayweather.core.data.WeatherRequests
@@ -208,12 +205,10 @@ open class TodayWeatherApp : Application() {
 
     /** External targets share a sequence. Older numeric widget links retain their established handling. */
     internal val externalEntries = ExternalEntries()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val entryLinks = EntryLinks { target ->
-        val state = appStateHolder?.current()
-        val validCatalog = target !is DeepLinkTarget.Place || DeepLinkCatalog.find(target.slug) != null
-        val allowedDuringStart = state == null || !state.startShows ||
-            LinkRoutes.of(target, state, matchSaved = false) is LinkRoute.Weather
-        if (validCatalog && allowedDuringStart) externalEntries.submit(ExternalTarget.Public(target))
+        // EntryIntents awaits migration before delivering. The holder can still be loading its first state.
+        externalEntries.submitPublic(target, appStateHolder?.current() ?: migration.getCompleted())
     }
     val notificationTaps = NotificationTaps { externalEntries.submit(ExternalTarget.Push(it)) }
 
@@ -250,7 +245,9 @@ open class TodayWeatherApp : Application() {
      * Every saved state is handed back to the Cordova suite for a fallback build (AN-17).
      */
     val appState: AppStateHolder by lazy {
-        AppStateHolder(AppStateStore.get(this), appScope, migration, onSaved = handBack::write).also { appStateHolder = it }
+        AppStateHolder(AppStateStore.get(this), appScope, migration, onPushSlotsRetired = { slots ->
+            appScope.launch(Dispatchers.IO) { slots.sorted().forEach { push.removeCity(it) } }
+        }, onSaved = handBack::write).also { appStateHolder = it }
     }
 
     /** The rollback hand-back ([HandBackWriter]); each write of the analytics choice hands the last saved state back again. */

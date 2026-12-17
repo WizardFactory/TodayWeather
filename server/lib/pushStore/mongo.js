@@ -93,7 +93,7 @@ function removeDuplicates(Model, name, callback) {
         }];
     Model.aggregate(query).exec(function (err, results) {
         if (err) {
-            log.error(err);
+            log.error('Could not reconcile duplicate push registrations');
             return callback(null);
         }
         results = results.filter(function (obj) {
@@ -119,7 +119,7 @@ function removeDuplicates(Model, name, callback) {
             },
             function (err) {
                 if (err) {
-                    log.error(err);
+                    log.error('Could not reconcile duplicate push registrations');
                 }
                 callback(null);
             });

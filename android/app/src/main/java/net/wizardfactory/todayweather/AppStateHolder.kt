@@ -29,6 +29,7 @@ class AppStateHolder(
     private val store: DataStore<AppState>,
     private val scope: CoroutineScope,
     migration: Deferred<AppState>,
+    private val onPushSlotsRetired: (Set<Int>) -> Unit = {},
     /** Each state saved to the store, and the one read after the migration, in order (the hand-back, AN-17). */
     private val onSaved: (AppState) -> Unit = {},
 ) : StateAccess {
@@ -78,7 +79,12 @@ class AppStateHolder(
             onSaved(initial)
             for (write in writes) {
                 // Earlier changes whose save failed go first in this one (only this writer changes the list).
-                val retry = synchronized(lock) { failed.toList() }
+                val (retry, previousDeletes) = synchronized(lock) { failed.toList() to saved?.pendingPushDeletes.orEmpty() }
+                fun reportSave(state: AppState) {
+                    onSaved(state)
+                    val retired = state.pendingPushDeletes - previousDeletes
+                    if (retired.isNotEmpty()) onPushSlotsRetired(retired)
+                }
                 fun withRetry(state: AppState) = retry.fold(state) { s, update -> update(s) }
                 when (write) {
                     is Write.Change -> {
@@ -88,7 +94,7 @@ class AppStateHolder(
                             result.onSuccess { failed.clear(); saved = it }.onFailure { failed += write.update }
                             publish()
                         }
-                        result.onSuccess(onSaved)
+                        result.onSuccess(::reportSave)
                     }
                     is Write.Update -> {
                         val result = save {
@@ -96,7 +102,7 @@ class AppStateHolder(
                             write.transform(before).followPushPlaces(before)
                         }
                         result.onSuccess { synchronized(lock) { failed.clear(); saved = it; publish() } }
-                        result.onSuccess(onSaved)
+                        result.onSuccess(::reportSave)
                         result.fold(write.done::complete, write.done::completeExceptionally)
                     }
                 }

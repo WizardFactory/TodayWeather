@@ -11,4 +11,7 @@
     <string name="push_entry_view">Ansehen</string>
     <string name="push_entry_place_gone">Der Ort der Mitteilung ist nicht verfügbar. Wähle einen gespeicherten Ort.</string>
     <string name="push_entry_no_place">Füge einen Ort hinzu oder aktiviere ihn in der Ortsliste.</string>
+    <string name="push_delete_pending">Die bisherigen Benachrichtigungen werden noch entfernt. Wiederhole den Vorgang und speichere erneut.</string>
+    <string name="push_repair_current">Alte Benachrichtigungen für den aktuellen Standort vor dem Speichern entfernen?</string>
+    <string name="push_place_unavailable">Dieser Ort ist nicht mehr verfügbar. Öffne seine Benachrichtigungseinstellungen erneut.</string>
 </resources>

@@ -8,7 +8,7 @@ public protocol PushStateAccess: Sendable {
     /// The state now; nil before the migration has finished.
     func pushState() async -> AppState?
     /// Stores `token` as the push token over the state as it is now; throws when it could not be saved.
-    func storePushToken(_ token: String?) async throws
+    @discardableResult func storePushToken(_ token: String?) async throws -> AppState
     /// The state once every change asked for before has been saved; throws when that save failed.
     func savedPushState() async throws -> AppState
     /// Changes the push state over the state as it is now and returns once saved; throws when it could not be saved.
@@ -19,7 +19,7 @@ public protocol PushStateAccess: Sendable {
 extension AppStateHolder: PushStateAccess {
     public func pushState() async -> AppState? { state }
 
-    public func storePushToken(_ token: String?) async throws {
+    @discardableResult public func storePushToken(_ token: String?) async throws -> AppState {
         try await update { $0.push.fcmToken = token }
     }
 
@@ -125,31 +125,44 @@ public actor PushSync {
     }
 
     /// `Push.removePushListByCityIndex(index)` (S02, IN-11; the Android `removeCity` of AN-11), after the registrations
-    /// before it: the place's records are dropped and saved, then `DELETE /push` is sent once and its answer ignored;
-    /// no other record is renumbered (A24). Nothing without a token or a registration ID, as Cordova; nothing is sent
-    /// when the records cannot be saved, and nothing fails then. Nil when no request can be built.
+    /// before it. Managed slots are already retired in the saved state and remain reserved until the scoped
+    /// deletions are acknowledged. A legacy caller still saves the removal here. Other slots keep their addresses.
     @discardableResult
     public func removeCity(_ index: Int) async -> Outcome? {
         await serialized { [self] in await self.removeRegistration(index) }
     }
 
     private func removeRegistration(_ slot: Int) async -> Outcome? {
-        guard let current = try? await state.savedPushState(), let ctx = context(current) else { return nil }
+        guard let current = try? await state.savedPushState() else { return nil }
         let managed = current.pushPlaces != nil
-        if managed && !current.pendingPushDeletes.contains(slot) { return nil }
+        if managed {
+            guard current.pendingPushDeletes.contains(slot) else { return nil }
+            if !current.push.hasDeletionCredential {
+                try? await state.acknowledgePushDelete(slot)
+                return Outcome(requests: [], statuses: [])
+            }
+        }
+        guard let ctx = context(current) else { return nil }
         let result = PushRegistration.onCityRemoved(current.push, index: slot, context: ctx)
-        if result.requests.isEmpty { return Outcome(requests: [], statuses: []) }
+        var requests = result.requests
+        if managed, let token = current.push.fcmToken, !token.isEmpty, let id = current.push.registrationId, !id.isEmpty {
+            // Pre-FCM rows may still be under registrationId, even once the first FCM token is saved.
+            var legacy = current.push
+            legacy.fcmToken = nil
+            requests += PushRegistration.onCityRemoved(legacy, index: slot, context: ctx).requests
+        }
+        if requests.isEmpty { return Outcome(requests: [], statuses: []) }
         if !managed {
             do {
                 try await state.changePush { $0 = PushRegistration.onCityRemoved($0, index: slot, context: ctx).state }
             } catch { return nil }
         }
         var statuses: [Int?] = []
-        for request in result.requests { statuses.append(await transport.send(request)) }
+        for request in requests { statuses.append(await transport.send(request)) }
         if managed, statuses.allSatisfy({ $0.map { (200..<300).contains($0) } == true }) {
             try? await state.acknowledgePushDelete(slot)
         }
-        return Outcome(requests: result.requests, statuses: statuses)
+        return Outcome(requests: requests, statuses: statuses)
     }
 
     /// The post after an S09 save (`_postPushList`, IN-14 #2963; the Android `postPlace` of AN-14). The save itself is a
@@ -204,9 +217,23 @@ public actor PushSync {
     /// `alwaysStore`, the token in any case) over the state as it is now. Nil when the token cannot be stored (the
     /// queue keeps it for the next process).
     private func send(_ result: PushRegistration.Result, over current: AppState, alwaysStore: Bool = false) async -> Outcome? {
+        let token = result.state.fcmToken
+        if current.pushPlaces != nil, PushRegistration.isFirst(over: current.push.fcmToken),
+           let token, PushRegistration.accepts(token) {
+            // Persist the first sending credential before any POST. A racing retirement either removes the row
+            // before this snapshot or retains its slot for DELETE after the POST.
+            guard let enrolled = try? await state.storePushToken(token) else { return nil }
+            let posts = context(enrolled).map {
+                PushRegistration.onStart(enrolled.push, places: enrolled.places, token: nil, context: $0).requests
+            } ?? []
+            let requests = result.requests.flatMap { $0.method == "POST" ? posts : [$0] }
+            var statuses: [Int?] = []
+            for request in requests { statuses.append(await transport.send(request)) }
+            return Outcome(requests: requests, statuses: statuses)
+        }
         var statuses: [Int?] = []
         for request in result.requests { statuses.append(await transport.send(request)) }
-        if alwaysStore || !JSString.same(result.state.fcmToken, current.push.fcmToken) {
+        if alwaysStore || !JSString.same(token, current.push.fcmToken) {
             do {
                 try await state.storePushToken(result.state.fcmToken)
             } catch {

@@ -100,13 +100,16 @@ final class AlarmsScreens {
             return Popup(title: "", lines: [], buttons: [], custom: AnyView(
                 TimePickerView(time: time, catalog: catalog, turn: { page.turnPicker($0) }, set: { page.pickerSet() },
                                delete: { page.answerPicker(0) }, close: { page.answerPicker(nil) })))
-        case .permission, .saveChanges, .equalHours:
+        case .permission, .saveChanges, .equalHours, .registrationPending, .repairCurrentRegistration, .placeUnavailable:
             return Self.standardPopup(popup, catalog: catalog) { i in
                 switch popup {
                 case .permission:
                     self.deferredEntry = nil
                     page.answerPermission(settings: i == 1)
                 case .saveChanges: page.answerSaveChanges(save: i == 1)
+                case .registrationPending, .repairCurrentRegistration, .placeUnavailable:
+                    self.deferredEntry = nil
+                    page.answerRegistrationBlock(confirm: i == 1)
                 default:
                     self.deferredEntry = nil
                     page.closeEqualHours()
@@ -120,7 +123,14 @@ final class AlarmsScreens {
         let buttons = popup.buttons.enumerated().map { i, b in
             Popup.Button(text: catalog(b.key), style: b.dark ? .dark : .standard) { answer(i) }
         }
-        return Popup(title: popup.title ?? "", lines: popup.body.map { [catalog($0)] } ?? [], buttons: buttons)
+        let texts = PushEntryTexts.of(catalog.code)
+        let lines: [String] = switch popup {
+        case .registrationPending: [texts.deletePending]
+        case .repairCurrentRegistration: [texts.repairCurrent]
+        case .placeUnavailable: [texts.placeUnavailable]
+        default: popup.body.map { [catalog($0)] } ?? []
+        }
+        return Popup(title: popup.title ?? "", lines: lines, buttons: buttons)
     }
 
     // MARK: Taps, O06 and O07

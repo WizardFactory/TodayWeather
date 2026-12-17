@@ -2,6 +2,8 @@ package net.wizardfactory.todayweather.core.data
 
 import androidx.datastore.core.DataStore
 import java.util.TimeZone
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -78,7 +80,7 @@ class PushNavigationTest {
 
     @Test fun pendingDeleteRetriesThenReleasesSlotZero() = runTest {
         val moving = daegu.copy(currentPosition = true)
-        val before = AppState(places = listOf(moving), push = PushState(fcmToken = "fixture", records = listOf(row(0, moving))))
+        val before = AppState(places = listOf(moving), push = PushState(fcmToken = "fixture", records = listOf(JsonObject(row(0, moving) + ("enable" to JsonPrimitive(false))))))
             .restorePushPlaces()
         val disabled = before.copy(places = listOf(moving.copy(disable = true))).followPushPlaces(before)
         val store = MemoryData(disabled)
@@ -102,6 +104,116 @@ class PushNavigationTest {
         assertEquals(0, store.data.value.pushSlot(0))
         sync.removeCity(0)
         assertEquals(3, calls.count { it.method == "DELETE" })
+    }
+
+    @Test fun bothSavedCredentialsMustAcknowledgeTheSlotRemoval() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val initial = AppState(places = listOf(moving), push = PushState(fcmToken = "fcm", registrationId = "legacy",
+            records = listOf(row(0, moving)))).restorePushPlaces()
+        val store = MemoryData(initial.copy(places = listOf(moving.copy(disable = true))).followPushPlaces(initial))
+        var legacyStatus = 503
+        val calls = mutableListOf<PushRequest>()
+        val sync = PushSync(store, PushTransport { request ->
+            calls += request
+            if (request.body.jsonObject["registrationId"] != null) legacyStatus else 200
+        }, ::context)
+        sync.removeCity(0)
+        assertEquals(setOf(0), store.data.value.pendingPushDeletes)
+        legacyStatus = 204
+        sync.removeCity(0)
+        assertTrue(store.data.value.pendingPushDeletes.isEmpty())
+        sync.removeCity(0)
+        assertEquals(listOf("fcm", "legacy", "fcm", "legacy"), calls.map {
+            (it.body.jsonObject["fcmToken"] ?: it.body.jsonObject.getValue("registrationId")).jsonPrimitive.content
+        })
+    }
+
+    @Test fun alarmEditorKeepsEditsAndRequiresExplicitRepairOrRetry() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val legacy = row(0, busan)
+        var model = AppState(places = listOf(moving, busan), push = PushState(fcmToken = "fixture", records = listOf(legacy)))
+            .restorePushPlaces()
+        val state = object : StateAccess {
+            override fun current() = model
+            override fun change(update: (AppState) -> AppState) { model = update(model).followPushPlaces(model) }
+        }
+        val notifications = object : NotificationAccess {
+            override val available = false
+            override suspend fun request() = false
+            override fun enabled() = false
+        }
+        val posts = mutableListOf<Int>()
+        val retries = mutableListOf<Int>()
+        val page = AlarmPage(state, notifications, posts::add, {}, backgroundScope, retryRemoval = { retries += it })
+        page.open(0)
+        page.setAlert(false)
+        page.save()
+        assertEquals(AlarmPopup.RepairCurrentRegistration, page.popup.value)
+        page.answerRegistrationBlock(false)
+        assertEquals(listOf(legacy), model.push.records)
+        assertTrue(model.pendingPushDeletes.isEmpty())
+        page.save()
+        page.answerRegistrationBlock(true)
+        assertTrue(model.push.records.isEmpty())
+        assertEquals(setOf(0), model.pendingPushDeletes)
+        page.save()
+        assertEquals(AlarmPopup.RegistrationPending, page.popup.value)
+        page.answerRegistrationBlock(true)
+        assertEquals(listOf(0), retries)
+        assertEquals(false, page.closed.value)
+        assertTrue(posts.isEmpty())
+    }
+
+    @Test fun firstPostAlreadyHasCredentialWhenThePlaceIsRetired() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val store = MemoryData(AppState(places = listOf(moving), push = PushState(records = listOf(row(0, moving))))
+            .restorePushPlaces())
+        val posting = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
+        val sync = PushSync(store, PushTransport {
+            calls += it.method
+            if (it.method == "POST") { posting.complete(Unit); finish.await() }
+            200
+        }, ::context)
+        val starting = async { sync.onStart { "first-fixture-token" } }
+        posting.await()
+        assertEquals("first-fixture-token", store.data.value.push.fcmToken)
+        store.updateData { state ->
+            state.copy(places = listOf(moving.copy(disable = true)), expandShortChart = true).followPushPlaces(state)
+        }
+        assertEquals(setOf(0), store.data.value.pendingPushDeletes)
+        finish.complete(Unit)
+        starting.await()
+        sync.removeCity(0)
+        sync.removeCity(0)
+        assertEquals(listOf("PUT", "POST", "POST", "DELETE"), calls)
+        assertTrue(store.data.value.expandShortChart)
+        assertTrue(store.data.value.pendingPushDeletes.isEmpty())
+    }
+
+    @Test fun retirementBeforeTheFirstCredentialOmitsTheStaleList() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val store = MemoryData(AppState(places = listOf(moving), push = PushState(records = listOf(row(0, moving))))
+            .restorePushPlaces())
+        val calls = mutableListOf<String>()
+        val sync = PushSync(store, PushTransport { calls += it.method; 200 }, ::context)
+        sync.onStart {
+            store.updateData { state -> state.copy(places = listOf(moving.copy(disable = true))).followPushPlaces(state) }
+            "first-fixture-token"
+        }
+        sync.removeCity(0)
+        assertEquals(listOf("PUT"), calls)
+        assertTrue(store.data.value.pendingPushDeletes.isEmpty())
+    }
+
+    @Test fun upgradeOnlyReleasesRetiredSlotsWithoutCredentials() {
+        for (credential in listOf(false, true)) {
+            val state = AppState(places = listOf(daegu.copy(currentPosition = true)),
+                push = PushState(fcmToken = if (credential) "fixture" else null), pendingPushDeletes = setOf(0))
+                .restorePushPlaces()
+            assertEquals(if (credential) null else 0, state.bindPushSlot(0)?.second)
+        }
     }
 
     @Test fun editorDoesNotSaveToAReplacementOrRemovedLastRow() = runTest {

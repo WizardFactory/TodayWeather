@@ -4,7 +4,11 @@ var assert = require('assert');
 var h = require('./push-harness');
 var tests = h.runner();
 global.log = h.logger();
-h.stubModules(h.controllerStubs({i18n: {configure: function (options) {
+var weatherRequest;
+h.stubModules(h.controllerStubs({request: function (options, cb) {
+    assert(weatherRequest, 'Unexpected weather request');
+    return weatherRequest(options, cb);
+}, i18n: {configure: function (options) {
     if (options.register) {
         options.register.setLocale = function () {};
         options.register.__ = function (key) { return key; };
@@ -386,6 +390,92 @@ tests.test('legacy and coordinator decisions agree at their final transport boun
         https.request = original;
         providers.firebase = oldProvider;
         source.create = oldCreate;
+    }
+});
+
+tests.test('scheduled send keeps registration, weather and provider details out of logs', async function () {
+    var Controller = require('../../controllers/controllerPush');
+    var providers = require('../../lib/pushProviders');
+    var logger = global.log, previousProvider = providers.firebase, captured = [], urls = [], messages = [];
+    var token = 'scheduled-privacy-token-a3d19';
+    var opaque = 'a3d1901234567890a3d1901234567890';
+    var moving = 'e891001234567890e891001234567890';
+    var latitude = 35.873618627, longitude = 128.608164273;
+    var place = 'Scheduled-privacy-town-f91c';
+    var summary = 'Scheduled-privacy-summary-a919';
+    var failure = 'Scheduled-private-request-error-73a1';
+    var row = enrollment({cityIndex: 0, navVersion: '1', placeKey: opaque, currentLocationVersion: moving,
+        fcmToken: token, geo: [longitude, latitude], name: place, updatedAt: new Date()});
+    var worker = new Controller();
+    worker._removeDuplicates = function (done) { done(); };
+    worker.getPushByTime = function (_time, done) {
+        done(null, [Object.assign({}, row, {geo: row.geo.slice()}),
+            Object.assign({}, row, {cityIndex: 1, source: 'VC', geo: [longitude, 35.1]})]);
+    };
+    worker._makeKmaPushMessage = function (_record, body) { return {title: body.summary, text: place}; };
+    global.log = h.logger(captured);
+    providers.firebase = function () { return {messaging: function () { return {
+        send: function (message) { messages.push(message); return Promise.resolve('synthetic-success'); }
+    }; }}; };
+    weatherRequest = function (options, done) {
+        urls.push(options.url);
+        if (options.url.indexOf('/geocode/') >= 0) {
+            return done(null, {statusCode: 200}, {country: 'KR', kmaAddress: {name1: place}});
+        }
+        if (options.url.indexOf('/dsf/') >= 0) return done(new Error(failure + ' ' + options.url));
+        done(null, {statusCode: 200}, {units: {}, summary: summary});
+    };
+    try {
+        await call(worker, 'sendPush', 3600);
+        assert.strictEqual(urls.length, 3, urls.join(', '));
+        assert(urls.some(function (url) { return url.includes(String(latitude)); }));
+        assert.strictEqual(messages.length, 1);
+        assert.strictEqual(messages[0].token, token);
+        assert.strictEqual(messages[0].data.placeKey, opaque);
+        assert.strictEqual(messages[0].data.currentLocationVersion, moving);
+        assert.strictEqual(messages[0].notification.title, summary);
+        var output = captured.join('\n');
+        [token, opaque, moving, latitude, longitude, place, summary, failure].forEach(function (secret) {
+            assert(!output.includes(String(secret)), 'Scheduled send disclosed a private field');
+        });
+    } finally {
+        global.log = logger;
+        providers.firebase = previousProvider;
+        weatherRequest = undefined;
+    }
+});
+
+tests.test('conditional forecast and batch enroll failures keep private fields out of logs', async function () {
+    var Alert = require('../../controllers/alert.push.controller');
+    var Controller = require('../../controllers/controllerPush');
+    var format = require('../../lib/kmaTimeLib').convertDateToYYYYoMMoDD_HHoZZ;
+    var station = 'forecast-private-station-b304';
+    var detail = 'forecast-private-description-b201';
+    var writeFailure = 'enrollment-private-error-103b';
+    var time = new Date('2026-11-07T03:00:00.000Z');
+    var next = new Date(time.getTime() + 60 * 60 * 1000);
+    var following = new Date(next.getTime() + 60 * 60 * 1000);
+    var alert = new Alert();
+    alert.time = 0;
+    var controller = new Controller();
+    controller.updatePushInfo = function (_info, callback) { callback(new Error(writeFailure)); };
+    var originalLogger = global.log, captured = [];
+    global.log = h.logger(captured);
+    try {
+        var parsed = alert._parseWeatherAirData({}, {
+            source: 'KMA',
+            current: {pty: 0, dateObj: time, stnName: station, weather: detail},
+            shortest: [{pty: 1, dateObj: format(next)}, {pty: 1, dateObj: format(following)}]
+        });
+        assert.strictEqual(parsed.weather.stnName, station);
+        assert.strictEqual(parsed.weather.forecast.pty, 1);
+        await call(controller, 'updatePushInfoList', 'en', [enrollment()]);
+        var output = captured.join('\n');
+        [station, detail, writeFailure].forEach(function (secret) {
+            assert(!output.includes(secret), 'Conditional forecast or enrollment disclosed a private field');
+        });
+    } finally {
+        global.log = originalLogger;
     }
 });
 

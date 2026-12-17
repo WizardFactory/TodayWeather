@@ -40,7 +40,6 @@ class AlertPushController {
         };
 
         request(options, function(err, response, body) {
-            log.info('Finished '+ url +' '+new Date());
             if (err) {
                 return callback(err);
             }
@@ -102,14 +101,13 @@ class AlertPushController {
             count ++;
         }
 
-        log.info('request url='+url);
         return url;
     }
 
     _getWeatherData(pushInfo, callback) {
         if (!pushInfo.source) {
             // Released apps do not recognise VC (#2585): their new overseas registrations carry no source.
-            return callback(new Error('Unknown source pushInfo:'+JSON.stringify({id: pushInfo.id, geo: pushInfo.geo})));
+            return callback(new Error('Unknown alert weather source'));
         }
         let url = this._makeRequestUrl(pushInfo);
         async.retry(2,
@@ -136,7 +134,7 @@ class AlertPushController {
             // alerts are about the present, so skip anything older than 30 minutes (#2585).
             let pubDate = resData.pubDate && (resData.pubDate.VC || resData.pubDate.DSF);
             if (pubDate && Date.now() - new Date(pubDate).getTime() > 30 * 60 * 1000) {
-                throw new Error("stale overseas weather "+JSON.stringify({pubDate: pubDate}));
+                throw new Error("stale overseas weather for alert");
             }
             current = resData.thisTime[1];
             if (current && current.pty > 0) {
@@ -144,7 +142,7 @@ class AlertPushController {
             }
         }
         else {
-            throw new Error("Unknown source "+JSON.stringify({resData:resData}));
+            throw new Error("Unknown source in alert weather response");
         }
         return current;
     }
@@ -167,7 +165,7 @@ class AlertPushController {
         current = this._getCurrentWeather(resData);
 
         if (current == undefined) {
-            throw new Error("data current is undefined "+JSON.stringify({resData:resData}));
+            throw new Error("Current alert weather data is missing");
         }
 
         infoObj.name = resData.name;
@@ -231,11 +229,10 @@ class AlertPushController {
                                for(let key in shortest1) {
                                    forecastObj[key] = shortest1[key];
                                }
-                               log.info(JSON.stringify({shortestPubDate: resData.shortestPubDate,
-                                   shortest:resData.shortest}));
+                               log.info('Using short precipitation forecast');
                            }
                            else {
-                               log.info('parseWeatherAirData : only shortest1 pty is '+shortest1.pty);
+                               log.info('Only the first short forecast shows precipitation');
                            }
                        }
                        else if (shortest1 == undefined) {
@@ -287,7 +284,7 @@ class AlertPushController {
 
             if (weather.forecast) {
                 if (weather.forecast.pty > 0) {
-                    log.info('send weather forecast alert '+JSON.stringify(weather));
+                    log.info('Forecast precipitation can trigger a weather alert');
                 }
                 // delete weather.forecast;
             }
@@ -352,7 +349,7 @@ class AlertPushController {
                           forecastPollutants.push(hourlyObj);
                       }
                       else {
-                          log.warn("Fail to find "+propertyName+" forecast date="+strAirForecastTime);
+                          log.warn("Missing air forecast for " + strAirForecastTime);
                       }
                   }
                }
@@ -665,7 +662,7 @@ class AlertPushController {
                         log.warn('Disabling rejected FCM registration');
                         this._disableByFcm(pushInfo.fcmToken, (err)=> {
                             if (err) {
-                                log.error(err);
+                                log.error('Conditional alert processing failed');
                             }
                         });
                         return callback(null);
@@ -742,7 +739,6 @@ class AlertPushController {
                 if (err) {
                     log.error('Conditional notification failed');
                 }
-                log.debug(result);
                 callback();
             });
 
@@ -754,16 +750,16 @@ class AlertPushController {
             (alertPush, callback) => {
                 this._sendAlertPush(alertPush, (err, result) =>{
                     if (err) {
-                        log.error(err);
+                        log.error('Conditional alert processing failed');
                     }
                     callback(null, result);
                 });
             },
             (err, results) => {
                 if (err) {
-                    log.debug(err);
+                    log.debug('Conditional alert batch failed');
                 }
-                log.debug(results);
+                log.debug('Conditional alert results: %d', results ? results.length : 0);
                 callback();
             });
     }
@@ -795,7 +791,7 @@ class AlertPushController {
                 (callback) => {
                     this._getAlertPushByTime(time, (err, list) => {
                         if (err) {
-                            log.error(err);
+                            log.error('Conditional alert processing failed');
                         }
                         else if (list.length === 0) {
                             err = new Error('No push info time='+time);
@@ -807,18 +803,15 @@ class AlertPushController {
                 (list, callback) => {
                     this._streamAlertPush(list, function (err, result) {
                         if (err) {
-                            log.error(err);
+                            log.error('Conditional alert processing failed');
                         }
                        callback(err, result);
                     })
                 }
             ],
-            (err, result) => {
-               if (err)  {
-                   log.debug(err);
-               }
-               else {
-                   log.debug(result);
+            (err) => {
+               if (err) {
+                   log.debug('Conditional alert batch failed');
                }
                let date = new Date();
                let timeUTC = date.getUTCHours() * 3600 + date.getUTCMinutes() * 60;
@@ -836,7 +829,7 @@ class AlertPushController {
 
         pushStore.get().removeOldAlerts(current, function (err) {
             if (err) {
-                log.error(err);
+                log.error('Conditional alert processing failed');
             }
             log.info('removed alert push from date : ' + current.toString());
         });

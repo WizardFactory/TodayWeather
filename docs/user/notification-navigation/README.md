@@ -10,4 +10,4 @@ This guide covers versioned notification navigation on iOS and Android in [#3488
 
 ## Choose another place
 
-If the alert's place was removed, disabled or can no longer be resolved, TodayWeather asks which saved place to open. Tap an enabled place or close the picker. If no place is enabled, add or enable one in **Locations**. Adding a place does not replay the alert.
+If the alert's place was removed, disabled or can no longer be resolved, TodayWeather asks which saved place to open. Tap an enabled place to open its Hourly or Daily forecast using your startup preference. The original air alert or warning applies to its own location. Tap Close to stay on the current screen. If no place is enabled, add or enable one in **Locations**. Adding a place does not replay the alert.

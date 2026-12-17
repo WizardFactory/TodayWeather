@@ -11,4 +11,7 @@
     <string name="push_entry_view">表示</string>
     <string name="push_entry_place_gone">通知の地点が見つかりません。保存済みの地点を選んでください。</string>
     <string name="push_entry_no_place">地点一覧で地点を追加するか、有効にしてください。</string>
+    <string name="push_delete_pending">以前の通知を削除中です。削除を再試行してから保存してください。</string>
+    <string name="push_repair_current">新しい通知を保存する前に、現在地の以前の通知を削除しますか？</string>
+    <string name="push_place_unavailable">この地点は利用できません。通知設定を開き直してください。</string>
 </resources>

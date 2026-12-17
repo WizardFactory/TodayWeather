@@ -360,12 +360,14 @@ class MainActivity : ComponentActivity() {
                 // nothing here (#3297, CODEX-3348-21).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
                     presentation = opened.appOpenPresentation) { BannerSlot(banner) }
+                val acceptedPushReceipts by app.externalEntries.acceptedPushReceipts.collectAsState()
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
                     openAppSettings = { AndroidLocationAccess.openAppSettings(this) },
                     openLocationSettings = { AndroidLocationAccess.openLocationSettings(this) }, places = opened.places,
                     alarms = opened.alarms, messages = app.foreground.messages, alertIntro = opened.alertIntro,
+                    acceptedPushReceipts = acceptedPushReceipts,
                     link = link, onLinkHandled = opened.links::handled, preview = previewPlace != null,
                     onRegional = { entry -> lifecycleScope.launch { opened.links.openRegional(entry) } },
                     widgetPrompt = widgetPrompt, onWidgetChoice = opened::chooseWidgetPlace, onPushView = opened::viewPush,
@@ -551,6 +553,7 @@ fun AppContent(
     alarms: AlarmsHost? = null,
     /** Messages while the app shows, as O07 (#2893). */
     messages: Flow<PushMessage>? = null,
+    acceptedPushReceipts: Set<String> = emptySet(),
     /** O06 for alarms of the legacy `pushData` (#2893). */
     alertIntro: AlertIntro? = null,
     /** A link to apply once, then reported with [onLinkHandled]. */
@@ -746,9 +749,16 @@ fun AppContent(
     }
     // O07: one message at a time while the tabs show (Ionic's popups wait in a queue).
     val foregroundMessages = remember { mutableStateListOf<PushMessage>() }
+    val acceptedReceipts by rememberUpdatedState(acceptedPushReceipts)
+    LaunchedEffect(acceptedPushReceipts) {
+        foregroundMessages.removeAll { message -> message.entry?.receipt in acceptedPushReceipts }
+    }
     if (messages != null) LaunchedEffect(messages) { messages.collect { message ->
-        if (foregroundMessages.size < 16 && (message.entry == null ||
-                foregroundMessages.none { it.entry?.receipt == message.entry.receipt })) foregroundMessages += message
+        val receipt = message.entry?.receipt
+        if (foregroundMessages.size < 16 && (receipt == null ||
+                (receipt !in acceptedReceipts && foregroundMessages.none { it.entry?.receipt == receipt }))) {
+            foregroundMessages += message
+        }
     } }
     // O06: 500 ms after the open, over the tabs, once per app open while the introduction is due.
     var intro by remember { mutableStateOf(false) }
@@ -770,7 +780,6 @@ fun AppContent(
     // A link (specs/deeplink.md §6.2): the menu, About and the pages over the tabs close, then its tab or page opens.
     if (link != null) {
         LaunchedEffect(link.id) {
-            foregroundMessages.removeAll { it.entry != null }
             when (val route = link.route) {
                 is LinkRoute.Weather -> {
                     val hadRegional = regionalTab != null
@@ -1137,7 +1146,8 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     val alarms = AlarmsHost { scope, openSettings ->
         // S09 opened for a saved place selects it, the user's choice: an unsaved place gives way (CODEX-3190-15).
         AlarmPage(twApp.appState, twApp.notifications, post = { index -> twApp.appScope.launch(Dispatchers.IO) { twApp.push.postPlace(index) } },
-            openSettings = openSettings, scope = scope, chosen = preview::savedChosen)
+            openSettings = openSettings, scope = scope,
+            retryRemoval = { slot -> twApp.appScope.launch(Dispatchers.IO) { twApp.push.removeCity(slot) } }, chosen = preview::savedChosen)
     }
 
     /** O06 of this app open: shown once (`showAlertInfoEvent` after the start); OK's post goes in the app's scope. */

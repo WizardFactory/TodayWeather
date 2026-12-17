@@ -11,4 +11,7 @@
     <string name="push_entry_view">查看</string>
     <string name="push_entry_place_gone">找不到通知中的地点。请选择已保存的地点。</string>
     <string name="push_entry_no_place">请在地点列表中添加或启用地点。</string>
+    <string name="push_delete_pending">仍在删除旧通知。请重试删除，然后再次保存。</string>
+    <string name="push_repair_current">要先删除当前位置的旧通知，再保存新通知吗？</string>
+    <string name="push_place_unavailable">此地点已不可用。请重新打开通知设置后编辑。</string>
 </resources>

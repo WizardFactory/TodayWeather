@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -229,6 +230,34 @@ class NotificationNavigationDeviceTest {
         change { it.copy(placeIndex = 1) }
         deliver(push(data, "view"))
         shows("서울", Tab.AIR)
+    }
+
+    @Test fun staleTapClosesOnlyItsMatchingForegroundAlert() {
+        val data = seed()
+        launch()
+        shows("서울", Tab.DAILY)
+        change { it.copy(places = listOf(it.places[0], seoul, daejeon, busan)) }
+        val matching = PushMessage("Matching foreground alert", "Synthetic message", data, "stale-with-popup", false)
+        val unrelated = PushMessage("Unrelated foreground alert", "Synthetic message", data, "unrelated-foreground", false)
+        fun popupText(label: String) = hasText(label, substring = true) and hasAnyAncestor(hasTestTag(PopupTags.BODY))
+        val matchingText = popupText(checkNotNull(matching.title))
+        val unrelatedText = popupText(checkNotNull(unrelated.title))
+        rule.runOnIdle { app.receive(matching) }
+        visible(PopupTags.POPUP)
+        rule.waitUntil(10_000) { rule.onAllNodes(matchingText, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+        rule.onNode(matchingText, useUnmergedTree = true).assertIsDisplayed()
+
+        rule.runOnIdle { app.receive(unrelated) }
+        deliver(push(data, matching.deliveryId))
+        val choice = WidgetPromptTags.choice(1)
+        visible(choice)
+        val picker = hasTestTag(PopupTags.POPUP) and hasAnyDescendant(hasTestTag(choice))
+        val close = hasTestTag(PopupTags.BUTTON) and hasAnyDescendant(hasText(text(R.string.LOC_CLOSE)))
+        rule.onNode(close and hasAnyAncestor(picker), useUnmergedTree = true).performClick()
+        visible(PopupTags.POPUP)
+        rule.waitUntil(10_000) { rule.onAllNodes(unrelatedText, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+        rule.onNode(unrelatedText, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(matchingText, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun rainOnlyOpensWeather() {

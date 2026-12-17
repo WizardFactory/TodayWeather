@@ -278,6 +278,7 @@ final class AppLaunch {
             AlarmPage(holder: holder, notifications: UserNotificationAccess(available: FirebasePush.configured),
                       post: { index in AppStartup.shared.push?.postPlace(index) },
                       openSettings: { if let url = URL(string: UIApplication.openSettingsURLString) { HandOff.open(url) } },
+                      retryRemoval: { slot in AppStartup.shared.push?.removeCity(slot) },
                       chosen: { [weak unsaved] in unsaved?.savedChosen() })
         }, postList: { AppStartup.shared.push?.postList() })
         weather.onBell = { [weak alarms, weak holder] in alarms?.open(fav: holder?.state?.placeIndex) }
@@ -298,7 +299,7 @@ final class AppLaunch {
         let catalog = Catalog(code: locale.catalog)
         let popup = Popup(title: catalog("LOC_WEATHER"), lines: lines, buttons: [
             .init(text: catalog("LOC_CLOSE")) { [weak self] in self?.pushMessages[entry.receipt] = nil },
-            .init(text: locale.catalog == "ko" ? "보기" : "View", style: .dark) { [weak self] in
+            .init(text: PushEntryTexts.of(locale.catalog).view, style: .dark) { [weak self] in
                 self?.pushMessages[entry.receipt] = nil
                 self?.entries.submit(.push(entry))
             }
@@ -355,6 +356,7 @@ final class AppLaunch {
             guard !consumedPush.contains(entry.receipt) else { return }
             consumedPush.append(entry.receipt)
             if consumedPush.count > 128 { consumedPush.removeFirst() }
+            if let id = pushMessages.removeValue(forKey: entry.receipt) { shell?.dismiss(id) }
             pendingRegionalEntry = nil
             pendingWidgetLink = nil
             openPush(entry)
@@ -386,7 +388,7 @@ final class AppLaunch {
     }
 
     private func openPush(_ entry: PushEntry) {
-        guard let state = holder.state, let shell else { return }
+        guard let state = holder.state, shell != nil else { return }
         if StartGate.shows(state.cordovaExtras["startVersion"]) {
             pendingPush = entry
             return
@@ -394,8 +396,6 @@ final class AppLaunch {
         alarms?.afterLeavingForEntry { [weak self] in
             guard let self, let newest = holder.state else { return }
             closeForLink()
-            shell.popups.filter { pushMessages.values.contains($0.id) }.forEach { shell.dismiss($0.id) }
-            pushMessages.removeAll()
             weather?.session.beginWidgetEntry()
             if let index = entry.index(in: newest) {
                 showPushedPlace(index, kind: entry.kind)
@@ -424,10 +424,9 @@ final class AppLaunch {
     private func showPushChoice(_ state: AppState) {
         guard let shell, let identities = state.pushPlaces else { return }
         let catalog = Catalog(code: locale.catalog)
-        let korean = locale.catalog == "ko"
+        let texts = PushEntryTexts.of(locale.catalog)
         let title = LinkTexts.of(locale.catalog).widgetTitle
-        let note = korean ? "알림의 장소를 찾을 수 없습니다. 열 장소를 선택하세요." :
-            "The notified place is unavailable. Choose a saved place."
+        let note = texts.placeGone
         let labels = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"))
         let rows = state.places.indices.filter { !state.places[$0].disable && identities.indices.contains($0) }.map { index in
             let place = state.places[index]
@@ -438,7 +437,7 @@ final class AppLaunch {
         var popup: Popup
         if rows.isEmpty {
             shell.select(.search)
-            let guidance = korean ? "장소 목록에서 장소를 추가하거나 켜세요." : "Add or enable a place in Locations."
+            let guidance = texts.noPlace
             popup = Popup(title: title, lines: [guidance], buttons: [.init(text: catalog("LOC_OK")) { [weak self] in
                 self?.pushPrompt = nil
             }])

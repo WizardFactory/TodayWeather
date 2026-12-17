@@ -66,9 +66,11 @@ struct PushNavigationTests {
         #expect(PushEntry(data: fields, title: nil, body: nil, platformID: "bad")?.index(in: newest) == nil)
     }
 
-    @Test func pendingDeleteRetriesThenReleasesSlotZero() async throws {
+    @Test(arguments: [false, true])
+    func pendingDeleteRetriesThenReleasesSlotZero(legacyCredential: Bool) async throws {
         let moving = Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)
-        var state = AppState(places: [moving], push: PushState(fcmToken: "fixture", records: [row(0, moving)]))
+        var state = AppState(places: [moving], push: PushState(registrationId: legacyCredential ? "legacy" : nil,
+            fcmToken: "fixture", records: [row(0, moving).setting("enable", .bool(false))]))
         state.restorePushPlaces()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -89,7 +91,9 @@ struct PushNavigationTests {
         let transport = HeldTransport()
         let sync = PushSync(state: restored, queue: queue, transport: transport) { Self.context($0) }
         let reopened = await sync.open { nil }
-        #expect(reopened?.requests.map(\.method) == ["DELETE"])
+        #expect(reopened?.requests.map(\.method) == (legacyCredential ? ["DELETE", "DELETE"] : ["DELETE"]))
+        #expect(reopened?.requests.first?.body["fcmToken"]?.stringValue == "fixture")
+        if legacyCredential { #expect(reopened?.requests.last?.body["registrationId"]?.stringValue == "legacy") }
         #expect(restored.state?.pendingPushDeletes.isEmpty == true)
         restored.change {
             $0.places[0].disable = false
@@ -97,7 +101,165 @@ struct PushNavigationTests {
         restored.change { _ = $0.bindPushSlot(for: 0) }
         #expect(restored.state?.pushSlot(for: 0) == 0)
         _ = await sync.removeCity(0)
-        #expect(transport.requests.count == 1)
+        #expect(transport.requests.count == (legacyCredential ? 2 : 1))
+    }
+
+    @Test func disabledLocalRecordsCanReuseSlotZeroWithoutAServer() async throws {
+        let moving = Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)
+        var state = AppState(places: [moving], placeIndex: 0,
+                             push: PushState(records: [row(0, moving).setting("enable", .bool(false))]))
+        state.restorePushPlaces()
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(state)
+        holder.change { $0 = PlaceList.disableCurrent($0, true) }
+        let transport = HeldTransport()
+        let sync = PushSync(state: holder, queue: PushTokenQueue(url: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)), transport: transport) { _ in nil }
+        _ = await sync.removeCity(0)
+        holder.change { $0 = PlaceList.disableCurrent($0, false) }
+        var posts: [Int] = []
+        let page = AlarmPage(holder: holder, notifications: NotificationsDouble(available: false, permission: false),
+                             post: { posts.append($0) }, openSettings: {})
+        page.open(fav: 0)
+        page.save()
+        #expect(transport.requests.isEmpty)
+        #expect(holder.state?.pendingPushDeletes.isEmpty == true)
+        #expect(holder.state?.pushSlot(for: 0) == 0)
+        #expect(posts == [0])
+    }
+
+    @Test func pendingServerRemovalKeepsTheAlarmEditorOpen() {
+        let moving = Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)
+        var state = AppState(places: [moving], placeIndex: 0,
+                             push: PushState(fcmToken: "fixture", records: [row(0, moving).setting("enable", .bool(false))]))
+        state.restorePushPlaces()
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(state)
+        holder.change { $0 = PlaceList.disableCurrent($0, true) }
+        holder.change { $0 = PlaceList.disableCurrent($0, false) }
+        var retries: [Int] = []
+        let page = AlarmPage(holder: holder, notifications: NotificationsDouble(available: false, permission: false),
+                             post: { _ in Issue.record("Posted a pending slot") }, openSettings: {},
+                             retryRemoval: { retries.append($0) })
+        page.open(fav: 0)
+        page.save()
+        #expect(!page.closed)
+        #expect(page.popup == .registrationPending)
+        page.answerRegistrationBlock(confirm: true)
+        #expect(retries == [0])
+        #expect(!page.closed)
+        #expect(holder.state?.pendingPushDeletes == [0])
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func bothDisablePathsRetireDisabledSettingsThroughTheHolder(search: Bool, credential: Bool) throws {
+        let moving = Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)
+        let other = row(3, busan)
+        var state = AppState(places: [moving, busan], push: PushState(registrationId: credential ? "legacy" : nil, records: [
+            row(0, moving).setting("enable", .bool(false)),
+            row(0, moving, category: "alert").setting("enable", .bool(false)), other
+        ]))
+        state.restorePushPlaces()
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(state)
+        var slots: [Set<Int>] = []
+        holder.pushSlotsRetired = { slots.append($0) }
+        let repository = WeatherRepository(baseURL: nil, cacheDirectory: nil)
+        let session = WeatherSession(repository: repository, holder: holder, acceptLanguage: { "en" })
+        let page = PlacesPage(holder: holder, repository: repository, session: session, geocode: GeocodeClient(baseURL: nil),
+                              location: LocationDouble(services: false, system: .denied), acceptLanguage: { "en" },
+                              removeAlarms: { _ in Issue.record("Duplicate legacy removal") })
+        if search {
+            session.searchInsteadOfPosition()
+            session.searchInsteadOfPosition()
+        } else {
+            page.setCurrentPosition(false)
+            page.setCurrentPosition(false)
+        }
+        let disabled = try #require(holder.state)
+        #expect(disabled.places[0].disable)
+        #expect(disabled.push.records == [other])
+        #expect(slots == (credential ? [[0]] : []))
+        holder.change { $0 = PlaceList.disableCurrent($0, false) }
+        var enabled = try #require(holder.state)
+        let slot = enabled.bindPushSlot(for: 0)
+        #expect(slot == (credential ? nil : 0))
+    }
+
+    @Test func ambiguousSlotRequiresExplicitDiscard() {
+        let moving = Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)
+        let legacy = row(0, busan)
+        var state = AppState(places: [moving, busan], push: PushState(fcmToken: "fixture", records: [legacy]))
+        state.restorePushPlaces()
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(state)
+        let page = AlarmPage(holder: holder, notifications: NotificationsDouble(available: false, permission: false),
+                             post: { _ in Issue.record("Posted before repair") }, openSettings: {})
+        page.open(fav: 0)
+        page.save()
+        #expect(page.popup == .repairCurrentRegistration)
+        page.answerRegistrationBlock(confirm: false)
+        #expect(holder.state?.push.records == [legacy])
+        #expect(holder.state?.pendingPushDeletes.isEmpty == true)
+        page.save()
+        page.answerRegistrationBlock(confirm: true)
+        #expect(holder.state?.push.records.isEmpty == true)
+        #expect(holder.state?.pendingPushDeletes == [0])
+        #expect(!page.closed)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func firstPostAlreadyHasCredentialWhenThePlaceIsRetired() async throws {
+        let moving = Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)
+        var state = AppState(places: [moving], push: PushState(records: [row(0, moving)]))
+        state.restorePushPlaces()
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(state)
+        let queue = PushTokenQueue(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let transport = HeldTransport(held: true, holdMethod: "POST")
+        let sync = PushSync(state: holder, queue: queue, transport: transport) { Self.context($0) }
+        let open = Task { await sync.open { "first-fixture-token" } }
+        await transport.waitForRequests(2)
+        #expect(holder.state?.push.fcmToken == "first-fixture-token")
+        holder.change {
+            $0 = PlaceList.disableCurrent($0, true)
+            $0.expandShortChart = true
+        }
+        #expect(holder.state?.pendingPushDeletes == [0])
+        transport.release()
+        _ = await open.value
+        _ = await sync.removeCity(0)
+        _ = await sync.removeCity(0)
+        #expect(transport.requests.map(\.method) == ["PUT", "POST", "POST", "DELETE"])
+        #expect(holder.state?.expandShortChart == true)
+        #expect(holder.state?.pendingPushDeletes.isEmpty == true)
+    }
+
+    @Test func retirementBeforeTheFirstCredentialOmitsTheStaleList() async throws {
+        let moving = Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)
+        var state = AppState(places: [moving], push: PushState(records: [row(0, moving)]))
+        state.restorePushPlaces()
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(state)
+        let queue = PushTokenQueue(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let transport = HeldTransport()
+        let sync = PushSync(state: holder, queue: queue, transport: transport) { Self.context($0) }
+        _ = await sync.open {
+            try? await holder.update { $0 = PlaceList.disableCurrent($0, true) }
+            return "first-fixture-token"
+        }
+        _ = await sync.removeCity(0)
+        #expect(transport.requests.map(\.method) == ["PUT"])
+        #expect(holder.state?.pendingPushDeletes.isEmpty == true)
+    }
+
+    @Test(arguments: [false, true])
+    func upgradeOnlyReleasesRetiredSlotsWithoutCredentials(credential: Bool) {
+        var state = AppState(places: [Place(currentPosition: true, disable: false, name: "Daegu", location: daegu.location)],
+                             push: PushState(fcmToken: credential ? "fixture" : nil))
+        state.pendingPushDeletes = [0]
+        state.restorePushPlaces()
+        let slot = state.bindPushSlot(for: 0)
+        #expect(slot == (credential ? nil : 0))
     }
 
     @Test func editorDoesNotSaveToAReplacementOrRemovedLastRow() {

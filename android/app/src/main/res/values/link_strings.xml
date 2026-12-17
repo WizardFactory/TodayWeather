@@ -11,4 +11,7 @@
     <string name="push_entry_view">View</string>
     <string name="push_entry_place_gone">The notified place is unavailable. Choose a saved place.</string>
     <string name="push_entry_no_place">Add or enable a place in Locations.</string>
+    <string name="push_delete_pending">The previous alerts are still being removed. Retry the removal, then save again.</string>
+    <string name="push_repair_current">Remove the old current-location alerts before saving new ones?</string>
+    <string name="push_place_unavailable">This place is no longer available. Reopen its alert settings to edit them.</string>
 </resources>

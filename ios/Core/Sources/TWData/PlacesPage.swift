@@ -99,7 +99,7 @@ public final class PlacesPage {
         let wasOn = hasPush.indices.contains(index) && hasPush[index]
         if hasPush.indices.contains(index) { hasPush.remove(at: index) }
         holder.change { $0 = PlaceList.remove($0, index) }
-        if let slot, wasOn || s.pushPlaces != nil { removeAlarms(slot) }
+        if let slot, wasOn && s.pushPlaces == nil { removeAlarms(slot) }
         telemetry?("favorite_change", ["action": .text("remove")])
     }
 
@@ -108,7 +108,7 @@ public final class PlacesPage {
         guard let s = holder.state, let current = s.places.first, current.currentPosition else { return }
         holder.change { $0 = PlaceList.disableCurrent($0, !on) }
         if !on {
-            if hasPush.first == true { removeAlarms(0) }
+            if s.pushPlaces == nil, hasPush.first == true { removeAlarms(0) }
             return
         }
         // `city.t1h === '-'`: it is enabled the first time.

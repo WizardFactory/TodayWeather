@@ -14,8 +14,8 @@
       "app-debug.apk": "c5def91f00d02a771d97415f7d82464982a3332597759133f9d19b2f1882404a",
       "app-debug-androidTest.apk": "3ef00961882e9433565551040f808fe72972dbbdfdfaf4b799d7b9f7f57e9c58"
     },
-    "manual_pdf_sha256": "68593bedf6e38a41b6ad38216197aa0577ec064f9fe3b99925ec8ac1551e6692",
-    "verification": "Seven pages rendered and visually inspected. PDF text matches all step titles, instructions, captions and expected outcomes."
+    "manual_pdf_sha256": "12c3134483833a99a5c250e950cb0cab886db8b95d43427e72a79d80188c585b",
+    "verification": "Seven pages rendered and visually inspected. PDF text matches all step titles, instructions, captions and expected outcomes. The iteration 4 text update reused the unchanged synthetic captures and verified all seven image hashes."
   },
   "screenshots": {
     "screenshots/foreground-view.png": {

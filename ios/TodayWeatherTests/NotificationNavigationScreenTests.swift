@@ -156,6 +156,39 @@ extension HostedShellTests {
             #expect(f.launch.holder.state?.placeIndex == 1)
         }
 
+        @Test func staleTapClosesOnlyItsMatchingForegroundAlert() async throws {
+            let f = try Fixture()
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host()
+            defer { hosted.close() }
+            f.launch.holder.change { $0.places.remove(at: 2) }
+            f.foreground()
+            let unrelated = f.payload.setting("eventId", .string("unrelated"))
+            f.foreground(unrelated)
+            let shell = try #require(f.launch.shell)
+            let matching = try #require(shell.popups.first?.id)
+            let other = try #require(shell.popups.last?.id)
+            try #require(matching != other)
+            f.tap()
+            try await wait(hosted) { hosted.element("widget-place-choice-1") != nil }
+            try hosted.tap("popup-button-0")
+            #expect(!shell.popups.contains { $0.id == matching })
+            #expect(shell.popups.contains { $0.id == other })
+        }
+
+        @Test(arguments: ["en", "ko", "de", "ja", "zh-CN", "zh-TW"])
+        func pushTextsLocalizeActionsAndGuidance(_ code: String) {
+            let views = ["en": "View", "ko": "보기", "de": "Ansehen", "ja": "表示", "zh-CN": "查看", "zh-TW": "查看"]
+            let texts = PushEntryTexts.of(code)
+            #expect(texts.view == views[code])
+            let matchesEnglish = texts.placeGone == PushEntryTexts.of("en").placeGone ||
+                texts.noPlace == PushEntryTexts.of("en").noPlace ||
+                texts.deletePending == PushEntryTexts.of("en").deletePending ||
+                texts.repairCurrent == PushEntryTexts.of("en").repairCurrent ||
+                texts.placeUnavailable == PushEntryTexts.of("en").placeUnavailable
+            #expect(matchesEnglish == (code == "en"))
+        }
+
         @Test func rainOnlyOpensWeather() async throws {
             let f = try Fixture()
             f.launch.migrationFinished(f.state)

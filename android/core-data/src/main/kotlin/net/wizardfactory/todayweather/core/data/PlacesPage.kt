@@ -97,7 +97,7 @@ class PlacesPage(
         val wasOn = bells.value.getOrElse(index) { false }
         bells.value = bells.value.filterIndexed { i, _ -> i != index }
         state.change { PlaceList.remove(it, index) }
-        s.pushSlot(index)?.takeIf { wasOn || s.pushPlaces != null }?.let { slot ->
+        s.pushSlot(index)?.takeIf { wasOn && s.pushPlaces == null }?.let { slot ->
             scope.launch { removeAlarms(slot) }
         }
         telemetry.track("favorite_change", mapOf("action" to "remove"))
@@ -109,7 +109,7 @@ class PlacesPage(
         val current = s.places.firstOrNull()?.takeIf { it.currentPosition } ?: return
         state.change { PlaceList.disableCurrent(it, !on) }
         if (!on) {
-            if (bells.value.firstOrNull() == true) scope.launch { removeAlarms(0) }
+            if (s.pushPlaces == null && bells.value.firstOrNull() == true) scope.launch { removeAlarms(0) }
         } else if (!hasTemperature(current)) {
             perform {
                 when (val located = flow.locate { loadingNow.value = it }) {

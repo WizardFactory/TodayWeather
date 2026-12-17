@@ -48,6 +48,10 @@ public struct PushPlace: Hashable, Sendable {
 extension AppState {
     /// Initialize at migration completion before any registration repair can overwrite legacy identity evidence.
     public mutating func restorePushPlaces() {
+        // Earlier builds could reserve a retired local-only slot despite having no deletion credential.
+        if !push.hasDeletionCredential {
+            pendingPushDeletes.formIntersection(push.records.compactMap(PushRecords.cityIndex))
+        }
         if let rows = pushPlaces, rows.count == places.count,
            Set(rows.map(\.key)).count == rows.count,
            Set(rows.compactMap(\.slot)).count == rows.compactMap(\.slot).count,
@@ -99,8 +103,16 @@ extension AppState {
         }
     }
 
+    /// The editor may explicitly remove ambiguous legacy current-location settings before establishing slot zero.
+    public mutating func retireUnboundCurrentPushSlot(editorKey: String?) {
+        guard let row = pushPlaces?.first, row.key == editorKey, row.slot == nil,
+              places.first?.currentPosition == true, places.first?.disable == false,
+              !pendingPushDeletes.contains(0), push.records.contains(where: { PushRecords.cityIndex($0) == 0 }) else { return }
+        retirePushSlot(0)
+    }
+
     private mutating func retirePushSlot(_ slot: Int) {
-        pendingPushDeletes.insert(slot)
+        if push.hasDeletionCredential { pendingPushDeletes.insert(slot) }
         push.records.removeAll { PushRecords.cityIndex($0) == slot }
     }
 
@@ -167,4 +179,10 @@ private func legacyRecord(_ record: JSONObject, matches place: Place) -> Bool {
         evidence = true
     }
     return evidence
+}
+
+extension PushState {
+    public var hasDeletionCredential: Bool {
+        fcmToken?.isEmpty == false || registrationId?.isEmpty == false
+    }
 }

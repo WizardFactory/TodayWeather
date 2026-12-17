@@ -28,6 +28,7 @@ public final class AppStateHolder {
     @ObservationIgnored private let store: any AppStateSaving
     @ObservationIgnored private let onSaved: (@Sendable (AppState) -> Void)?
     @ObservationIgnored public var movingRegistrationChanged: (() -> Void)?
+    @ObservationIgnored public var pushSlotsRetired: ((Set<Int>) -> Void)?
     @ObservationIgnored private var lastSave: Task<Void, any Error>?
 
     public init(store: any AppStateSaving, onSaved: (@Sendable (AppState) -> Void)? = nil) {
@@ -82,6 +83,8 @@ public final class AppStateHolder {
             onSaved?(snapshot)
         }
         lastSave = task
+        let retired = next.pendingPushDeletes.subtracting(previousState.pendingPushDeletes)
+        if !retired.isEmpty { pushSlotsRetired?(retired) }
         if let row = next.pushPlaces?.first, row.slot == 0,
            previousState.pushPlaces?.first?.movingVersion != row.movingVersion {
             movingRegistrationChanged?()

@@ -199,7 +199,7 @@ ControllerPush.prototype.sendFcmNotification = function(pushInfo, notification, 
         return this;
     }
     pending.then(function (response) {
-        log.info('Successfully sent message:', response);
+        log.info('FCM accepted notification');
         callback(null, response);
     }, function (err) {
         callback(err);
@@ -662,10 +662,7 @@ ControllerPush.prototype._requestKmaDailySummary = function (pushInfo, callback)
         json:true
     };
 
-    log.info(JSON.stringify({requestOptions:options}));
-
     req(options, function(err, response, body) {
-        log.info('Finished '+ url +' '+new Date());
         if (err) {
             return callback(err);
         }
@@ -862,7 +859,6 @@ ControllerPush.prototype._requestDsfDailySummary = function (pushInfo, callback)
         count ++;
     }
 
-    log.info('request url='+url);
     var options = {
         url : url,
         headers: {
@@ -872,7 +868,6 @@ ControllerPush.prototype._requestDsfDailySummary = function (pushInfo, callback)
     };
 
     req(options, function(err, response, body) {
-        log.info('Finished '+ url +' '+new Date());
         if (err) {
             return callback(err);
         }
@@ -909,14 +904,12 @@ ControllerPush.prototype._requestGeoInfo = function (pushInfo, callback) {
     url = config.apiServer.url + '/geocode/v000903/coord/';
     url += pushInfo.geo[1]+","+pushInfo.geo[0];
 
-    log.info('request url:'+url);
     var options = {
         url : url,
         json:true
     };
 
     req(options, function(err, response, body) {
-        log.info('Finished ' + url + ' ' + new Date());
         if (err) {
             return callback(err);
         }
@@ -950,7 +943,7 @@ ControllerPush.prototype._geoInfo2pushInfo = function (pushInfo, geoInfo) {
         }
     }
     catch (err) {
-        log.error(err);
+        log.error('Scheduled alarm processing failed');
         success = false;
     }
 
@@ -1041,7 +1034,6 @@ ControllerPush.prototype.sendNotification = function (pushInfo, callback) {
 
         //convert lang and units
         //convert daily summary to notification
-        log.info('get daily summary ='+JSON.stringify(dailySummary));
 
         var notification = self.convertToNotification(dailySummary);
 
@@ -1053,7 +1045,7 @@ ControllerPush.prototype.sendNotification = function (pushInfo, callback) {
                         log.warn('Disabling rejected FCM registration');
                         self.disableByFcm(pushInfo.fcmToken, function(err) {
                             if (err) {
-                                log.error(err)
+                                log.error('Scheduled alarm processing failed');
                             }
                         });
                         return callback(null);
@@ -1097,7 +1089,7 @@ ControllerPush.prototype._removeOldList = function (pushList, callback) {
                     log.info('Removing outdated alarm registration');
                     self.removePushInfo(pushInfo, function (err, result) {
                         if (err) {
-                            log.error(err);
+                            log.error('Scheduled alarm processing failed');
                         }
                         mCallback(undefined, result) ;
                     });
@@ -1112,7 +1104,7 @@ ControllerPush.prototype._removeOldList = function (pushList, callback) {
                 //updatedAt이 없는 경우 지정해줌.
                 self.updatePushInfo(pushInfo, function (err, result) {
                     if (err) {
-                        log.error(err);
+                        log.error('Scheduled alarm processing failed');
                     }
                     mCallback(undefined, result) ;
                 });
@@ -1120,7 +1112,7 @@ ControllerPush.prototype._removeOldList = function (pushList, callback) {
         },
         function (err) {
             if (err) {
-                log.error(err);
+                log.error('Scheduled alarm processing failed');
             }
             callback(undefined, 'pushlist send length:'+pushList.length+' updated count='+updatedCount);
         });
@@ -1180,7 +1172,7 @@ ControllerPush.prototype.sendPush = function (time, callback) {
                     if (err) {
                         return callback(err);
                     }
-                    log.info('get push by time : push list='+JSON.stringify(pushList));
+                    log.info('Scheduled alarm registrations: %d', pushList.length);
                     callback(undefined, pushList);
                 });
             },
@@ -1192,7 +1184,7 @@ ControllerPush.prototype.sendPush = function (time, callback) {
                     filteredList = self._filterByDayOfWeek(pushList, current);
                 }
                 catch (err) {
-                    log.error(err);
+                    log.error('Scheduled alarm processing failed');
                     return callback(err);
                 }
                 callback(undefined, filteredList);
@@ -1223,7 +1215,7 @@ ControllerPush.prototype.sendPush = function (time, callback) {
         ],
         function(err, result) {
             if (err) {
-                log.warn(err);
+                log.warn('Scheduled alarm batch failed');
             }
             log.info(result);
             if (callback) {
@@ -1274,7 +1266,7 @@ ControllerPush.prototype.updatePushInfoList = function (language, pushList, call
 
             self.updatePushInfo(pushInfo, function (err, result) {
                 if (err) {
-                    log.error(err);
+                    log.error('Could not update push registration');
                 }
                 callback(undefined, result);
             });

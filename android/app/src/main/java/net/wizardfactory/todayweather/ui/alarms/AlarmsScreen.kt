@@ -260,6 +260,8 @@ private fun answer(page: AlarmPage, popup: AlarmPopup, button: Int) {
         AlarmPopup.Permission -> page.answerPermission(settings = button == 1)
         AlarmPopup.SaveChanges -> page.answerSaveChanges(saveIt = button == 1)
         AlarmPopup.EqualHours -> page.closeEqualHours()
+        AlarmPopup.RegistrationPending, AlarmPopup.RepairCurrentRegistration, AlarmPopup.PlaceUnavailable ->
+            page.answerRegistrationBlock(confirm = button == 1)
         is AlarmPopup.Picker -> {}
     }
 }
@@ -269,6 +271,10 @@ private fun text(key: String): String = stringResource(when (key) {
     "LOC_CLOSE" -> R.string.LOC_CLOSE
     "LOC_SETTING" -> R.string.LOC_SETTING
     "LOC_SAVE" -> R.string.LOC_SAVE
+    "LOC_RETRY" -> R.string.LOC_RETRY
+    "LOC_PUSH_DELETE_PENDING" -> R.string.push_delete_pending
+    "LOC_PUSH_REPAIR_CURRENT" -> R.string.push_repair_current
+    "LOC_PUSH_PLACE_UNAVAILABLE" -> R.string.push_place_unavailable
     "LOC_DELETE" -> R.string.LOC_DELETE
     "LOC_SAVE_CHANGES" -> R.string.LOC_SAVE_CHANGES
     "LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME" -> R.string.LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME

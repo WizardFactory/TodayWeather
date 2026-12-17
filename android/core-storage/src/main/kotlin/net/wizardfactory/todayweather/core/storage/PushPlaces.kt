@@ -41,25 +41,28 @@ object PushPlacesSerializer : KSerializer<List<PushPlace>?> {
 
 /** Run after migration, before enrollment repair has a chance to replace legacy identity evidence. */
 fun AppState.restorePushPlaces(): AppState {
+    // Earlier builds could reserve a retired local-only slot despite having no deletion credential.
+    val pending = if (push.hasDeletionCredential) pendingPushDeletes
+        else pendingPushDeletes.intersect(push.records.mapNotNull(PushRecords::cityIndex).toSet())
     val rows = pushPlaces
     if (rows != null && rows.size == places.size && rows.map { it.key }.toSet().size == rows.size &&
         rows.mapNotNull { it.slot }.let { it.distinct().size == it.size } &&
         places.zip(rows).all { (place, row) ->
-            PushPlace.validKey(row.key) && row.owner == PushPlace.owner(place) && row.slot !in pendingPushDeletes &&
+            PushPlace.validKey(row.key) && row.owner == PushPlace.owner(place) && row.slot !in pending &&
                 if (place.currentPosition) PushPlace.validKey(row.movingVersion) && (row.slot == null || row.slot == 0)
                 else row.movingVersion == null && (row.slot == null || row.slot > 0)
         }
-    ) return this
+    ) return if (pending == pendingPushDeletes) this else copy(pendingPushDeletes = pending)
     val candidates = mutableMapOf<Int, MutableList<Int>>()
     for ((slot, records) in push.records.groupBy(PushRecords::cityIndex)) {
-        if (slot == null || slot < 0 || slot in pendingPushDeletes) continue
+        if (slot == null || slot < 0 || slot in pending) continue
         val matches = records.map { record -> places.indices.filter { legacyMatches(record, places[it]) }.singleOrNull() }
         val row = matches.firstOrNull() ?: continue
         if (matches.all { it == row } && places[row].currentPosition == (slot == 0)) {
             candidates.getOrPut(row, ::mutableListOf).add(slot)
         }
     }
-    return copy(pushPlaces = places.mapIndexed { index, place ->
+    return copy(pendingPushDeletes = pending, pushPlaces = places.mapIndexed { index, place ->
         PushPlace.create(place, PushPlace::newKey).copy(slot = candidates[index]?.singleOrNull())
     })
 }
@@ -88,8 +91,21 @@ fun AppState.followPushPlaces(previous: AppState, key: () -> String = PushPlace:
         )
     }
     old.filter { it.key !in kept }.mapNotNullTo(retired) { it.slot }
-    return copy(pushPlaces = rows, pendingPushDeletes = pendingPushDeletes + retired,
+    return copy(pushPlaces = rows, pendingPushDeletes = if (push.hasDeletionCredential) pendingPushDeletes + retired else pendingPushDeletes,
         push = push.copy(records = push.records.filter { PushRecords.cityIndex(it) !in retired }))
+}
+
+val PushState.hasDeletionCredential: Boolean
+    get() = !fcmToken.isNullOrEmpty() || !registrationId.isNullOrEmpty()
+
+/** An explicit discard of ambiguous legacy settings lets the current-position editor establish slot zero. */
+fun AppState.retireUnboundCurrentPushSlot(editorKey: String?): AppState {
+    val row = pushPlaces?.firstOrNull() ?: return this
+    val place = places.firstOrNull() ?: return this
+    if (row.key != editorKey || row.slot != null || !place.currentPosition || place.disable ||
+        0 in pendingPushDeletes || push.records.none { PushRecords.cityIndex(it) == 0 }) return this
+    return copy(pendingPushDeletes = if (push.hasDeletionCredential) pendingPushDeletes + 0 else pendingPushDeletes,
+        push = push.copy(records = push.records.filterNot { PushRecords.cityIndex(it) == 0 }))
 }
 
 fun AppState.pushSlot(index: Int): Int? = if (pushPlaces == null) index else pushPlaces.getOrNull(index)?.slot

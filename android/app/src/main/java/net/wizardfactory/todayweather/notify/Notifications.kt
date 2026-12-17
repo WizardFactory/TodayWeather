@@ -142,8 +142,8 @@ object NotificationPoster {
 /**
  * Notification taps (AN-14): the launcher intent of a notification FCM posted (with `google.message_id`), or the app's
  * own (with [MARKER]), on a cold or warm start after the migration ([net.wizardfactory.todayweather.EntryIntents]).
- * `cityIndex` (a string) is parsed like `parseInt` and queued; the open app's session selects it and reloads
- * (`reloadEvent 'push'`). A task reopened from Recents gets the tap that started it again: that one selects nothing.
+ * The queued entry carries the payload identity and platform receipt. Legacy index-only taps lead to the
+ * place chooser. Taps replayed from Recents are ignored.
  */
 class NotificationTaps(private val submit: (net.wizardfactory.todayweather.core.data.PushEntry) -> Unit) {
     fun accept(intent: Intent): Boolean {

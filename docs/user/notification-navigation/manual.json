@@ -42,7 +42,7 @@
       "instruction": "If TodayWeather asks you to choose a place, select an enabled saved place or tap Close.",
       "screenshot": "screenshots/stale-picker.png",
       "caption": "The alert referred to Daegu after Daegu was removed. The picker now lists enabled saved places.",
-      "expected": "Your choice opens the selected place. Close dismisses the picker and leaves the current screen as it was."
+      "expected": "Your choice opens the selected place's Hourly or Daily forecast. Close dismisses the picker and keeps the current screen."
     },
     {
       "title": "Add or enable a place",
