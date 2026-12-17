@@ -15,6 +15,7 @@ This runbook covers routine production deployments and rollbacks for the static 
   - `/app-ads.txt` (owned by store release procedure)
   - `/ads.txt` (owned by [monetization.md](monetization.md#webapp-ads-3277))
   - `/mobile/*` (owned by policy upload workflow)
+  - `/naver<token>.html` at the bucket root (Naver Search Advisor ownership file, uploaded 2026-12-13 for #3453; the exact name is in the operator's record). Releases and cleanups never emit, rewrite or delete it.
   - Prior `/landing-assets/<previous-sha>/` directories (retained for rollback and cached HTML references)
 
 ---

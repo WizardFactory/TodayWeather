@@ -44,7 +44,7 @@ TodayWeather separates public web responsibilities across three hostnames:
 
 The `viewer-request` CloudFront Function (`cloudfront-js-2.0`) runs on `$LANDING_DISTRIBUTION` with zero external calls:
 
-1. **Protected pass-through first**: Requests for `/app-ads.txt`, `/ads.txt`, `/mobile/*`, `/robots.txt`, `/sitemap.xml`, `/landing-assets/*`, `/og/*`, `/landing-release.json`, and known static icons pass directly to S3 without redirect or URI rewrite.
+1. **Protected pass-through first**: Requests for `/app-ads.txt`, `/ads.txt`, `/mobile/*`, the Naver verification file (`/naver<token>.html` at the root), `/robots.txt`, `/sitemap.xml`, `/landing-assets/*`, `/og/*`, `/landing-release.json`, and known static icons pass directly to S3 without redirect or URI rewrite.
 2. **Root `/` redirect precedence** (preserves parameter names and values, including repeats and escaped values, within the CloudFront event format):
    - **Priority 1 — Explicit user choice cookie (`tw_locale`)**: If cookie `tw_locale` is one of `ko | en | ja | de | fr | pt | es`, redirect `302` to `/{tw_locale}/`.
    - **Priority 2 — Browser `Accept-Language` header**: Parse ordered `Accept-Language` entries by `q`-weight (default `1.0`, ignoring `q=0`, preserving input order on ties). For each entry, extract the primary language subtag (case-insensitive, split on `-` or `_`, e.g., `pt-BR` → `pt`, `fr-CA` → `fr`, `es-MX` → `es`, `ko-KR` → `ko`, `zh-TW` → `zh`). Return the first primary subtag present in `{ko, en, ja, de, fr, pt, es}` and redirect `302` to `/{lang}/`.

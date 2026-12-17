@@ -341,11 +341,29 @@ On 2026-12-02 every check passed.
 | Step | State |
 | --- | --- |
 | AdSense account | Reactivated on 2026-12-02 after acceptance of the current AdSense Online Terms (approved by AK) |
-| Site `todayweather.ai` | Ownership verified by `ads.txt`; review requested 2026-12-02; Google's answer pending ([#3277](https://github.com/WizardFactory/TodayWeather/issues/3277)) |
+| Site `todayweather.ai` | Ownership verified by `ads.txt`; review requested 2026-12-02; answered 2026-12-12: "Needs attention: low value content" ([#3277](https://github.com/WizardFactory/TodayWeather/issues/3277)); content work and then a re-review are chosen in response ([#3452](https://github.com/WizardFactory/TodayWeather/issues/3452)) |
 | Ad units, Auto ads off, Privacy & messaging | After approval (plan O2) |
 | WebApp ad code | Not released; tasks WA-2 to WA-7 of the plan |
 
 Turning WebApp ads on or off and the production checks are part of the plan's ads release; this section gains them with WA-7.
+
+### Search and visit measurement (#3452)
+
+The baseline covers the 28 KST days that end the day before OP-5 enables the hourly schedule ([#3452 plan](../../plans/issue-3452.md)). The coordinator collects it before OP-5, with AK's approval, and reads it again for the SC-8 readiness record (see the [spec](../../specs/issue-3452.md)). If the schedule is enabled on a later KST day than planned, the coordinator checks the recorded bounds against the actual enablement date. The two distributions are `todayweather.ai` and `app.todayweather.ai`. Figures, account identifiers, console captures and the text of Google's answers stay in the private GTM workspace. A source with no data for a day or period is recorded as having none, not as zero.
+
+| Figure | Source | Where it is read | Host split |
+| --- | --- | --- | --- |
+| Indexed pages, Google | Google Search Console, domain property `todayweather.ai` | Indexing › Pages, "Indexed": the domain total, with its as-of date. Exported example URLs are samples, not totals | Per-host totals only from host-scoped URL-prefix properties, if they exist; otherwise recorded as unavailable |
+| Indexed pages, Naver | Naver Search Advisor, registered site `https://todayweather.ai` | The site diagnostics indexed count, with its report date | Attributed to `todayweather.ai`; `app.todayweather.ai` is unavailable unless registered separately |
+| Impressions and clicks, Google | Google Search Console | Performance › Search results, 28 days | Filter Page by URL prefix: `https://todayweather.ai/` and `https://app.todayweather.ai/` |
+| Impressions and clicks, Naver | Naver Search Advisor | The content impressions and clicks report: sum the daily values for the baseline days if it shows them; otherwise record the window actually covered and mark the exact-period total unavailable | Attributed to `todayweather.ai`; `app.todayweather.ai` is unavailable unless registered separately |
+| Daily visits | CloudFront access logs (standard logging v2) of each distribution | Aggregate of the log files | By host header |
+
+Search Console daily dates are Pacific Time and arrive with a delay. Record the actual PT date bounds read and mark dates not yet published; an exact KST-window figure is unavailable from this source.
+
+A visit is one distinct pair of client address and user agent per KST day, among GET requests with status 200 and an HTML content type, excluding user agents that contain `bot`, `crawl`, `spider` or `slurp` (case-insensitive). The log `date` and `time` fields are UTC; convert them to KST (UTC+9) before grouping by host header and day. Record the extraction time with the counts. Log delivery is best effort and can lag by up to 24 hours, so recent days are labelled as based on the logs available at that time; the date bounds stay fixed.
+
+Access logging was enabled for both distributions on 2026-12-15 at 16:19 KST, so that day is partial and is labelled as such. The logs are kept in a private bucket for 90 days and hold 11 fields: date, time, client address, country, method, host header, path, status, content type, edge result and user agent. No query string, cookie or referrer is kept. Earlier days have no log data. The bucket name, account and delivery identifiers are in the operator's private record, not here. Only aggregates leave the bucket.
 
 ## AdMob eligibility recovery (#2871)
 
