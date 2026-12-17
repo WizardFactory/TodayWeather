@@ -7,9 +7,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.LocaleList
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.net.Uri
+import java.util.Locale
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsSelected
@@ -339,42 +341,50 @@ class NotificationNavigationDeviceTest {
     }
 
     @Test fun newerEntriesReplaceOldPromptsAndDetails() {
-        val data = seed()
-        launch()
-        shows("서울", Tab.DAILY)
-        fun widget() = WidgetOptions.openIntent(app, WidgetOptions.key(daejeon), Kind.FORECAST, WeatherView.DAILY)
-        deliver(widget())
-        visible(WidgetPromptTags.choice(1))
-        deliver(Intent(Intent.ACTION_VIEW, Uri.parse("https://link.todayweather.ai/place/daegu?view=hourly"), app, MainActivity::class.java))
-        shows("대구", Tab.HOURLY)
-        rule.onNodeWithTag(WidgetPromptTags.choice(1)).assertDoesNotExist()
-        deliver(widget())
-        visible(WidgetPromptTags.choice(1))
-        deliver(push(data, "new-push"))
-        shows("대구", Tab.DAILY)
-        rule.onNodeWithTag(WidgetPromptTags.choice(1)).assertDoesNotExist()
+        val savedLocales = LocaleList.getDefault()
+        val krLocales = LocaleList(Locale.KOREA)
+        LocaleList.setDefault(krLocales)
+        try {
+            val data = seed()
+            launch()
+            shows("서울", Tab.DAILY)
+            fun widget() = WidgetOptions.openIntent(app, WidgetOptions.key(daejeon), Kind.FORECAST, WeatherView.DAILY)
+            deliver(widget())
+            visible(WidgetPromptTags.choice(1))
+            deliver(Intent(Intent.ACTION_VIEW, Uri.parse("https://link.todayweather.ai/place/daegu?view=hourly"), app, MainActivity::class.java))
+            shows("대구", Tab.HOURLY)
+            rule.onNodeWithTag(WidgetPromptTags.choice(1)).assertDoesNotExist()
+            deliver(widget())
+            visible(WidgetPromptTags.choice(1))
+            deliver(push(data, "new-push"))
+            shows("대구", Tab.DAILY)
+            rule.onNodeWithTag(WidgetPromptTags.choice(1)).assertDoesNotExist()
 
-        fun open(row: MenuRow) {
-            rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
-            rule.onNodeWithTag(ShellTags.row(row)).performScrollTo().performClick()
-            rule.waitUntil(10_000) { rule.onAllNodesWithTag(NationTags.LOADING).fetchSemanticsNodes().isEmpty() }
+            fun open(row: MenuRow) {
+                LocaleList.setDefault(krLocales)
+                rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+                rule.onNodeWithTag(ShellTags.row(row)).performScrollTo().performClick()
+                rule.waitUntil(10_000) { rule.onAllNodesWithTag(NationTags.LOADING).fetchSemanticsNodes().isEmpty() }
+            }
+            open(MenuRow.NATIONAL_WEATHER)
+            rule.onNodeWithTag("nation-tomorrow").performClick()
+            rule.onNodeWithTag(NationTags.label("대구")).performClick()
+            visible("regional-chart-column")
+            recreate()
+            rule.onNodeWithTag("regional-day-20261108").performScrollTo().assertIsSelected()
+
+            open(MenuRow.NATIONAL_AIR)
+            rule.onNodeWithTag(NationTags.tab("pm2.5")).performClick()
+            rule.onNodeWithTag(NationTags.label("충남")).performClick()
+            visible("regional-air-reading")
+            recreate()
+            visible("regional-air-reading")
+            metric()
+            deliver(push(data, "fresh-place"))
+            shows("대구", Tab.DAILY)
+            rule.onNodeWithTag("regional-air-reading").assertDoesNotExist()
+        } finally {
+            LocaleList.setDefault(savedLocales)
         }
-        open(MenuRow.NATIONAL_WEATHER)
-        rule.onNodeWithTag("nation-tomorrow").performClick()
-        rule.onNodeWithTag(NationTags.label("대구")).performClick()
-        visible("regional-chart-column")
-        recreate()
-        rule.onNodeWithTag("regional-day-20261108").performScrollTo().assertIsSelected()
-
-        open(MenuRow.NATIONAL_AIR)
-        rule.onNodeWithTag(NationTags.tab("pm2.5")).performClick()
-        rule.onNodeWithTag(NationTags.label("충남")).performClick()
-        visible("regional-air-reading")
-        recreate()
-        visible("regional-air-reading")
-        metric()
-        deliver(push(data, "fresh-place"))
-        shows("대구", Tab.DAILY)
-        rule.onNodeWithTag("regional-air-reading").assertDoesNotExist()
     }
 }
