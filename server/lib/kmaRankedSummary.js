@@ -8,6 +8,7 @@ const UnitConverter = require('./unitConverter');
 const {POLLUTANTS} = require('./air/observation');
 const {groupOf, weatherRisks, precipitationTopics, warningTopics} = require('./solarTerms/summary');
 const nightOutlook = require('./kmaNightOutlook');
+const airForecastSummary = require('./kmaAirForecastSummary');
 const precipitation = require('./kmaPrecipitationSummary');
 const weatherText = require('./kmaWeatherText');
 const observedWeather = require('./kmaObservedWeather');
@@ -106,6 +107,7 @@ function capture(req, res) {
         shortest: (req.shortestList || []).filter(Boolean)
             .map(row => ({at: slotTime(row.date, row.time), pty: row.pty, issue: row.pubDate})),
         dailyShort: req._dailyShort,
+        airForecast: airForecastSummary.capture(req.airInfoList),
         warningCoverage: req.solarTermWarningsCovered,
         warnings: current.specialInfo
     };
@@ -172,7 +174,7 @@ function airFact(air, scale, now, res) {
     }
     if (!worst) return null;
     const code = worst.code === 'khai' ? 'aqi' : worst.code;
-    return {kind: 'air', topic: 'air', key: code, priority: worst.grade > bad ? 7 : 6,
+    return {kind: 'air', topic: 'air', key: code, grade: worst.grade, priority: worst.grade > bad ? 7 : 6,
         seasonal: code === 'pm25' || code === 'pm10' ? 'pm' : 'air',
         until, render: () => res.__('LOC_' + code.toUpperCase()) + ' ' + UnitConverter.airGrade2Str(scale, worst.grade, res)};
 }
@@ -272,7 +274,8 @@ function fillRows(selected, complements) {
             if (typeof fact.text !== 'string' || !fact.text.trim() || used.has(fact.topic) ||
                 (fact.thermalWarning && warningTopics[row.warningWeather] !== 'temperature-risk') ||
                 (fact.excludeWarning && row.kind === 'warning') ||
-                (fact.excludeComparison && row.topic === 'comparison')) continue;
+                (fact.excludeComparison && row.topic === 'comparison') ||
+                (row.noSkyComplement && fact.topic === 'sky')) continue;
             const clarify = fact.topic === 'comparison' &&
                 (row.topic === 'swing' || row.key === 'feels' || row.key === 'dspls');
             const text = clarify ? '기온 ' + fact.text : fact.text;
@@ -328,8 +331,10 @@ function select(input, air, units, term, now, res) {
     }
 
     const pollution = airFact(air, units.airUnit, now, res);
+    const airForecast = airForecastSummary.select(input.airForecast, air, pollution, units.airUnit, input.date, now, res);
     add(9, warning);
-    if (pollution) add(pollution.priority, pollution);
+    if (airForecast) add(airForecast.priority, airForecast);
+    else if (pollution) add(pollution.priority, pollution);
     let wetHazard = false;
     if (evidence) {
         const source = evidence.weather;

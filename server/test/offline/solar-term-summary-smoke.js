@@ -448,7 +448,8 @@ function seoulObservation(db, options = {}) {
     const fixture = JSON.parse(JSON.stringify(original).replace(/202609(\d{2})/g, (match, day) =>
         new Date(Date.UTC(2026, 8, Number(day) + 83)).toISOString().slice(0, 10).replace(/-/g, '')));
     fixture.zoneRows = [];
-    fixture.arpltnInfo = {stnList: []};
+    fixture.arpltnInfo = options.arpltnInfo || {stnList: []};
+    if (options.airkoreaForecasts) fixture.airkoreaForecasts = options.airkoreaForecasts;
     fixture.current.pop(); // The captured pre-correction 08:00 district row was dry.
     fixture.currentPub = '202612160800';
     fixture.current.filter(row => row.date === '20261216').forEach(row => { row.t1h = 5.5; });
@@ -773,6 +774,58 @@ async function precipitationEvidenceRoutes() {
                 assert.equal(preserved.weatherType, expectedType, db + '/' + raw + ' weatherType');
                 assert.equal(preserved.weather, expectedWeather, db + '/' + raw + ' weather');
                 assert.equal(preserved.skyIcon, expectedIcon, db + '/' + raw + ' skyIcon');
+            }
+            // Route-level hourly air forecast through real AirForecastList & _insertForecastPollutants
+            async function runAirRoute(airkoreaForecasts, arpltnOverride = {}) {
+                const air = {
+                    stationName: '중구', dataTime: '2026-12-16 09:00',
+                    pm25Value: 18, pm25Grade: 2, pm10Value: 35, pm10Grade: 2,
+                    ...arpltnOverride
+                };
+                const airEnv = seoulObservation(db, {
+                    now: '2026-12-16T00:28:00Z',
+                    city: {weather: '', cloud: 0},
+                    district: {pty: 0, sky: 1, lgt: 0, rn1: 0},
+                    hourlyPty: [0, 0, 0, 0, 0, 0],
+                    shortPty: 0,
+                    arpltnInfo: {arpltn: air, list: [air], stnList: [[air]]},
+                    airkoreaForecasts,
+                    minutes: stn => [20, 22, 24, 26].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0}))
+                });
+                return (await directRequest(airEnv.env.router, {temperatureUnit})).body;
+            }
+            const airBody = await runAirRoute([
+                {code: 'pm25', dataTime: '2026-12-16 10:00', val: 42, pubDate: '2026-12-16 05:00'},
+                {code: 'pm25', dataTime: '2026-12-16 11:00', val: 48, pubDate: '2026-12-16 05:00'}
+            ]);
+            assert.equal(airBody.current.summary1st, '10시부터 초미세먼지 나쁨', db + '/' + temperatureUnit + ' hourly air onset');
+            assert.equal(airBody.current.summary1stMeta.kind, 'air');
+            // Conflicting rows for 10:00 suppress onset regardless of input order and never leak _altForecasts
+            for (const pair of [
+                [{code: 'pm25', dataTime: '2026-12-16 10:00', val: 20, pubDate: '2026-12-16 05:00'},
+                 {code: 'pm25', dataTime: '2026-12-16 10:00', val: 42, pubDate: '2026-12-16 05:00'}],
+                [{code: 'pm25', dataTime: '2026-12-16 10:00', val: 42, pubDate: '2026-12-16 05:00'},
+                 {code: 'pm25', dataTime: '2026-12-16 10:00', val: 20, pubDate: '2026-12-16 05:00'}]
+            ]) {
+                const conflictBody = await runAirRoute([...pair,
+                    {code: 'pm25', dataTime: '2026-12-16 11:00', val: 48, pubDate: '2026-12-16 05:00'}]);
+                assert.doesNotMatch(conflictBody.current.summary1st || '', /초미세먼지/);
+                assert.equal(JSON.stringify(conflictBody).includes('_altForecasts'), false);
+                assert.equal(JSON.stringify(conflictBody).includes('_isForecast'), false);
+            }
+            // A pubDate:null duplicate at 12:00 must not hide a newer 08:00 publication regardless of input order
+            for (const dup12 of [
+                [{code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: null},
+                 {code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: '2026-12-16 08:00'}],
+                [{code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: '2026-12-16 08:00'},
+                 {code: 'pm25', dataTime: '2026-12-16 12:00', val: 20, pubDate: null}]
+            ]) {
+                const pubOrderBody = await runAirRoute([
+                    {code: 'pm25', dataTime: '2026-12-16 10:00', val: 42, pubDate: '2026-12-16 05:00'},
+                    {code: 'pm25', dataTime: '2026-12-16 11:00', val: 48, pubDate: '2026-12-16 05:00'},
+                    ...dup12
+                ]);
+                assert.doesNotMatch(pubOrderBody.current.summary1st || '', /초미세먼지/);
             }
         }
     }

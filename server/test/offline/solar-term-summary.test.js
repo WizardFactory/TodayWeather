@@ -1486,3 +1486,161 @@ test('Fallback complements: single-item rows prefer feels-like (>=2C diff) then 
     // 7. Comparison primary row must not append fallback feels-like without 기온 clarification
     assert.equal(newRows({...quietInput, sky: undefined, t1h: 8, feels: 6, wsd: 3, reh: 60, delta: -4}).summary1st, '어제보다 -4℃');
 });
+
+test('Hourly air forecast: 2-hour continuity, priority 4.5/3.5, combination, sliding guard and freshness', () => {
+    const airForecast = require('../../lib/kmaAirForecastSummary');
+    const baseNow = springHour(11) + 30 * 60000; // 2026-04-15 11:30 KST
+    const goodAir = {
+        stationName: '중구', dataTime: '2026-04-15 11:00',
+        pm25Value: 20, pm25Grade: 2, pm10Value: 40, pm10Grade: 2
+    };
+    const mkInfo = (hourlyPm25, hourlyPm10 = [], {source = 'airkorea', stationName = '중구', pub = '2026-04-15 05:00'} = {}) => [{
+        forecastSource: source,
+        forecastStationName: stationName,
+        pollutants: {
+            pm25: {hourly: hourlyPm25.map(([date, grade, val = 40, pubDate = pub]) => ({date, grade, val, pubDate}))},
+            pm10: {hourly: hourlyPm10.map(([date, grade, val = 90, pubDate = pub]) => ({date, grade, val, pubDate}))}
+        }
+    }];
+    const runAir = (airInfoList, {air = goodAir, extra = {}, now = baseNow, airUnit = 'airkorea'} = {}) =>
+        newRows({...quietInput, observedAt: springHour(11), delta: 0, sky: undefined,
+            airForecast: airForecast.capture(airInfoList), ...extra}, {now, air, airUnit});
+
+    // 1. 1-hour spike at 12:00 is suppressed; 2 consecutive hours trigger onset and cap expiresAt
+    const spike = runAir(mkInfo([['2026-04-15 12:00', 3, 36], ['2026-04-15 13:00', 2, 31]]));
+    assert.equal(spike.summary1st, '어제와 비슷');
+    const twoHours = runAir(mkInfo([['2026-04-15 12:00', 3, 36], ['2026-04-15 13:00', 3, 40]]));
+    assert.equal(twoHours.summary1st, '12시부터 초미세먼지 나쁨');
+    assert.equal(twoHours.summary1stMeta.kind, 'air');
+    assert.equal(twoHours.summary1stMeta.expiresAt, springHour(11) / 1000 + 30 * 60 + 600);
+    const nearOnset = runAir(mkInfo([['2026-04-15 12:00', 3, 36], ['2026-04-15 13:00', 3, 40]]),
+        {now: springHour(11) + 55 * 60000});
+    assert.equal(nearOnset.summary1stMeta.expiresAt, springHour(12) / 1000);
+    // Gap breaks continuity
+    const gapped = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 14:00', 3]]));
+    assert.equal(gapped.summary1st, '어제와 비슷');
+
+    // 2. Highest grade -> earliest onset -> pm25 > pm10, and per-grade 2-hour check
+    const highWins = runAir(mkInfo(
+        [['2026-04-15 12:00', 2], ['2026-04-15 13:00', 2], ['2026-04-15 14:00', 2], ['2026-04-15 15:00', 4], ['2026-04-15 16:00', 4]],
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]]
+    ));
+    assert.equal(highWins.summary1st, '15시부터 초미세먼지 매우나쁨');
+    const earlierWins = runAir(mkInfo(
+        [['2026-04-15 12:00', 2], ['2026-04-15 13:00', 2], ['2026-04-15 14:00', 2], ['2026-04-15 15:00', 3], ['2026-04-15 16:00', 3]],
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]]
+    ));
+    assert.equal(earlierWins.summary1st, '12시부터 미세먼지 나쁨');
+    const pm25Tie = runAir(mkInfo(
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]],
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]]
+    ));
+    assert.equal(pm25Tie.summary1st, '12시부터 초미세먼지 나쁨');
+    // 12:00 bad -> 13:00 very bad -> 14:00 moderate => very bad is only 1h, so choose 12:00 bad
+    const singlePeak = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 4], ['2026-04-15 14:00', 2]]));
+    assert.equal(singlePeak.summary1st, '12시부터 초미세먼지 나쁨');
+
+    // 3. Priority: severe forecast (4.5) > strong wind (4) > bad forecast (3.5) > large delta (3); rain (5) > 4.5
+    const vsWindBad = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]]),
+        {extra: {wsd: 10, delta: -4}});
+    assert.deepEqual(textRows(vsWindBad), ['바람강함, 어제보다 -4℃', '12시부터 초미세먼지 나쁨']);
+    const vsWindSevere = runAir(mkInfo([['2026-04-15 12:00', 4], ['2026-04-15 13:00', 4]]),
+        {extra: {wsd: 10}});
+    assert.equal(vsWindSevere.summary1st, '12시부터 초미세먼지 매우나쁨');
+    assert.equal(vsWindSevere.summary2nd, '바람강함, 어제와 비슷');
+    const vsRainSevere = runAir(mkInfo([['2026-04-15 12:00', 4], ['2026-04-15 13:00', 4]]),
+        {extra: {pty: 1}});
+    assert.equal(vsRainSevere.summary1st, '비, 어제와 비슷');
+    assert.equal(vsRainSevere.summary2nd, '12시부터 초미세먼지 매우나쁨');
+    // Dust warning suppresses air forecast
+    const dustWarning = {weather: 11, level: 1, weatherStr: '황사', levelStr: '주의보', expiresAt: springHour(20)};
+    const blocked = runAir(mkInfo([['2026-04-15 12:00', 4], ['2026-04-15 13:00', 4]]),
+        {extra: {warnings: [dustWarning]}});
+    assert.equal(blocked.summary1st, '황사주의보');
+    assert.equal(blocked.summary2nd, '최고 9℃, 최저 3℃');
+
+    // 4. Current bad + same-pollutant severe worsening combines onto current row; mismatch/different pollutant stays separate
+    const badAir = {...goodAir, pm25Value: 45, pm25Grade: 3};
+    const combined = runAir(mkInfo(
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 4], ['2026-04-15 14:00', 4]]
+    ), {air: badAir});
+    assert.equal(combined.summary1st, '초미세먼지 나쁨, 13시 매우나쁨');
+    assert.equal(combined.summary1stMeta.kind, 'air');
+    const stationMismatch = runAir(mkInfo(
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 4], ['2026-04-15 14:00', 4]], [], {stationName: '종로구'}
+    ), {air: badAir});
+    assert.equal(stationMismatch.summary1st, '초미세먼지 나쁨, 어제와 비슷');
+    const diffPollutant = runAir(mkInfo(
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 4], ['2026-04-15 14:00', 4]]
+    ), {air: {...goodAir, pm10Value: 95, pm10Grade: 3}});
+    assert.equal(diffPollutant.summary1st, '미세먼지 나쁨, 어제와 비슷');
+
+    // 5. Delayed observation cannot slide 12:00 onset to 13:00; 24:00 renders as 내일 0시; >12h lookahead suppressed
+    const delayed = runAir(mkInfo([['2026-04-15 13:00', 3], ['2026-04-15 14:00', 3]]),
+        {now: springHour(12) + 5 * 60000, extra: {observedAt: springHour(12)}});
+    assert.equal(delayed.summary1st, '어제와 비슷');
+    const freshAfter = runAir(mkInfo([['2026-04-15 13:00', 3], ['2026-04-15 14:00', 3]]),
+        {now: springHour(12) + 20 * 60000, extra: {observedAt: springHour(12)}, air: {...goodAir, dataTime: '2026-04-15 12:00'}});
+    assert.equal(freshAfter.summary1st, '13시부터 초미세먼지 나쁨');
+    const midnightRow = runAir(mkInfo([['2026-04-15 24:00', 3], ['2026-04-16 01:00', 3]], [], {pub: '2026-04-15 17:00'}),
+        {now: springHour(23) + 10 * 60000, extra: {observedAt: springHour(23)}, air: {...goodAir, dataTime: '2026-04-15 23:00'}});
+    assert.equal(midnightRow.summary1st, '내일 0시부터 초미세먼지 나쁨');
+    const tooFar = runAir(mkInfo([['2026-04-15 23:00', 2], ['2026-04-15 24:00', 3], ['2026-04-16 01:00', 3]]));
+    assert.equal(tooFar.summary1st, '어제와 비슷');
+
+    // 6. Freshness (AirKorea <=9h, KAQ <=15h), AirNow grade 6 (위험), and airInfoList[0]-only rule
+    const staleAirkorea = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]], [], {pub: '2026-04-15 02:00'}));
+    assert.equal(staleAirkorea.summary1st, '어제와 비슷');
+    const freshKaq = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]], [], {source: 'kaq', pub: '2026-04-14 21:00'}));
+    assert.equal(freshKaq.summary1st, '12시부터 초미세먼지 나쁨');
+    const staleKaq = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]], [], {source: 'kaq', pub: '2026-04-14 20:00'}));
+    assert.equal(staleKaq.summary1st, '어제와 비슷');
+    const hazardous = runAir(mkInfo([['2026-04-15 12:00', 6, 300], ['2026-04-15 13:00', 6, 320]]),
+        {air: {...goodAir, pm25Grade: 2}, airUnit: 'airnow', extra: {wsd: 10}});
+    assert.equal(hazardous.summary1st, '12시부터 초미세먼지 위험');
+    assert.equal(airForecast.capture([{pollutants: {}}, mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]])[0]]), null);
+
+    // 7. Review fixes: merged cross-station PM2.5, stationless fallback, conflicting duplicates and no sky suffix
+    const mergedCrossStation = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]], [], {stationName: '종로구'}),
+        {air: {...goodAir, stationName: '종로구', pm25StationName: '중구'}});
+    assert.equal(mergedCrossStation.summary1st, '어제와 비슷');
+    const stationlessCombine = runAir(mkInfo(
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 4], ['2026-04-15 14:00', 4]]
+    ), {air: {...badAir, stationName: undefined}});
+    assert.equal(stationlessCombine.summary1st, '초미세먼지 나쁨, 어제와 비슷');
+    const conflictingRows = runAir(mkInfo([
+        ['2026-04-15 12:00', 2, 20],
+        ['2026-04-15 12:00', 3, 45],
+        ['2026-04-15 13:00', 3, 45]
+    ]));
+    assert.equal(conflictingRows.summary1st, '어제와 비슷');
+    const noSkyAfterFuture = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]]),
+        {extra: {sky: 1, delta: 1}});
+    assert.equal(noSkyAfterFuture.summary1st, '12시부터 초미세먼지 나쁨');
+
+    // 8. Time-of-day lookahead: daytime 6h (bad & severe), evening up to tomorrow 09:00 (max 12h), early morning max(6h, 09:00)
+    const dayFarSevere = runAir(mkInfo(
+        [['2026-04-15 20:00', 2], ['2026-04-15 21:00', 4], ['2026-04-15 22:00', 4]], [], {pub: '2026-04-15 11:00'}
+    ), {now: springHour(13) + 30 * 60000, extra: {observedAt: springHour(13)}, air: {...goodAir, dataTime: '2026-04-15 13:00'}});
+    assert.equal(dayFarSevere.summary1st, '어제와 비슷');
+    const dayNear = runAir(mkInfo(
+        [['2026-04-15 17:00', 2], ['2026-04-15 18:00', 3], ['2026-04-15 19:00', 3]], [], {pub: '2026-04-15 11:00'}
+    ), {now: springHour(13) + 30 * 60000, extra: {observedAt: springHour(13)}, air: {...goodAir, dataTime: '2026-04-15 13:00'}});
+    assert.equal(dayNear.summary1st, '18시부터 초미세먼지 나쁨');
+    const eveningTomorrow = runAir(mkInfo(
+        [['2026-04-16 08:00', 2], ['2026-04-16 09:00', 3], ['2026-04-16 10:00', 3]], [], {pub: '2026-04-15 17:00'}
+    ), {now: springHour(21) + 30 * 60000, extra: {observedAt: springHour(21)}, air: {...goodAir, dataTime: '2026-04-15 21:00'}});
+    assert.equal(eveningTomorrow.summary1st, '내일 9시부터 초미세먼지 나쁨');
+    const eveningPast9 = runAir(mkInfo(
+        [['2026-04-16 09:00', 2], ['2026-04-16 10:00', 3], ['2026-04-16 11:00', 3]], [], {pub: '2026-04-15 17:00'}
+    ), {now: springHour(23) + 10 * 60000, extra: {observedAt: springHour(23)}, air: {...goodAir, dataTime: '2026-04-15 23:00'}});
+    assert.equal(eveningPast9.summary1st, '어제와 비슷');
+    const dawnMorning = runAir(mkInfo(
+        [['2026-04-15 08:00', 2], ['2026-04-15 09:00', 3], ['2026-04-15 10:00', 3]], [], {pub: '2026-04-14 23:00'}
+    ), {now: springHour(1) + 10 * 60000, extra: {observedAt: springHour(1)}, air: {...goodAir, dataTime: '2026-04-15 01:00'}});
+    assert.equal(dawnMorning.summary1st, '9시부터 초미세먼지 나쁨');
+    const dawnSmooth = runAir(mkInfo(
+        [['2026-04-15 10:00', 2], ['2026-04-15 11:00', 3], ['2026-04-15 12:00', 3]], [], {pub: '2026-04-15 05:00'}
+    ), {now: springHour(5) + 10 * 60000, extra: {observedAt: springHour(5)}, air: {...goodAir, dataTime: '2026-04-15 05:00'}});
+    assert.equal(dawnSmooth.summary1st, '11시부터 초미세먼지 나쁨');
+});
