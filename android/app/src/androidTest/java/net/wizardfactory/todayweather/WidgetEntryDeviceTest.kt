@@ -97,14 +97,16 @@ class WidgetEntryDeviceTest {
         assertEquals(3, app.appState.current()?.placeIndex)
 
         // A pollutant's cell opens that pollutant; the panel opens the overall index.
-        val pm10 = hasText("미세먼지") and hasAnyAncestor(hasTestTag(AirTags.HEADER))
+        val inAirHeader = hasAnyAncestor(hasTestTag(AirTags.HEADER))
+        val pm10 = hasText(rule.activity.getString(R.string.LOC_PM10)) and inAirHeader
+        val overview = hasText(rule.activity.getString(R.string.LOC_AIR_STATUS)) and inAirHeader
         tap(busan, Kind.AIR, WeatherView.AIR, "pm10")
         shows(busan, Tab.AIR)
         rule.waitUntil(10_000) { rule.onAllNodes(pm10, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         capture("air-pm10-busan")
         tap(busan, Kind.AIR, WeatherView.AIR)
         shows(busan, Tab.AIR)
-        rule.waitUntil(10_000) { rule.onAllNodes(pm10, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodes(overview, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
         // A place-only tap (CURRENT) keeps the tab.
         tap(seoul, Kind.CURRENT, null)

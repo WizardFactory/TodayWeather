@@ -107,50 +107,84 @@ struct WidgetNavigationTests {
 
     @Test func aGonePlaceOffersTheEnabledPlacesAndNeverTheRowThatTookItsSlot() throws {
         let launch = try DeepLinkLaunchTests.launch(Self.state())
-        launch.shell?.select(.air)
+        let shell = try #require(launch.shell)
+        shell.select(.air)
+        launch.message(JSONObject([("body", "First message")]))
+        launch.message(JSONObject([("body", "Second message")]))
+        #expect(shell.popups.map(\.lines) == [["First message"], ["Second message"]])
+        let messages = shell.popups.map(\.id)
         // 대구 deleted, then 대전 added in its row.
         launch.holder.change { $0.places[2] = Self.daejeon }
         try DeepLinkLaunchTests.open(launch, Self.link(Self.daegu, .daily))
         #expect(launch.holder.state?.placeIndex == 1, "nothing opened")
-        #expect(launch.shell?.selected == .air)
-        #expect(launch.shell?.popups.count == 1)
+        #expect(shell.selected == .air)
+        #expect(shell.popups.first?.custom != nil, "place choice shows ahead of foreground messages")
+        #expect(shell.popups.dropFirst().map(\.id) == messages)
         let state = try #require(launch.holder.state)
         #expect(launch.widgetChoiceRows.map(\.id) == state.places[1...].map(WidgetSharing.id))
         #expect(launch.widgetChoiceRows.map(\.label) == ["회현동", "대전", "부산"])
         // Close: nothing opens, nothing waits.
         launch.chooseWidgetPlace(nil)
-        #expect(launch.shell?.popups.isEmpty == true)
-        #expect(launch.holder.state?.placeIndex == 1 && launch.shell?.selected == .air)
+        #expect(shell.popups.map(\.id) == messages)
+        #expect(launch.holder.state?.placeIndex == 1 && shell.selected == .air)
         // Again, and 부산 chosen: it opens as the tap asked; nothing is saved.
         try DeepLinkLaunchTests.open(launch, Self.link(Self.daegu, .daily))
+        #expect(shell.popups.first?.custom != nil, "a fresh tap shows the choice again")
         launch.chooseWidgetPlace(WidgetSharing.id(Self.busan))
         #expect(launch.holder.state?.placeIndex == 3)
-        #expect(launch.shell?.selected == .dailyforecast)
+        #expect(shell.selected == .dailyforecast)
         #expect(launch.holder.state?.places.map(\.name) == [nil, "회현동", "대전", "부산"])
-        #expect(launch.shell?.popups.isEmpty == true)
+        #expect(shell.popups.map(\.id) == messages)
     }
 
     @Test func aDisabledPlaceIsNotOfferedAndANewerTapReplacesTheChoice() throws {
         let launch = try DeepLinkLaunchTests.launch(Self.state())
+        let shell = try #require(launch.shell)
+        launch.message(JSONObject([("body", "Foreground message")]))
+        let messages = shell.popups.map(\.id)
         launch.holder.change { $0.places[2].disable = true }
         try DeepLinkLaunchTests.open(launch, Self.link(Self.daegu, .hourly))
         #expect(launch.widgetChoiceRows.map(\.label) == ["회현동", "부산"])
         try DeepLinkLaunchTests.open(launch, Self.link(Self.busan, .daily))
-        #expect(launch.shell?.popups.isEmpty == true, "the newer tap replaced the choice")
-        #expect(launch.holder.state?.placeIndex == 3 && launch.shell?.selected == .dailyforecast)
+        #expect(shell.popups.map(\.id) == messages, "the newer tap dismissed only the choice")
+        #expect(launch.widgetChoiceRows.isEmpty)
+        #expect(launch.holder.state?.placeIndex == 3 && shell.selected == .dailyforecast)
         #expect(launch.holder.state?.places[2].disable == true, "nothing turned on")
     }
 
-    @Test func withNoEnabledPlaceLocationsOpensWithANote() throws {
+    @Test func withNoEnabledPlaceLocationsOpensWithANote() async throws {
         var state = Self.state()
         state.places = state.places.map { var place = $0; place.disable = true; return place }
         let launch = try DeepLinkLaunchTests.launch(state)
-        try DeepLinkLaunchTests.open(launch, Self.link(Self.daegu, .daily))
-        #expect(launch.shell?.selected == .search)
-        // The start choice (O02) that a place-less tab shows may come first; the note queues after it.
-        let popups = try #require(launch.shell?.popups)
-        #expect(popups.contains { $0.custom == nil && $0.lines.first?.contains("즐겨찾기") == true }, "\(popups.map(\.lines))")
+        let shell = try #require(launch.shell)
+        let startChoice = try #require(shell.popups.first)
+        #expect(startChoice.custom != nil, "the empty launch shows the start choice")
+        launch.message(JSONObject([("body", "First message")]))
+        launch.message(JSONObject([("body", "Second message")]))
+        #expect(shell.popups.dropFirst().map(\.lines) == [["First message"], ["Second message"]])
+        let messages = shell.popups.dropFirst().map(\.id)
+        let link = Self.link(Self.daegu, .daily)
+        try DeepLinkLaunchTests.open(launch, link)
+        #expect(shell.selected == .search)
+        #expect(shell.popups.first?.lines.first?.contains("즐겨찾기") == true, "note shows ahead of foreground messages")
+        #expect(await HostedShellTests.AirLiveTests.wait(2) { shell.popups.allSatisfy { $0.id != startChoice.id } },
+                "the start choice closes")
+        #expect(shell.popups.dropFirst().map(\.id) == messages)
         #expect(launch.widgetChoiceRows.isEmpty)
+
+        try DeepLinkLaunchTests.open(launch, link)
+        #expect(shell.popups.count == messages.count + 1, "a repeated tap shows only one note")
+        #expect(shell.popups.first?.lines.first?.contains("즐겨찾기") == true)
+        shell.tapPopupButton(0)
+        #expect(shell.popups.map(\.id) == messages, "OK dismisses the note and keeps both messages in order")
+        #expect(shell.selected == .search)
+
+        try DeepLinkLaunchTests.open(launch, link)
+        #expect(shell.popups.first?.lines.first?.contains("즐겨찾기") == true, "a fresh tap shows the note again")
+        launch.holder.change { $0.places[3].disable = false }
+        try DeepLinkLaunchTests.open(launch, Self.link(Self.busan, .hourly))
+        #expect(shell.popups.map(\.id) == messages, "the newer tap dismissed only the note")
+        #expect(launch.holder.state?.placeIndex == 3 && shell.selected == .forecast)
     }
 
     /// A tap that waited while S01 showed opens only its own place: S01's first place is not chosen for it.

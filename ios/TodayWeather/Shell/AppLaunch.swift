@@ -74,9 +74,8 @@ final class AppLaunch {
     @ObservationIgnored private var pendingRegionalEntry: RegionalEntry?
     /// The newest widget tap while S01 shows (#3487); after S01 it opens only its own place.
     @ObservationIgnored private var pendingWidgetLink: WidgetSharing.Link?
-    /// The open choice of a place for a widget tap whose place is gone (#3487): its popup, the tab the tap asked for and
-    /// the places offered. A newer tap replaces it.
-    @ObservationIgnored private var widgetChoice: (popup: UUID, tab: ShellTab)?
+    /// The popup owned by a stale widget tap (#3487). A place choice also carries the requested forecast tab.
+    @ObservationIgnored private var widgetPrompt: (id: UUID, choiceTab: ShellTab?)?
     @ObservationIgnored private(set) var widgetChoiceRows: [WidgetPlaceChoice.Row] = []
     @ObservationIgnored private var startBypassed = false
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "launch")
@@ -356,7 +355,7 @@ final class AppLaunch {
             if link.placeID != nil || pendingWidgetLink == nil { pendingWidgetLink = link }
             return
         }
-        closeWidgetChoice()
+        closeWidgetPrompt()
         let tab: ShellTab = link.view == .daily ? .dailyforecast : .forecast
         guard let id = link.placeID else {
             // A widget without a place: the tabs on Hourly with a load, as before (IN-16).
@@ -379,8 +378,11 @@ final class AppLaunch {
         guard !choices.isEmpty else {
             closeForLink()
             shell.select(.search)
-            shell.show(Popup(title: "TodayWeather", lines: [texts.widgetNoPlace(catalog(ShellTab.search.textKey))],
-                             buttons: [Popup.Button(text: catalog("LOC_OK"), style: .positive)]))
+            let popup = Popup(title: "TodayWeather", lines: [texts.widgetNoPlace(catalog(ShellTab.search.textKey))],
+                              buttons: [Popup.Button(text: catalog("LOC_OK"), style: .positive) { [weak self] in
+                                  self?.widgetPrompt = nil
+                              }])
+            showWidgetPrompt(popup)
             return
         }
         let labels = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"))
@@ -393,23 +395,27 @@ final class AppLaunch {
         var popup = Popup(title: texts.widgetTitle, lines: [texts.widgetPlaceGone], buttons: [])
         popup.custom = AnyView(WidgetPlaceChoice(title: texts.widgetTitle, note: texts.widgetPlaceGone, rows: rows,
                                                  close: catalog("LOC_CLOSE")) { [weak self] in self?.chooseWidgetPlace($0) })
-        widgetChoice = (popup.id, tab)
         widgetChoiceRows = rows
-        shell.show(popup)
+        showWidgetPrompt(popup, choiceTab: tab)
     }
 
     /// The place chosen for a widget tap whose place is gone, by its id at the choice (one deleted while the choice
     /// showed opens nothing); nil closes the choice. Nothing is saved or turned on.
     func chooseWidgetPlace(_ id: String?) {
-        guard let choice = widgetChoice else { return }
-        closeWidgetChoice()
+        guard let tab = widgetPrompt?.choiceTab else { return }
+        closeWidgetPrompt()
         guard let id, let state = holder.state, let index = WidgetSharing.index(of: id, in: state) else { return }
-        openWidgetPlace(index, tab: choice.tab)
+        openWidgetPlace(index, tab: tab)
     }
 
-    private func closeWidgetChoice() {
-        if let widgetChoice { shell?.dismiss(widgetChoice.popup) }
-        widgetChoice = nil
+    private func showWidgetPrompt(_ popup: Popup, choiceTab: ShellTab? = nil) {
+        widgetPrompt = (popup.id, choiceTab)
+        shell?.showFirst(popup)
+    }
+
+    private func closeWidgetPrompt() {
+        if let widgetPrompt { shell?.dismiss(widgetPrompt.id) }
+        widgetPrompt = nil
         widgetChoiceRows = []
     }
 
