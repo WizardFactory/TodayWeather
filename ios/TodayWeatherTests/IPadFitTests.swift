@@ -15,10 +15,11 @@ import UIKit
 /// O14 and O12, the menu S06, S07, S08, About O10, and for region KR S10, S11 and S12.
 ///
 /// The window gets `xxxLarge` both in SwiftUI's environment and as the hosting controller's trait, so UIKit's metrics
-/// see it too. In each state every accessibility element with an identifier that shows in the window must lie inside it:
-/// across its whole width (rows that scroll sideways, as the Cordova tables did, are exempt: the air detail and station
-/// cells and S11's pollutant tabs), and from its top; popups and the time picker also above the window's bottom (the
-/// pages scroll, so their content may continue below). Each state's window is drawn to the app's
+/// see it too. In each state, identified elements visible in the window must fit across its width and below its top.
+/// Horizontally scrolling forecast days, air detail and station cells, and S11's pollutant tabs may extend sideways.
+/// The bottom menu container can report a stale frame after resizing, so the checks use its individual tab frames.
+/// Popups and the time picker must also fit above the window's bottom. Page content can scroll below it.
+/// Each state's window is drawn to the app's
 /// `tmp/ipad-fit/<language>-<window>-<state>.png` for a visual check.
 ///
 /// iPadOS 26.5 rejects a programmatic orientation change of the test host's scene (`UISceneErrorDomain` 101, see
@@ -35,20 +36,20 @@ struct IPadFitTests {
     ]
 
     /// Identifier prefixes of rows that scroll sideways.
-    static let sideways = ["air-code-", "air-station-", "nation-tab-"]
+    static let sideways = ["air-code-", "air-station-", "nation-tab-", "forecast-day-"]
     /// Identifiers of dialogs, which must fit the window whole.
     static let dialogs = ["popup", "picker"]
 
-    /// What is wrong with the frame of the identified element `id` in a window of `size`; empty when nothing is. Content
-    /// scrolled above or below the window is not checked (the pages scroll); content beside it is cut, unless its row
-    /// scrolls sideways; a dialog is checked wherever it is (CODEX-IN18P1-1: an element wholly outside the window was
-    /// skipped before, so a dialog pushed off the window passed).
+    /// Reports frame violations for `id` in a window of `size`. The bottom menu container may have a stale frame.
+    /// Check visible page content and dialogs at any position. Sideways rows can extend horizontally.
     static func problems(id: String, frame: CGRect, size: CGSize) -> [String] {
-        guard frame.width > 0, frame.height > 0 else { return [] }
+        guard id != "shell-bottom-menu", frame.width > 0, frame.height > 0 else { return [] }
         let dialog = dialogs.contains(where: { id == $0 || id.hasPrefix($0 + "-") })
         if !dialog && (frame.maxY <= 0 || frame.minY >= size.height) { return [] }
         var found: [String] = []
-        if !sideways.contains(where: id.hasPrefix) && !(frame.minX >= -0.5 && frame.maxX <= size.width + 0.5) {
+        // CGRect can round origin.x + width one representable step past the half-point tolerance.
+        let rightEdge = (size.width + 0.5).nextUp
+        if !sideways.contains(where: id.hasPrefix) && !(frame.minX >= -0.5 && frame.maxX <= rightEdge) {
             found.append("across the window")
         }
         if frame.minY < -0.5 { found.append("below the window's top") }
@@ -58,9 +59,7 @@ struct IPadFitTests {
         return found
     }
 
-    /// The oracle catches what it is for (CODEX-IN18P1-1): a dialog or an element pushed out of the window sideways,
-    /// wholly or in part, fails; content scrolled above or below the window does not; rows that scroll sideways may
-    /// leave it at the sides; a dialog must also end above the window's bottom.
+    /// Exercises the fit rules for dialogs, scrolling rows, bottom tabs and right-edge rounding.
     @Test func theOracleCatchesWhatLeavesTheWindow() {
         let size = CGSize(width: 320, height: 1032)
         #expect(!Self.problems(id: "popup", frame: CGRect(x: 330, y: 400, width: 270, height: 200), size: size).isEmpty,
@@ -78,7 +77,25 @@ struct IPadFitTests {
                 "a row scrolled above the window")
         #expect(Self.problems(id: "air-code-pm25", frame: CGRect(x: 300, y: 300, width: 81, height: 54), size: size).isEmpty,
                 "a sideways row may leave at the side")
+        #expect(Self.problems(id: "forecast-day-20261217", frame: CGRect(x: 330, y: 300, width: 81, height: 54), size: size).isEmpty,
+                "a forecast day may scroll past the side")
+        #expect(Self.problems(id: "forecast-day-20261217", frame: CGRect(x: 330, y: -1, width: 81, height: 54), size: size)
+                == ["below the window's top"], "a forecast day still has to fit at the top")
+        let staleMenuFrame = CGRect(x: 0, y: 970, width: 616, height: 60)
+        #expect(Self.problems(id: "shell-bottom-menu", frame: staleMenuFrame, size: size).isEmpty,
+                "the bottom menu container can report a stale frame")
+        #expect(Self.problems(id: "shell-bottom-menu-extra", frame: staleMenuFrame, size: size) == ["across the window"],
+                "the container exclusion requires an exact identifier")
+        #expect(Self.problems(id: "shell-tab-air", frame: CGRect(x: 300, y: 970, width: 44, height: 60), size: size)
+                == ["across the window"], "a clipped bottom tab fails")
         #expect(Self.problems(id: "places-row-1", frame: CGRect(x: 0, y: 100, width: 320, height: 60), size: size).isEmpty)
+
+        let stageSize = CGSize(width: 500, height: 600)
+        let roundedRightEdge = (stageSize.width + 0.5).nextUp
+        #expect(Self.problems(id: "alarms-row-0", frame: CGRect(x: 0, y: 100, width: roundedRightEdge, height: 60), size: stageSize).isEmpty,
+                "the right edge may round up by one ULP")
+        #expect(Self.problems(id: "alarms-row-0", frame: CGRect(x: 0, y: 100, width: 501, height: 60), size: stageSize)
+                == ["across the window"], "an alarm row beyond the tolerance fails")
     }
 
     /// The legacy server: the captured weather (kma-seoul), the geocode of 회현동, the nationwide answer and warnings.
@@ -129,7 +146,7 @@ struct IPadFitTests {
             #expect(hosted.window.bounds.size == to.1)
         }
 
-        /// Whether every identified element that shows lies across the window (the first part of `check`).
+        /// Whether the frames pass the horizontal fit rules used by `check`.
         private func inside() -> Bool {
             hosted.elements().allSatisfy { element in
                 guard let id = HostedView.identifier(element), !id.isEmpty else { return true }
@@ -149,7 +166,7 @@ struct IPadFitTests {
             try await hosted.settle(300)
         }
 
-        /// Every element with an identifier that shows in the window is inside it (see the suite's note and `problems`).
+        /// Checks identified frames against `problems` and captures the window.
         func check(_ state: String) throws {
             let name = "\(language) \(window) \(state)"
             var seen = 0
