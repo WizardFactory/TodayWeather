@@ -751,6 +751,14 @@ function ControllerTown24h() {
             });
 
             if (hourlyData) {
+                if (hourlyData.pubDate != null) {
+                    var altGrade = AqiConverter.value2grade(airUnit, code, forecast.val);
+                    var altRow = {date: forecastTime, val: forecast.val, grade: altGrade, pubDate: forecast.pubDate};
+                    if (!hourlyData._altForecasts) {
+                        Object.defineProperty(hourlyData, '_altForecasts', {value: [], configurable: true});
+                    }
+                    hourlyData._altForecasts.push(altRow);
+                }
                 //skip past data
                 return;
             }

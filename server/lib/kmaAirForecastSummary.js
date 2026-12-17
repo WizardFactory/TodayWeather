@@ -46,17 +46,23 @@ function capture(airInfoList) {
     const stationName = typeof info.forecastStationName === 'string' ? info.forecastStationName.trim() : '';
     if (!SOURCE_MAX_AGE[source] || !stationName) return null;
     const rows = [];
+    function pushRow(code, row) {
+        if (!row || row.pubDate == null) return;
+        const at = kstTime(row.date);
+        const pubAt = kstTime(row.pubDate);
+        const val = forecast.number(row.val);
+        if (!Number.isFinite(at) || !Number.isFinite(pubAt) || !(val >= 0) ||
+            !Number.isInteger(row.grade) || row.grade < 1 || row.grade > 6) return;
+        rows.push({code, at, pubAt, val, grade: row.grade});
+    }
     for (const code of CODES) {
         const hourly = info.pollutants[code] && info.pollutants[code].hourly;
         if (!Array.isArray(hourly)) continue;
         for (const row of hourly) {
-            if (!row || row.pubDate == null) continue;
-            const at = kstTime(row.date);
-            const pubAt = kstTime(row.pubDate);
-            const val = forecast.number(row.val);
-            if (!Number.isFinite(at) || !Number.isFinite(pubAt) || !(val >= 0) ||
-                !Number.isInteger(row.grade) || row.grade < 1 || row.grade > 6) continue;
-            rows.push({code, at, pubAt, val, grade: row.grade});
+            pushRow(code, row);
+            if (row && Array.isArray(row._altForecasts)) {
+                for (const alt of row._altForecasts) pushRow(code, alt);
+            }
         }
     }
     return rows.length ? {source, stationName, rows} : null;
@@ -118,13 +124,18 @@ function select(airForecast, air, currentFact, scale, date, now, res) {
     const max = koreaScale ? 4 : 6;
     const maxAge = SOURCE_MAX_AGE[airForecast.source];
     const forecastStation = airForecast.stationName.trim();
+    const primaryStation = typeof air.stationName === 'string' ? air.stationName.trim() : '';
+
+    function stationProven(code) {
+        const specific = typeof air[code + 'StationName'] === 'string' ? air[code + 'StationName'].trim() : '';
+        const obsStation = specific || primaryStation;
+        return Boolean(obsStation && obsStation === forecastStation && (!specific || specific === primaryStation));
+    }
 
     if (currentFact) {
         const code = currentFact.key;
         if (!CODES.includes(code) || !Number.isInteger(currentFact.grade) || currentFact.grade >= max) return null;
-        const obsStation = (typeof air[code + 'StationName'] === 'string' && air[code + 'StationName'].trim()) ||
-            (typeof air.stationName === 'string' && air.stationName.trim()) || '';
-        if (obsStation && obsStation !== forecastStation) return null;
+        if (!stationProven(code)) return null;
         const series = latestSeries(airForecast.rows, code, max, maxAge, now);
         if (!series) return null;
         const base = currentFact.render();
@@ -155,8 +166,9 @@ function select(airForecast, air, currentFact, scale, date, now, res) {
         if (!Number.isInteger(currentGrade) || currentGrade < 1 || currentGrade >= bad || !(currentValue >= 0)) continue;
         const series = latestSeries(airForecast.rows, code, max, maxAge, now);
         if (!series) continue;
+        const provenObservedAt = stationProven(code) ? observedAt : NaN;
         for (let targetGrade = max; targetGrade >= bad; targetGrade--) {
-            const onsetAt = findOnset(series, targetGrade, observedAt, currentGrade, now);
+            const onsetAt = findOnset(series, targetGrade, provenObservedAt, currentGrade, now);
             if (onsetAt == null) continue;
             candidates.push({
                 code, targetGrade, onsetAt,
@@ -180,6 +192,7 @@ function select(airForecast, air, currentFact, scale, date, now, res) {
             key: 'forecast-' + pick.code + '-' + pick.targetGrade + '-' + history.key(pick.onsetAt),
             priority: pick.targetGrade > bad ? 4.5 : 3.5,
             seasonal: 'pm',
+            noSkyComplement: true,
             until: pick.until,
             render: () => text
         };

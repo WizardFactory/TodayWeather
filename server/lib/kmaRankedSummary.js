@@ -274,7 +274,8 @@ function fillRows(selected, complements) {
             if (typeof fact.text !== 'string' || !fact.text.trim() || used.has(fact.topic) ||
                 (fact.thermalWarning && warningTopics[row.warningWeather] !== 'temperature-risk') ||
                 (fact.excludeWarning && row.kind === 'warning') ||
-                (fact.excludeComparison && row.topic === 'comparison')) continue;
+                (fact.excludeComparison && row.topic === 'comparison') ||
+                (row.noSkyComplement && fact.topic === 'sky')) continue;
             const clarify = fact.topic === 'comparison' &&
                 (row.topic === 'swing' || row.key === 'feels' || row.key === 'dspls');
             const text = clarify ? '기온 ' + fact.text : fact.text;

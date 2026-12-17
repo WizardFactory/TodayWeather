@@ -1599,4 +1599,22 @@ test('Hourly air forecast: 2-hour continuity, priority 4.5/3.5, combination, sli
         {air: {...goodAir, pm25Grade: 2}, airUnit: 'airnow', extra: {wsd: 10}});
     assert.equal(hazardous.summary1st, '12시부터 초미세먼지 위험');
     assert.equal(airForecast.capture([{pollutants: {}}, mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]])[0]]), null);
+
+    // 7. Review fixes: merged cross-station PM2.5, stationless fallback, conflicting duplicates and no sky suffix
+    const mergedCrossStation = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]], [], {stationName: '종로구'}),
+        {air: {...goodAir, stationName: '종로구', pm25StationName: '중구'}});
+    assert.equal(mergedCrossStation.summary1st, '어제와 비슷');
+    const stationlessCombine = runAir(mkInfo(
+        [['2026-04-15 12:00', 3], ['2026-04-15 13:00', 4], ['2026-04-15 14:00', 4]]
+    ), {air: {...badAir, stationName: undefined}});
+    assert.equal(stationlessCombine.summary1st, '초미세먼지 나쁨, 어제와 비슷');
+    const conflictingRows = runAir(mkInfo([
+        ['2026-04-15 12:00', 2, 20],
+        ['2026-04-15 12:00', 3, 45],
+        ['2026-04-15 13:00', 3, 45]
+    ]));
+    assert.equal(conflictingRows.summary1st, '어제와 비슷');
+    const noSkyAfterFuture = runAir(mkInfo([['2026-04-15 12:00', 3], ['2026-04-15 13:00', 3]]),
+        {extra: {sky: 1, delta: 1}});
+    assert.equal(noSkyAfterFuture.summary1st, '12시부터 초미세먼지 나쁨');
 });
