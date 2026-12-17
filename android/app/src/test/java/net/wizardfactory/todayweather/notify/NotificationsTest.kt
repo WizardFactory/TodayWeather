@@ -69,27 +69,23 @@ class NotificationsTest {
     }
 
     @Test
-    fun ordinaryVisibleMessagePostsOnceWhileTheTabsAreOpen() {
+    fun ordinaryAndFlaggedVisibleMessagesEachPostOnce() {
+        // NotificationNavigationDeviceTest.foregroundSystemNotificationDismissAndOpen covers the live foreground UI.
         shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val activity = Robolectric.buildActivity(MainActivity::class.java).setup()
-        try {
-            val message = PushMessage("서울", "맑음", mapOf("cityIndex" to "2"), "ordinary")
-            app.receive(message)
-            assertEquals("one system notification while the tabs are open", 1, shadowOf(manager).allNotifications.size)
-            val posted = shadowOf(manager).allNotifications.single()
-            assertEquals("fcm_default_channel", posted.channelId)
-            val tap = shadowOf(posted.contentIntent).savedIntent
-            assertEquals(MainActivity::class.java.name, tap.component?.className)
-            assertEquals("2", tap.getStringExtra("cityIndex"))
-            assertEquals(message.deliveryId, tap.getStringExtra(NotificationTaps.RECEIPT))
-            assertTrue(tap.getBooleanExtra(NotificationTaps.MARKER, false))
+        val message = PushMessage("서울", "맑음", mapOf("cityIndex" to "2"), "ordinary")
+        app.receive(message)
+        assertEquals(1, shadowOf(manager).allNotifications.size)
+        val posted = shadowOf(manager).allNotifications.single()
+        assertEquals("fcm_default_channel", posted.channelId)
+        val tap = shadowOf(posted.contentIntent).savedIntent
+        assertEquals(MainActivity::class.java.name, tap.component?.className)
+        assertEquals("2", tap.getStringExtra("cityIndex"))
+        assertEquals(message.deliveryId, tap.getStringExtra(NotificationTaps.RECEIPT))
+        assertTrue(tap.getBooleanExtra(NotificationTaps.MARKER, false))
 
-            app.receive(PushMessage.of(remote("notification_title" to "Explicit data alert",
-                "notification_android_id" to "flagged", "notification_foreground" to "true")))
-            assertEquals(2, shadowOf(manager).allNotifications.size)
-        } finally {
-            activity.pause().stop().destroy()
-        }
+        app.receive(PushMessage.of(remote("notification_title" to "Explicit data alert",
+            "notification_android_id" to "flagged", "notification_foreground" to "true")))
+        assertEquals(2, shadowOf(manager).allNotifications.size)
     }
 
     @Test
