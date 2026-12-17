@@ -181,6 +181,10 @@ mkdir -p "$OUT"
         printf '%s %s\n' "${property%%:*}" "$adb_output" | tr -d '\r'
     done
 } > "$OUT/device.txt"
+optional_adb uninstall "$PKG.test" >/dev/null 2>&1
+optional_adb uninstall "$PKG" >/dev/null 2>&1
+adb install "$APP/debug/app-debug.apk" >/dev/null
+adb install "$APP/androidTest/debug/app-debug-androidTest.apk" >/dev/null
 for spec in "$@"; do
     class=${spec%%:*}
     argument=""
@@ -189,10 +193,8 @@ for spec in "$@"; do
     # Each entry has its own evidence file: a class can run with several arguments.
     evidence="$OUT/$(printf '%s' "$spec" | tr ':=,.' '____').txt"
     declared=$(grep -c '^ *@Test' "$SOURCES/$class.kt") || { echo "$class declares no test" >&2; exit 1; }
-    optional_adb uninstall "$PKG.test" >/dev/null 2>&1
-    optional_adb uninstall "$PKG" >/dev/null 2>&1
-    adb install "$APP/debug/app-debug.apk" >/dev/null
-    adb install "$APP/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    adb shell pm clear "$PKG" >/dev/null
+    optional_adb shell pm revoke "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1
     # An unlocked, awake screen, so a test's activity comes to the front.
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
