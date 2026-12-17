@@ -44,7 +44,9 @@ Less severe bad air precedes current precipitation and timed changes.
 When current air observations are fresh (within 8 hours) and `airInfoList[0]`
 carries a verified hourly `pm25`/`pm10` forecast (`airkorea` ≤9h old or `kaq`
 ≤15h old, with `forecastStationName`), the selector can add an hourly air
-onset (`kind: 'air'`, `topic: 'air'`) within the next 12 hours when at least
+onset (`kind: 'air'`, `topic: 'air'`) within the time-of-day lookahead window
+(`06:00–17:59` KST: 6 hours; `18:00–23:59` KST: up to tomorrow `09:00` KST,
+max 12 hours; `00:00–05:59` KST: `max(6 hours, today 09:00 KST)`) when at least
 two consecutive hourly slots from the newest valid publication reach the target
 grade and the immediately preceding hour is proven below that grade (preventing
 one-hour quantization spikes and delayed-observation sliding). Severe/hazardous

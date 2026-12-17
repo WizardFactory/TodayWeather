@@ -6,7 +6,8 @@ const history = require('./history/policy');
 
 const HOUR = 3600000;
 const AIR_FRESHNESS = 8 * HOUR;
-const LOOKAHEAD = 12 * HOUR;
+const DAY_LOOKAHEAD = 6 * HOUR;
+const NIGHT_LOOKAHEAD = 12 * HOUR;
 const MAX_ROW_LENGTH = 20;
 const CODES = ['pm25', 'pm10'];
 const SOURCE_MAX_AGE = {airkorea: 9 * HOUR, kaq: 15 * HOUR};
@@ -87,8 +88,15 @@ function latestSeries(rows, code, maxGrade, maxAge, now) {
     return Number.isFinite(issued) ? {issued, slots} : null;
 }
 
-function findOnset(series, targetGrade, observedAt, currentGrade, now) {
-    const times = [...series.slots.keys()].filter(at => at > now && at <= now + LOOKAHEAD).sort((a, b) => a - b);
+function lookaheadEnd(midnight, now) {
+    const hour = Math.floor((now - midnight) / HOUR);
+    if (hour >= 18) return Math.min(now + NIGHT_LOOKAHEAD, midnight + 33 * HOUR);
+    if (hour < 6) return Math.max(now + DAY_LOOKAHEAD, midnight + 9 * HOUR);
+    return now + DAY_LOOKAHEAD;
+}
+
+function findOnset(series, targetGrade, observedAt, currentGrade, now, endAt) {
+    const times = [...series.slots.keys()].filter(at => at > now && at <= endAt).sort((a, b) => a - b);
     for (const at of times) {
         const g1 = series.slots.get(at);
         const g2 = series.slots.get(at + HOUR);
@@ -123,6 +131,7 @@ function select(airForecast, air, currentFact, scale, date, now, res) {
     const bad = koreaScale ? 3 : 4;
     const max = koreaScale ? 4 : 6;
     const maxAge = SOURCE_MAX_AGE[airForecast.source];
+    const endAt = lookaheadEnd(midnight, now);
     const forecastStation = airForecast.stationName.trim();
     const primaryStation = typeof air.stationName === 'string' ? air.stationName.trim() : '';
 
@@ -140,7 +149,7 @@ function select(airForecast, air, currentFact, scale, date, now, res) {
         if (!series) return null;
         const base = currentFact.render();
         for (let targetGrade = max; targetGrade > currentFact.grade; targetGrade--) {
-            const onsetAt = findOnset(series, targetGrade, observedAt, currentFact.grade, now);
+            const onsetAt = findOnset(series, targetGrade, observedAt, currentFact.grade, now, endAt);
             if (onsetAt == null) continue;
             const clock = (onsetAt - midnight) / HOUR;
             if (!(clock >= 0 && clock < 48)) continue;
@@ -168,7 +177,7 @@ function select(airForecast, air, currentFact, scale, date, now, res) {
         if (!series) continue;
         const provenObservedAt = stationProven(code) ? observedAt : NaN;
         for (let targetGrade = max; targetGrade >= bad; targetGrade--) {
-            const onsetAt = findOnset(series, targetGrade, provenObservedAt, currentGrade, now);
+            const onsetAt = findOnset(series, targetGrade, provenObservedAt, currentGrade, now, endAt);
             if (onsetAt == null) continue;
             candidates.push({
                 code, targetGrade, onsetAt,
