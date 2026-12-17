@@ -77,6 +77,8 @@ final class PlacesScreens {
         withObservationTracking {
             _ = shell.selected
             _ = shell.screen
+            _ = shell.menuOpen
+            _ = shell.popups.isEmpty
             _ = page.found
             _ = page.finds
         } onChange: { [weak self] in
@@ -101,6 +103,7 @@ final class PlacesScreens {
             page.close()
         }
         visitOpen = shown
+        if shell.menuOpen || !shell.popups.isEmpty { dismissKeyboard() }
         // `OnSearchCurrentPosition`: each found position replaces the results with the found row, named in the input
         // (`search.word`), also when the word already is its name.
         if page.finds != shownFinds {
@@ -162,7 +165,7 @@ final class PlacesScreens {
     /// True once after `openSearch`: the header gives the input the focus.
     func takeFocusRequest() -> Bool {
         defer { focusPending = false }
-        return focusPending
+        return focusPending && !shell.menuOpen && shell.popups.isEmpty
     }
 
     /// The rows of the list: each place with its stored weather and the visit's bell.
@@ -178,6 +181,14 @@ final class PlacesScreens {
     }
 
     // MARK: The header
+
+    /// Clears both active focus and a forecast search request the header has yet to consume.
+    func dismissKeyboard() {
+        guard inputFocused || focusPending else { return }
+        inputFocused = false
+        focusPending = false
+        focusRequest += 1
+    }
 
     /// `OnFocusInput`.
     func focusChanged(_ focused: Bool) {

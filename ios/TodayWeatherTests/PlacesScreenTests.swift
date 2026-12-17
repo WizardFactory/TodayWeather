@@ -105,6 +105,143 @@ struct PlacesFixture {
 extension HostedShellTests {
 @MainActor
 struct PlacesScreenTests {
+    enum Cover: CaseIterable {
+        case menu, overlay, popup
+    }
+
+    @Test func forecastSearchDismissesKeyboardForMenuAndNation() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
+        let nation = try Self.nation(in: f.shell)
+        f.weather.handle(.launch)
+        f.weather.onSearch = f.places.openSearch
+        let app = try Self.host(f, nation: nation)
+        defer { app.close() }
+        app.window.makeKey()
+        let keyboard = BannerLayoutTests.KeyboardTop(app.window)
+
+        try #require(await AirLiveTests.wait(5) { app.element("forecast-search") != nil })
+        try app.tap("forecast-search")
+        try #require(await AirLiveTests.wait(5) { keyboard.top != nil && f.places.inputFocused })
+        let field = try #require(BannerLayoutTests.textField(in: app.window))
+        try #require(field.isFirstResponder)
+
+        try app.tap("shell-menu-button")
+        try #require(try await app.menuInPlace())
+        await Self.expectDismissed(field, keyboard, f.places)
+
+        try app.tap("shell-menu-nationalWeather")
+        try #require(await AirLiveTests.wait(5) { nation.response != nil && app.element("nation-label-서울") != nil })
+        #expect(nation.page == .nation && !f.shell.menuOpen)
+        #expect(!field.isFirstResponder && keyboard.top == nil && !f.places.inputFocused)
+    }
+
+    @Test(arguments: Cover.allCases)
+    func savedPlacesFocusClearsWhenCovered(cover: Cover) async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.london])
+        let nation = try Self.nation(in: f.shell)
+        f.shell.select(.search)
+        let app = try Self.host(f, nation: nation)
+        defer { app.close() }
+        app.window.makeKey()
+        let keyboard = BannerLayoutTests.KeyboardTop(app.window)
+        try await app.settle()
+        let field = try #require(BannerLayoutTests.textField(in: app.window))
+        try #require(field.becomeFirstResponder())
+        try #require(await AirLiveTests.wait(5) { keyboard.top != nil && f.places.inputFocused })
+        field.insertText("부산")
+        try #require(await AirLiveTests.wait(5) { app.element("places-town-0") != nil })
+
+        switch cover {
+        case .menu:
+            try app.tap("shell-menu-button")
+            try #require(try await app.menuInPlace())
+        case .overlay:
+            nation.open(.nation)
+            try #require(await AirLiveTests.wait(5) { nation.response != nil && app.element("nation-label-서울") != nil })
+        case .popup:
+            f.shell.show(Popup(title: "Test", lines: [], buttons: [.init(text: "OK")]))
+            try #require(await AirLiveTests.wait(5) { app.element("popup-button-0") != nil })
+        }
+        await Self.expectDismissed(field, keyboard, f.places)
+
+        let close = switch cover {
+        case .menu: "shell-menu-back"
+        case .overlay: "nation-back"
+        case .popup: "popup-button-0"
+        }
+        try app.tap(close)
+        try #require(await AirLiveTests.wait(5) { app.element("places-town-0") != nil })
+        try await app.settle()
+        #expect(f.shell.selected == .search && f.places.query.word == "부산")
+        #expect(!field.isFirstResponder && keyboard.top == nil && !f.places.inputFocused)
+
+        switch cover {
+        case .menu:
+            try app.tap("places-mode")
+            try #require(await AirLiveTests.wait(5) { app.element("places-name-2") != nil })
+            try app.tap("places-name-2")
+            #expect(f.shell.selected == .forecast && f.state.placeIndex == 2)
+        case .overlay:
+            try app.tap("places-town-0")
+            await f.settle()
+            #expect(f.state.places.last?.name == "부산광역시", "the first result tap saves the town")
+        case .popup:
+            let input = try #require(BannerLayoutTests.textField(in: app.window))
+            try #require(input.becomeFirstResponder())
+            #expect(await AirLiveTests.wait(5) { keyboard.top != nil && f.places.inputFocused })
+        }
+    }
+
+    @Test(arguments: [Cover.menu, .popup])
+    func shellCoverClearsModelFocusWithoutAView(cover: Cover) async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
+        f.places.openSearch(from: .forecast)
+        f.places.focusChanged(true)
+        let popup = Popup(title: "Test", lines: [], buttons: [])
+        if cover == .menu { f.shell.openMenu() } else { f.shell.show(popup) }
+
+        #expect(await AirLiveTests.wait(2) { !f.places.inputFocused }, "model focus clears without a mounted header")
+        if cover == .menu { f.shell.closeMenu() } else { f.shell.dismiss(popup.id) }
+        #expect(!f.places.takeFocusRequest(), "closing the cover does not restore a pending request")
+    }
+
+    @Test func pendingForecastFocusDoesNotReachCoveredHeader() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
+        f.places.openSearch(from: .forecast)
+        f.shell.openMenu()
+        #expect(!f.places.takeFocusRequest(), "a menu opening wins over an unconsumed forecast focus request")
+
+        f.places.openSearch(from: .forecast)
+        let app = try Self.host(f)
+        defer { app.close() }
+        app.window.makeKey()
+        let keyboard = BannerLayoutTests.KeyboardTop(app.window)
+        try #require(try await app.menuInPlace())
+        try await app.settle()
+        let field = try #require(BannerLayoutTests.textField(in: app.window))
+        #expect(!field.isFirstResponder && keyboard.top == nil && !f.places.inputFocused)
+    }
+
+    private static func nation(in shell: ShellModel) throws -> NationScreens {
+        let body = try NationFixtures.body("nation")
+        let server = NationTests.Server { _ in .answer(0, body) }
+        return NationScreens(shell: shell, source: NationSource(baseURL: "https://server.test.invalid", http: server))
+    }
+
+    private static func host(_ f: PlacesFixture, nation: NationScreens? = nil) throws -> HostedView {
+        try HostedView(ShellView(model: f.shell, content: { tab in
+            tab == .search ? f.places.content(tab) : f.weather.content(tab)
+        }, page: nation?.pageView), size: BannerLayoutTests.size)
+    }
+
+    private static func expectDismissed(_ field: UITextField, _ keyboard: BannerLayoutTests.KeyboardTop,
+                                        _ places: PlacesScreens) async {
+        _ = await AirLiveTests.wait(3) { !field.isFirstResponder && keyboard.top == nil && !places.inputFocused }
+        #expect(!field.isFirstResponder, "the covered search field resigns first responder")
+        #expect(keyboard.top == nil, "the software keyboard dismisses while covered")
+        #expect(!places.inputFocused, "Places clears its model focus while covered")
+    }
+
     @Test func cancelStaysOnScreenWithALongQuery() async throws {
         let query = String(repeating: "서울특별시", count: 12)
         let search = TestPlaceSearch([query: [Prediction(fullText: query + " 중구", firstMatch: 0)]])
@@ -560,6 +697,54 @@ struct PlacesScreenTests {
         f.shell.tapPopupButton(2)
         await f.settle()
         #expect(f.location.positions == 0 && f.shell.popups.count == 1, "the find ran again and failed again")
+    }
+}
+
+@MainActor
+struct PlacesCoverSmokeTests {
+    @Test func forecastSearchReturnsFromNationAndCancels() async throws {
+        let weather = try References.data("places-kma-seoul.input.json")
+        let nationwide = try NationFixtures.body("nation")
+        let server = WeatherTabTests.Server { url in
+            .answer(0, url.path.contains("/nation/") ? nationwide : weather)
+        }
+        let launch = AppLaunch(store: MemoryStore(),
+                               environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil, version: "test",
+                                                  serverURL: "https://server.test.invalid"),
+                               weatherHTTP: server, weatherCache: nil,
+                               location: { TestLocation(system: .authorizedWhenInUse) }, placeSearch: { nil })
+        launch.migrationFinished(ShellFixture.state())
+        let shell = try #require(launch.shell)
+        let places = try #require(launch.places)
+        let nation = try #require(launch.nation)
+        let app = try HostedView(ShellView(model: shell, content: launch.tabContent, page: launch.pageView),
+                                 size: BannerLayoutTests.size)
+        defer { app.close() }
+        app.window.makeKey()
+        let keyboard = BannerLayoutTests.KeyboardTop(app.window)
+
+        try #require(await AirLiveTests.wait(5) { app.element("forecast-search") != nil })
+        try app.tap("forecast-search")
+        try #require(await AirLiveTests.wait(5) { keyboard.top != nil && places.inputFocused })
+        let field = try #require(BannerLayoutTests.textField(in: app.window))
+        try #require(field.isFirstResponder)
+
+        try app.tap("shell-menu-button")
+        try #require(try await app.menuInPlace())
+        try #require(await AirLiveTests.wait(5) { keyboard.top == nil && !field.isFirstResponder })
+        try app.tap("shell-menu-nationalWeather")
+        try #require(await AirLiveTests.wait(5) { nation.response != nil && app.element("nation-label-서울") != nil })
+        #expect(launch.pageScreen == "nation" && !shell.menuOpen && keyboard.top == nil)
+        #expect(server.requests.contains { $0.0.path == "/v000903/nation/KR" })
+
+        try app.tap("nation-back")
+        try #require(await AirLiveTests.wait(5) { app.element("places-mode") != nil })
+        try await app.settle()
+        #expect(launch.pageScreen == nil && shell.selected == .search)
+        #expect(keyboard.top == nil && !field.isFirstResponder && !places.inputFocused)
+        try app.tap("places-mode")
+        try #require(await AirLiveTests.wait(5) { app.element("forecast-search") != nil })
+        #expect(shell.selected == .forecast && keyboard.top == nil)
     }
 }
 }
