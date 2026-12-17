@@ -270,7 +270,9 @@ function fillRows(selected, complements) {
         const matches = [];
         for (const fact of complements) {
             if (typeof fact.text !== 'string' || !fact.text.trim() || used.has(fact.topic) ||
-                (fact.thermalWarning && warningTopics[row.warningWeather] !== 'temperature-risk')) continue;
+                (fact.thermalWarning && warningTopics[row.warningWeather] !== 'temperature-risk') ||
+                (fact.excludeWarning && row.kind === 'warning') ||
+                (fact.excludeComparison && row.topic === 'comparison')) continue;
             const clarify = fact.topic === 'comparison' &&
                 (row.topic === 'swing' || row.key === 'feels' || row.key === 'dspls');
             const text = clarify ? '기온 ' + fact.text : fact.text;
@@ -470,7 +472,7 @@ function select(input, air, units, term, now, res) {
         complements.push({topic: 'temperature-risk', text: thermal(feels, 'feels', 'LOC_FEELS_LIKE').render(),
             thermalWarning: true});
     }
-    if (delta && Math.round(Math.abs(input.delta)) > 0) {
+    if (delta && difference(input.delta) !== 0) {
         complements.push({topic: delta.topic, text: delta.render()});
     }
     const districtSky = input.districtSky;
@@ -481,6 +483,13 @@ function select(input, air, units, term, now, res) {
         (row.family !== 'precipitation' && row.topic !== 'visibility' && row.priority !== 7));
     if (skyCompatible && Number.isInteger(measuredSky) && skyKeys[measuredSky - 1] && skyUntil >= expiresAt * 1000) {
         complements.push({topic: 'sky', text: res.__(skyKeys[measuredSky - 1])});
+    }
+    if (feels !== undefined && Math.abs(feels - t) >= 2) {
+        complements.push({topic: 'temperature-risk', text: thermal(feels, 'feels', 'LOC_FEELS_LIKE').render(),
+            excludeWarning: true, excludeComparison: true});
+    }
+    if (delta && difference(input.delta) === 0) {
+        complements.push({topic: delta.topic, text: delta.render(), excludeWarning: true});
     }
     fillRows(selected, complements);
 

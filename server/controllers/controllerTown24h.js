@@ -19,6 +19,8 @@ var AirkoreaHourlyForecastCtrl = require('../controllers/airkorea.hourly.forecas
 var KaqHourlyForecastCtrl = require('../controllers/kaq.hourly.forecast.controller');
 var KmaSpecialWeatherController = require('../controllers/kma.specialweather.controller');
 var rankedSummary = require('../lib/kmaRankedSummary');
+var observedWeather = require('../lib/kmaObservedWeather');
+var ControllerWeatherDesc = require('./controller.weather.desc');
 var AirFallback = require('../lib/AQI/airFallback');
 
 var config = require('../config/config');
@@ -1684,6 +1686,23 @@ function ControllerTown24h() {
                 log.warn("Fail to find current weather or current list", meta);
                 next();
                 return this;
+            }
+
+            if (req.kmaRankedObservation && current.pty > 0) {
+                var observed = observedWeather.resolve(req.kmaRankedObservation, Date.now());
+                if (observed && observed.pty === 0) {
+                    current.pty = 0;
+                    if (Number.isInteger(observed.sky) && observed.sky >= 1 && observed.sky <= 4) {
+                        current.sky = observed.sky;
+                    }
+                    var drySky = Number.isInteger(current.sky) && current.sky >= 1 && current.sky <= 4 ? current.sky : 4;
+                    if (!observed.weather && !(current.dongnae && current.dongnae.lgt === 1)) {
+                        current.lgt = current.dongnae && current.dongnae.lgt >= 0 ? current.dongnae.lgt : 0;
+                    }
+                    current.weatherType = drySky - 1;
+                    current.weather = ControllerWeatherDesc.getWeatherStr(current.weatherType, res);
+                    current.skyIcon = self._parseSkyStateLowCase(drySky, 0, current.lgt, Boolean(current.night));
+                }
             }
 
             current.summaryWeather = self.makeSummaryWeather(current, current.yesterday, req.query, res);
