@@ -832,8 +832,54 @@ async function precipitationEvidenceRoutes() {
     console.log('#3481 precipitation evidence passed in both DB modes and units');
 }
 
+async function pairedRowsRoutes() {
+    const observed = {stationName: '중구', dataTime: '2026-12-16 09:00', pm25Value: 18, pm25Grade: 2};
+    const validFrom = Date.parse(seoulNow) / 1000;
+    const expiresAt = validFrom + 600;
+    const mismatches = [];
+    for (const db of ['1.0', '2.0']) {
+        for (const [temperatureUnit, comparison, range] of [
+            ['C', '어제보다 -4℃', '최고 7℃, 최저 5℃'], ['F', '어제보다 -7℉', '최고 45℉, 최저 41℉']
+        ]) {
+            const dry = {yesterdayTemp: 9.5, city: {weather: '', cloud: -1, wsd: 1},
+                district: {pty: 0, sky: -1, reh: 61, wsd: 1}, hourlyPty: Array(6).fill(0), shortPty: 0,
+                minutes: stn => [0, 2, 4, 6].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0, wsd: 1}))};
+            const clear = {...dry, city: {...dry.city, cloud: 0}, district: {...dry.district, sky: 1}};
+            const wind = {...clear, warningVar: 1, yesterdayTemp: 5.5};
+            const stationRh = {...dry, district: {...dry.district, reh: -1}, city: {...dry.city, reh: 61}};
+            const futureAir = {...clear,
+                arpltnInfo: {arpltn: observed, list: [observed], stnList: [[observed]]},
+                airkoreaForecasts: ['10:00', '11:00'].map(time => ({code: 'pm25', dataTime: '2026-12-16 ' + time,
+                    val: 42, pubDate: '2026-12-16 05:00'}))};
+            for (const [name, fixture, first, second, kind, id] of [
+                ['wind', wind, '강풍경보, 맑음', range, 'warning', 'warning:1-2'],
+                ['forecast sky / grid RH', dry, comparison + ', 습도 61%', range, 'comparison', 'comparison'],
+                ['forecast sky / station RH', stationRh, comparison + ', 습도 61%', range, 'comparison', 'comparison'],
+                ['measured sky', clear, comparison + ', 맑음', range, 'comparison', 'comparison'],
+                ['future air', futureAir, '10시부터 초미세먼지 나쁨', comparison + ', 맑음', 'air', 'air:forecast-pm25-3-202612161000']
+            ]) {
+                const {body: {current}, headers} = await directRequest(seoulObservation(db, fixture).env.router, {temperatureUnit});
+                const label = [db, temperatureUnit, name].join('/');
+                try {
+                    assert.equal(current.sky, 1, label + ' displayed sky');
+                    assert.equal(current.reh, 61, label + ' displayed RH');
+                    assert.deepEqual({...current.summary1stMeta}, {kind, id: 'kr:20261216:' + id, validFrom, expiresAt}, label);
+                    assert.deepEqual({...current.summary2ndMeta}, {kind: kind === 'air' ? 'comparison' : 'range',
+                        id: 'kr:20261216:' + (kind === 'air' ? 'comparison' : 'range'), validFrom, expiresAt}, label);
+                    assert.equal(headers['cache-control'], 'max-age=120, s-maxage=120, must-revalidate', label);
+                    assert.deepEqual([current.summary1st, current.summary2nd], [first, second], label);
+                } catch (err) {
+                    mismatches.push(err.message);
+                }
+            }
+        }
+    }
+    assert.deepEqual(mismatches, [], '#3514 paired route rows');
+    console.log('#3514 paired rows passed in both DB modes and units');
+}
+
 const criterion = process.argv[2];
-(criterion === 'night' ? timedRoutes() : criterion === 'precipitation' ? precipitationEvidenceRoutes() : criterion === 'snow-fog' ? snowAndFogRoutes() : criterion === 'composition' ? compositionRoutes() :
+(criterion === 'pairs' ? pairedRowsRoutes() : criterion === 'night' ? timedRoutes() : criterion === 'precipitation' ? precipitationEvidenceRoutes() : criterion === 'snow-fog' ? snowAndFogRoutes() : criterion === 'composition' ? compositionRoutes() :
     criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
     criterion === 'S1' || criterion === 'S2' ? weatherScenario(criterion) :
     criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
@@ -848,4 +894,5 @@ const criterion = process.argv[2];
     await compositionRoutes();
     await snowAndFogRoutes();
     await precipitationEvidenceRoutes();
+    await pairedRowsRoutes();
 })).catch(err => { console.error(err); process.exitCode = 1; });
