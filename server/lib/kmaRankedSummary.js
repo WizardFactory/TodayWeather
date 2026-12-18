@@ -322,7 +322,7 @@ function nightTextWithHigh(outlook, input, lead, degrees) {
     const high = dailyRange && dailyRange.max;
     if (!dailyRange || !forecast.complete({taMin: dailyRange.min, taMax: high}) ||
         high <= point.low || degrees(high) === degrees(point.low)) return outlook.text;
-    const labels = today ? ['오늘 최고 ', '최고 ', '최고'] : ['최고 ', '최고'];
+    const labels = ['최고 ', '최고'];
     for (const label of labels) {
         const joined = outlook.text + ', ' + label + degrees(high);
         if (Array.from(joined).length <= MAX_ROW_LENGTH) return joined;

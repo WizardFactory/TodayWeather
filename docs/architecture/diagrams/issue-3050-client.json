@@ -140,7 +140,7 @@
       "items": [
         "Capture metric KMA observations, daily extrema and forecast slots before unit conversion.",
         "Pair distinct facts within 20 characters in requested units. Keep the high and low together.",
-        "A bare timed night point may add the valid same-date daily high when distinct and within 20 characters.",
+        "Use 최고 for a distinct daily high on the night point’s date. Keep 내일 for tomorrow. Both facts must fit 20 characters.",
         "Use observed sky on a dry wind warning or measured humidity as a fallback for compatible rows.",
         "Keep the legacy weather and air summaries alongside the optional ranked strings."
       ]

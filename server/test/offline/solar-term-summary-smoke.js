@@ -304,8 +304,8 @@ async function timedRoutes() {
         };
         const earlyC = await directRequest(earlyEnv.router);
         const earlyF = await directRequest(earlyEnv.router, {temperatureUnit: 'F'});
-        assert.equal(earlyC.body.current.summary2nd, '6시 -4℃ 예상, 오늘 최고 5℃', db);
-        assert.equal(earlyF.body.current.summary2nd, '6시 25℉ 예상, 오늘 최고 41℉', db);
+        assert.equal(earlyC.body.current.summary2nd, '6시 -4℃ 예상, 최고 5℃', db);
+        assert.equal(earlyF.body.current.summary2nd, '6시 25℉ 예상, 최고 41℉', db);
         assert.deepEqual(earlyC.body.current.summary2ndMeta, earlyF.body.current.summary2ndMeta);
 
     }
