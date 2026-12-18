@@ -93,6 +93,9 @@ function capture(req, res) {
 
     const daily = req.midData && req.midData.dailyData && req.midData.dailyData.find(row => row && row.date === date);
     const range = forecast.complete(daily) ? {min: daily.taMin, max: daily.taMax} : null;
+    const tomorrow = req.midData && req.midData.dailyData && req.midData.dailyData.find(
+        row => row && row.date === forecast.addDays(date, 1));
+    const tomorrowRange = forecast.complete(tomorrow) ? {min: tomorrow.taMin, max: tomorrow.taMax} : null;
     const yesterday = current.yesterday;
     const t1h = forecast.temperature(current.t1h) ? current.t1h : undefined;
     const comparison = t1h !== undefined && yesterday && forecast.temperature(yesterday.t1h) &&
@@ -113,7 +116,7 @@ function capture(req, res) {
         districtSky,
         stationWeather: station && {type: station.type, at: wallTime(station.dateTime), text: station.text, raw: station.raw},
         observedWeather: req.kmaRankedObservation,
-        range, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
+        range, tomorrowRange, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
         shortestPublication: req.shortestPubDate,
         shortest: (req.shortestList || []).filter(Boolean)
             .map(row => ({at: slotTime(row.date, row.time), pty: row.pty, issue: row.pubDate})),
@@ -309,6 +312,22 @@ function fillRows(selected, complements, skyFresh) {
     }
     if (first) selected[0].text = first.text;
     if (second) selected[1].text = second.text;
+}
+
+function nightTextWithHigh(outlook, input, lead, degrees) {
+    const point = outlook.point;
+    if (!point || (point.date === input.date && lead.topic === 'range')) return outlook.text;
+    const today = point.date === input.date;
+    const dailyRange = today ? input.range : input.tomorrowRange;
+    const high = dailyRange && dailyRange.max;
+    if (!dailyRange || !forecast.complete({taMin: dailyRange.min, taMax: high}) ||
+        high <= point.low || degrees(high) === degrees(point.low)) return outlook.text;
+    const labels = today ? ['오늘 최고 ', '최고 ', '최고'] : ['최고 ', '최고'];
+    for (const label of labels) {
+        const joined = outlook.text + ', ' + label + degrees(high);
+        if (Array.from(joined).length <= MAX_ROW_LENGTH) return joined;
+    }
+    return outlook.text;
 }
 
 function select(input, air, units, term, now, res) {
@@ -537,7 +556,8 @@ function select(input, air, units, term, now, res) {
         !(warning && warning.blocks.has('temperature-risk'))) {
         const outlook = nightOutlook(input, now, degrees, difference, symbol);
         if (outlook && validUntil(outlook.until) && outlook.text !== lead.text) {
-            selected[1] = {kind: 'thermal', id: 'kr:' + input.date + ':night:' + outlook.key, text: outlook.text};
+            const text = nightTextWithHigh(outlook, input, lead, degrees);
+            selected[1] = {kind: 'thermal', id: 'kr:' + input.date + ':night:' + outlook.key, text};
             expiresAt = Math.min(expiresAt, Math.floor(outlook.until / 1000));
         }
     }

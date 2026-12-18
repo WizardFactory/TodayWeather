@@ -212,6 +212,12 @@ to the same instant. The coldest sampled point wins, earliest on ties.
   [KMA cold wave advisory](https://www.weather.go.kr/w/hazard/coldwave/safety-guide.do)
   or road icing. Suppress the extra drop amount when the day-over-day
   comparison rounds to a nonzero value in the requested unit.
+  A bare timed point may append the valid, distinct daily high for the same
+  KST date if the joined text fits 20 Unicode characters. The daily high can
+  include observations and is not limited to daylight. Today prefers `오늘 최고`;
+  tomorrow retains the initial `내일` for both facts. Shorter labels are used
+  only as needed. Missing, invalid, contradictory, repeated or rounded-equal
+  highs leave the point alone. Existing drop detail, priority and expiry remain.
 
 The night regression matrix compares 18,432 synthetic pairs with and without
 temperature forecasts. It spans every month and hour, both units, 16 weather

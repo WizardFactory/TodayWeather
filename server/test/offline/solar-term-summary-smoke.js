@@ -254,12 +254,13 @@ async function timedRoutes() {
         const overnight = await directRequest(createHarness(db, night, {now: lateNow, modules}).router);
         const forecast = overnight.body.current;
         assert.equal(forecast.summary1st, late.body.current.summary1st, db);
-        assert.equal(forecast.summary2nd, '내일 6시 -12℃ 예상', db);
+        assert.equal(forecast.summary2nd, '내일 6시 -12℃ 예상, 최고27℃', db);
+        assert.equal(Array.from(forecast.summary2nd).length, 20);
         assert.equal(forecast.summary2ndMeta.kind, 'thermal');
         assert.equal(forecast.summary2ndMeta.expiresAt, midnight);
         const imperial = await directRequest(createHarness(db, night, {now: lateNow, modules}).router,
             {temperatureUnit: 'F'});
-        assert.equal(imperial.body.current.summary2nd, '내일 6시 10℉ 예상', db);
+        assert.equal(imperial.body.current.summary2nd, '내일 6시 10℉ 예상, 최고 81℉', db);
         assert.deepEqual({...imperial.body.current.summary2ndMeta}, {...forecast.summary2ndMeta});
         assert.equal(overnight.headers['cache-control'], late.headers['cache-control']);
 
@@ -284,6 +285,29 @@ async function timedRoutes() {
         assert.equal(nextForecast.body.current.summary1st, nextDay.body.current.summary1st, db);
         assert.equal(nextForecast.body.current.summary2nd, '6시 17℃, 7℃ 하락', db);
         assert.match(nextForecast.body.current.summary2ndMeta.id, /^kr:20260925:night:/);
+
+        // The daily row may include a maximum already observed before daylight.
+        const earlyShort = night.short.map(row => ({...row,
+            t3h: row.date === '20260925' ? (row.time === '0600' ? -4 : 1) : row.t3h}));
+        const early = {...midnightFixture, basePub: '202609250000', short: earlyShort,
+            current: [...midnightFixture.current, {...prior, date: '20260925', time: '0200', t1h: 3, wsd: 0}],
+            currentPub: '202609250200', stnWeather: {stnDateTime: '2026-09-25 02:00'},
+            dailySource: {pubDate: '202609250000', rows: earlyShort}};
+        const earlyEnv = createHarness(db, early, {now: '2026-09-24T17:53:00Z', modules});
+        const route = earlyEnv.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+        const conversion = route.stack[earlyEnv.methods.indexOf('convertUnits')];
+        const convert = conversion.handle;
+        conversion.handle = (req, res, next) => {
+            const daily = req.midData.dailyData.find(row => row.date === '20260925');
+            Object.assign(daily, {taMin: -4, taMax: 5, observationType: 'hourly-summary'});
+            convert(req, res, next);
+        };
+        const earlyC = await directRequest(earlyEnv.router);
+        const earlyF = await directRequest(earlyEnv.router, {temperatureUnit: 'F'});
+        assert.equal(earlyC.body.current.summary2nd, '6시 -4℃ 예상, 오늘 최고 5℃', db);
+        assert.equal(earlyF.body.current.summary2nd, '6시 25℉ 예상, 오늘 최고 41℉', db);
+        assert.deepEqual(earlyC.body.current.summary2ndMeta, earlyF.body.current.summary2ndMeta);
+
     }
     await openingTemperatureRoutes();
     console.log('Hourly onset, overnight temperatures and midnight rollover passed through both direct KMA DB adapters');
