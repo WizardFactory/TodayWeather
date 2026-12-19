@@ -561,7 +561,10 @@ function select(input, air, units, term, now, res) {
     if (delta && difference(input.delta) === 0) {
         complements.push({topic: delta.topic, text: delta.render(), zero: true, excludeWarning: true});
     }
-    if (dryWithoutHazards && measuredHumidity) {
+    const futureRain = fact => fact.family === 'precipitation' && fact.timedOnset;
+    const dryBeforeRain = !warning && dry && selected.some(futureRain) &&
+        !candidates.some(fact => weatherConflict(fact) && !futureRain(fact));
+    if ((dryWithoutHazards || dryBeforeRain) && measuredHumidity) {
         complements.push({topic: 'humidity', text: '습도 ' + Math.round(input.reh) + '%'});
     }
     fillRows(selected, complements, skyFresh);

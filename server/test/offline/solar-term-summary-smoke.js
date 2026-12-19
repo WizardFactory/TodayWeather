@@ -887,6 +887,21 @@ async function pairedRowsRoutes() {
             conversion.handle = (req, res, next) => { req.current.sensorytem = 3; convert(req, res, next); };
             const paired = (await directRequest(env.router, {temperatureUnit})).body.current;
             assert.equal(paired.summary1st, comparison + (temperatureUnit === 'C' ? ', 체감온도 3℃' : ', 체감온도 37℉'));
+            const future = seoulObservation(db, {...dry, yesterdayTemp: 7.5,
+                hourlyPty: [0, 0, 5, 5, 0, 0], district: {...dry.district, reh: 54},
+                minutes: stn => [0, 2, 4, 6].map(m => ({...stn, date: legacyDate(9, m),
+                    rns: false, rs15m: 0, wsd: 1, reh: 54}))}).env;
+            const futureRoute = future.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+            const futureConversion = futureRoute.stack[future.methods.indexOf('convertUnits')];
+            const originalFuture = futureConversion.handle;
+            futureConversion.handle = (req, res, next) => {
+                req.current.sensorytem = 2;
+                req.kmaRankedObservation.district = req.kmaRankedObservation.district.map(({sky, ...row}) => row);
+                originalFuture(req, res, next);
+            };
+            const futureCurrent = (await directRequest(future.router, {temperatureUnit})).body.current;
+            assert.equal(futureCurrent.summary2nd, temperatureUnit === 'C' ?
+                '체감온도 2℃, 습도 54%' : '체감온도 36℉, 습도 54%');
             const clear = {...dry, city: {...dry.city, cloud: 0}, district: {...dry.district, sky: 1}};
             const wind = {...clear, warningVar: 1, yesterdayTemp: 5.5};
             const stationRh = {...dry, district: {...dry.district, reh: -1}, city: {...dry.city, reh: 61}};

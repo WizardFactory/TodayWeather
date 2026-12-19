@@ -1910,3 +1910,24 @@ test('#3514 zero comparison follows current temperature beside forecast onsets',
     assert.match(protectedRows.summary1st, /그침.*다시/);
     assert.doesNotMatch(protectedRows.summary1st, /어제와 비슷/);
 });
+
+test('#3514 measured humidity accompanies current temperature before future rain', () => {
+    const now = quietNow, hour = 3600000;
+    const input = {...quietInput, t1h: 7, feels: 3, delta: -2, reh: 54,
+        humidityTimes: [now], districtSky: null, sky: -1,
+        shortestPublication: '202604151230', shortest: [1, 2, 3].map(n => ({at: now + n * hour, pty: n === 1 ? 0 : 5}))};
+    for (const [temperatureUnit, expected] of [['C', '체감온도 3℃, 습도 54%'], ['F', '체감온도 37℉, 습도 54%']]) {
+        const out = newRows(input, {now, temperatureUnit});
+        assert.equal(out.summary2nd, expected);
+        assert.equal(out.summary1stMeta.expiresAt, out.summary2ndMeta.expiresAt);
+    }
+    assert.equal(newRows({...input, delta: 0}).summary2nd, '체감온도 3℃, 습도 54%');
+    assert.doesNotMatch(newRows({...input, pty: 1}).summary2nd || '', /습도/);
+    assert.doesNotMatch(newRows({...input, humidityTimes: []}).summary2nd || '', /습도/);
+    for (const changes of [{warnings: [pairingWind]}, {weatherType: 50, weather: '뇌우'},
+        {stationWeather: {at: now, type: 4, text: '박무'}}, {humidityTimes: [now - 76 * 60000]}]) {
+        assert.doesNotMatch(textRows(newRows({...input, ...changes})).join('|'), /습도/);
+    }
+    const period = {...input, shortest: [], dailyShort: [{date: '20260415', time: '1800', pty: 1, pubDate: '202604151100'}]};
+    assert.equal(newRows(period).summary2nd, '체감온도 3℃, 습도 54%');
+});
