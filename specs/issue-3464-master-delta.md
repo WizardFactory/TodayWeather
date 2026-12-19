@@ -4,6 +4,15 @@
 
 [Master changes from #3480 through #3511](https://github.com/WizardFactory/TodayWeather/compare/85b6c7ef1bbbef05ef7b61f794710eaae46b085d...8f7cb5f69af276578a8de3c573104eba0ef197f7) cover 21 first-parent merges. The regional baseline remains [#2613 at 2630b4f46](https://github.com/WizardFactory/TodayWeather/blob/2630b4f46a168fab634737b041b0255f9eafd301/packages/weather-core/src/regionalPolicy.ts#L269-L295). This review does not establish deployment or change the current shipping contract.
 
+## December 19 follow-up · Search and the side menu
+
+[The next master change, #3513](https://github.com/WizardFactory/TodayWeather/pull/3513), brings [iOS keyboard dismissal](https://github.com/WizardFactory/TodayWeather/blob/9b89ee3bfd8b09160db59ed0cc18c1a7dd904097/ios/TodayWeather/Places/PlacesView.swift#L115-L130) through `9b89ee3bf`. It changes five iOS files. Keep the 21 country orders, DEFAULT and both forecast rows unchanged. Apply the [regional menu rules](issue-2613-regional-ux.md#41-side-menu-row-visibility-and-target-resolution) while search is open.
+
+- **Search is provisional.** Open search from Hourly or Daily. Type a foreign city. Opening the menu, a page above the tabs or a shell popup clears keyboard focus and any pending focus request. Returning to the same search should preserve the entered query without raising the keyboard. Cancel returns to the originating tab. Neither typing nor opening the menu changes the saved city or forecast.
+- **Use the place being viewed.** While searching for Tokyo from Madrid, the agency link on a non-Korean device continues to target Spain until the viewed place changes. Switching to Tokyo then selects Japan's portal. The phone's interface language and the script used to type the query do not select an agency. Keep wind available everywhere. Omit an unavailable portal for KR or an unmapped country such as Singapore.
+- **Keep device and place independent.** On a KR device viewing Tokyo, keep the four tabs and Korean national menu. A non-KR device viewing Seoul keeps three tabs and omits the Korean national entries. Preserve the forecast footer rules independently of menu visibility.
+- **Regression checks.** Exercise accent marks, Japanese and Korean text, and a switch between countries sharing a UI language. Check a typed query and cancel separately from input-method composition and a real provider result. Retest on the fully reconciled build. A future overlay with an editable field needs a focus test because the [window probe](https://github.com/WizardFactory/TodayWeather/blob/9b89ee3bfd8b09160db59ed0cc18c1a7dd904097/ios/TodayWeather/Shell/BottomAreaView.swift#L268-L276) ends editing on the entire window during covered layouts.
+
 ## What to preserve from master
 
 Read the [mobile API contract](https://github.com/WizardFactory/TodayWeather/blob/8f7cb5f69af276578a8de3c573104eba0ef197f7/docs/architecture/mobile-api.md) alongside the following source. Keep the optional Korean pair intact, including lead action and shared expiry. These changes did not extend the world weather controller.
