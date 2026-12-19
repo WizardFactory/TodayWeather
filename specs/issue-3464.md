@@ -1,6 +1,8 @@
 # Hourly and Daily information priorities
 
-**Stage 3 proposal, revised 2026-12-18, pending AK review.** [Intent](../intent/issue-3464.md) · [Issue](https://github.com/WizardFactory/TodayWeather/issues/3464) · [21 countries and DEFAULT](issue-3464-markets.md) · [Master review and country checks](issue-3464-master-delta.md) · [Earlier city comparisons](../docs/evidence/ux/forecast-review-2026-12-14/README.md) · [Delivery plan](../plans/issue-3464.md)
+**Stage 3 proposal, revised 2026-12-19, pending AK review.** [Intent](../intent/issue-3464.md) · [Issue](https://github.com/WizardFactory/TodayWeather/issues/3464) · [21 countries and DEFAULT](issue-3464-markets.md) · [Master review and country checks](issue-3464-master-delta.md) · [Earlier city comparisons](../docs/evidence/ux/forecast-review-2026-12-14/README.md) · [Delivery plan](../plans/issue-3464.md)
+
+[December 19 full-page decisions and T1–T10](issue-3464-page-review.md) · [Stage 3 review sequence](../plans/issue-3464.md#stage-3-review-sequence--december-19)
 
 ## Scope and precedence
 
@@ -87,8 +89,8 @@ A fresh current event outranks an equivalent forecast. Use the earliest occurren
 ## Decisions for AK
 
 1. Keep the Korean pair intact and use the proposed common order plus 21 profiles and DEFAULT elsewhere. Confirm the tighter time evidence for rain, air changes, remaining UV and night heat. Keep FR and ES night priority only with full interval evidence.
-2. Prefer distinct topics in Dallas. Keep tomorrow's apparent value at 06:00 in Hourly and show a qualifying gust or the range second. This supersedes the earlier two-apparent-temperature mock.
-3. Review chart-first Hourly and date-bound Daily independently. Both can be deferred while the header proceeds.
+2. Prefer distinct topics in Dallas. On a dry fixture keep tomorrow's apparent value at 06:00 in Hourly and show a qualifying gust or the range second. On the [saved rainy fixture](issue-3464-markets.md#recheck-against-saved-inputs-december-18), show the qualifying rain forecast and current apparent reading. Retain the 07:00 gust in Hourly. This supersedes the earlier two-apparent-temperature mock.
+3. Review chart-first Hourly and date-bound Daily independently. Decide the air and return paths separately. A deferral preserves the existing access path. Remove a duplicated action only after an equivalent route exists.
 
 Before implementation, prove the necessary typed identity, time, source and action fields with fixtures. If a gap remains, review an optional additive server1 contract preserving old clients. No new provider calls or wire changes are implied by this design. The [combined delivery plan](../plans/issue-3464.md) keeps the stage 4 gate closed.
 
@@ -101,10 +103,10 @@ This stage 3 revision follows the [earlier findings](../docs/evidence/ux/forecas
 | Starting question | First answer | Next action and return point |
 | --- | --- | --- |
 | What should I act on now? | Current conditions and at most two messages shared across Hourly and Daily | Open the warning list or air evidence. Return to the same place, tab and chart position. A single notice must still lead to its area and issuer. |
-| What changes around my departure time? | Hourly chart with the previous-day curve. Move its legend off the plotted values. | Keep direction, sustained wind and humidity on the existing expandable axis. Instead of replacing the plot with a metric list, show temperature, apparent temperature and supported gust, UV and WBGT values under three adjacent local times. Link the selected time to the plot. Preserve the exact forecast hour for off-grid gusts. |
+| What changes around my departure time? | Hourly chart with the previous-day curve. Move its legend off the plotted values. | Keep direction, sustained wind and humidity on the existing expandable axis. Keep the plot in view and show supported temperature, apparent temperature, gust, UV and WBGT at the selected time. Include adjacent times in the picker. Place a time-specific marker between grid points for a qualifying gust. See the [Dallas example](issue-3464-page-review.md#two-interactions-to-review-first). |
 | What was measured here? | Current conditions, including observation time and same-hour comparison. Separate today's exposure and daylight information. | Keep air outlook or current pollutant summary adjacent to air details. Retain station, scale, observation time and model issue time. Put the relevant timestamp on the closed summary to avoid hiding freshness. |
 | How do yesterday, today and tomorrow compare? | Daily chart followed immediately by the three dates as columns, with one label per metric row | Include missing cells explicitly. Separate measured precipitation from forecast amounts and probabilities. Preserve missing days, distinguish rain and snow, match underlying precision and provide a large-text alternative. |
-| What about a different date? | Date-specific precipitation and exposure disclosure below the three-day comparison | Open on the selected date, with an alternative to touching the chart. Preserve date validity, air forecast where available, source and applicable warning link. Return to the same date. |
+| What about a different date? | Trial a date dialog from the chart or date picker. Compare inline detail below the three-day comparison. | Keep the comparison fixed. Allow adjacent dates inside detail. Preserve date validity, evidence type, air forecast where available, source and applicable warning link. Close back to the same trigger and chart position. See the [Seoul example](issue-3464-page-review.md#two-interactions-to-review-first). |
 | How can I find the source? | Keep weather attribution and the applicable official portal at the end | Keep a direct path to the KR Air tab or in-place detail elsewhere. Do not require a fourth tab to reach the evidence. |
 
 ### Evidence and open decisions
@@ -120,4 +122,4 @@ The Daily difference includes collapsed content. Hourly keeps roughly the same l
 
 The mock shows the next three available grid times. It does not implement selection, cross-midnight synchronization, a complete ranked provider, new routing or new translations throughout the app. The date disclosure demonstrates the expanded list with repeated temperature bars removed. Closed air evidence can still hide freshness, and old historical probabilities do not prove observed totals. The mock does not establish that every non-KR Daily view can reach air detail. Verify these gaps before accepting replacement paths. No supplementary provider requests, user studies, interaction recovery, large text, screen reader, Android or Web checks were performed in this replay.
 
-Review the initial time table, the three-day comparison and the default disclosure states separately. Test finding a Busan warning area, a Dallas apparent temperature at 06:00 tomorrow, yesterday's Seoul humidity and Berlin air observation time. Record first choice, completion and backtracking before claiming improved findability.
+Review the initial time table, the three-day comparison and the default disclosure states separately. Test finding a Busan warning area, a Dallas apparent temperature at 06:00 tomorrow, yesterday's Seoul humidity and Berlin air reference time. Record first choice, completion and backtracking before claiming improved findability.
