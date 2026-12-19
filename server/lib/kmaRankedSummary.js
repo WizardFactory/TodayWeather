@@ -241,7 +241,7 @@ function precipitationFact(evidence, event, wetHazard) {
         const text = (evidence.untypedWet ? '강수 감지, ' : '') + forecastText;
         if (Array.from(text).length <= MAX_ROW_LENGTH) {
             return {kind: 'weather', topic: evidence.untypedWet ? 'precipitation' : precipitationTopics[event.pty],
-                family: 'precipitation', key: 'forecast-' + history.key(event.eventAt) + '-' + event.pty,
+                family: 'precipitation', timedOnset: !evidence.untypedWet, key: 'forecast-' + history.key(event.eventAt) + '-' + event.pty,
                 until: evidence.untypedWet ? Math.min(evidence.wetUntil, event.until) : event.until,
                 render: () => text};
         }
@@ -268,7 +268,7 @@ function precipitationFact(evidence, event, wetHazard) {
     return {kind: 'weather', topic, family: 'precipitation', key,
         otherTopic: event.first && precipitationTopics[event.first.pty],
         until: evidence ? Math.min(event.until, evidence.wetUntil) : event.until,
-        timedOnset: event.kind === 'start',
+        timedOnset: event.kind === 'start' || (event.kind === 'period' && !event.first),
         compound: event.kind === 'resumption' || (event.kind === 'period' && Boolean(event.first)),
         render: () => rankedPrecipitation(event)};
 }
@@ -384,7 +384,7 @@ function select(input, air, units, term, now, res) {
     const pollution = airFact(air, units.airUnit, now, res);
     const airForecast = airForecastSummary.select(input.airForecast, air, pollution, units.airUnit, input.date, now, res);
     add(9, warning);
-    if (airForecast) add(airForecast.priority, airForecast);
+    if (airForecast) add(airForecast.priority, {...airForecast, timedOnset: !airForecast.compound});
     else if (pollution) add(pollution.priority, pollution);
     let wetHazard = false;
     if (evidence) {

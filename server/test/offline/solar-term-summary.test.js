@@ -1865,3 +1865,48 @@ test('Hourly air forecast: 2-hour continuity, priority 4.5/3.5, combination, sli
     ), {now: springHour(5) + 10 * 60000, extra: {observedAt: springHour(5)}, air: {...goodAir, dataTime: '2026-04-15 05:00'}});
     assert.equal(dawnSmooth.summary1st, '11시부터 초미세먼지 나쁨');
 });
+
+test('#3514 zero comparison follows current temperature beside forecast onsets', () => {
+    const now = Date.parse('2026-12-19T09:09:00+09:00');
+    const at = now - 9 * 60000;
+    const hour = 3600000;
+    const base = {date: '20261219', observedAt: at, t1h: 5.5, feels: 2, delta: 0, wsd: 3, reh: 55,
+        humidityTimes: [], pty: 0, sky: 1, districtSky: null, warningCoverage: true,
+        range: {min: 0, max: 7}, shortestPublication: '202612190830', shortest: []};
+    const select = (input, options = {}) => newRows(input, {now, ...options});
+    const dailyShort = [12, 15, 18, 21].map(h => ({date: '20261219', time: h + '00',
+        pty: h === 18 ? 1 : 0, t3h: 5, pubDate: '202612190500'}));
+    const unknown = require('../../lib/kmaObservedWeather').capture({
+        cityHourAws: {weather: '', cloud: -1, date: new Date(at + 9 * hour), stnId: 108},
+        nearStnId: 999, cityMinAws: {}
+    }, []);
+    const forecast = {...base, observedWeather: unknown,
+        shortest: [1, 2, 3, 4, 5, 6].map(k => ({at: at + k * hour, pty: k === 3 ? 1 : 0}))};
+    const start = {...base, shortest: [1, 2, 3, 4, 5, 6].map(k => ({at: at + k * hour, pty: k >= 2 ? 1 : 0}))};
+    const airAt = Date.parse('2026-12-19T08:00:00+09:00');
+    const airNow = airAt + 9 * 60000;
+    const airInput = {...base, observedAt: airAt, shortestPublication: '202612190730',
+        airForecast: {source: 'airkorea', stationName: '중구', rows: [9, 10].map(h => ({code: 'pm10',
+            at: airAt + (h - 8) * hour, pubAt: airAt - hour, val: 400, grade: 6}))}};
+    const air = {stationName: '중구', dataTime: '2026-12-19 08:00', pm10Value: 40, pm10Grade: 2};
+    for (const [temperatureUnit, temp] of [['C', '2℃'], ['F', '36℉']]) {
+        for (const [input, first] of [[{...base, dailyShort}, '퇴근길 비'],
+            [forecast, '12시 비 예보'], [start, '11시부터 비']]) {
+            const result = select(input, {temperatureUnit});
+            assert.deepEqual(textRows(result), [first, '체감온도 ' + temp + ', 어제와 비슷']);
+            assert.equal(result.summary1stMeta.expiresAt, result.summary2ndMeta.expiresAt);
+        }
+        const options = {now: airNow, air, airUnit: 'airnow', temperatureUnit};
+        assert.deepEqual(textRows(newRows(airInput, options)),
+            ['9시부터 미세먼지 위험', '체감온도 ' + temp + ', 어제와 비슷']);
+        const both = newRows({...airInput, humidityTimes: [airAt]}, options);
+        assert.deepEqual(textRows(both), ['9시부터 미세먼지 위험, 어제와 비슷', '체감온도 ' + temp + ', 습도 55%']);
+    }
+    assert.deepEqual(textRows(select({...base, delta: -1, dailyShort})),
+        ['퇴근길 비, 어제보다 -1℃', '체감온도 2℃']);
+    const compound = {...base, pty: 1, shortest: [1, 1, 0, 0, 1, 1].map((pty, k) =>
+        ({at: at + k * hour, pty}))};
+    const protectedRows = select(compound);
+    assert.match(protectedRows.summary1st, /그침.*다시/);
+    assert.doesNotMatch(protectedRows.summary1st, /어제와 비슷/);
+});

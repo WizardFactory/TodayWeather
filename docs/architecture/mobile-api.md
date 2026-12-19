@@ -26,7 +26,9 @@ to a valid feels-like reading differing by at least 2°C from the current
 temperature (if not already used in the pair) and then a zero-delta yesterday
 comparison (`어제와 비슷`).
 A signed comparison uses `어제보다` without a temperature prefix. A zero-change
-comparison follows its companion as `어제와 비슷`. A comparison or sky reading
+comparison follows its companion as `어제와 비슷`. When a single future rain
+period, rain forecast or air onset competes with a current temperature, the
+comparison moves to that temperature if no complete pair is lost. A comparison or sky reading
 appears at most once in the pair.
 The selector omits optional sky for active warnings, precipitation or
 incompatible current hazards. An observed sky reading must stay valid
