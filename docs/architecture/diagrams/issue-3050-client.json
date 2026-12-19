@@ -11,7 +11,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "0c25321a58290923de93bdd3e34c749fe4cb9ab4"
+      "revision": "9b89ee3bfd8b09160db59ed0cc18c1a7dd904097"
     },
     "subtitle": "Server1 ranking and display on iOS, Android and web"
   },
@@ -73,18 +73,21 @@
       "sources": [
         {
           "path": "server/controllers/controllerTown24h.js",
-          "line": 1707,
-          "end_line": 1719
+          "line": 1734,
+          "end_line": 1764,
+          "label": "Legacy text and ranked response assembly"
         },
         {
           "path": "server/controllers/controllerTown24h.js",
-          "line": 1882,
-          "end_line": 1898
+          "line": 1918,
+          "end_line": 1931,
+          "label": "Metric input capture before units change"
         },
         {
           "path": "server/lib/kmaRankedSummary.js",
-          "line": 294,
-          "end_line": 345
+          "line": 268,
+          "end_line": 298,
+          "label": "Row pairing at the baseline revision"
         }
       ]
     }
@@ -136,7 +139,9 @@
       "title": "Select on server1",
       "items": [
         "Capture metric KMA observations, daily extrema and forecast slots before unit conversion.",
-        "Rank distinct events for fresh Korean requests. Fill vacancies with yesterday and sky, then high and low.",
+        "Pair distinct facts within 20 characters in requested units. Keep the high and low together.",
+        "Use 최고 for a distinct daily high on the night point’s date. Keep 내일 for tomorrow. Both facts must fit 20 characters.",
+        "Use distinct measured sky, feels-like and humidity for compatible spare pairs. Pair zero comparisons with current temperature over a single future onset when no full pair is lost. Allow measured humidity on a separate current row before future-only rain in confirmed dry, hazard-free conditions. Compact long precipitation timing.",
         "Keep the legacy weather and air summaries alongside the optional ranked strings."
       ]
     },

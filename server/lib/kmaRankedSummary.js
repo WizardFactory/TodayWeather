@@ -58,6 +58,16 @@ function temperatureReadings(current, grid, stationTemperatureSelected) {
     return readings;
 }
 
+function humidityTimes(current, grid) {
+    if (!history.valid('reh', current.reh)) return [];
+    const times = [];
+    if (grid && !grid.overwrite && grid.reh === current.reh) times.push(slotTime(grid.date, grid.time));
+    const {cityMinAws, cityHourAws} = current;
+    if (cityMinAws && cityMinAws.reh === current.reh) times.push(observedWeather.minuteTime(cityMinAws.date));
+    if (cityHourAws && cityHourAws.reh === current.reh) times.push(observedWeather.cityTime(cityHourAws));
+    return times;
+}
+
 // Take only the canonical fields needed by the selector. convertUnits mutates
 // current, yesterday, shortest and dailyData in place.
 function capture(req, res) {
@@ -79,30 +89,34 @@ function capture(req, res) {
     const stationTemperatureSelected = Boolean(source && source.source === 'KMA_STATION_LIVE');
     const stationSelected = Boolean(current.liveTime) || stationTemperatureSelected;
     if (!date || (grid.overwrite && !stationSelected)) return null;
-    const temperatureGrid = stationSelected && !current.dongnae ? undefined : grid;
+    const observationGrid = stationSelected && !current.dongnae ? undefined : grid;
 
     const daily = req.midData && req.midData.dailyData && req.midData.dailyData.find(row => row && row.date === date);
     const range = forecast.complete(daily) ? {min: daily.taMin, max: daily.taMax} : null;
+    const tomorrow = req.midData && req.midData.dailyData && req.midData.dailyData.find(
+        row => row && row.date === forecast.addDays(date, 1));
+    const tomorrowRange = forecast.complete(tomorrow) ? {min: tomorrow.taMin, max: tomorrow.taMax} : null;
     const yesterday = current.yesterday;
     const t1h = forecast.temperature(current.t1h) ? current.t1h : undefined;
     const comparison = t1h !== undefined && yesterday && forecast.temperature(yesterday.t1h) &&
         slotTime(yesterday.date, yesterday.time) === observedAt - 24 * HOUR &&
         observations.canCompare(current, yesterday);
     const station = req.kmaRankedStationWeather;
-    const districtSky = req.kmaRankedDistrictWeather && req.kmaRankedDistrictWeather.reduce((latest, reading) =>
+    const districtSky = (req.kmaRankedDistrictWeather || []).reduce((latest, reading) =>
         reading.sky && (!latest || reading.at > latest.at) ? reading : latest, null);
     return {
         date, observedAt, stationAt, stationSelected, hasStationDate: current.stnDateTime != null,
         currentPublication: req.currentPubDate,
-        temperatureReadings: temperatureReadings(current, temperatureGrid, stationTemperatureSelected),
+        temperatureReadings: temperatureReadings(current, observationGrid, stationTemperatureSelected),
         t1h, delta: comparison ? t1h - yesterday.t1h : undefined,
         feels: current.sensorytem, wsd: current.wsd, reh: current.reh,
+        humidityTimes: humidityTimes(current, observationGrid),
         dspls: current.dspls, dsplsGrade: current.dsplsGrade,
         sky: current.sky, pty: current.pty, weather: current.weather, weatherType: current.weatherType,
         districtSky,
         stationWeather: station && {type: station.type, at: wallTime(station.dateTime), text: station.text, raw: station.raw},
         observedWeather: req.kmaRankedObservation,
-        range, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
+        range, tomorrowRange, uv: daily && daily.ultrv, sunrise: daily && daily.sunrise, sunset: daily && daily.sunset,
         shortestPublication: req.shortestPubDate,
         shortest: (req.shortestList || []).filter(Boolean)
             .map(row => ({at: slotTime(row.date, row.time), pty: row.pty, issue: row.pubDate})),
@@ -201,6 +215,19 @@ function snowTiming(source, event, severe) {
     return text && Array.from(text).length <= MAX_ROW_LENGTH ? text : null;
 }
 
+// Ranked-only compact wording retains both periods and precipitation types.
+function rankedPrecipitation(event) {
+    let text = weatherText.pattern(event.kind, event, 'ko');
+    if (!text || Array.from(text).length <= MAX_ROW_LENGTH) return text;
+    if (event.kind === 'resumption' && event.at.tomorrow && event.resume.tomorrow) {
+        text = weatherText.pattern('resumption', {...event, resume: {...event.resume, tomorrow: false}}, 'ko');
+    } else if (event.kind === 'period' && event.first) {
+        text = weatherText.pattern('period', {...event, again: false}, 'ko');
+        if (Array.from(text).length > MAX_ROW_LENGTH) text = text.replace(/, /g, ',').replace(/ (?=[^ ,]+(?:,|$))/g, '');
+    }
+    return text;
+}
+
 function precipitationFact(evidence, event, wetHazard) {
     const source = evidence && evidence.weather;
     const current = !wetHazard && source && source.family && source.text && {
@@ -214,7 +241,7 @@ function precipitationFact(evidence, event, wetHazard) {
         const text = (evidence.untypedWet ? '강수 감지, ' : '') + forecastText;
         if (Array.from(text).length <= MAX_ROW_LENGTH) {
             return {kind: 'weather', topic: evidence.untypedWet ? 'precipitation' : precipitationTopics[event.pty],
-                family: 'precipitation', key: 'forecast-' + history.key(event.eventAt) + '-' + event.pty,
+                family: 'precipitation', timedOnset: !evidence.untypedWet, key: 'forecast-' + history.key(event.eventAt) + '-' + event.pty,
                 until: evidence.untypedWet ? Math.min(evidence.wetUntil, event.until) : event.until,
                 render: () => text};
         }
@@ -241,7 +268,9 @@ function precipitationFact(evidence, event, wetHazard) {
     return {kind: 'weather', topic, family: 'precipitation', key,
         otherTopic: event.first && precipitationTopics[event.first.pty],
         until: evidence ? Math.min(event.until, evidence.wetUntil) : event.until,
-        render: () => weatherText.pattern(event.kind, event, 'ko')};
+        timedOnset: event.kind === 'start' || (event.kind === 'period' && !event.first),
+        compound: event.kind === 'resumption' || (event.kind === 'period' && Boolean(event.first)),
+        render: () => rankedPrecipitation(event)};
 }
 
 function uvFact(input, now) {
@@ -265,8 +294,8 @@ function seasonalWeight(date, topic) {
     return Number(topic === 'cold' || topic === 'pm');
 }
 
-function fillRows(selected, complements) {
-    const used = new Set(selected.map(row => row.topic));
+function fillRows(selected, complements, skyFresh) {
+    const used = new Set(selected.reduce((topics, row) => topics.concat(row.topic, row.usedTopics || []), []));
     const options = selected.map(row => {
         if (row.topic === 'range' || row.compound || row.text.includes(',')) return [];
         const matches = [];
@@ -274,26 +303,48 @@ function fillRows(selected, complements) {
             if (typeof fact.text !== 'string' || !fact.text.trim() || used.has(fact.topic) ||
                 (fact.thermalWarning && warningTopics[row.warningWeather] !== 'temperature-risk') ||
                 (fact.excludeWarning && row.kind === 'warning') ||
-                (fact.excludeComparison && row.topic === 'comparison') ||
-                (row.noSkyComplement && fact.topic === 'sky')) continue;
-            const clarify = fact.topic === 'comparison' &&
-                (row.topic === 'swing' || row.key === 'feels' || row.key === 'dspls');
-            const text = clarify ? '기온 ' + fact.text : fact.text;
-            if (!selected.some(primary => primary.text === text) &&
-                Array.from(row.text + ', ' + text).length <= MAX_ROW_LENGTH) matches.push({topic: fact.topic, text});
+                (row.noSkyComplement && fact.topic === 'sky') ||
+                (fact.topic === 'humidity' && !(row.topic === 'comparison' || row.key === 'feels' ||
+                    (row.topic === 'sky' && row.measuredSky && skyFresh) || row.warningWeather === 1))) continue;
+            const text = fact.text;
+            const combined = row.topic === 'comparison' && row.zero ? text + ', ' + row.text : row.text + ', ' + text;
+            if (!selected.some(primary => primary.text === text) && Array.from(combined).length <= MAX_ROW_LENGTH) {
+                matches.push({topic: fact.topic, text: combined, zero: fact.zero});
+            }
         }
         return matches;
     });
     const [firstOptions = [], secondOptions = []] = options;
     let first = firstOptions[0];
     let second = secondOptions.find(fact => !first || fact.topic !== first.topic);
+    if (first && first.zero && selected[1] && selected[1].topic === 'temperature-risk' &&
+        (selected[1].key === 'feels' || selected[1].key === 't1h')) {
+        const preferred = secondOptions.find(fact => fact.zero);
+        if (preferred && selected[0].timedOnset && !second) { first = firstOptions.find(fact => !fact.zero); second = preferred; }
+    }
     // Free the second row's sole option when the first row has another fit.
     if (first && !second && secondOptions.length && firstOptions.length > 1) {
-        second = first;
+        second = secondOptions[0];
         first = firstOptions[1];
     }
-    if (first) selected[0].text += ', ' + first.text;
-    if (second) selected[1].text += ', ' + second.text;
+    if (first) { selected[0].text = first.text; selected[0].usedTopics = [...(selected[0].usedTopics || []), first.topic]; }
+    if (second) { selected[1].text = second.text; selected[1].usedTopics = [...(selected[1].usedTopics || []), second.topic]; }
+}
+
+function nightTextWithHigh(outlook, input, lead, degrees) {
+    const point = outlook.point;
+    if (!point || (point.date === input.date && lead.topic === 'range')) return outlook.text;
+    const today = point.date === input.date;
+    const dailyRange = today ? input.range : input.tomorrowRange;
+    const high = dailyRange && dailyRange.max;
+    if (!dailyRange || !forecast.complete({taMin: dailyRange.min, taMax: high}) ||
+        high <= point.low || degrees(high) === degrees(point.low)) return outlook.text;
+    const labels = ['최고 ', '최고'];
+    for (const label of labels) {
+        const joined = outlook.text + ', ' + label + degrees(high);
+        if (Array.from(joined).length <= MAX_ROW_LENGTH) return joined;
+    }
+    return outlook.text;
 }
 
 function select(input, air, units, term, now, res) {
@@ -304,7 +355,7 @@ function select(input, air, units, term, now, res) {
     const degrees = (c, round = Math.round) => round(fahrenheit ? c * 1.8 + 32 : c) + symbol;
     const difference = c => Math.sign(c) * Math.round(Math.abs(c) * (fahrenheit ? 1.8 : 1));
     const delta = Number.isFinite(input.delta) ? {
-        kind: 'comparison', topic: 'comparison',
+        kind: 'comparison', topic: 'comparison', zero: difference(input.delta) === 0,
         render() {
             const change = difference(input.delta);
             return change === 0 ? res.__('LOC_SIMILAR_TO_YESTERDAY') :
@@ -333,7 +384,7 @@ function select(input, air, units, term, now, res) {
     const pollution = airFact(air, units.airUnit, now, res);
     const airForecast = airForecastSummary.select(input.airForecast, air, pollution, units.airUnit, input.date, now, res);
     add(9, warning);
-    if (airForecast) add(airForecast.priority, airForecast);
+    if (airForecast) add(airForecast.priority, {...airForecast, timedOnset: !airForecast.compound});
     else if (pollution) add(pollution.priority, pollution);
     let wetHazard = false;
     if (evidence) {
@@ -396,6 +447,7 @@ function select(input, air, units, term, now, res) {
         !(evidence.weather && evidence.weather.text && !evidence.weather.sky)) {
         const text = res.__(skyKeys[evidence.sky - 1]) + ', ' + precip.render();
         if (Array.from(text).length <= MAX_ROW_LENGTH) {
+            precip.usedTopics = ['sky'];
             precip.render = () => text;
             precip.until = Math.min(precip.until, evidence.skyUntil);
         }
@@ -445,22 +497,31 @@ function select(input, air, units, term, now, res) {
         append(fact);
         if (selected.length === 2) break;
     }
-    const skyValue = evidence ? evidence.sky : input.sky;
-    const sky = Number.isInteger(skyValue) && (!evidence || validUntil(evidence.skyUntil)) && skyKeys[skyValue - 1];
+    const districtSky = input.districtSky;
+    const measuredSky = evidence ? evidence.sky : districtSky === undefined ? input.sky :
+        districtSky && districtSky.at <= now && districtSky.sky;
+    const sky = Number.isInteger(measuredSky) && (!evidence || validUntil(evidence.skyUntil)) && skyKeys[measuredSky - 1];
+    const skyUntil = evidence ? evidence.skyUntil : districtSky ? districtSky.at + observedWeather.FRESHNESS : Infinity;
+    const measuredSkyLabel = Number.isInteger(measuredSky) && validUntil(skyUntil) && skyKeys[measuredSky - 1];
     if (!selected.length) {
         const source = evidence && evidence.weather;
         if (source && source.text && (source.sky || source.ended) && validUntil(source.until)) {
             append({kind: 'weather', topic: source.sky ? 'sky' : 'weather',
                 key: 'observed-' + source.type + '-' + history.key(source.at), until: source.until,
+                measuredSky: source.sky === measuredSky,
                 render: () => source.text});
         } else if (delta || sky) {
             const base = delta && delta.render();
-            const skyText = sky && res.__(sky);
+            // Keep the existing resolved observation path. A district-only
+            // complement must survive the already-selected pair's deadline.
+            const label = delta && !evidence && districtSky !== undefined ? undefined : sky;
+            const skyText = label && res.__(label);
             const both = base && skyText && Array.from(base + ', ' + skyText).length <= MAX_ROW_LENGTH;
-            const usesSky = sky && (!delta || both);
             append({kind: delta ? 'comparison' : 'weather', topic: delta ? delta.topic : 'sky',
-                until: usesSky && evidence ? evidence.skyUntil : Infinity,
-                render: () => usesSky && base ? base + ', ' + skyText : base || skyText});
+                until: both || !delta ? skyUntil : Infinity,
+                usedTopics: both ? ['sky'] : [], zero: delta && delta.zero,
+                measuredSky: sky === measuredSkyLabel,
+                render: () => both ? (delta.zero ? skyText + ', ' + base : base + ', ' + skyText) : base || skyText});
         }
     }
     if (selected.length < 2 && range) append(range);
@@ -480,23 +541,33 @@ function select(input, air, units, term, now, res) {
     if (delta && difference(input.delta) !== 0) {
         complements.push({topic: delta.topic, text: delta.render()});
     }
-    const districtSky = input.districtSky;
-    const measuredSky = evidence ? evidence.sky : districtSky === undefined ? input.sky : districtSky && districtSky.sky;
-    const skyUntil = evidence ? evidence.skyUntil : districtSky ? districtSky.at + observedWeather.FRESHNESS : Infinity;
     const dry = (evidence ? evidence.pty : input.pty) === 0;
-    const skyCompatible = !warning && dry && selected.every(row => row.kind !== 'weather' ||
-        (row.family !== 'precipitation' && row.topic !== 'visibility' && row.priority !== 7));
-    if (skyCompatible && Number.isInteger(measuredSky) && skyKeys[measuredSky - 1] && skyUntil >= expiresAt * 1000) {
-        complements.push({topic: 'sky', text: res.__(skyKeys[measuredSky - 1])});
+    const weatherConflict = row => row.kind === 'weather' &&
+        (row.family === 'precipitation' || row.topic === 'visibility' || row.priority === 7);
+    const singleWind = warning && warning.warningWeather === 1 && !warning.compound;
+    const measuredHumidity = validHumidity && input.humidityTimes &&
+        input.humidityTimes.some(at => at <= now && at + observedWeather.FRESHNESS >= expiresAt * 1000);
+    const dryWithoutHazards = (singleWind || !warning) && dry && !precipitationEvent &&
+        !candidates.some(weatherConflict) && !precipitation.nextWetForecast(input, now);
+    const skyCompatible = warning ? singleWind && dryWithoutHazards : dry && !selected.some(weatherConflict);
+    const skyFresh = measuredSkyLabel && skyUntil >= expiresAt * 1000;
+    if (skyCompatible && skyFresh) {
+        complements.push({topic: 'sky', text: res.__(measuredSkyLabel)});
     }
     if (feels !== undefined && Math.abs(feels - t) >= 2) {
         complements.push({topic: 'temperature-risk', text: thermal(feels, 'feels', 'LOC_FEELS_LIKE').render(),
-            excludeWarning: true, excludeComparison: true});
+            excludeWarning: true});
     }
     if (delta && difference(input.delta) === 0) {
-        complements.push({topic: delta.topic, text: delta.render(), excludeWarning: true});
+        complements.push({topic: delta.topic, text: delta.render(), zero: true, excludeWarning: true});
     }
-    fillRows(selected, complements);
+    const futureRain = fact => fact.family === 'precipitation' && fact.timedOnset;
+    const dryBeforeRain = !warning && dry && selected.some(futureRain) &&
+        !candidates.some(fact => weatherConflict(fact) && !futureRain(fact));
+    if ((dryWithoutHazards || dryBeforeRain) && measuredHumidity) {
+        complements.push({topic: 'humidity', text: '습도 ' + Math.round(input.reh) + '%'});
+    }
+    fillRows(selected, complements, skyFresh);
 
     // Freeze ranked facts and their complements before using the spare slot.
     // A shorter night forecast deadline must never enable a new sky prefix.
@@ -506,8 +577,34 @@ function select(input, air, units, term, now, res) {
         !(warning && warning.blocks.has('temperature-risk'))) {
         const outlook = nightOutlook(input, now, degrees, difference, symbol);
         if (outlook && validUntil(outlook.until) && outlook.text !== lead.text) {
-            selected[1] = {kind: 'thermal', id: 'kr:' + input.date + ':night:' + outlook.key, text: outlook.text};
+            const text = nightTextWithHigh(outlook, input, lead, degrees);
+            selected[1] = {kind: 'thermal', id: 'kr:' + input.date + ':night:' + outlook.key, text};
             expiresAt = Math.min(expiresAt, Math.floor(outlook.until / 1000));
+        }
+    }
+    // A spare row requires two supported, unused facts and never displaces a primary.
+    if (selected.length < 2 && !warning && dryWithoutHazards && !precipitationEvent &&
+        !candidates.some(weatherConflict)) {
+        const used = new Set(selected.reduce((topics, row) => topics.concat(row.topic, row.usedTopics || []), []));
+        const possibilities = [];
+        if (skyFresh && !used.has('sky')) possibilities.push({kind:'weather', topic:'sky', measuredSky:true,
+            text:res.__(measuredSkyLabel), until:skyUntil});
+        if (feels !== undefined && Math.abs(feels - t) >= 2 && !used.has('temperature-risk') &&
+            !used.has('swing')) possibilities.push({...thermal(feels, 'feels', 'LOC_FEELS_LIKE'),
+                text:thermal(feels, 'feels', 'LOC_FEELS_LIKE').render()});
+        if (delta && !used.has('comparison')) possibilities.push({...delta, text:delta.render()});
+        const initialCount = selected.length;
+        for (const candidate of possibilities) {
+            const matches = complements.filter(fact => !used.has(fact.topic) && fact.topic !== candidate.topic);
+            for (const fact of matches) {
+                if (fact.topic === 'humidity' && !(candidate.topic === 'sky' || candidate.topic === 'comparison' || candidate.key === 'feels')) continue;
+                const text = candidate.zero ? fact.text + ', ' + candidate.text : candidate.text + ', ' + fact.text;
+                if (Array.from(text).length > MAX_ROW_LENGTH) continue;
+                selected.push({...candidate, id:['kr', input.date, candidate.topic, candidate.key].filter(Boolean).join(':'), text,
+                    usedTopics:[fact.topic]});
+                break;
+            }
+            if (selected.length > initialCount) break;
         }
     }
     selected.forEach((fact, index) => {

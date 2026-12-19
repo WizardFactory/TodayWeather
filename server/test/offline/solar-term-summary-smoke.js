@@ -25,7 +25,7 @@ async function rankedAcceptance(criterion) {
         };
         const {body: {current}} = await env.request({temperatureUnit: 'C'}, {locale: 'ko'});
         if (criterion === 'AC1') {
-            assert.equal(current.summary1st, '어제와 비슷, 맑음', db + ' quiet fallback');
+            assert.equal(current.summary1st, '맑음, 어제와 비슷', db + ' quiet fallback');
             assert.equal(current.summary2nd, '최고 28℃, 최저 18℃', db + ' quiet range');
         } else {
             const validFrom = Date.parse(process.env.TW_SMOKE_NOW) / 1000;
@@ -87,7 +87,7 @@ async function run() {
             assert.equal(Object.hasOwn(current, 'summaryAir'), false);
             assert.equal(Object.hasOwn(current, 'arpltn'), false);
             assert.equal(Object.hasOwn(current, 'summaryForDate'), false);
-            assert.equal(current.summary1st, day === '2026-09-24' ? '입춘, 맑음' : '어제와 비슷, 맑음');
+            assert.equal(current.summary1st, day === '2026-09-24' ? '입춘, 맑음' : '맑음, 어제와 비슷');
             assert.equal(current.summary2nd, '최고 28℃, 최저 18℃');
         }
         termDate = '2026-09-24';
@@ -106,7 +106,7 @@ async function run() {
 
         calendarFails = true;
         const unavailableCalendar = (await request('ko', 'C')).current;
-        assert.equal(unavailableCalendar.summary1st, '어제와 비슷, 맑음');
+        assert.equal(unavailableCalendar.summary1st, '맑음, 어제와 비슷');
         assert.equal(unavailableCalendar.summary2nd, '최고 28℃, 최저 18℃');
         calendarFails = false;
 
@@ -240,7 +240,7 @@ async function timedRoutes() {
         midnightFixture.stnWeather = {stnDateTime: '2026-09-24 23:00'};
         const lateNow = '2026-09-24T14:59:30Z';
         const late = await directRequest(createHarness(db, midnightFixture, {now: lateNow, modules}).router);
-        assert.match(late.body.current.summary1st, /맑음$/);
+        assert.equal(late.body.current.summary1st, '맑음, 어제와 비슷');
         assert.match(late.body.current.summary2nd, /^최고 /);
         const midnight = Date.parse('2026-09-24T15:00:00Z') / 1000;
         assert.equal(late.body.current.summary1stMeta.expiresAt, midnight);
@@ -254,12 +254,13 @@ async function timedRoutes() {
         const overnight = await directRequest(createHarness(db, night, {now: lateNow, modules}).router);
         const forecast = overnight.body.current;
         assert.equal(forecast.summary1st, late.body.current.summary1st, db);
-        assert.equal(forecast.summary2nd, '내일 6시 -12℃ 예상', db);
+        assert.equal(forecast.summary2nd, '내일 6시 -12℃ 예상, 최고27℃', db);
+        assert.equal(Array.from(forecast.summary2nd).length, 20);
         assert.equal(forecast.summary2ndMeta.kind, 'thermal');
         assert.equal(forecast.summary2ndMeta.expiresAt, midnight);
         const imperial = await directRequest(createHarness(db, night, {now: lateNow, modules}).router,
             {temperatureUnit: 'F'});
-        assert.equal(imperial.body.current.summary2nd, '내일 6시 10℉ 예상', db);
+        assert.equal(imperial.body.current.summary2nd, '내일 6시 10℉ 예상, 최고 81℉', db);
         assert.deepEqual({...imperial.body.current.summary2ndMeta}, {...forecast.summary2ndMeta});
         assert.equal(overnight.headers['cache-control'], late.headers['cache-control']);
 
@@ -284,6 +285,29 @@ async function timedRoutes() {
         assert.equal(nextForecast.body.current.summary1st, nextDay.body.current.summary1st, db);
         assert.equal(nextForecast.body.current.summary2nd, '6시 17℃, 7℃ 하락', db);
         assert.match(nextForecast.body.current.summary2ndMeta.id, /^kr:20260925:night:/);
+
+        // The daily row may include a maximum already observed before daylight.
+        const earlyShort = night.short.map(row => ({...row,
+            t3h: row.date === '20260925' ? (row.time === '0600' ? -4 : 1) : row.t3h}));
+        const early = {...midnightFixture, basePub: '202609250000', short: earlyShort,
+            current: [...midnightFixture.current, {...prior, date: '20260925', time: '0200', t1h: 3, wsd: 0}],
+            currentPub: '202609250200', stnWeather: {stnDateTime: '2026-09-25 02:00'},
+            dailySource: {pubDate: '202609250000', rows: earlyShort}};
+        const earlyEnv = createHarness(db, early, {now: '2026-09-24T17:53:00Z', modules});
+        const route = earlyEnv.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+        const conversion = route.stack[earlyEnv.methods.indexOf('convertUnits')];
+        const convert = conversion.handle;
+        conversion.handle = (req, res, next) => {
+            const daily = req.midData.dailyData.find(row => row.date === '20260925');
+            Object.assign(daily, {taMin: -4, taMax: 5, observationType: 'hourly-summary'});
+            convert(req, res, next);
+        };
+        const earlyC = await directRequest(earlyEnv.router);
+        const earlyF = await directRequest(earlyEnv.router, {temperatureUnit: 'F'});
+        assert.equal(earlyC.body.current.summary2nd, '6시 -4℃ 예상, 최고 5℃', db);
+        assert.equal(earlyF.body.current.summary2nd, '6시 25℉ 예상, 최고 41℉', db);
+        assert.deepEqual(earlyC.body.current.summary2ndMeta, earlyF.body.current.summary2ndMeta);
+
     }
     await openingTemperatureRoutes();
     console.log('Hourly onset, overnight temperatures and midnight rollover passed through both direct KMA DB adapters');
@@ -368,7 +392,7 @@ async function thermalInputs() {
         const {body: {current}} = await directRequest(env.router);
         assert.equal(current.heatIndex, -1);
         assert.equal(current.sensorytem, -1, 'legacy calculation still folds in the heat-index sentinel');
-        assert.equal(current.summary1st, '어제와 비슷, 맑음', db + ' suppresses the derived thermal artifact');
+        assert.equal(current.summary1st, '맑음, 어제와 비슷', db + ' suppresses the derived thermal artifact');
         assert.equal(current.summary2nd, '최고 28℃, 최저 18℃');
     }
     console.log('Both domestic DB modes preserve the legacy humidity sentinel and exclude its ranked effect');
@@ -604,7 +628,7 @@ async function reviewRoutes() {
         assert.equal(warning.summary1stMeta.kind, 'warning');
         assert.equal(warning.summary2nd, '강수 감지, 10시 비 예보');
         const quiet = await current({city: {weather: '', cloud: 0}, yesterdayTemp: 5.5, minutes: minutes(() => false, () => 0)});
-        assert.equal(quiet.summary1st, '어제와 비슷, 맑음');
+        assert.equal(quiet.summary1st, '맑음, 어제와 비슷');
         for (const weather of ['약한 천둥번개, 비', '얼음싸라기', '우박']) {
             const hazard = await current({city: {weather}});
             assert.equal(hazard.summary1st, weather.includes(',') ? weather : weather + ', 어제보다 +1℃');
@@ -832,8 +856,88 @@ async function precipitationEvidenceRoutes() {
     console.log('#3481 precipitation evidence passed in both DB modes and units');
 }
 
+async function pairedRowsRoutes() {
+    const observed = {stationName: '중구', dataTime: '2026-12-16 09:00', pm25Value: 18, pm25Grade: 2};
+    const validFrom = Date.parse(seoulNow) / 1000;
+    const expiresAt = validFrom + 600;
+    const mismatches = [];
+    for (const db of ['1.0', '2.0']) {
+        for (const [temperatureUnit, comparison, range] of [
+            ['C', '어제보다 -4℃', '최고 7℃, 최저 5℃'], ['F', '어제보다 -7℉', '최고 45℉, 최저 41℉']
+        ]) {
+            const dry = {yesterdayTemp: 9.5, city: {weather: '', cloud: -1, wsd: 1},
+                district: {pty: 0, sky: -1, reh: 61, wsd: 1}, hourlyPty: Array(6).fill(0), shortPty: 0,
+                minutes: stn => [0, 2, 4, 6].map(m => ({...stn, date: legacyDate(9, m), rns: false, rs15m: 0, wsd: 1}))};
+            const noMaxEnv = seoulObservation(db, {...dry, yesterdayTemp: 7.5, city: {...dry.city, weather: '맑음', cloud: 0}, district: {...dry.district, sky: 1}}).env;
+            const noMaxRoute = noMaxEnv.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+            const noMaxConvert = noMaxRoute.stack[noMaxEnv.methods.indexOf('convertUnits')];
+            const originalConvert = noMaxConvert.handle;
+            noMaxConvert.handle = (req, res, next) => {
+                delete req.midData.dailyData.find(row => row.date === '20261216').taMax;
+                req.current.sensorytem = 2;
+                originalConvert(req, res, next);
+            };
+            const spare = (await directRequest(noMaxEnv.router, {temperatureUnit})).body.current;
+            assert.deepEqual([spare.summary1st, spare.summary2nd],
+                [temperatureUnit === 'C' ? '체감온도 2℃, 어제보다 -2℃' : '체감온도 36℉, 어제보다 -4℉', '맑음, 습도 61%']);
+            const env = seoulObservation(db, dry).env;
+            const route = env.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+            const conversion = route.stack[env.methods.indexOf('convertUnits')];
+            const convert = conversion.handle;
+            conversion.handle = (req, res, next) => { req.current.sensorytem = 3; convert(req, res, next); };
+            const paired = (await directRequest(env.router, {temperatureUnit})).body.current;
+            assert.equal(paired.summary1st, comparison + (temperatureUnit === 'C' ? ', 체감온도 3℃' : ', 체감온도 37℉'));
+            const future = seoulObservation(db, {...dry, yesterdayTemp: 7.5,
+                hourlyPty: [0, 0, 5, 5, 0, 0], district: {...dry.district, reh: 54},
+                minutes: stn => [0, 2, 4, 6].map(m => ({...stn, date: legacyDate(9, m),
+                    rns: false, rs15m: 0, wsd: 1, reh: 54}))}).env;
+            const futureRoute = future.router.stack.find(layer => layer.route && layer.route.path === '/coord/:loc').route;
+            const futureConversion = futureRoute.stack[future.methods.indexOf('convertUnits')];
+            const originalFuture = futureConversion.handle;
+            futureConversion.handle = (req, res, next) => {
+                req.current.sensorytem = 2;
+                req.kmaRankedObservation.district = req.kmaRankedObservation.district.map(({sky, ...row}) => row);
+                originalFuture(req, res, next);
+            };
+            const futureCurrent = (await directRequest(future.router, {temperatureUnit})).body.current;
+            assert.equal(futureCurrent.summary2nd, temperatureUnit === 'C' ?
+                '체감온도 2℃, 습도 54%' : '체감온도 36℉, 습도 54%');
+            const clear = {...dry, city: {...dry.city, cloud: 0}, district: {...dry.district, sky: 1}};
+            const wind = {...clear, warningVar: 1, yesterdayTemp: 5.5};
+            const stationRh = {...dry, district: {...dry.district, reh: -1}, city: {...dry.city, reh: 61}};
+            const futureAir = {...clear,
+                arpltnInfo: {arpltn: observed, list: [observed], stnList: [[observed]]},
+                airkoreaForecasts: ['10:00', '11:00'].map(time => ({code: 'pm25', dataTime: '2026-12-16 ' + time,
+                    val: 42, pubDate: '2026-12-16 05:00'}))};
+            for (const [name, fixture, first, second, kind, id] of [
+                ['wind', wind, '강풍경보, 맑음', range, 'warning', 'warning:1-2'],
+                ['forecast sky / grid RH', dry, comparison + ', 습도 61%', range, 'comparison', 'comparison'],
+                ['forecast sky / station RH', stationRh, comparison + ', 습도 61%', range, 'comparison', 'comparison'],
+                ['measured sky', clear, comparison + ', 맑음', range, 'comparison', 'comparison'],
+                ['future air', futureAir, '10시부터 초미세먼지 나쁨', comparison + ', 맑음', 'air', 'air:forecast-pm25-3-202612161000']
+            ]) {
+                const {body: {current}, headers} = await directRequest(seoulObservation(db, fixture).env.router, {temperatureUnit});
+                const label = [db, temperatureUnit, name].join('/');
+                try {
+                    assert.equal(current.sky, 1, label + ' displayed sky');
+                    assert.equal(current.reh, 61, label + ' displayed RH');
+                    assert.deepEqual({...current.summary1stMeta}, {kind, id: 'kr:20261216:' + id, validFrom, expiresAt}, label);
+                    assert.deepEqual({...current.summary2ndMeta}, {kind: kind === 'air' ? 'comparison' : 'range',
+                        id: 'kr:20261216:' + (kind === 'air' ? 'comparison' : 'range'), validFrom, expiresAt}, label);
+                    assert.equal(headers['cache-control'], 'max-age=120, s-maxage=120, must-revalidate', label);
+                    assert.deepEqual([current.summary1st, current.summary2nd], [first, second], label);
+                } catch (err) {
+                    mismatches.push(err.message);
+                }
+            }
+        }
+    }
+    assert.deepEqual(mismatches, [], '#3514 paired route rows');
+    console.log('#3514 paired rows passed in both DB modes and units');
+}
+
 const criterion = process.argv[2];
-(criterion === 'night' ? timedRoutes() : criterion === 'precipitation' ? precipitationEvidenceRoutes() : criterion === 'snow-fog' ? snowAndFogRoutes() : criterion === 'composition' ? compositionRoutes() :
+(criterion === 'pairs' ? pairedRowsRoutes() : criterion === 'night' ? timedRoutes() : criterion === 'precipitation' ? precipitationEvidenceRoutes() : criterion === 'snow-fog' ? snowAndFogRoutes() : criterion === 'composition' ? compositionRoutes() :
     criterion === 'review' ? reviewRoutes() : criterion === 'observed' ? observedRoutes() :
     criterion === 'S1' || criterion === 'S2' ? weatherScenario(criterion) :
     criterion === 'thermal' ? thermalInputs() : criterion ? rankedAcceptance(criterion) : run().then(async () => {
@@ -848,4 +952,5 @@ const criterion = process.argv[2];
     await compositionRoutes();
     await snowAndFogRoutes();
     await precipitationEvidenceRoutes();
+    await pairedRowsRoutes();
 })).catch(err => { console.error(err); process.exitCode = 1; });

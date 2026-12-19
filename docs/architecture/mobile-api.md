@@ -25,8 +25,11 @@ When a non-warning single fact still has no complement, it falls back in order
 to a valid feels-like reading differing by at least 2°C from the current
 temperature (if not already used in the pair) and then a zero-delta yesterday
 comparison (`어제와 비슷`).
-The comparison names `기온` explicitly beside feels-like, discomfort or
-daily swing. A comparison or sky reading appears at most once in the pair.
+A signed comparison uses `어제보다` without a temperature prefix. A zero-change
+comparison follows its companion as `어제와 비슷`. When a single future rain
+period, rain forecast or air onset competes with a current temperature, the
+comparison moves to that temperature if no complete pair is lost. Before a future-only precipitation onset, confirmed dry conditions and a fresh measured humidity can instead fill the separate current-temperature row when no warning or conflicting hazard is present. A comparison or sky reading
+appears at most once in the pair.
 The selector omits optional sky for active warnings, precipitation or
 incompatible current hazards. An observed sky reading must stay valid
 through the pair's existing deadline. The joined row must fit within
@@ -212,6 +215,12 @@ to the same instant. The coldest sampled point wins, earliest on ties.
   [KMA cold wave advisory](https://www.weather.go.kr/w/hazard/coldwave/safety-guide.do)
   or road icing. Suppress the extra drop amount when the day-over-day
   comparison rounds to a nonzero value in the requested unit.
+  A bare timed point may append the valid, distinct daily high for the same
+  KST date if the joined text fits 20 Unicode characters. The daily high can
+  include observations and is not limited to daylight. Use `최고` for the
+  high. Both rows omit the same-day prefix. A leading `내일` applies to both
+  facts for tomorrow. Use the compact label only as needed. Missing, invalid, contradictory, repeated or rounded-equal
+  highs leave the point alone. Existing drop detail, priority and expiry remain.
 
 The night regression matrix compares 18,432 synthetic pairs with and without
 temperature forecasts. It spans every month and hour, both units, 16 weather
@@ -229,6 +238,10 @@ The next tier covers fresh dated ordinary station visibility observations,
 an absolute feels-like difference of at least 3°C, wind grade ≥3
 (starting at 9 m/s), eligible UV and high discomfort with valid temperature,
 humidity and index. A UV row is labeled `예상 최고 자외선`. The valid current-day daily peak must be at least 6, with label changes at 8 and 11. The exposure window starts at the later of 09:00 and local sunrise and ends at the earlier of 16:00 and sunset, with no active precipitation. Precipitation, air, thermal facts and overlapping warnings are deduplicated. A wet hazard such as thunder with rain or hail occupies one row. A distinct timed precipitation change can still accompany thunder. The selector checks both rendered text and fact IDs before filling the second row. Season breaks comparable priorities. A yesterday change of at least 3°C or a daily swing of at least 12°C can rank, followed by featured and spare solar terms.
+
+The selector pairs distinct facts within 20 Unicode characters per row, counting the separator and temperature signs in the requested units. High and low stay together, and compound warnings and compound weather timing occupy a full row. A single wind warning can take an observed sky description when dry conditions and the precipitation forecast support it. A comparison can pair with feels-like temperature when the full string fits. An unused supported pair may fill an otherwise empty row after the night outlook. Observed sky and humidity require valid measured sources. Long compound precipitation wording is shortened while retaining both events. Future pollution onset keeps its forecast wording and has no current sky or humidity suffix.
+
+Humidity is a fallback for a comparison, feels-like temperature, measured dry sky or a single wind warning when conditions are dry and compatible. A distinct current row can also use it before selected future-only precipitation, provided no warning or conflicting hazard exists. The displayed value must match a valid reading from the original, non-overwritten district grid or a city station minute or hourly observation. The selector rounds that relative humidity to a whole percent. It uses the corroborating reading's own timestamp, rejects future observations and requires the reading to remain fresh through the pair's deadline. Sky added from district observations must also remain fresh through the existing deadline. A forecast-filled sky icon cannot supply a comparison suffix. [Ranked selector](../../server/lib/kmaRankedSummary.js) · [Offline route smoke](../../server/test/offline/solar-term-summary-smoke.js)
 
 The pair expires at the earliest of ten minutes, KST midnight, the observation freshness cutoff, or a selected precipitation, warning, air, visibility or UV boundary when known. Selected precipitation timing includes the relevant change and the cutoff of each issuing cycle used by the label. Direct KMA and the gateway cap cache freshness at the lower of the existing freshness limit and the remaining validity, in whole seconds. Invalid, future-dated or expired ranked metadata makes the response immediately stale. Ranked responses require revalidation and do not extend stale delivery. Direct KMA varies by `Accept-Language` and `Cookie`. The gateway varies by `Accept-Language` and retains its final-JSON ETag. During rolling upgrades it removes an old origin's `summaryForDate`, preserves the legacy text and applies the upstream date cap. A malformed or expired date gives zero freshness. [Direct response handling](../../server/controllers/controllerTown24h.js) · [Weather gateway](../../server/routes/gateway.js)
 
