@@ -25,6 +25,12 @@ When a non-warning single fact still has no complement, it falls back in order
 to a valid feels-like reading differing by at least 2°C from the current
 temperature (if not already used in the pair) and then a zero-delta yesterday
 comparison (`어제와 비슷`).
+
+**Wording decision (2026-12-21).** Yesterday comparisons refer to air
+temperature at the same time, even in rows such as `습도 71%, 어제와 비슷`.
+Keep this wording without the `기온` prefix. Revisit it only if users
+report confusion about what is being compared.
+
 A signed comparison uses `어제보다` without a temperature prefix. A zero-change
 comparison follows its companion as `어제와 비슷`. When a single future rain
 period, rain forecast or air onset competes with a current temperature, the
