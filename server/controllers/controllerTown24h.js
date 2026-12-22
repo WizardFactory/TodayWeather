@@ -1082,14 +1082,18 @@ function ControllerTown24h() {
         });
     }
 
-    function _freshAirDetailRows(rows, now) {
+    function _currentStationRows(rows, now) {
         if (!Array.isArray(rows)) {
             return [];
         }
-        return rows.filter(function (row) {
-            // The fallback chain validates its own timestamps before producing these rows.
-            return row && ((row.source && row.source !== 'airkorea') || KecoController._checkDateTime(row, now));
+        // Rows are newest first; apply the age limit once to the station's first valid row.
+        var selected = rows.filter(function (row) {
+            return row && ((row.source && row.source !== 'airkorea') ||
+                isFinite(KecoController._parseDateTime(row.dataTime)));
         });
+        var first = selected[0];
+        return first && ((first.source && first.source !== 'airkorea') ||
+            KecoController._checkDateTime(first, now)) ? selected : [];
     }
 
     this.makeAirInfo = function (req, res, next) {
@@ -1104,7 +1108,7 @@ function ControllerTown24h() {
         try {
             var airInfo;
             var airUnit = req.query.airUnit || 'airkorea';
-            var arpltnList = _freshAirDetailRows(req.arpltnList, new Date());
+            var arpltnList = _currentStationRows(req.arpltnList, new Date());
             if(arpltnList.length > 0) {
                 if (airInfo == undefined) {
                     airInfo = self._getAirInfo(req);
@@ -1230,7 +1234,7 @@ function ControllerTown24h() {
                 var airInfoList = [];
                 var now = new Date();
                 for (var i=0; i<req.arpltnStnList.length; i++) {
-                    var arpltnList = _freshAirDetailRows(req.arpltnStnList[i], now);
+                    var arpltnList = _currentStationRows(req.arpltnStnList[i], now);
                     if (arpltnList.length === 0) {
                         continue;
                     }

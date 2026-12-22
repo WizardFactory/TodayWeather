@@ -39,11 +39,12 @@ jobs:
         run: |
           node server/test/offline/air-summary.test.js
           node server/test/offline/air-freshness.test.js
+      # xml2js accepts newer sax; sax 2 needs Node 22, so pin 1.2.1 from server/package-lock.json.
       - name: Install isolated smoke dependencies
         run: >-
           npm install --prefix "$RUNNER_TEMP/rss-smoke"
           --ignore-scripts --no-audit --no-fund
-          async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 mongoose@5.1.2 i18n@0.8.3 axios@0.18.1
+          async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 sax@1.2.1 mongoose@5.1.2 i18n@0.8.3 axios@0.18.1
           sql.js@1.8.0 body-parser@1.13.3
       - name: S3 registration and priority dispatch regressions (#2626)
         run: |
@@ -153,7 +154,7 @@ jobs:
         run: >-
           npm install --prefix "$RUNNER_TEMP/vc-mongo"
           --ignore-scripts --no-audit --no-fund --package-lock=false
-          mongoose@5.13.22 async@2.5.0 mongodb-memory-server-core@10.1.4 axios@0.18.1 express@4.13.4 xml2js@0.4.23 sprintf@0.1.5
+          mongoose@5.13.22 async@2.5.0 mongodb-memory-server-core@10.1.4 axios@0.18.1 express@4.13.4 xml2js@0.4.23 sax@1.2.1 sprintf@0.1.5
       - name: Fetch lock and records on a real mongod
         env:
           NODE_PATH: ${{ runner.temp }}/vc-mongo/node_modules
