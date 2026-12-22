@@ -76,6 +76,25 @@ if (!process.env.TW_FRESHNESS_TZ_CHILD) {
         }
     });
 
+    test('retained history preserves sentinel and duplicate-slot behavior', () => {
+        for (const method of ['makeAirInfo', 'makeAirInfoList']) {
+            const {detail} = harness('2026-09-29T05:00:00Z');
+            const rows = [observation('2026-09-29 07:00'),
+                {stationName: 'fresh', dataTime: '2026-09-29 05:00', pm10Value: -1},
+                {stationName: 'fresh', dataTime: '2026-09-29 04:00', pm10Value: -1, pm10Grade: 2},
+                {...observation('2026-09-29 03:00'), pm10Value: 30},
+                {...observation('2026-09-29 03:00'), pm10Value: 40}];
+            const req = {params: {}, query: {}, arpltnList: rows, arpltnStnList: [rows]};
+            detail[method](req, {}, () => {});
+            const air = method === 'makeAirInfo' ? req.airInfo : req.airInfoList[0];
+            const slot = date => air.pollutants.pm10.hourly.find(x => x.date === '2026-09-29 ' + date);
+            assert.equal(slot('05:00').val, undefined);
+            assert.equal(slot('04:00').val, -1);
+            assert.equal(slot('04:00').grade, 2);
+            assert.equal(slot('03:00').val, 40);
+        }
+    });
+
     test('station at the eight-hour boundary is omitted in both detail builders', () => {
         const {detail} = harness('2026-09-29T05:00:00Z');
         const rows = [observation('2026-09-29 06:00'), observation('2026-09-29 05:00')];
