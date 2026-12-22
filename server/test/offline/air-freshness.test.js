@@ -41,7 +41,7 @@ if (!process.env.TW_FRESHNESS_TZ_CHILD) {
 
     test('detail middleware omits stale station values and handles empty station lists', () => {
         const {detail} = harness('2026-09-29T05:00:00Z'); // 14:00 KST
-        const old = observation('2026-09-29 05:00', 'old');
+        const old = observation('2026-09-29 05:00');
         const fresh = observation('2026-09-29 07:00');
         const req = {params: {}, query: {}, arpltnList: [fresh, old], arpltnStnList: [[], [old], [fresh, old]]};
         let next = 0;
@@ -52,8 +52,7 @@ if (!process.env.TW_FRESHNESS_TZ_CHILD) {
         assert.equal(req.airInfoList.length, 1);
         for (const air of [req.airInfo, ...req.airInfoList]) {
             const values = air.pollutants.pm10.hourly.filter(x => x.val !== undefined);
-            assert.equal(values.length, 1, JSON.stringify(air.pollutants.pm10.hourly));
-            assert.equal(values[0].date, '2026-09-29 07:00');
+            assert.deepEqual(Array.from(values, x => x.date), ['2026-09-29 05:00', '2026-09-29 07:00']);
         }
         const empty = {params: {}, query: {}, arpltnList: [old], arpltnStnList: [[old], []]};
         detail.makeAirInfo(empty, {}, () => {});
@@ -61,6 +60,52 @@ if (!process.env.TW_FRESHNESS_TZ_CHILD) {
         assert.equal(empty.airInfo, undefined);
         assert.equal(empty.airInfoList, undefined);
     });
+
+    test('detail builders skip invalid dates and retain partial older observations', () => {
+        for (const method of ['makeAirInfo', 'makeAirInfoList']) {
+            const {detail} = harness('2026-09-29T05:00:00Z');
+            const rows = [{stationName: 'fresh'}, observation('2026-02-30 12:00'),
+                observation(123), observation('2026-09-29 07:00'),
+                {stationName: 'fresh', dataTime: '2026-09-29 05:00', pm25Value: 10, pm25Grade: 1}];
+            const req = {params: {}, query: {}, arpltnList: rows, arpltnStnList: [rows]};
+            assert.doesNotThrow(() => detail[method](req, {}, () => {}));
+            const air = method === 'makeAirInfo' ? req.airInfo : req.airInfoList[0];
+            assert.equal(air.last.dataTime, '2026-09-29 07:00');
+            assert.equal(air.pollutants.pm10.hourly.find(x => x.date === '2026-09-29 05:00').val, undefined);
+            assert.equal(air.pollutants.pm25.hourly.find(x => x.date === '2026-09-29 05:00').val, 10);
+        }
+    });
+
+    test('station at the eight-hour boundary is omitted in both detail builders', () => {
+        const {detail} = harness('2026-09-29T05:00:00Z');
+        const rows = [observation('2026-09-29 06:00'), observation('2026-09-29 05:00')];
+        const req = {params: {}, query: {}, arpltnList: rows, arpltnStnList: [rows]};
+        detail.makeAirInfo(req, {}, () => {});
+        detail.makeAirInfoList(req, {}, () => {});
+        assert.equal(req.airInfo, undefined);
+        assert.equal(req.airInfoList, undefined);
+    });
+
+    for (const method of ['makeAirInfo', 'makeAirInfoList']) {
+        test('current station retains 24 hours across midnight: ' + method, () => {
+            const {detail} = harness('2026-12-22T22:17:00Z'); // 07:17 KST
+            const rows = Array.from({length: 24}, (_, i) => {
+                const date = new Date(Date.parse('2026-12-22T22:00:00Z') - i * 3600000);
+                const stamp = new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+                return observation(stamp === '2026-12-23 00:00' ? '2026-12-22 24:00' : stamp);
+            });
+            rows.push(observation('2026-12-22 06:00')); // outside 25 slots
+            const req = {params: {}, query: {}, arpltnList: rows, arpltnStnList: [rows]};
+            detail[method](req, {}, () => {});
+            const air = method === 'makeAirInfo' ? req.airInfo : req.airInfoList[0];
+            assert.equal(air.last.dataTime, '2026-12-23 07:00');
+            const hourly = air.pollutants.pm10.hourly;
+            assert.equal(hourly.length, 25);
+            assert.equal(hourly.filter(x => x.val !== undefined).length, 24, method);
+            assert.equal(hourly.find(x => x.date === '2026-12-23 00:00').val, 20);
+            assert.equal(hourly[0].val, undefined);
+        });
+    }
 
     test('KST charts retain every hourly slot across host DST and normalize 24:00', () => {
         for (const [latest, earlier, instant, normalized] of [
