@@ -67,9 +67,9 @@ function nightOutlook(input, now, degrees, difference, symbol) {
     // Avoid a second comparison with a different reference temperature.
     if (!cold && !freezing && !(Number.isFinite(input.delta) && difference(input.delta))) {
         const detail = point + ', ' + difference(drop) + symbol + ' 하락';
-        if (Array.from(detail).length <= 20) text = detail;
+        if (Array.from(detail).length <= 20) return {text: detail, until, key: 'point-' + atLow / HOUR};
     }
-    return {text, until, key: 'point-' + atLow / HOUR};
+    return {text, until, key: 'point-' + atLow / HOUR, point: {date: forecast.date(atLow), low}};
 }
 
 module.exports = nightOutlook;
