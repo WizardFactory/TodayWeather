@@ -135,6 +135,8 @@ All provider fixtures are synthetic. These tests load real exported functions wi
 
 Use an isolated harness instead of installing the whole legacy application:
 
+xml2js accepts any newer sax, but sax 2 needs Node 22; 1.2.1 is the server lockfile version.
+
 ```sh
 npm install --prefix /tmp/issue-2555-harness --ignore-scripts --no-audit --no-fund --package-lock=false mocha@2.5.3 xml2js@0.4.23 sax@1.2.1 async@2.6.4 mongoose@5.1.2 express@4.13.4 sprintf@0.1.5 dotenv@10.0.0
 NODE_PATH=/tmp/issue-2555-harness/node_modules npm --prefix server run test:offline
@@ -558,12 +560,12 @@ the run deadline and verifies their late callbacks cannot admit a new save/updat
 `current-cancellation-smoke.js` uses the real request transport/collector/Manager
 with a synthetic loopback server and fixture storage: one stalled socket is aborted,
 the next publication stores two grids and a repeated successful poll makes no HTTP.
-Run it with Node16/22 and isolated `request`, `async` and `xml2js` dependencies.
+Run it with Node16/22 and isolated `request`, `async`, `xml2js` and `sax@1.2.1` dependencies.
 It does not replace the separate temporary-Mongo storage smoke below.
 
 Use an isolated dependency prefix; do not start app.js or query production.
 Pinned-query tests fail on a mongoose version other than 5.1.2. Install
-mongoose@5.1.2, async@2.6.4, request@2.88.2, xml2js@0.4.23, express@4.13.4,
+mongoose@5.1.2, async@2.6.4, request@2.88.2, xml2js@0.4.23, sax@1.2.1, express@4.13.4,
 mongoose-smoke@npm:mongoose@5.13.23 and mongodb-memory-server-core@10.1.4
 in that prefix. NODE_PATH points at its node_modules. CI covers Node16.20.2/22.22.2.
 
@@ -781,7 +783,7 @@ NODE_PATH=<isolated-dependencies>/node_modules TZ=Asia/Seoul node server/test/of
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/air-forecast-fallback-smoke.js
 ```
 
-Use `async@2.5.0 express@4.13.4 xml2js@0.4.23 sprintf@0.1.5` in an isolated
+Use `async@2.5.0 express@4.13.4 xml2js@0.4.23 sax@1.2.1 sprintf@0.1.5` in an isolated
 dependency directory; no server startup, Mongo, collectors or live provider calls.
 See [verification](../../../docs/evidence/tasks/issue-2770/verification.md).
 
