@@ -42,6 +42,7 @@ import net.wizardfactory.todayweather.ads.AppOpenEvents
 import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenService
 import net.wizardfactory.todayweather.ads.BannerAdapter
+import net.wizardfactory.todayweather.ads.BannerLoadFailure
 import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
 import net.wizardfactory.todayweather.ads.TwAds
 import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
@@ -337,7 +338,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         val requests = mutableListOf<Request>()
         private var loaded: (() -> Unit)? = null
         val adapter = object : BannerAdapter {
-            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
                 requests += Request(widthDp, window, pageComposed, coversNow(), rule.mainClock.currentTime - startedAt)
                 loaded = onLoaded
             }

@@ -88,6 +88,20 @@ App coordinates use `{lat,long}`; server geography often uses `{lat,lon}`; Mongo
 - Air forecast image processing and S3 helpers exist alongside the weather pipeline. A CloudFront invalidation helper exists, but its periodic manager dispatch is commented out; current CloudFront existence/routing is established separately by AWS evidence. [Manager](../../server/controllers/controllerManager.js), [S3 helpers](../../server/s3).
 - Localization uses server `i18n` and client Angular Translate; analytics and advertising are app concerns, separate from the weather HTTP wrapper. [Client utility](../../client/www/js/service.util.js), [app](../../client/www/js/app.js).
 
+### Native anchored banner recovery (#3529)
+
+Android and iOS classify first-load AdMob errors by SDK domain and code. A
+network error releases the strip at the shell's next stable transition. An
+eligible report at least 120 seconds after failure opens one retry for that
+owner and width. Android can also reopen the width on resume. The shell must
+lay out the matching uncovered strip before the retry starts, subject to the
+existing 5-second request spacing. No fill, other first-load failures and a
+failed retry suppress that width until eligibility or the owner resets. SDK
+refresh failures leave the loaded banner under the usual visibility rules.
+[Android implementation](../../android/README.md#ads-usage-analytics-and-crash-reports-an-15),
+[iOS implementation](../../ios/README.md#ads-analytics-consent-and-crash-reporting-in-15),
+[Android ad delivery](diagrams/android-ad-delivery.html).
+
 ## Platform and deployment evidence
 
 ### Native TodayWeather for iOS

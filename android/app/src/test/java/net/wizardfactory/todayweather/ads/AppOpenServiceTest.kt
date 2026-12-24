@@ -253,7 +253,7 @@ class AppOpenServiceTest {
         val config = RemoteBannerConfig(source, backgroundScope, owner.reader::activated)
         val banner = object : BannerAdapter {
             val created = mutableListOf<() -> Unit>()
-            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
                 created += onLoaded
             }
             override fun destroy() {}

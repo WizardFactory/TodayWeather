@@ -29,6 +29,39 @@ extension HostedShellTests {
         static let narrow = Window.phone.slot!
         static let wide = Window.wide.slot!
 
+        @Test func aNetworkFailureReleasesTheStripAndTheReturningLayoutReservesItBeforeRetry() throws {
+            let probe = try Probe()
+            defer { probe.close() }
+            let run = probe.run
+            run.startAds()
+            probe.update()
+            let width = Self.narrow.width
+            try #require(probe.state.reported == Self.narrow && probe.state.requests == [width])
+
+            run.adapter.fail(.network)
+            probe.update()
+            #expect(probe.state.reserved == nil && probe.state.reported == nil)
+            #expect(!probe.state.wanted && !probe.state.shown)
+
+            let scene = probe.window.windowScene
+            probe.notifications.post(name: UIScene.willDeactivateNotification, object: scene)
+            run.clock.advance(120_000)
+            probe.deliver()
+            probe.layout()
+            #expect(probe.state.requests == [width] && !probe.state.wanted)
+            probe.notifications.post(name: UIScene.didActivateNotification, object: scene)
+            probe.layout()
+            #expect(probe.state.wanted && probe.state.reported == nil)
+            #expect(probe.state.requests == [width], "the returning layout has not laid out the new reservation yet")
+
+            probe.update()
+            #expect(probe.state.reserved == Self.narrow && probe.state.reported == Self.narrow)
+            #expect(probe.state.requests == [width, width])
+            run.adapter.load()
+            probe.update()
+            #expect(probe.state.shown)
+        }
+
         /// One shell's ads and strip decision over the app's probe, in a window of its own: the test gives the probe a
         /// body's inputs as SwiftUI's update does, and lays it out when it chooses.
         @MainActor final class Probe {

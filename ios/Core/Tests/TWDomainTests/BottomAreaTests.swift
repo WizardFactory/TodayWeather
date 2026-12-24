@@ -276,12 +276,53 @@ struct BannerLoadDecisionTests {
 
     /// Everything allows a request at `a` now.
     static let open = Inputs(reserved: a, slotMatches: true, eligible: true, wanted: true, covered: false,
-                             noFillWidths: [], load: .none, requestNotBefore: nil, now: 10_000)
+                             widthStates: [:], load: .none, requestNotBefore: nil, now: 10_000)
 
     static func with(_ change: (inout Inputs) -> Void) -> Inputs {
         var inputs = open
         change(&inputs)
         return inputs
+    }
+
+    @Test func recoveryOpensAtAnEligibleReportBeforeReservation() {
+        let a = Self.a, b = Self.b
+        let cooldown: [Int: BannerLoadDecision.WidthState] = [a.width: .coolingDown(until: 10_000)]
+        func cooling(_ change: (inout Inputs) -> Void = { _ in }) -> Inputs {
+            Self.with { inputs in
+                inputs.widthStates = cooldown
+                change(&inputs)
+            }
+        }
+        let cases: [(String, Inputs, Strip?, Int?)] = [
+            ("before deadline", cooling { $0.now -= 1 }, a, nil),
+            ("deadline without reservation", cooling { $0.reserved = nil; $0.slotMatches = false }, a, a.width),
+            ("covered", cooling { $0.covered = true }, a, nil),
+            ("ineligible", cooling { $0.eligible = false }, a, nil),
+            ("hidden", cooling { $0.wanted = false }, a, nil),
+            ("different width", cooling(), b, nil),
+            ("no slot", cooling(), nil, nil),
+        ]
+        for (name, inputs, slot, width) in cases {
+            #expect(BannerLoadDecision.recoveryWidth(inputs, slot: slot) == width, "\(name)")
+        }
+        #expect(!BannerLoadDecision.wantsStrip(wanted: true, slot: a, widthStates: cooldown))
+        #expect(BannerLoadDecision.decide(cooling()) == .hide, "the deadline alone cannot start a request")
+        #expect(BannerLoadDecision.decide(cooling { $0.eligible = false }) == .discard)
+        #expect(BannerLoadDecision.decide(cooling { $0.reserved = b }) == .request(b))
+
+        func ready(_ change: (inout Inputs) -> Void = { _ in }) -> Inputs {
+            Self.with { inputs in
+                inputs.widthStates = [a.width: .retryAvailable]
+                change(&inputs)
+            }
+        }
+        #expect(BannerLoadDecision.wantsStrip(wanted: true, slot: a, widthStates: ready().widthStates))
+        #expect(BannerLoadDecision.decide(ready { $0.reserved = nil; $0.slotMatches = false }) == .hide)
+        #expect(BannerLoadDecision.decide(ready { $0.slotMatches = false }) == .hide)
+        #expect(BannerLoadDecision.decide(ready { $0.covered = true }) == .hide)
+        #expect(BannerLoadDecision.decide(ready { $0.requestNotBefore = 10_001 }) == .wait(10_001))
+        #expect(BannerLoadDecision.decide(ready()) == .request(a))
+        #expect(BannerLoadDecision.decide(ready { $0.load = .loaded(a) }) == .show(a))
     }
 
     @Test func theDecisionTable() {
@@ -292,10 +333,10 @@ struct BannerLoadDecisionTests {
             ("BA-7: the slot went (a fling keeps the strip)", Self.with { $0.slotMatches = false }, .hide),
             ("not wanted (delay, page, full-screen ad)", Self.with { $0.wanted = false }, .hide),
             ("covered (keyboard, sheet, menu, editing)", Self.with { $0.covered = true }, .hide),
-            ("BA-4: the width got a no-fill", Self.with { $0.noFillWidths = [a.width] }, .hide),
-            ("BA-9: another width's no-fill does not block", Self.with { $0.noFillWidths = [b.width] }, .request(a)),
+            ("BA-4: the width got a no-fill", Self.with { $0.widthStates = [a.width: .noFill] }, .hide),
+            ("BA-9: another width's no-fill does not block", Self.with { $0.widthStates = [b.width: .noFill] }, .request(a)),
             ("CODEX-3269-12: the width's no-fill blocks it at another height",
-             Self.with { $0.reserved = Strip(width: 361, height: 90); $0.noFillWidths = [361] }, .hide),
+             Self.with { $0.reserved = Strip(width: 361, height: 90); $0.widthStates = [361: .noFill] }, .hide),
             ("spacing: wait until the deadline", Self.with { $0.requestNotBefore = 12_000 }, .wait(12_000)),
             ("spacing: the deadline passed", Self.with { $0.requestNotBefore = 10_000 }, .request(a)),
             ("loading its width: inert", Self.with { $0.load = .loading(a) }, .hide),
@@ -307,13 +348,13 @@ struct BannerLoadDecisionTests {
             ("BA-9: loaded another width: request this one", Self.with { $0.load = .loaded(b) }, .request(a)),
             ("BA-9: loading another width: request this one", Self.with { $0.load = .loading(b) }, .request(a)),
             ("BA-9: another width loaded, spacing: wait", Self.with { $0.load = .loaded(b); $0.requestNotBefore = 12_000 }, .wait(12_000)),
-            ("back to a no-fill width from a loaded one", Self.with { $0.load = .loaded(b); $0.noFillWidths = [a.width] }, .hide),
-            ("back to a no-fill width from a loading one", Self.with { $0.load = .loading(b); $0.noFillWidths = [a.width] }, .hide),
+            ("back to a no-fill width from a loaded one", Self.with { $0.load = .loaded(b); $0.widthStates = [a.width: .noFill] }, .hide),
+            ("back to a no-fill width from a loading one", Self.with { $0.load = .loading(b); $0.widthStates = [a.width: .noFill] }, .hide),
             ("covered while a request waits for the spacing", Self.with { $0.covered = true; $0.requestNotBefore = 12_000 }, .hide),
             ("slot went while a request waits", Self.with { $0.slotMatches = false; $0.requestNotBefore = 12_000 }, .hide),
             ("not eligible with a banner: discard", Self.with { $0.eligible = false; $0.load = .loaded(a) }, .discard),
             ("not eligible while loading: discard", Self.with { $0.eligible = false; $0.load = .loading(a) }, .discard),
-            ("not eligible after a no-fill: discard, forgetting it", Self.with { $0.eligible = false; $0.noFillWidths = [a.width] }, .discard),
+            ("not eligible after a no-fill: discard, forgetting it", Self.with { $0.eligible = false; $0.widthStates = [a.width: .noFill] }, .discard),
             ("not eligible, nothing held: hide", Self.with { $0.eligible = false }, .hide),
         ]
         let wrong = cases.compactMap { name, inputs, action in
@@ -334,7 +375,7 @@ struct BannerLoadDecisionTests {
                             for load in [BannerLoadDecision.Load.none, .loaded(a)] {
                                 let inputs = Self.with {
                                     $0.slotMatches = slot; $0.eligible = eligible; $0.wanted = wanted; $0.covered = covered
-                                    $0.noFillWidths = noFill ? [a.width] : []; $0.load = load
+                                    $0.widthStates = noFill ? [a.width: .noFill] : [:]; $0.load = load
                                 }
                                 let allHold = slot && eligible && wanted && !covered && !noFill
                                 let expected: BannerLoadDecision.Action =
@@ -352,9 +393,9 @@ struct BannerLoadDecisionTests {
     }
 
     @Test func aStripIsWantedUnlessItsWidthGotANoFill() {
-        #expect(BannerLoadDecision.wantsStrip(wanted: true, slot: Self.a, noFillWidths: [Self.b.width]))
-        #expect(!BannerLoadDecision.wantsStrip(wanted: true, slot: Self.a, noFillWidths: [Self.a.width]))
-        #expect(!BannerLoadDecision.wantsStrip(wanted: false, slot: Self.a, noFillWidths: []))
-        #expect(BannerLoadDecision.wantsStrip(wanted: true, slot: nil, noFillWidths: [Self.a.width]), "no slot: the layout decides")
+        #expect(BannerLoadDecision.wantsStrip(wanted: true, slot: Self.a, widthStates: [Self.b.width: .noFill]))
+        #expect(!BannerLoadDecision.wantsStrip(wanted: true, slot: Self.a, widthStates: [Self.a.width: .noFill]))
+        #expect(!BannerLoadDecision.wantsStrip(wanted: false, slot: Self.a, widthStates: [:]))
+        #expect(BannerLoadDecision.wantsStrip(wanted: true, slot: nil, widthStates: [Self.a.width: .noFill]), "no slot: the layout decides")
     }
 }
