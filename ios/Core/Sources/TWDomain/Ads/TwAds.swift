@@ -1,11 +1,18 @@
 import Foundation
 
+public enum BannerLoadFailure: Equatable, Sendable {
+    case network
+    case noFill
+    case other
+}
+
 /// The banner view of the app (the AdMob plugin's banner, `size: 'adaptive'`, `autoShow: false`).
 @MainActor
 public protocol BannerAdapter: AnyObject {
     /// Replaces the banner by a new one `width` points wide and loads it without showing it: `onLoaded` or `onFailed`
     /// runs once, unless `destroy` runs first. Either may come inside this call or later.
-    func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void)
+    func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                onFailed: @escaping @MainActor (BannerLoadFailure) -> Void)
     /// Removes the banner (`removeBannerAd`).
     func destroy()
 }
@@ -21,7 +28,7 @@ public protocol BannerAdapter: AnyObject {
 ///   full-screen App Open ad holds it (`holdForFullScreen`);
 /// - the owning window's strip (`place`): the reserved and laid-out strip, whether the window has a slot of that size now, and
 ///   whether something covers it (BA-6); `withdrawReport` takes the last report back until the next one;
-/// - the no-fill widths for this owner, the load (none, loading or loaded for a strip) and the 5 s spacing.
+/// - this owner's first-load history by width, the load (none, loading or loaded for a strip) and the 5 s spacing.
 /// It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
 /// adapter's answers come back as inputs. `wanted` tells the shell whether to reserve a strip of the slot's size (BA-3,
 /// BA-7); `shown` whether the banner shows in it. A new owning window (`ownerChanged`) destroys the banner and starts
@@ -30,6 +37,7 @@ public protocol BannerAdapter: AnyObject {
 public final class TwAds {
     /// The plugin's minimum time between banner loads, kept in the adapter (`loadInterval` 0).
     public static let spacingMs: Int64 = 5000
+    private static let recoveryCooldownMs: Int64 = 120_000
 
     /// The banner shows in its reserved strip (the plugin's `showBannerAd`).
     public private(set) var shown = false
@@ -59,7 +67,7 @@ public final class TwAds {
     /// The adapter holds a view from a request (loading, loaded or failed) that `release` destroys; a failed load keeps
     /// its view until then, whatever `load` says.
     private var adapterHolds = false
-    private var noFillWidths: Set<Int> = []
+    private var widthStates: [Int: BannerLoadDecision.WidthState] = [:]
     private var lastRequestAt: Int64?
     private var waitTimer: (any AdsTimer)?
     private var delayTimer: (any AdsTimer)?
@@ -115,12 +123,18 @@ public final class TwAds {
     /// BA-7), `reserved` the strip it has reserved and laid out (nil: none; BA-3: a request waits for it) and `covered`
     /// whether the keyboard, a dialog, the side menu or a page's editing hides the banner (BA-6).
     public func place(slot: Strip?, reserved: Strip?, covered: Bool) {
-        guard withdrawn || self.slot != slot || self.reserved != reserved || self.covered != covered else { return }
+        let recoveryDue: Bool
+        if let slot, case .coolingDown(let until) = widthStates[slot.width] {
+            recoveryDue = clock.nowMs >= until
+        } else {
+            recoveryDue = false
+        }
+        guard withdrawn || self.slot != slot || self.reserved != reserved || self.covered != covered || recoveryDue else { return }
         withdrawn = false
         self.slot = slot
         self.reserved = reserved
         self.covered = covered
-        evaluate()
+        evaluate(recoveryOpportunity: true)
     }
 
     /// The owner's layout no longer stands behind its last `place` (a page, the keyboard, a new window size or menu
@@ -144,14 +158,14 @@ public final class TwAds {
     }
 
     /// Another window owns the banner now (BA-9: only the owning window hosts the view): the banner is destroyed and
-    /// the no-fills forgotten; the new owner's layout reports its own strip.
+    /// the width history forgotten; the new owner's layout reports its own strip.
     public func ownerChanged() {
         revision += 1
         waitTimer?.cancel()
         waitTimer = nil
         release()
         load = .none
-        noFillWidths.removeAll()
+        widthStates.removeAll()
         slot = nil
         reserved = nil
         covered = false
@@ -200,7 +214,7 @@ public final class TwAds {
     }
 
     /// Every input together, then the one decision, executed.
-    private func evaluate() {
+    private func evaluate(recoveryOpportunity: Bool = false) {
         let now = clock.nowMs
         let isLoaded: Bool
         if case .loaded = load { isLoaded = true } else { isLoaded = false }
@@ -212,12 +226,17 @@ public final class TwAds {
             exposed = true
             track("ad_policy_exposure", ["delay_seconds": .number(Double(config.policy.delaySeconds))])
         }
-        let wantedNow = gate(loaded: true)?.show == true && !held
-        setWanted(BannerLoadDecision.wantsStrip(wanted: eligible && wantedNow, slot: slot, noFillWidths: noFillWidths))
-        let action = BannerLoadDecision.decide(.init(
+        var inputs = BannerLoadDecision.Inputs(
             reserved: reserved, slotMatches: reserved != nil && reserved == slot,
-            eligible: eligible, wanted: wantedNow, covered: covered || appCovered || withdrawn, noFillWidths: noFillWidths, load: load,
-            requestNotBefore: lastRequestAt.map { $0 + Self.spacingMs }, now: now))
+            eligible: eligible, wanted: gate(loaded: true)?.show == true && !held,
+            covered: covered || appCovered || withdrawn, widthStates: widthStates, load: load,
+            requestNotBefore: lastRequestAt.map { $0 + Self.spacingMs }, now: now)
+        if recoveryOpportunity, let width = BannerLoadDecision.recoveryWidth(inputs, slot: slot) {
+            widthStates[width] = .retryAvailable
+            inputs.widthStates = widthStates
+        }
+        setWanted(BannerLoadDecision.wantsStrip(wanted: inputs.eligible && inputs.wanted, slot: slot, widthStates: widthStates))
+        let action = BannerLoadDecision.decide(inputs)
         if case .wait = action {} else {
             waitTimer?.cancel()
             waitTimer = nil
@@ -239,7 +258,7 @@ public final class TwAds {
             revision += 1
             release()
             load = .none
-            noFillWidths.removeAll()
+            widthStates.removeAll()
         case .request(let strip):
             request(strip, now: now)
         }
@@ -256,15 +275,24 @@ public final class TwAds {
         load = .loading(strip)
         adapterHolds = true
         lastRequestAt = now
-        adapter.create(width: strip.width, onLoaded: { [weak self] in
-            guard let self, run == self.revision else { return }
+        let width = strip.width
+        if widthStates[width] == .retryAvailable { widthStates[width] = .retryUsed }
+        adapter.create(width: width, onLoaded: { [weak self] in
+            guard let self, run == self.revision, self.load == .loading(strip) else { return }
             self.load = .loaded(strip)
             self.evaluate()
-        }, onFailed: { [weak self] in
-            guard let self, run == self.revision else { return }
+        }, onFailed: { [weak self] failure in
+            guard let self, run == self.revision, self.load == .loading(strip) else { return }
             self.log("banner create_failed")
             self.load = .none
-            self.noFillWidths.insert(strip.width)
+            switch failure {
+            case .noFill:
+                self.widthStates[width] = .noFill
+            case .network where self.widthStates[width] != .retryUsed:
+                self.widthStates[width] = .coolingDown(until: self.clock.nowMs + Self.recoveryCooldownMs)
+            case .network, .other:
+                self.widthStates[width] = .suppressed
+            }
             self.evaluate()
         })
     }

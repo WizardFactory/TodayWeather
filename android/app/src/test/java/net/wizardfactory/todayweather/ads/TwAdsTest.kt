@@ -55,19 +55,20 @@ class TwAdsTest {
         assertTrue(config.policy.value.ready)
     }
 
-    private class Banner : BannerAdapter {
-        val created = mutableListOf<Pair<() -> Unit, () -> Unit>>()
+    private class Banner(private val recoveryFailsSynchronously: Boolean = false) : BannerAdapter {
+        val created = mutableListOf<Pair<() -> Unit, (BannerLoadFailure) -> Unit>>()
         val widths = mutableListOf<Int>()
         var destroyed = 0
-        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
             widths += widthDp
             created += onLoaded to onFailed
+            if (recoveryFailsSynchronously && widths.size == 2) onFailed(BannerLoadFailure.NETWORK)
         }
         override fun destroy() {
             destroyed++
         }
         fun load() = created.last().first()
-        fun fail() = created.last().second()
+        fun fail(failure: BannerLoadFailure = BannerLoadFailure.NO_FILL) = created.last().second(failure)
     }
 
     /** [banner]'s activity is created and resumed: MainActivity's onCreate attaches it, its onResume resumes it. */
@@ -419,7 +420,7 @@ class TwAdsTest {
         ads.attachResumed(third)
         ads.reserve()
         assertEquals(1, third.created.size, "more than 5 s after the last load")
-        third.created.single().second()
+        third.created.single().second(BannerLoadFailure.NO_FILL)
         assertFalse(ads.shown.value, "a failed load shows nothing")
     }
 
@@ -724,9 +725,105 @@ class TwAdsTest {
         assertFalse(ads.wanted.value, "the shell reclaims the strip at a stable transition")
         assertFalse(ads.shown.value)
         ads.place(WIDTH, null, covered = false)
-        advanceTimeBy(60_000)
+        advanceTimeBy(120_000)
         ads.reserve()
         assertEquals(1, banner.created.size, "no retry in this activity, as before")
+    }
+
+    @Test
+    fun aNetworkFailureRecoversOnlyAfterAnEligibleReportAndMatchingReservation() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attachResumed(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        advanceTimeBy(10_000)
+        banner.fail(BannerLoadFailure.NETWORK)
+        assertFalse(ads.wanted.value)
+        ads.place(WIDTH, null, covered = false)
+
+        advanceTimeBy(119_999)
+        ads.place(WIDTH, null, covered = false)
+        assertFalse(ads.wanted.value, "cooldown runs from the failure")
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(ads.wanted.value, "elapsed time does not create a report")
+        ads.place(WIDTH, WIDTH, covered = true)
+        assertFalse(ads.wanted.value)
+        ads.place(WIDTH, null, covered = false)
+        assertTrue(ads.wanted.value, "the report reopens reservation")
+        ads.place(WIDTH, WIDTH + 1, covered = false)
+        assertEquals(listOf(WIDTH), banner.widths)
+        ads.setShowAds(false)
+        ads.reserve()
+        assertEquals(listOf(WIDTH), banner.widths)
+        ads.setShowAds(true)
+        assertEquals(listOf(WIDTH, WIDTH), banner.widths)
+        banner.load()
+        assertTrue(ads.shown.value)
+        banner.fail(BannerLoadFailure.NETWORK)
+        assertTrue(ads.shown.value, "a refresh failure cannot change a settled load")
+
+        advanceTimeBy(5_000)
+        ads.reserve(WIDTH, HEIGHT + 10)
+        assertEquals(listOf(WIDTH, WIDTH, WIDTH), banner.widths, "a new height uses the existing placement rule")
+        banner.fail(BannerLoadFailure.NETWORK)
+        advanceTimeBy(120_000)
+        ads.reserve()
+        assertFalse(ads.wanted.value, "the width already used its retry")
+        assertEquals(3, banner.widths.size)
+    }
+
+    @Test
+    fun retryFailureCannotReopenAndAnOldCallbackCannotChangeTheNewLoad() = runTest {
+        val ads = ads()
+        val banner = Banner(recoveryFailsSynchronously = true)
+        ads.attachResumed(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.fail(BannerLoadFailure.NETWORK)
+        advanceTimeBy(120_000)
+        ads.reserve()
+        banner.created.first().first()
+        assertFalse(ads.shown.value)
+        repeat(2) {
+            advanceTimeBy(120_000)
+            ads.place(WIDTH, null, covered = false)
+            ads.reserve(WIDTH, HEIGHT + 10)
+        }
+        assertFalse(ads.wanted.value)
+        assertEquals(listOf(WIDTH, WIDTH), banner.widths)
+    }
+
+    @Test
+    fun retryHistoryIsPerWidthAndClearedByEligibilityOrActivityChanges() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attachResumed(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.fail(BannerLoadFailure.NETWORK)
+        advanceTimeBy(5_000)
+        ads.reserve(WIDTH + 1)
+        banner.fail(BannerLoadFailure.OTHER)
+        assertEquals(listOf(WIDTH, WIDTH + 1), banner.widths, "cooldown at one width leaves other widths open")
+        advanceTimeBy(115_000)
+        ads.reserve(WIDTH + 1)
+        assertFalse(ads.wanted.value, "an ambiguous failure is suppressed")
+        ads.place(WIDTH, null, covered = false)
+        assertTrue(ads.wanted.value)
+        ads.setPermitted(false)
+        assertFalse(ads.wanted.value)
+        ads.setPermitted(true)
+        ads.reserve()
+        assertEquals(listOf(WIDTH, WIDTH + 1, WIDTH), banner.widths)
+        banner.fail(BannerLoadFailure.NETWORK)
+        val newBanner = Banner()
+        ads.attachResumed(newBanner)
+        ads.reserve()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf(WIDTH), newBanner.widths, "the new activity retains spacing and starts with no width history")
     }
 
     @Test
@@ -964,7 +1061,7 @@ class TwAdsTest {
         val ads = ads()
         val widths = mutableListOf<Int>()
         val banner = object : BannerAdapter {
-            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
                 widths += widthDp
                 onLoaded()
             }
@@ -987,9 +1084,9 @@ class TwAdsTest {
         val ads = ads()
         val widths = mutableListOf<Int>()
         val banner = object : BannerAdapter {
-            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
                 widths += widthDp
-                onFailed()
+                onFailed(BannerLoadFailure.NO_FILL)
             }
             override fun destroy() {}
         }

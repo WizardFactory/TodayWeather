@@ -271,7 +271,8 @@ struct PrivacyRowsTests {
     }
 
     @MainActor final class NoOpBanner: BannerAdapter {
-        func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {}
+        func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                    onFailed: @escaping @MainActor (BannerLoadFailure) -> Void) {}
         func destroy() {}
     }
 

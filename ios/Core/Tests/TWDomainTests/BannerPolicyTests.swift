@@ -215,6 +215,98 @@ struct BannerPolicyTests {
         #expect(run.banner.creates == 1)
     }
 
+    @Test func aNetworkFailureRecoversOnlyAfterAnEligibleReportAndMatchingReservation() throws {
+        let run = Ads()
+        let width = Self.width
+        run.reserve()
+        run.ads.onAdapterReady()
+        run.clock.advance(10_000)
+        run.banner.fail(.network)
+        #expect(!run.ads.wanted)
+        run.place(width, nil, covered: false)
+
+        run.clock.advance(119_999)
+        run.place(width, nil, covered: false)
+        #expect(!run.ads.wanted, "cooldown runs from the failure")
+        run.ads.withdrawReport()
+        run.clock.advance(1)
+        #expect(!run.ads.wanted, "elapsed time does not create a report")
+        run.place(width, width, covered: true)
+        #expect(!run.ads.wanted)
+        run.ads.setAppCovered(true)
+        run.place(width, nil, covered: false)
+        #expect(!run.ads.wanted)
+        run.ads.setAppCovered(false)
+        run.place(width, nil, covered: false)
+        #expect(run.ads.wanted, "the report reopens reservation")
+        run.place(width, width + 1, covered: false)
+        #expect(run.banner.widths == [width])
+        run.ads.setShowAds(false)
+        run.reserve()
+        #expect(run.banner.widths == [width])
+        run.ads.setShowAds(true)
+        #expect(run.banner.widths == [width, width])
+        let refresh = try #require(run.banner.pending.last?.failed)
+        run.banner.load()
+        #expect(run.ads.shown)
+        refresh(.network)
+        #expect(run.ads.shown, "a refresh failure cannot change a settled load")
+
+        run.clock.advance(5_000)
+        run.reserve(width, height: Self.height + 10)
+        #expect(run.banner.widths == [width, width, width], "a new height uses the existing placement rule")
+        run.banner.fail(.network)
+        run.clock.advance(120_000)
+        run.reserve()
+        #expect(!run.ads.wanted && run.banner.creates == 3, "the width already used its retry")
+    }
+
+    @Test func synchronousRetryFailureAndAnOldCallbackCannotReopenTheWidth() throws {
+        let run = Ads()
+        run.banner.recoveryFailsSynchronously = true
+        run.reserve()
+        run.ads.onAdapterReady()
+        let oldLoad = try #require(run.banner.pending.first?.loaded)
+        run.banner.fail(.network)
+        run.clock.advance(120_000)
+        run.reserve()
+        oldLoad()
+        #expect(!run.ads.shown)
+        for _ in 0..<2 {
+            run.clock.advance(120_000)
+            run.place(Self.width, nil, covered: false)
+            run.reserve(Self.width, height: Self.height + 10)
+        }
+        #expect(!run.ads.wanted && run.banner.widths == [Self.width, Self.width])
+    }
+
+    @Test func retryHistoryIsPerWidthAndClearedByEligibilityOrWindowChanges() {
+        let run = Ads()
+        let width = Self.width
+        run.reserve()
+        run.ads.onAdapterReady()
+        run.banner.fail(.network)
+        run.clock.advance(5_000)
+        run.reserve(width + 1)
+        run.banner.fail(.other)
+        #expect(run.banner.widths == [width, width + 1], "cooldown at one width leaves other widths open")
+        run.clock.advance(115_000)
+        run.reserve(width + 1)
+        #expect(!run.ads.wanted, "an ambiguous failure is suppressed")
+        run.place(width, nil, covered: false)
+        #expect(run.ads.wanted)
+        run.ads.setPermitted(false)
+        #expect(!run.ads.wanted)
+        run.ads.setPermitted(true)
+        run.reserve()
+        #expect(run.banner.widths == [width, width + 1, width])
+        run.banner.fail(.network)
+        run.ads.ownerChanged()
+        run.reserve()
+        run.clock.advance(5_000)
+        #expect(run.banner.widths == [width, width + 1, width, width], "the new owner retains spacing and starts with no width history")
+    }
+
     /// The delay holds the strip and the request (CODEX-3266-1 on Android): nothing preloads.
     @Test func theDelayHoldsTheStripAndTheOneExposure() {
         let run = Ads(policy: ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "30"])
@@ -736,9 +828,10 @@ struct BannerPolicyTests {
         let fill: Bool
         var widths: [Int] = []
         init(fill: Bool) { self.fill = fill }
-        func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+        func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                    onFailed: @escaping @MainActor (BannerLoadFailure) -> Void) {
             widths.append(width)
-            if fill { onLoaded() } else { onFailed() }
+            if fill { onLoaded() } else { onFailed(.noFill) }
         }
         func destroy() {}
     }

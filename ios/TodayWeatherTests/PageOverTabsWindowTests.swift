@@ -175,6 +175,7 @@ extension HostedShellTests {
             let noFill: Set<Int>
             let log: Log
             var moment: @MainActor () -> Moment? = { nil }
+            private var pending: (load: @MainActor () -> Void, fail: @MainActor (BannerLoadFailure) -> Void)?
 
             init(loads: Bool, noFill: Set<Int> = [], log: Log) {
                 self.loads = loads
@@ -182,13 +183,26 @@ extension HostedShellTests {
                 self.log = log
             }
 
-            func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+            func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                        onFailed: @escaping @MainActor (BannerLoadFailure) -> Void) {
                 if let at = moment() { log.events.append(.request(width: width, at: at)) }
-                if noFill.contains(width) { return onFailed() }
-                if loads { onLoaded() }
+                if noFill.contains(width) { return onFailed(.noFill) }
+                if loads { onLoaded() } else { pending = (onLoaded, onFailed) }
             }
 
-            func destroy() {}
+            func destroy() { pending = nil }
+
+            func fail(_ failure: BannerLoadFailure) {
+                let callback = pending?.fail
+                pending = nil
+                callback?(failure)
+            }
+
+            func load() {
+                let callback = pending?.load
+                pending = nil
+                callback?()
+            }
         }
 
         /// UMP answered "not required" and the Ads SDK started, as `AppOpenWiringTests.ReadyPlatform`; the privacy
@@ -390,6 +404,7 @@ extension HostedShellTests {
             let clock: Clock
             let platform: Platform
             let config: Config
+            let adapter: Adapter
             let presenter = Presenter()
             let monetization: Monetization
             let shell = ShellFixture.shell()
@@ -419,6 +434,7 @@ extension HostedShellTests {
                 let config = Config(banner: bannerOn)
                 self.config = config
                 let adapter = Adapter(loads: loads, noFill: noFill, log: log)
+                self.adapter = adapter
                 let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(),
                                                trafficType: "development", region: "KR")
                 monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
@@ -645,6 +661,50 @@ extension HostedShellTests {
                     }
                 }
             }
+        }
+
+        @Test func networkFailureReleasesAndRereservesTheSameWidth() async throws {
+            let clock = Clock()
+            let run = Run(clock: clock, loads: false, pages: true)
+            defer { run.close() }
+            let strip = try #require(Window.phone.slot)
+
+            func layoutUntil(_ condition: () -> Bool) async throws {
+                for _ in 0..<100 {
+                    try await Task.sleep(for: .milliseconds(25))
+                    run.layout()
+                    if condition() { return }
+                }
+            }
+
+            try run.start()
+            try await layoutUntil { run.started }
+            try #require(run.started && run.banner().reported == strip)
+            run.adapter.fail(.network)
+            try await layoutUntil { run.reservation.reserved == nil && run.banner().strip == nil }
+            try #require(run.reservation.reserved == nil && run.banner().strip == nil && !run.banner().wanted)
+
+            run.apply(.open)
+            try await layoutUntil { run.banner().covered }
+            try #require(run.banner().covered)
+            clock.advance(120_000)
+            #expect(run.banner().requests == [strip.width] && !run.banner().wanted)
+
+            run.apply(.down)
+            run.apply(.close)
+            try await layoutUntil { !run.banner().covered && run.banner().wanted }
+            try #require(run.banner().wanted, "the returning layout reopens the width")
+            #expect(run.banner().reported == nil && run.reservation.reserved == nil)
+            #expect(run.banner().requests == [strip.width], "the shell has yet to reserve the strip")
+
+            run.apply(.up)
+            try await layoutUntil { run.banner().requests.count == 2 && run.banner().strip != nil }
+            #expect(run.reservation.reserved == strip && run.banner().reported == strip && run.banner().strip != nil)
+            #expect(run.banner().requests == [strip.width, strip.width])
+            run.adapter.load()
+            try await layoutUntil { run.banner().shown }
+            #expect(run.banner().shown)
+            run.checkLog("#3529 first-load recovery")
         }
 
         /// The shells of one case on one clock: with a banner that loads and with one still loading, each without the

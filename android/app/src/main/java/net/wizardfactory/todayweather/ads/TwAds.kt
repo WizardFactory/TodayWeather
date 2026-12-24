@@ -11,8 +11,11 @@ import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.core.domain.ads.BannerGate
 import net.wizardfactory.todayweather.core.domain.ads.BannerInputs
 import net.wizardfactory.todayweather.core.domain.shell.BannerDecision
+import net.wizardfactory.todayweather.core.domain.shell.BannerDecision.WidthState
 import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.core.domain.shell.Strip
+
+enum class BannerLoadFailure { NETWORK, NO_FILL, OTHER }
 
 /** One banner of the current activity (the AdMob plugin's banner view). */
 interface BannerAdapter {
@@ -20,7 +23,7 @@ interface BannerAdapter {
      * Loads a banner [widthDp] wide without showing it: [onLoaded] or [onFailed], once, unless [destroy] runs first. Either
      * may come inside this call or later.
      */
-    fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit)
+    fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit)
 
     fun destroy()
 
@@ -40,7 +43,7 @@ interface BannerAdapter {
  *   the view and keeps the strip's plan;
  * - the shell's strip ([place]): the reserved width, whether the window has a slot of that width now, and whether
  *   something covers it (BA-6);
- * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing;
+ * - this activity's first-load history by width, the load (none, loading or loaded at a width) and the 5 s spacing;
  * - whether the banner's activity is resumed ([setResumed], CODEX-3375-1): a new SDK request, and the wait for the spacing,
  *   only then; a loaded banner shows or hides whatever the activity's state, and the strip's plan does not depend on it.
  * It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
@@ -71,7 +74,7 @@ class TwAds(
      * view until then (CODEX-3266-23), whatever [load] says.
      */
     private var adapterHolds = false
-    private val noFillWidths = mutableSetOf<Int>()
+    private val widthStates = mutableMapOf<Int, WidthState>()
     private var lastRequestAt: Long? = null
     private var waitTimer: Job? = null
     private var delayTimer: Job? = null
@@ -131,11 +134,14 @@ class TwAds(
      * sheet, the menu or a page's editing hides the banner (BA-6).
      */
     fun place(slot: Strip?, reserved: Strip?, covered: Boolean) {
-        if (this.slot == slot && this.reserved == reserved && this.covered == covered) return
+        val cooldown = slot?.let { widthStates[it.widthDp] } as? WidthState.CoolingDown
+        if (this.slot == slot && this.reserved == reserved && this.covered == covered &&
+            (cooldown == null || clock() < cooldown.until)
+        ) return
         this.slot = slot
         this.reserved = reserved
         this.covered = covered
-        evaluate()
+        evaluate(recoveryOpportunity = true)
     }
 
     /**
@@ -150,7 +156,7 @@ class TwAds(
         adapter = banner
         adapterHolds = false
         load = BannerDecision.Load.None
-        noFillWidths.clear()
+        widthStates.clear()
         slot = null
         reserved = null
         covered = false
@@ -169,7 +175,7 @@ class TwAds(
     fun setResumed(resumed: Boolean) {
         if (this.resumed == resumed) return
         this.resumed = resumed
-        evaluate()
+        evaluate(recoveryOpportunity = resumed)
     }
 
     /**
@@ -230,7 +236,7 @@ class TwAds(
     }
 
     /** Every input together, then the one decision, executed. */
-    private fun evaluate() {
+    private fun evaluate(recoveryOpportunity: Boolean = false) {
         val now = clock()
         val gate = gate(loaded = load is BannerDecision.Load.Loaded)
         // The delay: decide again when it ends (the gate's recheck).
@@ -241,21 +247,24 @@ class TwAds(
             track("ad_policy_exposure", mapOf("delay_seconds" to config.policy.value.policy.delaySeconds))
         }
         // The hold is no input of the strip's plan: it only hides the view (Held), so the strip stays reserved (#3297).
-        val wanted = gate(loaded = true)?.show == true
-        wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slot, noFillWidths)
-        val action = BannerDecision.decide(BannerDecision.Inputs(
+        val inputs = BannerDecision.Inputs(
             reserved = reserved,
             slotMatches = reserved != null && reserved == slot,
             eligible = eligible(),
-            wanted = wanted,
+            wanted = gate(loaded = true)?.show == true,
             covered = covered,
-            noFillWidths = noFillWidths.toSet(),
+            widthStates = widthStates,
             load = load,
             requestNotBefore = lastRequestAt?.let { it + SPACING_MS },
             now = now,
             resumed = resumed,
             held = held,
-        ))
+        )
+        if (recoveryOpportunity) {
+            BannerDecision.recoveryWidth(inputs, slot)?.let { widthStates[it] = WidthState.RetryAvailable }
+        }
+        wantedFlow.value = BannerDecision.wantsStrip(inputs.eligible && inputs.wanted, slot, widthStates)
+        val action = BannerDecision.decide(inputs)
         if (action !is BannerDecision.Action.Wait) {
             waitTimer?.cancel()
             waitTimer = null
@@ -278,7 +287,7 @@ class TwAds(
                 revision++
                 release()
                 load = BannerDecision.Load.None
-                noFillWidths.clear()
+                widthStates.clear()
             }
             is BannerDecision.Action.Request -> request(action.strip, now)
         }
@@ -297,18 +306,28 @@ class TwAds(
         load = BannerDecision.Load.Loading(strip)
         adapterHolds = true
         lastRequestAt = now
+        val width = strip.widthDp
+        if (widthStates[width] == WidthState.RetryAvailable) widthStates[width] = WidthState.RetryUsed
         banner.create(
-            strip.widthDp,
+            width,
             onLoaded = {
-                if (run == revision) {
+                if (run == revision && load == BannerDecision.Load.Loading(strip)) {
                     load = BannerDecision.Load.Loaded(strip)
                     evaluate()
                 }
             },
-            onFailed = {
-                if (run == revision) {
+            onFailed = { failure ->
+                if (run == revision && load == BannerDecision.Load.Loading(strip)) {
                     load = BannerDecision.Load.None
-                    noFillWidths += strip.widthDp
+                    widthStates[width] = when (failure) {
+                        BannerLoadFailure.NO_FILL -> WidthState.NoFill
+                        BannerLoadFailure.NETWORK -> if (widthStates[width] == WidthState.RetryUsed) {
+                            WidthState.Suppressed
+                        } else {
+                            WidthState.CoolingDown(clock() + RECOVERY_COOLDOWN_MS)
+                        }
+                        BannerLoadFailure.OTHER -> WidthState.Suppressed
+                    }
                     evaluate()
                 }
             },
@@ -333,5 +352,6 @@ class TwAds(
     companion object {
         /** The plugin's minimum time between banner loads, kept in the adapter (`loadInterval` 0). */
         const val SPACING_MS = 5_000L
+        private const val RECOVERY_COOLDOWN_MS = 120_000L
     }
 }

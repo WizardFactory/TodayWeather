@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.wizardfactory.todayweather.ads.BannerAdapter
+import net.wizardfactory.todayweather.ads.BannerLoadFailure
 import net.wizardfactory.todayweather.ads.TwAds
 import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
@@ -113,7 +114,7 @@ class PagesOverTabsBannerTest {
     private class Adapter : BannerAdapter {
         val widths = mutableListOf<Int>()
         private var loaded: (() -> Unit)? = null
-        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
             widths += widthDp
             loaded = onLoaded
         }
