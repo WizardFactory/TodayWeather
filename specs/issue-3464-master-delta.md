@@ -4,6 +4,12 @@
 
 [Master changes from #3480 through #3511](https://github.com/WizardFactory/TodayWeather/compare/85b6c7ef1bbbef05ef7b61f794710eaae46b085d...8f7cb5f69af276578a8de3c573104eba0ef197f7) cover 21 first-parent merges. The regional baseline remains [#2613 at 2630b4f46](https://github.com/WizardFactory/TodayWeather/blob/2630b4f46a168fab634737b041b0255f9eafd301/packages/weather-core/src/regionalPolicy.ts#L269-L295). This review does not establish deployment or change the current shipping contract.
 
+## December 28 source reconciliation · master a20242170
+
+The dated follow-up from `9b89ee3bf` to `a20242170` is master-only evidence. Integration remains at `2630b4f46`. Preserve #3480 and the later #3515 Korean pair together. The [ranked selector](https://github.com/WizardFactory/TodayWeather/blob/a20242170a5d425e0186c99e96acc0f1bbd83082/server/lib/kmaRankedSummary.js) permits compatible measured facts in a row within 20 Unicode characters, subject to freshness and hazard rules. Preserve both facts, wording, actions and shared expiry during reconciliation. Yesterday comparisons refer to air temperature at the same time. The [pinned API contract](https://github.com/WizardFactory/TodayWeather/blob/a20242170a5d425e0186c99e96acc0f1bbd83082/docs/architecture/mobile-api.md) describes the cases and fallback.
+
+For #3518, the [detail builders](https://github.com/WizardFactory/TodayWeather/blob/a20242170a5d425e0186c99e96acc0f1bbd83082/server/controllers/controllerTown24h.js) judge an AirKorea station by its newest valid observation. Exactly eight hours is stale. An eligible station retains valid retrieved observations across 25 consecutive hourly KST slots ending at the latest observation. This observed history cannot support a forecast. Invalid dates remain gaps. Coordinate fallback history and forecast publication have separate rules. Verify both builders and fallback on the eventual combined revision.
+
 ## December 19 follow-up · Search and the side menu
 
 [The next master change, #3513](https://github.com/WizardFactory/TodayWeather/pull/3513), brings [iOS keyboard dismissal](https://github.com/WizardFactory/TodayWeather/blob/9b89ee3bfd8b09160db59ed0cc18c1a7dd904097/ios/TodayWeather/Places/PlacesView.swift#L115-L130) through `9b89ee3bf`. It changes five iOS files. Keep the 21 country orders, DEFAULT and both forecast rows unchanged. Apply the [regional menu rules](issue-2613-regional-ux.md#41-side-menu-row-visibility-and-target-resolution) while search is open.

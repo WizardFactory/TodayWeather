@@ -31,6 +31,10 @@ A.1 is recorded for the archived screens. A.2 and A.3 have a [focused walkthroug
 
 Next, complete A.2–A.4 with the missing states, including the current switcher as control, previous-day traversal, accessible alternatives, locale changes and three-tab air return. For A.5 use an unprompted version without walkthrough answers. AK can revise the two early examples before the remaining frames. No stage 4 decision has been made.
 
+### December 28 source and air checks
+
+Review the [master delta](../specs/issue-3464-master-delta.md#december-28-source-reconciliation--master-a20242170) and the [same-city matrix](../specs/issue-3464-page-review.md#proposed-same-city-air-review-matrix--december-28) alongside A.1–A.5. Check each normal, poor, future worsening, current-only, unavailable, concurrent alert and past-day case against its source, scale, location and time. Exercise the missing-air negative case and return on both three- and four-tab paths. Compare stable placement with varying emphasis without adding national air weighting. The Madrid control covers Web regional keys only. Native parity and reader outcomes remain unverified. AK A.6 and stage 4 remain pending.
+
 ### What to test with readers
 
 1. Start with a short open grouping exercise. Use separate cards for apparent temperature, wind, gust, rain probability, amount, previous observation, air reading, air trend, UV, WBGT, pollen and alert area. Ask which items belong together, where the reader expects to find them and what they would call each group. Do not supply the proposed section titles first.

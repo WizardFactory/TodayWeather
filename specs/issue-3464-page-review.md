@@ -27,6 +27,24 @@ All 48 saved responses carried a probability on yesterday's daily record, 21 abo
 | F5 | Expanded Seoul detail ended with six headings for Dec 18–23 without supporting facts. | T4 and T8. Open one supported day. When a requested detail is missing, name the day and missing fact, and keep navigation. |
 | F6 | Montréal showed 24 and 24.1 mm in two views of the same prediction. | T5. Agree on the source statistic and precision. Apply them across entry, detail, spoken label and share. |
 
+## Proposed same-city air review matrix · December 28
+
+Freeze city, instant, units, language and provider scope across both tabs. Keep air in a stable place after the Hourly chart and wind expansion and after the Daily three-day comparison. Vary density and emphasis with valid evidence. Use one detail route and no extra summary strip. This is a proposal pending AK review.
+
+| Input | Review expectation |
+| --- | --- |
+| Normal current | Show a compact line with current value, source, scale and reference time. Make details accessible on demand. |
+| Poor current | Make eligible current deterioration available to the existing summary order and retain the same detail place. |
+| Future worsening | Show only supported forecast instants and issue time. Claim onset only with the required comparable consecutive evidence. |
+| Current only | Label current separately from selected daily facts. Do not manufacture an outlook. |
+| Unavailable, expired or missing | Omit an empty section in ordinary browsing. Direct entry explains missing data and retains the requested metric. Never imply safe air. |
+| Concurrent alert | Preserve alert priority and its action. Air remains reachable without a second banner. |
+| Past days | Show dated observations where available and gaps otherwise. Never substitute current air or forecast for history. |
+
+Check station or model, location, pollutant, scale and direction, observation or forecast status, reference and valid times, and expiry before comparing. A provider label does not prove the index scale. Keep the existing national tie order without new air weighting. For the existing proposal, use the fourth Air tab for the KR device region and in-place detail for non-KR device regions. Test return to the originating city, tab, selected time and scroll position in both paths. Compare alternatives and accessible paths before acceptance.
+
+The Madrid saved-response control used Web regional selection only. At 00:20 UTC on December 14, 2026, Google source with `airnow` scale and AQI 122 yielded no regional keys. Changing only the source label in memory produced `aqi`. This does not establish a native parity result, all summary paths or forecast availability. Compare actual platform behavior later using the same input. See [Web selection](../web/src/regional-weather.ts) and [world response assembly](../server/controllers/worldWeather/controllerWorldWeather.js).
+
 ## Content and navigation model
 
 Both tabs start with city, current temperature and sky, and **zero to two messages** in the same order. Visual wrapping leaves priorities unchanged. One registered fact can appear as a brief answer and as a contextual comparison. It cannot take two summary positions. No extra warning strip, rank badges or empty spacer. Keep the [three response paths](issue-3464.md#one-selection-per-place-and-instant). A valid Korean pair keeps its exact wording, lead actions and expiry. Never add a district by rewriting that text. Open the matching area, issuer, validity and other active warnings from the warning action.
