@@ -220,7 +220,7 @@ Before switching on ads, complete the [owner operations](../../../plans/issue-32
 
 ## Guarded GitHub release
 
-Use the [target naming, release-note template and activation guide](../../../docs/operations/github-releases.md) for Actions deployment. It accepts only the exact successful master-push `web-static-dist` artifact, snapshots the previous site privately before writes, waits for its exact invalidation and runs commit-pinned live smoke. It never deploys from a PR artifact or from Release publication alone. Manual operator procedures below remain available under their own production authorization.
+Use the [target naming, release-note template and activation guide](../../../docs/operations/github-releases.md) for Actions deployment. It accepts only the exact successful master-push `web-static-dist` artifact, snapshots the previous site privately before writes, waits for its exact invalidation and runs commit-pinned live smoke. It never deploys from a PR artifact or from Release publication alone. For an artifact that links to the city index of `todayweather.ai` it also takes the [site activation record](#artifacts-that-link-to-todayweatherai) as the optional input `site_activation_json`. Manual operator procedures below remain available under their own production authorization. The uploader makes the same artifact, link and hosting checks on both paths; the workflow's protected approval, backup, waiting, live smoke and final page check are [the operator's own steps](#upload-a-release) on the manual path.
 
 ## Upload a release
 
@@ -230,17 +230,47 @@ For Option A, use the verified `WEB_BUCKET` and `WEB_DISTRIBUTION`. For Option B
 npm run deploy:static -- --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTION"
 ```
 
-Review it, then execute explicitly:
+The dry run is offline: it needs no approval, record, network or AWS, also for an artifact with the link. It lists the links it found (`siteLinks`) and what still has to be checked (`waitingFor`); `permitsWrite` is always `false`.
+
+**The tools check, on both paths:** the successful `master` push run and its artifact with GitHub, the archive digest and every file; the links, their activation record and the working page; the hosting, the live function and the headers; and that nothing changed before the first public write.
+
+**The operator confirms, on the manual path,** because no tool can see it:
+
+- AK's production approval for exactly this commit and artifact. `candidate.json` describes the selected artifact; it proves neither an approval nor a backup.
+- A completed backup of the current site, or the retained complete artifact of the deployed release with its proof, and the matching digests in the private release log.
+- For an artifact with the link, that its activation record is the newest in the private log and is not withdrawn.
+- No other writer or release until the live checks are finished.
+- After the upload, the wait for the invalidation and the [release checks](#release-checks): the live smoke with `--expect-commit`, then the public page and its link against the proof.
+
+To publish, select the artifact of a successful `master` push of the Web app workflow. The first command confirms the run and the artifact with GitHub, downloads the archive, checks its digest and writes the candidate file. The approver compares that file with the intended release. `GH_TOKEN` needs read access to Actions; it is not passed on to the AWS CLI.
 
 ```sh
-npm run deploy:static -- --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTION" --execute
+node scripts/web-release-guard.mjs select <run-id> <artifact-id> candidate.json
+node scripts/web-release-guard.mjs download candidate.json candidate-dist
+npm run deploy:static -- --dir candidate-dist --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTION"
+npm run deploy:static -- --dir candidate-dist --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTION" \
+  --execute --approved-artifact candidate.json --provenance-out provenance.json --receipt upload.json
 ```
+
+`--execute` trusts neither the candidate file nor the directory. It asks GitHub again, downloads the archive again and compares every path and file hash. It then works from a private copy of the checked bytes. A local build, a `workflow_dispatch` or pull-request build, a build of another branch, an expired artifact, and a missing, extra, changed or linked file are refused, with or without the link to the site. Nothing public is written after a refusal.
+
+`--provenance-out` receives the release proof: source commit, run, artifact, archive digest, digest of the activation record (or `null`) and the SHA-256 of every file. The command prints the SHA-256 of the proof. After the release is verified, record that digest in the private release log and keep the proof with the artifact; a [later rollback](#release-identity-and-rollback) needs both. The proof is written before the first public write, so its existence does not show that an upload finished. An existing file with other contents is never overwritten.
+
+### Artifacts that link to todayweather.ai
+
+`index.html` links readers without JavaScript to the Korean city index ([specification](../../../specs/issue-3452.md#link-promotion)). An artifact with this link is published only while that page works:
+
+1. Take the newest site activation record from the private release log and save it as a file. Stop if that record is withdrawn, or superseded by a newer one. The tools cannot see the log, so this comparison is the approver's. A record has no expiry date: an old one that is still the newest is valid.
+2. Give the record when selecting (`SITE_ACTIVATION_JSON="$(cat activation.json)" node scripts/web-release-guard.mjs select ...`), so that the candidate file binds it to the artifact, and add `--site-activation activation.json` to the `--execute` command.
+3. The upload checks the record against the candidate and, immediately before the first public write, requests `https://todayweather.ai/ko/weather/`. The page has to answer directly with `200`, as UTF-8 HTML, with its own canonical address and heading, within 10 seconds and 1 MiB. A redirect counts as a failure.
+
+A missing, malformed, future or replaced record and a page that is not ready stop the upload. An artifact without the link skips these two checks only, and it refuses a record. If the page is down and a release cannot wait, publish an approved artifact without the link; never edit a built artifact.
 
 The dry run also prints the `release` block (`commit`, `builtAt`) from the artifact's `release.json`, so the reviewer can confirm which source revision is about to be uploaded; `--execute` repeats the commit in its final message.
 
 The plan, and therefore both the dry run and `--execute`, refuses an artifact in which any file carries the fixture publisher ID `ca-pub-0000000000000000`: that is the browser tests' ads build (`web/dist-ads-fixture`), never a deployment candidate (#3277 BC-5).
 
-Before any upload, `--execute` runs read-only preflight checks and stops with a specific error if one fails:
+After the approval checks and before any upload, `--execute` runs read-only preflight checks and stops with a specific error if one fails:
 
 - the distribution has the `app.todayweather.ai` alias; its default behavior targets the bucket's S3 origin; that origin has Origin Access Control; the behavior's viewer protocol policy is `redirect-to-https`. Each condition has its own error message;
 - that origin's `OriginPath` is empty;
@@ -251,11 +281,11 @@ Before any upload, `--execute` runs read-only preflight checks and stops with a 
 
 The hosting checks (every item but the last) are `preflightHosting` in `scripts/deploy-web-static.mjs`; the backup step of the guarded workflow (`scripts/web-release-snapshot.mjs`) runs only these, because it has no candidate and must back up a deployment in any header state. The dry run performs none of these calls.
 
-The upload sends hashed assets first with `public,max-age=31536000,immutable`, then unversioned shell files with `no-cache`, `index.html` and finally `sw.js`. The emitted font license `assets/Pretendard-OFL.txt` is the one unhashed file under `assets/`: it goes up in the assets phase as `text/plain; charset=utf-8` with `no-cache`, and any other text file is rejected. It preserves old hashed files and requests a CloudFront invalidation. `AWS_PROFILE` and AWS CLI configuration are honored; `AWS_CLI` can specify the CLI executable. Required operator permissions include `cloudfront:GetDistributionConfig`, `cloudfront:GetFunction`, `cloudfront:GetResponseHeadersPolicy`, `cloudfront:CreateInvalidation` and object writes to this bucket. No credential is embedded in the build.
+The upload sends hashed assets first with `public,max-age=31536000,immutable`, then unversioned shell files with `no-cache`, `index.html` and finally `sw.js`. The emitted font license `assets/Pretendard-OFL.txt` is the one unhashed file under `assets/`: it goes up in the assets phase as `text/plain; charset=utf-8` with `no-cache`, and any other text file is rejected. It preserves old hashed files and requests a CloudFront invalidation. `AWS_PROFILE` and AWS CLI configuration are honored, while the GitHub token, the approval digests and the activation input are removed from the CLI's environment; `AWS_CLI` can specify the CLI executable. Required operator permissions include `cloudfront:GetDistributionConfig`, `cloudfront:GetFunction`, `cloudfront:GetResponseHeadersPolicy`, `cloudfront:CreateInvalidation` and object writes to this bucket. No credential is embedded in the build.
 
 The preflight does not check the cache policy, the viewer certificate or DNS; those remain the Option A read-only checks above. The upload is ordered, not transactional. Keep the uploaded artifact as described in [Release identity and rollback](#release-identity-and-rollback); if upload is interrupted, retry the same complete artifact before announcing the release. Do not use `s3 sync --delete`: older service workers/tabs may still request previous hashed chunks.
 
-Wait for invalidation completion before release checks. With `--receipt <file>`, the uploader writes `commit`, `builtAt` and the exact returned `invalidationId` for deterministic waiting; the guarded workflow uses this option. Without it, the uploader does not print the response, so find the invalidation ID afterwards (the newest entry, `InProgress` until it completes) and wait for it:
+Wait for invalidation completion before release checks. With `--receipt <file>`, the uploader writes `commit`, `builtAt` and the exact returned `invalidationId` for deterministic waiting; the guarded workflow uses this option. Give it a new file or an earlier receipt, outside the released directory: a link, or a file that is also the candidate, a proof or the activation record, is refused before any request. An earlier receipt is replaced only after a complete upload. Without the option, the uploader does not print the response, so find the invalidation ID afterwards (the newest entry, `InProgress` until it completes) and wait for it:
 
 ```sh
 aws cloudfront list-invalidations --distribution-id "$WEB_DISTRIBUTION" \
@@ -272,42 +302,84 @@ node scripts/web-live-smoke.mjs --base https://app.todayweather.ai --expect-comm
   --json test-results/web-live-smoke.json
 ```
 
-It automates the route, header, `release.json`, API contract, CSP, service worker install/control and offline deep-link parts of these checks. `--expect-commit` fails the run when `https://app.todayweather.ai/release.json` reports another commit, so a stale edge cache or a wrong `--dir` does not pass silently. The **Web live smoke** workflow accepts the same values as the `base_url` and `expect_commit` inputs. Then verify HTTPS at `https://app.todayweather.ai`, deep-link refresh (for example `/weather/seoul/hourly`), location search and consent-based geolocation, all weather/air/unit/nation/warning screens, install, first worker claim, update acceptance and offline snapshots. Inspect browser CORS/CSP errors from the real domain. `/api/web/v1/weather` and unknown routes should be 404; missing S3 assets may be 403 or 404 and must never return HTML. Inspect `Content-Type` and `Cache-Control` for HTML, worker and hashed assets. Confirm the UI explains that static web notifications are unavailable.
+It automates the route, header, `release.json`, API contract, CSP, service worker install/control and offline deep-link parts of these checks. `--expect-commit` fails the run when `https://app.todayweather.ai/release.json` reports another commit, so a stale edge cache or a wrong `--dir` does not pass silently. The **Web live smoke** workflow accepts the same values as the `base_url` and `expect_commit` inputs. Then read the public site once more, with the release proof of the version that is now public:
+
+```sh
+node scripts/web-release-guard.mjs published provenance.json
+```
+
+It compares the bytes of the public `release.json` and `index.html` with the proof and requests the page that this HTML links to. Without the link it makes no such request. It needs no credentials and changes nothing. The proof is the file this upload wrote with `--provenance-out`, or for a restored snapshot the file given as `--release-proof`. **The release is complete only when the invalidation, the live smoke and this command have all succeeded.** Only then record the SHA-256 of the proof in the private release log. A failure does not undo the upload: the files stay public and the release stays incomplete. Repair the linked page and run the command again, or publish an approved artifact without the link.
+
+Also verify HTTPS at `https://app.todayweather.ai`, deep-link refresh (for example `/weather/seoul/hourly`), location search and consent-based geolocation, all weather/air/unit/nation/warning screens, install, first worker claim, update acceptance and offline snapshots. Inspect browser CORS/CSP errors from the real domain. `/api/web/v1/weather` and unknown routes should be 404; missing S3 assets may be 403 or 404 and must never return HTML. Inspect `Content-Type` and `Cache-Control` for HTML, worker and hashed assets. Confirm the UI explains that static web notifications are unavailable.
 
 ## Release identity and rollback
 
-Each build writes `release.json` with `commit` and `builtAt` next to the existing `schemaVersion`, `siteOrigin`, `transport`, `mode` and `apiOrigin` fields, and `ads` (`true` only for a build with ad values; a `release.json` from before #3277 has no `ads` and counts as `false`). On a `master` push the Web app workflow fails when `ads` differs from `web/ads-release.json`. `commit` is `GITHUB_SHA` in GitHub Actions, otherwise the local `git rev-parse HEAD`, otherwise `unknown`. A local build from a working tree with uncommitted changes reports `<HEAD>-dirty`: the uploader refuses to `--execute` such a build, and the live smoke warns about it (and fails when `--expect-commit` is given). Deploy only CI-built or clean-tree artifacts. `builtAt` is the build time in ISO 8601 and honors `SOURCE_DATE_EPOCH` for reproducible builds. The deployed release is identified by `https://app.todayweather.ai/release.json`; the live smoke records it.
+Each build writes `release.json` with `commit` and `builtAt` next to the existing `schemaVersion`, `siteOrigin`, `transport`, `mode` and `apiOrigin` fields, and `ads` (`true` only for a build with ad values; a `release.json` from before #3277 has no `ads` and counts as `false`). On a `master` push the Web app workflow fails when `ads` differs from `web/ads-release.json`. `commit` is `GITHUB_SHA` in GitHub Actions, otherwise the local `git rev-parse HEAD`, otherwise `unknown`. A local build from a working tree with uncommitted changes reports `<HEAD>-dirty`: the uploader refuses to `--execute` such a build, and the live smoke warns about it (and fails when `--expect-commit` is given). Only artifacts of a `master` push are published; a clean local build is refused as well. `builtAt` is the build time in ISO 8601 and honors `SOURCE_DATE_EPOCH` for reproducible builds. The deployed release is identified by `https://app.todayweather.ai/release.json`; the live smoke records it.
 
-The **Web app** workflow uploads `web/dist` as `web-static-dist` with **90-day retention**. The guarded Release workflow accepts only the successful `push` run on `master` for the exact source commit. PR merge artifacts, `workflow_dispatch` builds and local builds are not candidates for that workflow. Local clean builds remain available only for a separately approved operator procedure; they do not satisfy Release artifact provenance. Always pin live smoke to the uploaded artifact's full source SHA.
+The **Web app** workflow uploads `web/dist` as `web-static-dist` with **90-day retention**. The guarded Release workflow accepts only the successful `push` run on `master` for the exact source commit. PR merge artifacts, `workflow_dispatch` builds and local builds are not candidates for that workflow or for the manual uploader. Local builds are for verification only. Always pin live smoke to the uploaded artifact's full source SHA.
 
-Path filters can leave a commit without a master-push artifact. Do not substitute a manual run: select an existing successful master-push source commit, or obtain a new master push that legitimately triggers the Web app build before publishing its Release. Manual builds remain useful for build verification. Keep the currently deployed complete artifact in operator-controlled storage before its Actions retention expires, for example with `gh run download <run-id> --name web-static-dist --dir <dir>`. Record its run URL and SHA as the rollback reference.
+Path filters can leave a commit without a master-push artifact. Do not substitute a manual run: select an existing successful master-push source commit, or obtain a new master push that legitimately triggers the Web app build before publishing its Release. Manual builds remain useful for build verification. Keep the currently deployed complete artifact in operator-controlled storage before its Actions retention expires, for example with `gh run download <run-id> --name web-static-dist --dir <dir>`. Record its run URL and SHA as the rollback reference, and keep its [release proof](#upload-a-release) beside it.
 
-For rollback, pass `--dir` pointing to that previous **complete live/direct artifact** to the same uploader. Its dry run shows the `release.commit` being restored; review it, execute and wait for invalidation. Then run the live smoke with `--base https://app.todayweather.ai --expect-commit <restored sha>`, which fails unless `release.json` reports the restored commit. The previous service worker digest will be reinstalled through the normal update flow. Bucket versioning is an additional recovery aid, not a substitute for a complete artifact. Bucket deletion/replacement retains data; plan cleanup separately.
+For rollback, pass `--dir` pointing to that previous **complete live/direct artifact** to the same uploader, with an approval as for any release. While GitHub still has the artifact, use `--approved-artifact` as above. A retained copy of an expired artifact needs its release proof instead:
 
+1. The approver finds the SHA-256 of the proof in the private release log and confirms that this release may be restored now.
+2. The approver sets it as `WEB_APPROVED_PROOF_SHA256` in the operator's session. Never take the value from the file, the archive or the person who supplies them.
+3. Run the uploader with `--execute --retained-proof <proof.json> --provenance-out <new-proof.json>`. It compares the digest before it reads the proof, computes every file hash again, and confirms the run and the artifact record with GitHub. Only the expiry may differ.
+
+If the digest, the proof or GitHub's record is missing, stop for AK's decision. An artifact with the link needs the current activation record and the working page as well, whatever its old proof names. Its dry run shows the `release.commit` being restored; review it, execute and wait for invalidation. Then run the live smoke with `--base https://app.todayweather.ai --expect-commit <restored sha>`, which fails unless `release.json` reports the restored commit, and the `published` command of the [release checks](#release-checks) with the new proof. The rollback is complete only when both succeed. The previous service worker digest will be reinstalled through the normal update flow. Bucket versioning is an additional recovery aid, not a substitute for a complete artifact. Bucket deletion/replacement retains data; plan cleanup separately.
+
+### Restore a private snapshot
+
+Prefer the uploader with a complete artifact. Copying a [guarded backup](../../../docs/operations/github-releases.md#execution-evidence-and-rollback) back is also a release and needs the same origin and link checks. Only the files of a proven release are restored:
+
+1. Get the rollback approval and stop other writers. From the private release log the approver takes the SHA-256 of `snapshot.json` (the backup step printed it, and it was recorded with the snapshot ID when that step completed) and the SHA-256 of the release proof of the version in the backup (recorded when that version was verified, not by the release being rolled back), and sets them as `WEB_APPROVED_SNAPSHOT_SHA256` and `WEB_APPROVED_PROOF_SHA256` in the operator's session. If either is missing, stop for AK.
+2. Create two new directories of your own, both with mode `700`: `mkdir -m 700 restore restore/objects`. Download `webapp-rollbacks/<run-id>-<attempt>/snapshot.json` into `restore` and the numbered files under `objects/` into `restore/objects`. The guard refuses an `objects` directory that other users can read, whatever the mode of its parent.
+3. Run the guard. It calls no AWS command and writes nothing:
+
+   ```sh
+   node scripts/web-restore-guard.mjs --snapshot restore/snapshot.json --objects restore/objects \
+     --release-proof provenance.json [--site-activation activation.json]
+   ```
+
+   It checks both digests, the complete manifest, every file of the directory against it, the release files against the proof, their recorded headers, and the master run with GitHub (`GH_TOKEN`). With the link it also needs the current activation record and the working page. It prints the files to restore in upload order (`restore`), with their numbered source file, headers and checksums. Older hashed assets, and an older share image `icons/share-<language>-<first 8 characters of its SHA-256>.png` whose name matches its bytes, are checked for completeness and listed in `notRestored`: they are not part of this release and are not written.
+4. Compare `documentPolicy` in the output with the live header ([header states](#header-states-and-the-document-policy)); a pair that is not allowed stops the restore.
+5. Run the guard again immediately before the first copy, on the same directory. Then copy each entry of `restore` in its order, and nothing else. `--checksum-sha256` makes S3 refuse bytes that changed since the check. Add `--metadata` when the entry has any:
+
+   ```sh
+   aws s3api put-object --bucket "$WEB_BUCKET" --key <key> --body restore/objects/<object> \
+     --content-type <contentType> --cache-control <cacheControl> --checksum-sha256 <checksumSha256>
+   ```
+
+6. Continue with the invalidation, configuration and [release checks](#release-checks) of the rollback, with the proof given as `--release-proof`. The restore is complete only when they succeed. Restore configuration only when it drifted, from `distributionBefore.DistributionConfig` with a fresh live ETag.
+
+Any refusal ends the restore. Do not copy single files past the guard.
 
 ### First-release rollback to a placeholder
 
-A saved coming-soon page without `release.json` cannot pass the app uploader. Use the operator-only [recovery worker](recovery-worker.js), which is **not** included in normal `web/dist` uploads. It skips waiting, removes only `tw-shell-*` caches, claims existing app windows, unregisters itself and navigates those windows to the origin root. Other caches, preferences and IndexedDB are preserved. A closed tab does not prevent remaining tabs from recovering.
+**Stop. A backup without a release proof is not restored, and AK's approval does not replace the proof.** This covers the backup of a coming-soon page, backups made before release proofs existed, and the raw copies of a manual backup (`live-objects.json`, `object-versions.json`, `object-metadata.json`). Do not copy any of their files, and do not copy an earlier S3 object version back onto its key.
 
-After rollback authorization, identify the backup format first. A guarded-workflow backup uses the private `webapp-rollbacks/<run-id>-<attempt>/snapshot.json` completion marker and numbered `objects/N`. Download that prefix to a private local directory. Its `inventory.Contents`, `versions`, `versioning`, `metadata` and `distributionBefore` replace the manual procedure's `live-objects.json`, `object-versions.json`, `versioning.json`, `object-metadata.json` and `distribution.json`, respectively. Never require those separate filenames from a guarded snapshot.
+To recover, publish an approved complete artifact with the [uploader](#upload-a-release); while the linked page is down, use one without the link. If there is none, leave the site unchanged and ask AK. This runbook has no command that publishes a placeholder.
 
-For its byte restore, iterate the original keys in `inventory.Contents`, read the numbered local file identified by `checksums[key].object`, verify SHA-256 against `checksums[key].sha256`, and restore that file to the original S3 key with its `metadata[key]` content headers and user `Metadata`. Do not construct local paths from original S3 keys. Stop on a missing completion marker, file, checksum or metadata. For configuration restore, use `distributionBefore.DistributionConfig` with a fresh live ETag. The numbered mapping is a storage detail; the restored object key remains the original inventory key.
+### Retire the app service worker
 
-Then perform every step below, using the corresponding snapshot fields for a guarded backup or the named files for a manual backup:
+This is not a restore and not part of a rollback. The operator-only [recovery worker](recovery-worker.js) removes the installed app shell from browsers. It is **not** included in normal `web/dist` uploads. It skips waiting, removes only `tw-shell-*` caches, claims existing app windows, unregisters itself and navigates those windows to the origin root. Other caches, preferences and IndexedDB are preserved. A closed tab does not prevent remaining tabs from recovering.
 
-1. Restore **every live key in the pre-release backup**, not only `index.html`. Use the captured `object-versions.json` entries whose `IsLatest` is true (excluding delete markers), copying each retained **non-null** version back onto its original key with metadata directive `COPY`. Confirm bucket versioning was `Enabled` in `versioning.json`; a missing or suspended status, or `VersionId` equal to `"null"`, requires the bytes-plus-metadata restore path instead. A null version can be overwritten and must never be treated as a retained snapshot. This restores original bytes and metadata, including placeholder-owned icons or scripts overwritten by the app. If a saved version is unavailable, restore the backed-up bytes and per-key metadata from `object-metadata.json` (original content headers and user `Metadata`, excluding read-only head response fields); stop if either is missing. Do not infer metadata from filenames.
-2. Compare the failed release's complete artifact inventory with the pre-release key inventory. Remove only release-added **unversioned shell keys** (`release.json`, `theme.js`, `manifest.webmanifest`, `icon.svg` and files under `icons/`) that were absent before the release. In particular, a first-release placeholder with no `release.json` must return 403/404 for that path after rollback, rather than advertise the failed app release. Preserve hashed `assets/` for returning old tabs, preserve unrelated keys, and reserve `/sw.js` for the recovery worker below. Review the exact key list before object deletion; never use bucket-wide `sync --delete`.
-3. Publish the checked-in recovery worker at the same `/sw.js` URL used by the app, then invalidate and wait:
+Use it only when both conditions hold; otherwise stop:
+
+- A page without a service worker has replaced the app at the origin root, and it is already public and verified by its own reviewed procedure.
+- AK has approved this step separately. The approval names the full `master` commit and the SHA-256 of `infra/web/static/recovery-worker.js`, and the exact unversioned shell keys to remove, if any. An approval of the replacement page, or of a rollback, does not include it.
+
+1. Take the worker from a clean checkout of the approved commit. Compare its SHA-256 with the approved value immediately before the upload, and stop if it differs. Publish it at the `/sw.js` URL used by the app, then invalidate and wait. `--checksum-sha256` makes S3 refuse other bytes; its value is the approved digest in Base64:
 
    ```sh
-   aws s3 cp infra/web/static/recovery-worker.js "s3://$WEB_BUCKET/sw.js" \
-     --content-type 'text/javascript; charset=utf-8' --cache-control 'no-cache'
+   shasum -a 256 infra/web/static/recovery-worker.js
+   aws s3api put-object --bucket "$WEB_BUCKET" --key sw.js --body infra/web/static/recovery-worker.js \
+     --content-type 'text/javascript; charset=utf-8' --cache-control 'no-cache' --checksum-sha256 <approved digest in Base64>
    aws cloudfront create-invalidation --distribution-id "$WEB_DISTRIBUTION" --paths '/*'
    aws cloudfront wait invalidation-completed --distribution-id "$WEB_DISTRIBUTION" --id <returned-id>
    ```
 
-4. Restore the saved inner distribution configuration using a fresh ETag as described in Option A; wait for deployment. Keep `/sw.js` reachable through the original S3 origin, with `no-cache`. Do not delete it when restoring the placeholder or apply a distribution-wide error-to-HTML fallback. The saved placeholder may use inline CSS, which needs its original headers policy restored.
-5. After the restored distribution configuration is deployed, create another `/*` invalidation and wait for completion using the commands in step 3. Verify the final public worker bytes and cache header:
+2. Verify the final public worker bytes and cache header:
 
    ```sh
    curl -fsS -D "$WEB_BACKUP_DIR/recovery-headers.txt" https://app.todayweather.ai/sw.js \
@@ -316,9 +388,9 @@ Then perform every step below, using the corresponding snapshot fields for a gua
    rg -i '^cache-control:.*no-cache' "$WEB_BACKUP_DIR/recovery-headers.txt"
    ```
 
-   Also confirm `/release.json` is absent (403/404) when absent in the pre-release inventory; otherwise verify its restored version. Root HTML and every restored placeholder-owned resource must match the backup. Do not declare rollback complete based only on the homepage returning 200.
-
-6. Verify a browser with the released worker and a fresh browser: existing app windows return to `/`, the placeholder appears, no app registration or `tw-shell-*` cache remains, and preferences/other caches survive. On an already-open app, revisiting/focusing triggers its normal update check; incident checks may explicitly call `registration.update()` in DevTools. Retain the recovery worker for returning clients. Offline clients cannot be forced to update; they recover only after reconnecting and checking the worker.
+   Keep `/sw.js` reachable through the S3 origin, with `no-cache`. Do not delete it or apply a distribution-wide error-to-HTML fallback.
+3. Remove only the approved shell keys (`release.json`, `theme.js`, `manifest.webmanifest`, `icon.svg` and files under `icons/`) that the replacement page does not use. `/release.json` then has to return 403/404 rather than advertise the retired app. Preserve hashed `assets/` for returning old tabs and preserve unrelated keys; never use bucket-wide `sync --delete`.
+4. Verify a browser with the released worker and a fresh browser: existing app windows return to `/`, the approved replacement page appears unchanged, no app registration or `tw-shell-*` cache remains, and preferences/other caches survive. On an already-open app, revisiting/focusing triggers its normal update check; incident checks may explicitly call `registration.update()` in DevTools. Retain the recovery worker for returning clients. Offline clients cannot be forced to update; they recover only after reconnecting and checking the worker.
 
 `web/e2e/recovery-worker.spec.ts` verifies this lifecycle in real Chromium against the built app, including offline shell use, two enrolled tabs, preserved settings/unrelated cache and a fresh browser. API data is isolated with fixtures; this is not a live AWS rollback. Run it with `npx playwright test web/e2e/recovery-worker.spec.ts` after a complete build. A subsequent approved app release uploads its normal `sw.js` again. Prefer a complete known-good app artifact for ordinary release-to-release rollback.
 

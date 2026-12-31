@@ -6,6 +6,10 @@ on:
         description: "Published webapp/vMAJOR.MINOR.PATCH tag (manifest pins master-push artifact)"
         required: true
         type: string
+      site_activation_json:
+        description: "Only for an artifact that links to the todayweather.ai city index: the current site activation record from the private release log"
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -35,6 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          SITE_ACTIVATION_JSON: ${{ inputs.site_activation_json }}
         run: node scripts/web-release-guard.mjs fetch "$RELEASE_TAG" candidate.json
       - uses: actions/upload-artifact@v4
         with:
@@ -74,15 +79,21 @@ jobs:
       - name: Revalidate after approval
         env:
           GH_TOKEN: ${{ github.token }}
+          SITE_ACTIVATION_JSON: ${{ inputs.site_activation_json }}
         run: |
           node scripts/web-release-guard.mjs fetch "$RELEASE_TAG" current.json
           cmp approved/candidate.json current.json
           node scripts/web-release-guard.mjs download current.json candidate-dist
           node scripts/web-release-guard.mjs fetch "$RELEASE_TAG" verified.json candidate-dist
           cmp current.json verified.json
+          node scripts/web-release-guard.mjs activation approved/candidate.json "$RUNNER_TEMP/site-activation.json"
           node scripts/deploy-web-static.mjs --dir candidate-dist --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTION" > upload-plan.json
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
+      # First live check of a linked artifact (#3459 SC-7b), before credentials
+      # and the private snapshot. The upload repeats it before its first write.
+      - name: Check the linked pages
+        run: node scripts/web-release-guard.mjs targets approved/candidate.json candidate-dist
       - name: Obtain scoped temporary AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -97,14 +108,25 @@ jobs:
         run: node scripts/web-release-snapshot.mjs
       - name: Upload approved artifact
         id: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p test-results
-          node scripts/deploy-web-static.mjs --dir candidate-dist --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTION" --execute --receipt test-results/upload.json
+          activation=()
+          if [ -f "$RUNNER_TEMP/site-activation.json" ]; then
+            activation=(--site-activation "$RUNNER_TEMP/site-activation.json")
+          fi
+          node scripts/deploy-web-static.mjs --dir candidate-dist --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTION" --execute --approved-artifact approved/candidate.json --provenance-out test-results/provenance.json --receipt test-results/upload.json "${activation[@]}"
           INVALIDATION_ID=$(node -p 'JSON.parse(require("fs").readFileSync("test-results/upload.json")).invalidationId')
           aws cloudfront wait invalidation-completed --distribution-id "$WEB_DISTRIBUTION" --id "$INVALIDATION_ID"
       - name: Verify deployed release and live smoke
         id: smoke
         run: node scripts/web-live-smoke.mjs --base https://app.todayweather.ai --expect-commit "$SOURCE_COMMIT" --json test-results/web-live-smoke.json
+      # The public version, page and linked page once more, against the proof this
+      # run wrote (#3459 SC-7b). Too late to stop a write: a failure fails the job,
+      # and the next step then records "failed".
+      - name: Check the published page and its links
+        run: node scripts/web-release-guard.mjs published test-results/provenance.json
       - name: Record rollout separately from publication
         if: always()
         env:
@@ -123,5 +145,6 @@ jobs:
           path: |
             test-results/rollout.json
             test-results/upload.json
+            test-results/provenance.json
             test-results/web-live-smoke.json
             test-results/web-live-smoke.json.fail-*.png

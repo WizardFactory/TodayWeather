@@ -1,4 +1,5 @@
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 // @ts-expect-error standalone snapshot tool
 import { snapshot } from "../../scripts/web-release-snapshot.mjs";
@@ -150,7 +151,14 @@ function fake(failure = "") {
 }
 it("backs up complete original bytes/metadata under safe numbered keys, writing completion last", async () => {
   const f = fake();
+  const printed = vi.spyOn(console, "log").mockImplementation(() => {});
   const receipt = await snapshot(f.run, config);
+  // The operator records this digest; web-restore-guard.mjs asks for it.
+  const manifest = f.saved["webapp-rollbacks/123-1/snapshot.json"];
+  expect(printed.mock.calls.join("\n")).toContain(
+    "snapshot.json SHA-256 " + createHash("sha256").update(manifest).digest("hex"),
+  );
+  printed.mockRestore();
   expect(receipt.metadata[object.Key]).toEqual(metadata);
   expect(receipt.checksums[object.Key].object).toBe("objects/0");
   expect(f.saved["webapp-rollbacks/123-1/objects/0"].toString()).toBe("old");
