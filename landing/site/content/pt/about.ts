@@ -29,7 +29,8 @@ export default {
     {
       heading: "Qualidade do ar",
       blocks: [
-        "Este site não mostra medições da qualidade do ar. Elas aparecem nos aplicativos para celular e no app web, e o cartão de qualidade do ar informa a fonte.",
+        "Este site não mostra medições da qualidade do ar. A qualidade do ar só aparece aqui quando a fonte forneceu a medição e ela pode ser exibida neste site.",
+        "As medições aparecem nos aplicativos para celular e no app web, e o cartão de qualidade do ar informa a fonte.",
       ],
     },
   ],

@@ -358,7 +358,7 @@ const de: Catalog = {
   "settings.import.done": "Orte und Einstellungen wurden importiert.",
   "settings.data.title": "Browserdaten",
   "settings.data.hint":
-    "Orte und Einstellungen werden in diesem Browser gespeichert, Wetterdaten bis zu 24 Stunden. Wenn Sie einen Ort löschen, werden auch seine gespeicherten Daten gelöscht.",
+    "Orte und Einstellungen werden in diesem Browser gespeichert. Auch Wetterdaten werden hier gespeichert und höchstens 24 Stunden lang verwendet. Ältere Daten werden gelöscht, wenn Sie die App das nächste Mal öffnen oder neue Wetterdaten gespeichert werden. Wenn Sie einen Ort löschen, werden auch seine gespeicherten Daten gelöscht.",
   "settings.data.clear": "TodayWeather-Daten in diesem Browser löschen",
   "settings.data.confirm":
     "Alle in diesem Browser gespeicherten Orte, Einstellungen und Wetterdaten werden gelöscht. Fortfahren?",
@@ -380,7 +380,7 @@ const de: Catalog = {
     "Wählen Sie auf iPhone und iPad im Teilen-Menü des Browsers „Zum Home-Bildschirm“. Unter Android und am Desktop nutzen Sie die Installationsfunktion im Browsermenü. Auch in Browsern ohne Installationsfunktion können Sie das Wetter abrufen.",
   "help.privacy.title": "Standort und Datenschutz",
   "help.privacy.body":
-    "Die Standortberechtigung wird nur angefragt, wenn Sie auf „Mein Standort“ tippen. Für die Wetterabfrage werden die Koordinaten an den Server übermittelt. Auch ohne Standortberechtigung können Sie nach Orten suchen. Orte und Einstellungen werden in diesem Browser gespeichert, Wetterdaten bis zu 24 Stunden. Mit „TodayWeather-Daten in diesem Browser löschen“ in den Einstellungen können Sie sie jederzeit löschen.",
+    "Die Standortberechtigung wird nur angefragt, wenn Sie auf „Mein Standort“ tippen. Für die Wetterabfrage werden die Koordinaten an den Server übermittelt. Auch ohne Standortberechtigung können Sie nach Orten suchen. Orte und Einstellungen werden in diesem Browser gespeichert. Auch Wetterdaten werden hier gespeichert und höchstens 24 Stunden lang verwendet. Ältere Daten werden gelöscht, wenn Sie die App das nächste Mal öffnen oder neue Wetterdaten gespeichert werden. Mit „TodayWeather-Daten in diesem Browser löschen“ in den Einstellungen können Sie alles jederzeit löschen.",
   "help.offline.title": "Messzeit und Offline-Nutzung",
   "help.offline.body":
     "Der Zeitpunkt der Aktualisierung ist nicht die Messzeit. Bitte beachten Sie die Messzeit bei jedem Eintrag. Ohne Verbindung können bis zu 24 Stunden alte gespeicherte Daten angezeigt werden; aktuelles Wetter oder aktuelle Warnungen sind dann nicht garantiert.",

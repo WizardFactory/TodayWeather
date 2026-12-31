@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
+import uvIndex from "./data/uv-index.json" with { type: "json" };
 import { gradeBands, pollutants, standards, uvBands, type Standard } from "./grades.ts";
 
 interface Converter {
@@ -22,6 +25,21 @@ function differences(standard: Standard, id: string, code: (typeof pollutants)[n
   return probes.flatMap(([value, expected]) => {
     const actual = converter.value2grade(id, code, value);
     return actual === expected ? [] : [`${id} ${code} ${value}: data ${expected}, service ${actual}`];
+  });
+}
+
+// The controller's own file runs with empty dependencies: no database, provider or server starts.
+const uvModule = { exports: {} as { _ultrvGrade(value: number): number } };
+runInNewContext(readFileSync(new URL("../../server/controllers/lifeIndexKmaController.js", import.meta.url), "utf8"), {
+  module: uvModule, exports: uvModule.exports, require: () => ({}),
+});
+
+function uvDifferences(upperBounds: readonly number[]): string[] {
+  return [...Array(21).keys(), 1000].flatMap((value) => {
+    const reached = upperBounds.findIndex((bound) => value <= bound);
+    const expected = reached < 0 ? upperBounds.length : reached;
+    const actual = uvModule.exports._ultrvGrade(value);
+    return actual === expected ? [] : [`${value}: data ${expected}, service ${actual}`];
   });
 }
 
@@ -55,6 +73,15 @@ describe("product grade data", () => {
     expect(gradeBands("airnow", "pm25").map(({ from, to }) => [from, to])).toEqual([
       ["0.0", "12.0"], ["12.1", "35.4"], ["35.5", "55.4"], ["55.5", "150.4"], ["150.5", "250.4"], ["250.5", null],
     ]);
+  });
+
+  it("equals the service's UV grades for every index value", () => {
+    expect(uvIndex.levels).toHaveLength(uvIndex.upperBounds.length + 1);
+    expect(uvDifferences(uvIndex.upperBounds)).toEqual([]);
+  });
+
+  it("reports a changed UV bound", () => {
+    expect(uvDifferences([2, 6, 7, 10])).toEqual(["6: data 1, service 2"]);
   });
 
   it("keeps the UV levels in their own sourced data", () => {

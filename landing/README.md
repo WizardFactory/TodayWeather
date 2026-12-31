@@ -134,15 +134,22 @@ from `web/src/i18n/`, so change it there. External addresses are in
   [`site/content/index.ts`](site/content/index.ts) lists the languages still to
   be written. The site neither publishes nor links those pages. Add a language
   to `guides` when all eight topics are ready.
-- Grade ranges are in [`site/data/`](site/data). The PM10 and PM2.5 files must
-  equal `server/lib/aqi.converter.js`, which `npm run test:site` checks. If a
-  service threshold changes, update the data file and read the guide text again.
+- Grade ranges are in [`site/data/`](site/data). `npm run test:site` compares the
+  PM10 and PM2.5 files with `server/lib/aqi.converter.js` and the UV file with
+  `server/controllers/lifeIndexKmaController.js`. If a service threshold changes,
+  update the data file and read the guide text again.
+- The precipitation guides describe the daily values that
+  `server/lib/VC/vcConverter.js` passes on for places outside Korea. A test runs
+  that converter, and a change to any of these three files starts the landing
+  workflow.
   The PM2.5 ranges of the US setting are the scale EPA used before 2024.
 - These pages show no air quality readings, because no provider is cleared for
   them. The credits name the sources used in the apps and claim no permission.
 
 `npm run build:site` reads each page's `lastmod` from the last commit of its own
-text, template, WebApp catalog and data file. The shell, styles, shared block
+text, template and data file and of the WebApp and site catalogs that its body
+prints. A catalog edit therefore dates every page that uses that file, in that
+language only. The shell, styles, shared block
 markup and link addresses don't change the date. The updates pages list the
 annotated `android/vX.Y.Z` and `ios/vX.Y.Z` tags and take the newest tag's date
 if it is later. The build therefore needs the full Git history and tags. It

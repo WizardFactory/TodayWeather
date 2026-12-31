@@ -346,7 +346,7 @@ const en: Catalog = {
   "settings.import.done": "Locations and settings imported.",
   "settings.data.title": "Browser data",
   "settings.data.hint":
-    "Locations and settings are stored in this browser, and weather screen data is kept for up to 24 hours. Deleting a location also deletes its saved data.",
+    "Locations and settings are stored in this browser. Weather screen data is also saved here and used for up to 24 hours. Older data is deleted the next time you open the app or it saves new weather. Deleting a location also deletes its saved data.",
   "settings.data.clear": "Delete TodayWeather data in this browser",
   "settings.data.confirm":
     "This deletes all saved locations, settings and saved weather data in this browser. Continue?",
@@ -367,7 +367,7 @@ const en: Catalog = {
     "On iPhone and iPad, choose ‘Add to Home Screen’ from the browser's Share menu. On Android and desktop, use the install option in the browser menu. You can still check the weather in browsers without an install option.",
   "help.privacy.title": "Current location and privacy",
   "help.privacy.body":
-    "Location permission is requested only when you press the current location button. Coordinates are sent to the server to look up the weather. You can search for locations without granting location permission. Locations and settings are stored in this browser, and weather screen data is kept for up to 24 hours. You can delete it at any time with ‘Delete TodayWeather data in this browser’ in Settings.",
+    "Location permission is requested only when you press the current location button. Coordinates are sent to the server to look up the weather. You can search for locations without granting location permission. Locations and settings are stored in this browser. Weather screen data is also saved here and used for up to 24 hours. Older data is deleted the next time you open the app or it saves new weather. You can delete all of it at any time with ‘Delete TodayWeather data in this browser’ in Settings.",
   "help.offline.title": "Observation time and offline use",
   "help.offline.body":
     "The time you refreshed the screen is not the weather observation time. Check the observation time shown for each item. When you are offline, screen data saved within the last 24 hours may be shown, but it does not guarantee current weather or alerts.",

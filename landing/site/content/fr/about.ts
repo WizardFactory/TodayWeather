@@ -29,7 +29,8 @@ export default {
     {
       heading: "Qualité de l'air",
       blocks: [
-        "Ce site web n'affiche aucune mesure de la qualité de l'air. Vous en trouverez dans les applications mobiles et dans l'application web, où la source est indiquée sur la carte de la qualité de l'air.",
+        "Ce site web n'affiche aucune mesure de la qualité de l'air. La qualité de l'air n'apparaît ici que si la source a fourni la mesure et si celle-ci peut être affichée sur ce site.",
+        "Vous trouverez des mesures dans les applications mobiles et dans l'application web, où la source est indiquée sur la carte de la qualité de l'air.",
       ],
     },
   ],

@@ -29,7 +29,8 @@ export default {
     {
       heading: "Air quality",
       blocks: [
-        "This website shows no air quality readings. The mobile apps and the web app do show them, and the air quality card names the source.",
+        "This website shows no air quality readings. Air quality is shown here only when its source supplied it and it may be shown on this website.",
+        "The mobile apps and the web app do show readings, and the air quality card names the source.",
       ],
     },
   ],

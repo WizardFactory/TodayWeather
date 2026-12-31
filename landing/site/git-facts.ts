@@ -24,7 +24,7 @@ export function sortFinalTags(tags: readonly FinalTag[]): FinalTag[] {
     if (!finalTag.test(name)) throw new Error(`Not a final release tag: ${name}`);
     return { name, instant: toUtc(instant, name) };
   }).sort((first, second) =>
-    Date.parse(second.instant) - Date.parse(first.instant) || (first.name < second.name ? -1 : 1));
+    Date.parse(second.instant) - Date.parse(first.instant) || (first.name < second.name ? -1 : Number(first.name > second.name)));
 }
 
 /** Keeps annotated `android|ios/vMAJOR.MINOR.PATCH` tags. A candidate or lightweight tag is not a release. */

@@ -53,6 +53,26 @@ describe("catalogs", () => {
   });
 });
 
+describe("saved weather data", () => {
+  // The 24 hours limit use. Expired data is deleted at the next start or save, not at that moment.
+  const retention: Record<string, string> = {
+    ko: "날씨 화면 자료도 저장하며 최대 24시간까지만 사용합니다. 그보다 오래된 자료는 다음에 앱을 열거나 새 날씨를 저장할 때 지웁니다.",
+    en: "Weather screen data is also saved here and used for up to 24 hours. Older data is deleted the next time you open the app or it saves new weather.",
+    ja: "天気画面のデータも保存しますが、使用するのは最長24時間です。それより古いデータは、次にアプリを開いたとき、または新しい天気を保存したときに削除します。",
+    de: "Auch Wetterdaten werden hier gespeichert und höchstens 24 Stunden lang verwendet. Ältere Daten werden gelöscht, wenn Sie die App das nächste Mal öffnen oder neue Wetterdaten gespeichert werden.",
+    fr: "Les données météo y sont aussi enregistrées et sont utilisées pendant 24 heures au maximum. Les données plus anciennes sont supprimées à la prochaine ouverture de l'application ou au prochain enregistrement de données météo.",
+    pt: "Os dados das telas do tempo também são salvos aqui e usados por até 24 horas. Os dados mais antigos são excluídos na próxima vez que você abrir o app ou quando novos dados do tempo forem salvos.",
+    es: "Los datos de las pantallas del tiempo también se guardan aquí y se usan durante 24 horas como máximo. Los datos más antiguos se eliminan la próxima vez que abras la aplicación o cuando se guarden nuevos datos del tiempo.",
+  };
+  it("separates the 24 hours of use from deletion in help and settings", () => {
+    for (const [code, catalog] of Object.entries(catalogs)) {
+      for (const key of ["help.privacy.body", "settings.data.hint"]) {
+        expect(catalog[key], `${code} ${key}`).toContain(retention[code]);
+      }
+    }
+  });
+});
+
 describe("language detection", () => {
   it("takes the first supported browser language, ignores the region and falls back to English", () => {
     expect(detectLanguage(["ja-JP", "en-US"])).toBe("ja");

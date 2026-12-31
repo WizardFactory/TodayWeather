@@ -47,11 +47,16 @@ test("the landing workflow check detects a required input removed from both list
   assert.deepEqual(checkWorkflowPaths(changed), ["Missing required path: web/public/theme.js"]);
 });
 
-test("the landing workflow check detects the service thresholds missing from one or both lists", () => {
-  const path = "server/lib/aqi.converter.js";
-  assert.deepEqual(checkWorkflowPaths(workflow.replace(`'${path}', `, "")), ["pull_request and push path lists differ"]);
-  assert.deepEqual(checkWorkflowPaths(workflow.replaceAll(`'${path}', `, "")), [`Missing required path: ${path}`]);
-});
+for (const path of [
+  "server/lib/aqi.converter.js",
+  "server/controllers/lifeIndexKmaController.js",
+  "server/lib/VC/vcConverter.js",
+]) {
+  test(`the landing workflow check detects ${path} missing from one or both lists`, () => {
+    assert.deepEqual(checkWorkflowPaths(workflow.replace(`'${path}', `, "")), ["pull_request and push path lists differ"]);
+    assert.deepEqual(checkWorkflowPaths(workflow.replaceAll(`'${path}', `, "")), [`Missing required path: ${path}`]);
+  });
+}
 
 const requiredInputs = [
   "landing/**",
@@ -62,6 +67,8 @@ const requiredInputs = [
   "web/public/theme.js",
   "scripts/pwa-theme-generate.mjs",
   "server/lib/aqi.converter.js",
+  "server/controllers/lifeIndexKmaController.js",
+  "server/lib/VC/vcConverter.js",
   "scripts/verification/landing-site.test.mjs",
   "package.json",
   "package-lock.json",

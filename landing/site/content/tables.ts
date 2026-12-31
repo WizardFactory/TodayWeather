@@ -2,9 +2,13 @@ import type { ReadyLanguage } from "./index.ts";
 import { gradeBands, uvBands, type AirGrade, type Band, type Pollutant, type standards, type UvLevel } from "../grades.ts";
 import type { Block } from "./types.ts";
 
+const orMore: Readonly<Record<ReadyLanguage, (from: string) => string>> = {
+  ko: (from) => `${from} 이상`,
+  en: (from) => `${from} or more`,
+};
+
 function range({ from, to }: Band<unknown>, language: ReadyLanguage): string {
-  if (to !== null) return `${from}–${to}`;
-  return language === "ko" ? `${from} 이상` : `${from} or more`;
+  return to === null ? orMore[language](from) : `${from}–${to}`;
 }
 
 /** The grade names come from the WebApp catalog, so a guide uses the words on screen. */

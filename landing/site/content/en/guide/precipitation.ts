@@ -25,11 +25,22 @@ export default {
           list: [
             "The label tells you whether a number covers one hour or three.",
             "In a three-hour column, the amounts of the hours are added together. Don't compare it directly with a one-hour value.",
-            "The amount for a day is the total of the hours that have data. If hours are missing, more may have fallen than the number says.",
-            "The chance for a day is the highest chance of any period in that day. It is not the chance that it will rain all day.",
           ],
         },
-        "Example: the periods of a day have chances of 10%, 20%, 60% and 30%. The day shows 60%. If you only need two dry hours, the periods with 10% and 20% are the better choice.",
+      ],
+    },
+    {
+      heading: "What a whole day's number means",
+      blocks: [
+        "How the number for a day is made depends on the place and on how far ahead you look.",
+        {
+          list: [
+            "Korea, days covered by the short-term forecast: the chance is the highest chance of any three-hour period in that day, and the amount is the total of the periods that have data. If a period is missing, more may fall than the number says. Today's chance also counts periods that have already passed.",
+            "Korea, later days: the apps show no daily chance or amount. This does not mean that it will stay dry.",
+            "Outside Korea: the chance and the amount are Visual Crossing's own values for the whole day. The chance can be higher than in any single period, and the amount can differ from the periods added together.",
+          ],
+        },
+        "Example for a day in Korea: the periods have chances of 10%, 20%, 60% and 30%, so the day shows 60%. That is not the chance that it will rain all day. If you only need to be out for a short time, the periods with 10% and 20% are the better choice.",
       ],
     },
     {

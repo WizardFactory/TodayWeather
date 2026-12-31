@@ -178,6 +178,29 @@ const noAir: Record<Language, string> = {
   es: "Este sitio web no muestra mediciones de la calidad del aire",
 };
 
+describe("precipitation guides", () => {
+  const facts: Record<(typeof ready)[number], string[]> = {
+    en: [
+      "Korea, days covered by the short-term forecast: the chance is the highest chance of any three-hour period in that day, and the amount is the total of the periods that have data.",
+      "Today's chance also counts periods that have already passed.",
+      "Korea, later days: the apps show no daily chance or amount.",
+      "Outside Korea: the chance and the amount are Visual Crossing's own values for the whole day.",
+      "Example for a day in Korea:",
+    ],
+    ko: [
+      "국내 지역의 단기예보 기간: 하루 강수확률은 그날 3시간 단위 확률 중 가장 높은 값이고, 하루 강수량은 자료가 있는 시간대의 강수량을 더한 값입니다.",
+      "오늘 확률에는 이미 지난 시간대도 들어갑니다.",
+      "국내 지역의 그 이후 날짜: 앱에 하루 강수확률과 강수량이 나오지 않습니다.",
+      "해외 지역: 하루 강수확률과 강수량은 Visual Crossing이 하루 단위로 제공하는 값입니다.",
+      "국내 지역을 예로 들어",
+    ],
+  };
+  it.each(ready)("limits the daily rules to the forecasts that follow them in %s", (language) => {
+    const page = text(main(`/${language}/guide/precipitation/`));
+    for (const fact of facts[language]) expect(page).toContain(fact);
+  });
+});
+
 describe("help", () => {
   it.each(languages)("renders all WebApp help text in %s once and links to about", (language) => {
     const source = main(`/${language}/help/`);
@@ -210,6 +233,20 @@ describe("about", () => {
     de: "enthalten keine amtlichen Wetterwarnungen", fr: "ne contiennent aucune vigilance météo officielle",
     pt: "não trazem alertas meteorológicos oficiais", es: "no incluyen avisos meteorológicos oficiales",
   };
+
+  const airCondition: Record<Language, string> = {
+    ko: "대기질은 출처가 실제로 제공했고 이 웹사이트에 표시해도 되는 경우에만 보여 드립니다.",
+    en: "Air quality is shown here only when its source supplied it and it may be shown on this website.",
+    ja: "大気質を掲載するのは、出典元がデータを提供し、かつこのウェブサイトでの表示が認められている場合に限ります。",
+    de: "Luftqualitätswerte erscheinen hier nur, wenn die Quelle sie geliefert hat und sie auf dieser Website gezeigt werden dürfen.",
+    fr: "La qualité de l'air n'apparaît ici que si la source a fourni la mesure et si celle-ci peut être affichée sur ce site.",
+    pt: "A qualidade do ar só aparece aqui quando a fonte forneceu a medição e ela pode ser exibida neste site.",
+    es: "La calidad del aire solo aparece aquí cuando la fuente ha proporcionado la medición y esta se puede mostrar en este sitio web.",
+  };
+
+  it.each(languages)("says in %s when air quality may appear, next to the current state", (language) => {
+    expect(text(main(`/${language}/about/`))).toMatch(new RegExp(`${noAir[language]}[.。] ?${airCondition[language].replaceAll(".", "\\.")}`));
+  });
 
   it.each(languages)("states the operator, contact, status, credits and limits in %s", (language) => {
     const source = main(`/${language}/about/`);
@@ -311,6 +348,9 @@ describe("lastmod sources", () => {
     ["landing/site/content/fr/updates.ts", ["/fr/updates/"]],
     ["web/src/i18n/es.ts", ["/es/about/", "/es/help/"]],
     ["web/src/i18n/ko.ts", ["/ko/about/", "/ko/guide/fine-dust/", "/ko/help/"]],
+    ["landing/site/catalogs/ko.ts", ["/ko/about/", ...topics.map((topic) => `/ko/guide/${topic}/`)].sort()],
+    ["landing/site/catalogs/en.ts", ["/en/about/", ...topics.map((topic) => `/en/guide/${topic}/`)].sort()],
+    ["landing/site/catalogs/es.ts", ["/es/about/"]],
     ["landing/site/data/airkorea.json", ["/ko/guide/fine-dust/"]],
     ["landing/site/data/airnow.json", ["/en/guide/fine-dust/"]],
     ["landing/site/data/uv-index.json", ["/en/guide/uv-index/", "/ko/guide/uv-index/"]],

@@ -29,7 +29,8 @@ export default {
     {
       heading: "Luftqualität",
       blocks: [
-        "Auf dieser Website werden keine Luftqualitätswerte angezeigt. In den mobilen Apps und in der Web-App finden Sie solche Werte. Die Quelle steht dort auf der Karte zur Luftqualität.",
+        "Auf dieser Website werden keine Luftqualitätswerte angezeigt. Luftqualitätswerte erscheinen hier nur, wenn die Quelle sie geliefert hat und sie auf dieser Website gezeigt werden dürfen.",
+        "In den mobilen Apps und in der Web-App finden Sie solche Werte. Die Quelle steht dort auf der Karte zur Luftqualität.",
       ],
     },
   ],
