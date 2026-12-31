@@ -26,6 +26,12 @@ const inspect = (tree: SiteTree, grants = Object.values(releasePolicy.air)) => c
 const manifestOf = (tree: SiteTree) => JSON.parse(tree.get("manifest.json")!.toString()) as SiteManifest;
 const index = (tree: SiteTree) => tree.get("ko/weather/index.html")!.toString();
 const seoulFile = "ko/weather/seoul/index.html";
+/** The files whose bytes differ, or the file list itself. Vitest would compare each byte as an item, which is slow for 62 cities. */
+const differences = (first: SiteTree, second: SiteTree) => {
+  const files = [...first.keys()];
+  if (JSON.stringify(files) !== JSON.stringify([...second.keys()])) return ["file list"];
+  return files.filter((file) => !first.get(file)!.equals(second.get(file)!));
+};
 
 describe("cityProvider", () => {
   it("gives the source build an empty index in each language and no city page", () => {
@@ -61,13 +67,23 @@ describe("cityProvider", () => {
       return "view" in outcome ? [[city.slug, outcome.view] as const] : [];
     }));
     const tree = buildSite({ ...styles, providers: [...pageProviders, cityProvider(cities, views)] });
-    expect([...tree]).toEqual([...site(["busan", "daegu"])]);
+    expect(differences(tree, site(["busan", "daegu"]))).toEqual([]);
     expect(tree.has(seoulFile)).toBe(false);
   });
 
   it("gives the same bytes for the same answers", () => {
     const every = cities.map(({ slug }) => slug);
-    expect([...site(every)]).toEqual([...site(every)]);
+    expect(differences(site(every), site(every))).toEqual([]);
+  });
+
+  it("would show a changed byte, a missing file and another order", () => {
+    const tree = site(["seoul"]);
+    const bytes = Buffer.from(tree.get(seoulFile)!);
+    bytes[bytes.length - 1] ^= 1;
+    expect(differences(tree, new Map(tree))).toEqual([]);
+    expect(differences(tree, new Map(tree).set(seoulFile, bytes))).toEqual([seoulFile]);
+    expect(differences(tree, new Map([...tree].filter(([file]) => file !== seoulFile)))).toEqual(["file list"]);
+    expect(differences(tree, new Map([...tree].reverse()))).toEqual(["file list"]);
   });
 
   it("builds all 62 cities under the index of their language", () => {

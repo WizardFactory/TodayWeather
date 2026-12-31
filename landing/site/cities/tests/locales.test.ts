@@ -349,10 +349,19 @@ describe("text that stays on one line in a narrow table", () => {
   });
 
   it("has an hour", () => {
-    const hour = (slug: string) => /<th scope="row"><time datetime="[^"]*T[^"]*">(.*?)<\/time>/.exec(page(cityOf(slug)))![1];
-    expect(hour("montreal")).toBe("21\u00a0h\u00a000");
-    expect(hour("seoul")).toBe("AM\u00a09:00");
-    for (const city of cities) expect(hour(city.slug), city.slug).not.toContain(" ");
+    const hours = (city: City) => [...section(page(city), "hourly").matchAll(/<th scope="row"><time datetime="([^"]+)">(.*?)<\/time>/g)].map(([, at, shown]) => [at, shown]);
+    expect(hours(cityOf("montreal"))[0]).toEqual(["2026-09-23T21:00:00-04:00", "21\u00a0h\u00a000"]);
+    // Node's own data decides between "오전" and "AM". The comparison with the WebApp covers the word.
+    const [at, shown] = hours(cityOf("seoul"))[0];
+    expect(at).toBe("2026-09-24T09:00:00+09:00");
+    expect(shown).toMatch(/^[^\s\d]+[\u00a0\u202f]9:00$/);
+    for (const city of cities) {
+      const { hour } = formatsFor(city.language, city.country);
+      const rows = hours(city);
+      expect(rows.length, city.slug).toBeGreaterThan(7);
+      expect(rows, city.slug).toEqual(rows.map(([at]) => [at, hour(at).replaceAll(" ", "\u00a0")]));
+      expect(rows.map(([, shown]) => shown).join(""), city.slug).not.toContain(" ");
+    }
   });
 
   it("has a date with a hyphen", () => {
