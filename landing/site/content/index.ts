@@ -44,6 +44,51 @@ import warningsEn from "./en/guide/warnings.ts";
 import precipitationEn from "./en/guide/precipitation.ts";
 import dataSourcesEn from "./en/guide/data-sources.ts";
 import widgetsEn from "./en/guide/widgets.ts";
+import indexJa from "./ja/guide-index.ts";
+import yesterdayJa from "./ja/guide/yesterday.ts";
+import feelsLikeJa from "./ja/guide/feels-like.ts";
+import fineDustJa from "./ja/guide/fine-dust.ts";
+import uvIndexJa from "./ja/guide/uv-index.ts";
+import warningsJa from "./ja/guide/warnings.ts";
+import precipitationJa from "./ja/guide/precipitation.ts";
+import dataSourcesJa from "./ja/guide/data-sources.ts";
+import widgetsJa from "./ja/guide/widgets.ts";
+import indexDe from "./de/guide-index.ts";
+import yesterdayDe from "./de/guide/yesterday.ts";
+import feelsLikeDe from "./de/guide/feels-like.ts";
+import fineDustDe from "./de/guide/fine-dust.ts";
+import uvIndexDe from "./de/guide/uv-index.ts";
+import warningsDe from "./de/guide/warnings.ts";
+import precipitationDe from "./de/guide/precipitation.ts";
+import dataSourcesDe from "./de/guide/data-sources.ts";
+import widgetsDe from "./de/guide/widgets.ts";
+import indexFr from "./fr/guide-index.ts";
+import yesterdayFr from "./fr/guide/yesterday.ts";
+import feelsLikeFr from "./fr/guide/feels-like.ts";
+import fineDustFr from "./fr/guide/fine-dust.ts";
+import uvIndexFr from "./fr/guide/uv-index.ts";
+import warningsFr from "./fr/guide/warnings.ts";
+import precipitationFr from "./fr/guide/precipitation.ts";
+import dataSourcesFr from "./fr/guide/data-sources.ts";
+import widgetsFr from "./fr/guide/widgets.ts";
+import indexPt from "./pt/guide-index.ts";
+import yesterdayPt from "./pt/guide/yesterday.ts";
+import feelsLikePt from "./pt/guide/feels-like.ts";
+import fineDustPt from "./pt/guide/fine-dust.ts";
+import uvIndexPt from "./pt/guide/uv-index.ts";
+import warningsPt from "./pt/guide/warnings.ts";
+import precipitationPt from "./pt/guide/precipitation.ts";
+import dataSourcesPt from "./pt/guide/data-sources.ts";
+import widgetsPt from "./pt/guide/widgets.ts";
+import indexEs from "./es/guide-index.ts";
+import yesterdayEs from "./es/guide/yesterday.ts";
+import feelsLikeEs from "./es/guide/feels-like.ts";
+import fineDustEs from "./es/guide/fine-dust.ts";
+import uvIndexEs from "./es/guide/uv-index.ts";
+import warningsEs from "./es/guide/warnings.ts";
+import precipitationEs from "./es/guide/precipitation.ts";
+import dataSourcesEs from "./es/guide/data-sources.ts";
+import widgetsEs from "./es/guide/widgets.ts";
 import { languages, type Language } from "../manifest.ts";
 import type { About, Guide, GuideIndex, Help, Updates, WebCatalog } from "./types.ts";
 
@@ -53,7 +98,8 @@ export const topics = [
   "precipitation", "data-sources", "widgets",
 ] as const;
 export type Topic = (typeof topics)[number];
-export type ReadyLanguage = "ko" | "en";
+/** Every language has its guides. The page builder uses this name. */
+export type ReadyLanguage = Language;
 
 export const sitePages: Readonly<Record<Language, { help: Help; about: About; updates: Updates; web: WebCatalog }>> = {
   ko: { help: helpKo, about: aboutKo, updates: updatesKo, web: webKo },
@@ -65,7 +111,7 @@ export const sitePages: Readonly<Record<Language, { help: Help; about: About; up
   es: { help: helpEs, about: aboutEs, updates: updatesEs, web: webEs },
 };
 
-/** The guides are ready in these languages. A language is added here with all of its topics. */
+/** A language or topic without its text fails the type check. */
 export const guides: Readonly<Record<ReadyLanguage, { index: GuideIndex; topics: Record<Topic, Guide> }>> = {
   ko: {
     index: indexKo,
@@ -93,7 +139,72 @@ export const guides: Readonly<Record<ReadyLanguage, { index: GuideIndex; topics:
       widgets: widgetsEn,
     },
   },
+  ja: {
+    index: indexJa,
+    topics: {
+      yesterday: yesterdayJa,
+      "feels-like": feelsLikeJa,
+      "fine-dust": fineDustJa,
+      "uv-index": uvIndexJa,
+      warnings: warningsJa,
+      precipitation: precipitationJa,
+      "data-sources": dataSourcesJa,
+      widgets: widgetsJa,
+    },
+  },
+  de: {
+    index: indexDe,
+    topics: {
+      yesterday: yesterdayDe,
+      "feels-like": feelsLikeDe,
+      "fine-dust": fineDustDe,
+      "uv-index": uvIndexDe,
+      warnings: warningsDe,
+      precipitation: precipitationDe,
+      "data-sources": dataSourcesDe,
+      widgets: widgetsDe,
+    },
+  },
+  fr: {
+    index: indexFr,
+    topics: {
+      yesterday: yesterdayFr,
+      "feels-like": feelsLikeFr,
+      "fine-dust": fineDustFr,
+      "uv-index": uvIndexFr,
+      warnings: warningsFr,
+      precipitation: precipitationFr,
+      "data-sources": dataSourcesFr,
+      widgets: widgetsFr,
+    },
+  },
+  pt: {
+    index: indexPt,
+    topics: {
+      yesterday: yesterdayPt,
+      "feels-like": feelsLikePt,
+      "fine-dust": fineDustPt,
+      "uv-index": uvIndexPt,
+      warnings: warningsPt,
+      precipitation: precipitationPt,
+      "data-sources": dataSourcesPt,
+      widgets: widgetsPt,
+    },
+  },
+  es: {
+    index: indexEs,
+    topics: {
+      yesterday: yesterdayEs,
+      "feels-like": feelsLikeEs,
+      "fine-dust": fineDustEs,
+      "uv-index": uvIndexEs,
+      warnings: warningsEs,
+      precipitation: precipitationEs,
+      "data-sources": dataSourcesEs,
+      widgets: widgetsEs,
+    },
+  },
 };
 
-/** Guides still to be written. The site neither publishes nor links them. */
+/** Languages without guides. The site neither publishes nor links those pages. The tests keep this list empty. */
 export const pendingGuideLanguages = languages.filter((language) => !Object.hasOwn(guides, language));
