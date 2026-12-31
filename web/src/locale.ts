@@ -1,4 +1,5 @@
-import { setNumberLocale, type Units } from "@todayweather/core";
+import { MANAGED_REGIONS, setNumberLocale, type Units } from "@todayweather/core";
+import { regionalUnits } from "@todayweather/core/weather-request";
 import { isLanguage, language } from "./i18n";
 
 /**
@@ -6,29 +7,7 @@ import { isLanguage, language } from "./i18n";
  * Tier 1 and Tier 2. Any other or unknown country uses the international
  * standard.
  */
-export const MANAGED_REGIONS = [
-  "KR",
-  "JP",
-  "US",
-  "DE",
-  "GB",
-  "CA",
-  "AU",
-  "FR",
-  "BR",
-  "ES",
-  "MX",
-  "CH",
-  "AT",
-  "BE",
-  "IE",
-  "NZ",
-  "PT",
-  "AR",
-  "CL",
-  "CO",
-  "UY",
-] as const;
+export { MANAGED_REGIONS };
 const managed = new Set<string>(MANAGED_REGIONS);
 
 const regionOf = (tag: string) =>
@@ -53,31 +32,6 @@ export function detectRegion(tags: readonly string[]): string | null {
   return null;
 }
 
-const INTERNATIONAL: Units = {
-  temperatureUnit: "C",
-  windSpeedUnit: "m/s",
-  pressureUnit: "hPa",
-  distanceUnit: "km",
-  precipitationUnit: "mm",
-  airUnit: "airnow",
-};
-const KMH: Units = { ...INTERNATIONAL, windSpeedUnit: "km/h" };
-const TABLE: Record<string, Units> = {
-  KR: { ...INTERNATIONAL, airUnit: "airkorea" },
-  JP: INTERNATIONAL,
-  US: {
-    temperatureUnit: "F",
-    windSpeedUnit: "mph",
-    pressureUnit: "inHg",
-    distanceUnit: "mi",
-    precipitationUnit: "in",
-    airUnit: "airnow",
-  },
-  GB: { ...INTERNATIONAL, windSpeedUnit: "mph", distanceUnit: "mi" },
-};
-for (const region of MANAGED_REGIONS)
-  if (!(region in TABLE)) TABLE[region] = KMH;
-
 /**
  * Automatic units for the browser's country (see configureFormats). Demo data
  * exists only in the Korean air standard.
@@ -87,9 +41,7 @@ export const autoUnits = (): Units =>
     ? { ...defaultUnits(unitRegion), airUnit: "airkorea" }
     : defaultUnits(unitRegion);
 /** Unit defaults for a country; unknown or unmanaged → international standard. */
-export function defaultUnits(region: string | null): Units {
-  return { ...(region && TABLE[region] ? TABLE[region] : INTERNATIONAL) };
-}
+export const defaultUnits = regionalUnits;
 
 /**
  * Date/time/number conventions (#2613). A managed country whose browser

@@ -17,6 +17,13 @@ test("the built source tree passes the site checks", () => {
   const tree = readTree(join(root, "site-dist"));
   assert.ok(tree.has("404.html"), "The source build must include the not-found page");
   assert.deepEqual(checkTree(tree, { catalogKeys: allKeys }), []);
+  // The source build has no weather answer: the Korean city index is there, empty, and no city page is.
+  const cityFiles = [...tree.keys()].filter((file) => file.split("/")[1] === "weather");
+  assert.deepEqual(cityFiles, ["ko/weather/index.html"]);
+  const index = tree.get("ko/weather/index.html").toString("utf8");
+  assert.match(index, /<h1>도시별 날씨<\/h1>/);
+  assert.ok(index.includes('<link rel="canonical" href="https://todayweather.ai/ko/weather/">'));
+  assert.doesNotMatch(index, /city-list|data-weather/);
 });
 
 test("the built tree check reports leaked site and WebApp catalog keys", () => {

@@ -115,6 +115,7 @@ pages, the guide index and the eight weather guides in seven languages, the Engl
 `404.html`, the stylesheet and `manifest.json`. `npm run test:site` type-checks
 the build, runs its unit tests and checks the generated tree and landing
 workflow. The marketing pages still use `npm run test:landing`.
+The source build also gives an empty Korean city index, without any request.
 
 The WebApp may link to `/ko/weather/` only, or to none of the new sections. The
 marketing pages link to `/ko/weather/`, `/ko/guide/` and `/ko/help/` together,
@@ -167,8 +168,10 @@ Unit tests pass fixed `gitFacts` to `buildSite` instead.
 
 ### City pages
 
-For SC-2 and SC-4, register a city index for every language in the configured
-city list. Each index links to its language's city pages rendered in that run,
-and it can be empty. SC-2 starts with a Korean index. SC-3 adds the remaining
-six languages, including English. The source of a city index's `lastmod`
-remains open for SC-2.
+[`site/cities/`](site/cities/README.md) builds the city weather pages from the
+city list in [`site/cities.json`](site/cities.json). Every language in the list
+has a city index, which links to the city pages rendered in that run and can be
+empty. The list starts with three Korean cities, so only `/ko/weather/` exists;
+SC-3 adds the remaining six languages, including English. A city page's
+`lastmod` is the observation time of its weather. A city index has a null
+`lastmod`: its links depend on the run, so no source gives it a date.

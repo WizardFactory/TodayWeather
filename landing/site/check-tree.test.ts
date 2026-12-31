@@ -26,7 +26,7 @@ const jsonLd = (value: unknown) => `<script type="application/ld+json">${JSON.st
 const helpBlock = jsonLd({ "@context": schema, ...faq });
 const guideBlock = jsonLd({ "@context": schema, ...breadcrumbs });
 const pages: PageEntry[] = [
-  ...languages.map((language) => cityIndexPage(language, [], lastmod)),
+  ...languages.map((language) => cityIndexPage(language, [])),
   {
     address: guideAddress, language: "en", kind: "guide", lastmod, title: "UV index",
     description: "How to read the UV index",
@@ -159,6 +159,20 @@ describe("checkTree", () => {
     const tree = new Map(clean);
     withoutReciprocalLink(tree);
     expect(inspect(tree)).toEqual([expect.objectContaining({ address: guideAddress, rule: "hreflang" })]);
+  });
+
+  it.each([
+    ["a dated city index", "/ko/weather/", lastmod, "city"],
+    ["a dated not-found page", "/404.html", lastmod, "not-found"],
+    ["an undated guide", guideAddress, null, "file"],
+    ["a guide with an impossible date", guideAddress, "2026-02-30T00:00:00Z", "file"],
+    ["an undated help page", helpAddress, null, "file"],
+  ])("reports %s", (_name, address, value, rule) => {
+    const tree = new Map(clean);
+    const manifest = JSON.parse(tree.get("manifest.json")!.toString()) as SiteManifest;
+    manifest.pages.find((page) => page.address === address)!.lastmod = value;
+    tree.set("manifest.json", Buffer.from(JSON.stringify(manifest)));
+    expect(inspect(tree)).toEqual([expect.objectContaining({ address, rule, detail: "Invalid lastmod" })]);
   });
 
   it("reports absent or malformed manifest data", () => {

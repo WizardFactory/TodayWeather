@@ -1,0 +1,23 @@
+{
+  "purpose": "Synthetic answers for the city page tests (#3454). Weather, stations and places are test data. They are no observations and grant no right to publish.",
+  "files": [
+    {
+      "file": "kma-airkorea-hit.json",
+      "source": "server/test/offline/fixtures/air-selection/kma-airkorea-hit.json",
+      "commit": "c22f6375ead482d0c5dc935fcc7199719ee324b6",
+      "sha256": "6b13f245961e12b0e01abc797a2236326997288e04efba08806ea8d37faab844"
+    },
+    {
+      "file": "kma-wrong-source.json",
+      "source": "server/test/offline/fixtures/air-selection/kma-wrong-source.invalid.json",
+      "commit": "c22f6375ead482d0c5dc935fcc7199719ee324b6",
+      "sha256": "7daff1fbf3aad3ce8e16e2b289a8dfb190188d2ff6cdf8651f8250c42eb19ee7"
+    }
+  ],
+  "alterations": {
+    "every answer": "fixtures.ts takes the body of kma-airkorea-hit.json, sets the exact coordinates and name of the city, replaces the internal LOC_CLEAR key with the Korean label 맑음, and sets the current and yesterday temperatures of the city's variant.",
+    "airProvider none": "currentAir is removed and airSelection becomes {requested: none, source: null}, as in kma-none.json.",
+    "aligned answer": "stnDateTime moves from 08:50 to 09:00, so that a row lies exactly 24 hours after the data time.",
+    "wrong source": "currentAir and airSelection of kma-wrong-source.json are put into an otherwise valid answer. The sample itself has no weather."
+  }
+}

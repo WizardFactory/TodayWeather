@@ -28,7 +28,7 @@ const cityLinks = cities.map(({ title, address }) => ({ name: title, address }))
 const inputs: BuildInputs = {
   tokenStylesheet, siteStylesheet, providers: [
     ...pageProviders,
-    () => [...languages.map((language) => cityIndexPage(language, cityLinks, lastmod)), help, ...cities],
+    () => [...languages.map((language) => cityIndexPage(language, cityLinks)), help, ...cities],
   ],
 };
 
@@ -95,6 +95,17 @@ describe("buildSite", () => {
     expect(escapeHtml("<&\"'>")).toBe("&lt;&amp;&quot;&#39;&gt;");
   });
 
+  it("marks only the main element of a city page with its air source and escapes it", () => {
+    const seoul = { ...cities[0], main: { airSource: "none" as const } };
+    const tree = buildSite({ ...inputs, providers: [() => [cityIndexPage("ko", cityLinks.slice(0, 1)), help, seoul]] });
+    expect(html(tree, "/ko/weather/seoul/")).toContain('<main id="main" class="site-inner site-main" data-air-source="none">');
+    for (const address of ["/ko/weather/", "/ko/help/"]) expect(html(tree, address)).not.toContain("data-air-source");
+    expect(tree.get("manifest.json")!.toString()).not.toContain("airSource");
+    const manifest = createManifest([seoul]);
+    const hostile = renderShell(manifest.pages[0], manifest, catalogs.ko, "/s.css", "", { airSource: '"><b>' as "none" });
+    expect(hostile).toContain('data-air-source="&quot;&gt;&lt;b&gt;">');
+  });
+
   it("lists only the index language's cities in input order", () => {
     const tree = buildSite(inputs);
     const main = html(tree, "/ko/weather/").match(/<main\b[\s\S]*<\/main>/)![0];
@@ -111,7 +122,7 @@ describe("buildSite", () => {
   it("puts noindex and links to only the registered city indexes on the 404", () => {
     const partial = buildSite({
       tokenStylesheet, siteStylesheet,
-      providers: [...pageProviders, () => [cityIndexPage("ko", [], lastmod), help]],
+      providers: [...pageProviders, () => [cityIndexPage("ko", []), help]],
     });
     const page = html(partial, "/404.html");
     expect(page).toContain('<meta name="robots" content="noindex">');

@@ -642,7 +642,7 @@ WAQI republishes AirKorea observations for Korean stations; Google, OpenWeather 
 
 ### One explicit air source: `airProvider` (#3534)
 
-An optional query parameter on the v000903 weather requests asks for weather with one named air source, or none, instead of the automatic chain above. It serves the public city pages, which request `none`; the apps do not send it. This is repository behavior; public-edge forwarding of the parameter and deployment are not verified.
+An optional query parameter on the v000903 weather requests asks for weather with one named air source, or none, instead of the automatic chain above. It serves the public city pages, which request `none`; the apps do not send it. The [city page generator](../../landing/site/cities/README.md) builds that request and refuses an answer whose `airSelection.requested` differs from it. This is repository behavior; public-edge forwarding of the parameter and deployment are not verified.
 
 | `airProvider` | Air work | `airSelection.source` |
 | --- | --- | --- |

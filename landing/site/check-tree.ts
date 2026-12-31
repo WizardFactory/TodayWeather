@@ -1,6 +1,8 @@
+import { AIR_PROVIDERS } from "@todayweather/core/weather-request";
 import type { SiteTree } from "./build.ts";
+import type { AirGrant } from "./cities/policy.ts";
 import {
-  hreflangVersions, languages, pageFile, siteOrigin,
+  hreflangVersions, isInstant, languages, pageFile, siteOrigin, validLastmod,
   type ManifestPage, type PageVersion, type SiteManifest,
 } from "./manifest.ts";
 
@@ -16,7 +18,7 @@ const urlAttributes = new Set(["href", "src", "srcset", "action", "formaction", 
 const stylesheetPath = /^site-assets\/[0-9a-f]{12}\/site\.css$/;
 const placeholder = /\{\{?\s*[\p{ID_Start}_$][\p{ID_Continue}$]*\s*\}\}?/u;
 
-type Rule = "file" | "head" | "scripts-and-styles" | "links-and-assets" | "hreflang" | "text" | "structured-data" | "not-found";
+type Rule = "file" | "head" | "scripts-and-styles" | "links-and-assets" | "hreflang" | "text" | "structured-data" | "not-found" | "city";
 
 export interface TreeViolation {
   address: string;
@@ -26,6 +28,8 @@ export interface TreeViolation {
 
 interface CheckOptions {
   catalogKeys: readonly string[];
+  /** Permissions to show the current air of a source. Without one, no page may show air. */
+  airGrants?: readonly AirGrant[];
 }
 
 interface Tag {
@@ -243,6 +247,58 @@ function matchesAttribute(tag: Tag, key: string, value: string): boolean {
   return attribute(tag, key)?.toLowerCase() === value;
 }
 
+const airMarks = ["data-air-section", "data-air-value", "data-air-time", "data-air-credit", "data-air-notice"] as const;
+const airHosts = /(?:^|\.)(?:airkorea\.or\.kr|openweathermap\.org)$/;
+const airText = /µg\/m³|\bPM(?:10|2\.5)\b/;
+
+const marked = (tags: readonly Tag[], mark: string) => tags.filter((tag) => attribute(tag, mark) !== undefined);
+
+/** Compares what a city page declares about its time and air with what it shows. */
+function cityProblems(page: ManifestPage, { source, tags, text }: HtmlPage, grants: readonly AirGrant[]): string[] {
+  const mains = tags.filter((tag) => tag.name === "main");
+  if (mains.length !== 1) return ["Expected one main element"];
+  const problems: string[] = [];
+  const times = marked(tags, "data-weather");
+  if (times.length !== 1 || times[0].name !== "time" || attribute(times[0], "datetime") !== page.lastmod) {
+    problems.push("Expected one weather time equal to the manifest");
+  }
+  const airSource = attribute(mains[0], "data-air-source");
+  if (!AIR_PROVIDERS.some((name) => name === airSource)) return [...problems, "Missing or unknown air source"];
+  if (airSource === "none") {
+    const links = tags.flatMap((tag) => resolveUrl(attribute(tag, "href") ?? "", siteOrigin)?.hostname ?? []);
+    if (airMarks.some((mark) => marked(tags, mark).length) || text.some((value) => airText.test(value))
+      || links.some((host) => airHosts.test(host))) problems.push("Air on a page that declares none");
+    return problems;
+  }
+  const grant = grants.find((candidate) => candidate.source === airSource);
+  if (!grant) return [...problems, `No permission for the air source ${airSource}`];
+  const sections = [...source.matchAll(/<section\b[^>]*\sdata-air-section="([^"]*)"[^>]*>[\s\S]*?<\/section>/g)];
+  if (sections.length !== 1 || marked(tags, "data-air-section").length !== 1 || sections[0][1] !== airSource) {
+    return [...problems, "Expected one air section of the declared source"];
+  }
+  const section = scanHtml(sections[0][0]);
+  if (section.tags.some((tag) => ["hidden", "aria-hidden"].some((name) => attribute(tag, name) !== undefined))) {
+    problems.push("Hidden air content");
+  }
+  // Text of each marked element; the generator puts no element inside one.
+  const contents = (mark: string) => [...sections[0][0].matchAll(new RegExp(`\\s${mark}(?=[\\s>])[^>]*>([^<]*)<`, "g"))]
+    .map((match) => decodeEntities(match[1]).trim());
+  if (airMarks.some((mark) => marked(tags, mark).length !== marked(section.tags, mark).length)) problems.push("Air outside its section");
+  const values = contents("data-air-value");
+  if (!values.length || !values.every((value) => /^\d[\d.,\s]* µg\/m³$/.test(value))) problems.push("Missing air value");
+  const observed = marked(section.tags, "data-air-time");
+  if (observed.length !== 1 || !isInstant(attribute(observed[0], "datetime") ?? null)) problems.push("Expected one air observation time");
+  const credits = marked(section.tags, "data-air-credit");
+  if (credits.length !== 1 || attribute(credits[0], "href") !== grant.sourceUrl || contents("data-air-credit")[0] !== grant.credit) {
+    problems.push("Air credit differs from the permission");
+  }
+  const notices = contents("data-air-notice");
+  if (notices.length !== grant.notices.length || grant.notices.some((notice, index) => notice !== notices[index])) {
+    problems.push("Air notices differ from the permission");
+  }
+  return problems;
+}
+
 export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[] {
   const manifest = readManifest(tree);
   if (!manifest) return [{ address: "/manifest.json", rule: "file", detail: "Missing or invalid manifest" }];
@@ -370,6 +426,17 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
       report("text", "Unrendered catalog key, placeholder or value");
     }
     for (const heading of emptyHeadings) report("text", `Empty <${heading}> heading`);
+
+    if (!validLastmod(page)) {
+      report(page.kind === "not-found" ? "not-found" : page.kind === "city" || page.kind === "city-index" ? "city" : "file", "Invalid lastmod");
+    }
+    if (page.kind === "city") {
+      for (const problem of cityProblems(page, document, options.airGrants ?? [])) report("city", problem);
+      const index = html.get(`/${language}/weather/`);
+      if (!index?.tags.some((tag) => tag.name === "a" && attribute(tag, "href") === address)) report("city", "City index does not list the page");
+    } else if (["data-air-source", "data-weather", ...airMarks].some((mark) => marked(tags, mark).length)) {
+      report("city", "City data on another kind of page");
+    }
 
     if (page.kind === "not-found" && !metadata.some((tag) => matchesAttribute(tag, "name", "robots")
       && attribute(tag, "content")?.toLowerCase().split(/[\s,]+/).includes("noindex"))) {

@@ -262,6 +262,65 @@ a:focus-visible {
   font-weight: 600;
 }
 
+/* City pages. Their tables have up to five columns and fit a 320px screen. */
+.city-temperature strong {
+  color: var(--tw-text-primary);
+  font-size: 2.25rem;
+  line-height: 1.2;
+}
+
+.city-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--tw-space-3) var(--tw-space-4);
+  max-width: 34rem;
+  margin: var(--tw-space-4) 0 0;
+}
+
+.city-values dt {
+  color: var(--tw-text-secondary);
+  font-size: .875rem;
+}
+
+.city-values dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.city-table {
+  font-size: .9375rem;
+  overflow-wrap: break-word;
+}
+
+/* The minimum width of guide table cells is for grade ranges. */
+.site-main .city-table td {
+  min-width: 0;
+}
+
+.city-table span {
+  display: inline-block;
+}
+
+.city-table .city-day th {
+  color: var(--tw-text-secondary);
+  background: var(--tw-bg-canvas);
+}
+
+@media (max-width: 30rem) {
+  .city-table {
+    font-size: .8125rem;
+  }
+
+  .site-main .city-table :is(th, td) {
+    padding: var(--tw-space-2) var(--tw-space-1);
+  }
+
+  .site-main .city-table thead th {
+    font-size: .75rem;
+  }
+}
+
 .not-found-indexes {
   padding: 0;
   margin: var(--tw-space-5) 0 0;

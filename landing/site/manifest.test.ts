@@ -4,7 +4,7 @@ import { createManifest, type PageEntry } from "./manifest.ts";
 const lastmod = "2026-12-13T00:00:00Z";
 const page = (address: string, kind: PageEntry["kind"], language: PageEntry["language"]): PageEntry => ({
   address, kind, language, title: "Title", description: "Description",
-  lastmod: kind === "not-found" ? null : lastmod,
+  lastmod: kind === "not-found" || kind === "city-index" ? null : lastmod,
   body: () => "",
 });
 
@@ -43,6 +43,15 @@ describe("createManifest", () => {
     expect(manifest.pages[0].lastmod).toBeNull();
   });
 
+  it("lists a city index without a date and leaves rendering data out", () => {
+    const city: PageEntry = { ...page("/ko/weather/seoul/", "city", "ko"), main: { airSource: "none" } };
+    const { pages } = createManifest([page("/ko/weather/", "city-index", "ko"), city]);
+    expect(pages.map((entry) => entry.lastmod)).toEqual([null, lastmod]);
+    for (const entry of pages) {
+      expect(Object.keys(entry)).toEqual(["address", "kind", "language", "title", "description", "lastmod", "alternates"]);
+    }
+  });
+
   it.each([
     ["duplicate address", [page("/ko/help/", "help", "ko"), page("/ko/help/", "help", "ko")], /duplicate address/i],
     ["wrong address for its kind", [page("/ko/help/", "about", "ko")], /address/i],
@@ -55,6 +64,7 @@ describe("createManifest", () => {
     ["blank title", [{ ...page("/en/about/", "about", "en"), title: " " }], /title/i],
     ["empty description", [{ ...page("/en/about/", "about", "en"), description: "" }], /description/i],
     ["non-null 404 lastmod", [{ ...page("/404.html", "not-found", "en"), lastmod }], /lastmod/i],
+    ["dated city index", [{ ...page("/ko/weather/", "city-index", "ko"), lastmod }], /lastmod/i],
     ["date without time", [{ ...page("/en/help/", "help", "en"), lastmod: "2026-12-13" }], /lastmod/i],
     ["calendar date rollover", [{ ...page("/en/help/", "help", "en"), lastmod: "2026-02-30T00:00:00Z" }], /lastmod/i],
     ["instant with trailing whitespace", [{ ...page("/en/help/", "help", "en"), lastmod: lastmod + "\n" }], /lastmod/i],
@@ -64,7 +74,7 @@ describe("createManifest", () => {
   });
 
   it.each([
-    ["/en/weather/london/", "city"], ["/en/weather/", "city-index"],
+    ["/en/weather/london/", "city"],
     ["/en/guide/", "guide-index"], ["/en/guide/wind/", "guide"],
     ["/en/help/", "help"], ["/en/about/", "about"], ["/en/updates/", "updates"],
   ] as const)("requires a lastmod instant for %s", (address, kind) => {

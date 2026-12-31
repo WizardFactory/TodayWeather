@@ -1,0 +1,5 @@
+[
+  { "slug": "seoul", "name": "서울", "country": "KR", "language": "ko", "timeZone": "Asia/Seoul", "lat": 37.567, "lon": 126.978 },
+  { "slug": "busan", "name": "부산", "country": "KR", "language": "ko", "timeZone": "Asia/Seoul", "lat": 35.179, "lon": 129.076 },
+  { "slug": "daegu", "name": "대구", "country": "KR", "language": "ko", "timeZone": "Asia/Seoul", "lat": 35.871, "lon": 128.601 }
+]
