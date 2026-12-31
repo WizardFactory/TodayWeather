@@ -180,3 +180,31 @@ test('coordinate preview approval is separate from public catalog resolution and
   assert.deepEqual(seen, [point]);
   assert.equal(approved.calls.length, 0);
 });
+
+test('only the exact normalized JSON media type is rewritten and loses its old Content-Length', async t => {
+  const types = [' Application/JSON ; CHARSET=UTF-8 ', 'application/json; charset=utf-8',
+    'application/json-seq', 'application/jsonp', 'application/problem+json'];
+  const jsonRpcError = ' { "jsonrpc": "2.0", "id": 1, "error": { "code": -32603, "message": "internal" } } ';
+  const bodyLength = String(Buffer.byteLength(jsonRpcError));
+  t.mock.method(WebStandardStreamableHTTPServerTransport.prototype, 'handleRequest', async (_request, { parsedBody }) =>
+    new Response(jsonRpcError, { headers: {
+      'Content-Type': types[parsedBody.id - 1], 'Content-Length': bodyLength,
+    } }));
+  const service = await startFixture();
+  t.after(() => service.close());
+  for (const [index, mediaType] of types.entries()) {
+    await t.test(mediaType.trim(), async () => {
+      const reply = await handshake(service, { id: index + 1 });
+      assert.equal(reply.headers.get('content-type'), mediaType.trim());
+      assert.equal(reply.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(reply.headers.get('cache-control'), 'no-store');
+      if (index < 2) {
+        assert.equal(reply.body.error.message, 'Weather request unavailable');
+        assert.equal(reply.headers.get('content-length'), null);
+      } else {
+        assert.equal(reply.raw, jsonRpcError);
+        assert.equal(reply.headers.get('content-length'), bodyLength);
+      }
+    });
+  }
+});

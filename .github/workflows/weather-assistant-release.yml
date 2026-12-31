@@ -125,5 +125,7 @@ jobs:
             ${{ runner.temp }}/assistant-ios/*.log
             ${{ runner.temp }}/assistant-ios/hosted.json
             ${{ runner.temp }}/assistant-ios/hosted.xcresult
+            ${{ runner.temp }}/assistant-ios/approval.json
+            ${{ runner.temp }}/assistant-ios/approval.xcresult
             ${{ runner.temp }}/assistant-ios/enabled.actionsdata
           retention-days: 14

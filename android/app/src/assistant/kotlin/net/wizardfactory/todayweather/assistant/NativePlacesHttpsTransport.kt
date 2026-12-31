@@ -24,7 +24,8 @@ internal class AndroidNativePlaceAccess(
     private val verifiedGrant: (audience: String) -> VerifiedNativePlaceGrant?,
     private val enabled: () -> Boolean = { false },
 ) {
-    fun client(clock: () -> Instant) = NativePublicPlaces(origin, verifiedGrant, NativePlacesHttpsTransport(), enabled, clock)
+    fun client(clock: () -> Instant, savedLabels: suspend () -> Collection<String>?) =
+        NativePublicPlaces(origin, verifiedGrant, NativePlacesHttpsTransport(), enabled, clock, savedLabels)
 }
 
 private class NativePlacesHttpsTransport : NativePlacesTransport {

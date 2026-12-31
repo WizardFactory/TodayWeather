@@ -157,7 +157,7 @@ class AssistantEngine(
     private suspend fun execute(request: AssistantRead, authorizedTarget: (suspend () -> AssistantTarget?)?): AssistantAnswer {
         if (!request.valid()) return failure(request, "unsupported", "insufficient")
         val aliasGaps = request.places.mapIndexedNotNull { index, place ->
-            if (place.name?.let(::isPrivateAlias) == true || place.locality?.let(::isPrivateAlias) == true) {
+            if (place.name?.let(::isPrivateAlias) == true || place.locality?.let(::isPrivateLocality) == true) {
                 AssistantGap("unknown_name", inputIndex = index)
             } else null
         }
@@ -249,8 +249,8 @@ class AssistantEngine(
             else -> "ok"
         }
         return AssistantAnswer(status, sites, facts, gaps.distinct(), decision = decision,
-            policyVersion = decision?.let { policy.version }, precipitation = precipitation,
-            detailUrl = targets.singleOrNull()?.let { detailUrl(it, request.operation.wire, request.selection) })
+            policyVersion = decision?.let { policy.version }, precipitation = precipitation.takeIf { facts.isNotEmpty() },
+            detailUrl = if (facts.isEmpty()) null else targets.singleOrNull()?.let { detailUrl(it, request.operation.wire, request.selection) })
     }
 
     private fun AssistantTarget.displayLabel(language: String) =

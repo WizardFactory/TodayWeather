@@ -65,6 +65,18 @@
     "com.google.firebase:firebase-crashlytics",
     "com.google.firebase:firebase-messaging"
    ]
+  },
+  {
+   "id": "E5",
+   "request": "POST {approved HTTPS origin}/v1/places/resolve",
+   "kind": "other-host",
+   "match": {"method": "POST", "path": "^/v1/places/resolve$"},
+   "reason": "Optional native public-place fallback for an explicit public-name miss or a scoped public selection reference. The separately configured HTTPS origin must match a verified, short-lived grant. The default composition has no lookup access and the lookup switch defaults to off.",
+   "decision": "Use the dedicated public-place resolver with a bounded authenticated POST, without sending saved names or coordinates.",
+   "evidence": ["android/assistant-domain/src/test/kotlin/net/wizardfactory/todayweather/core/domain/assistant/NativePublicPlacesTest.kt", "android/README.md"],
+   "observedBy": "RequestSitesTest",
+   "builder": "assistant-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/assistant/NativePublicPlaces.kt",
+   "sites": ["app/src/assistant/kotlin/net/wizardfactory/todayweather/assistant/NativePlacesHttpsTransport.kt"]
   }
  ]
 }

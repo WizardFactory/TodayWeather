@@ -81,10 +81,19 @@ public struct AssistantCatalog: Sendable {
     }
 
     static let privateAliases: Set<String> = [
-        "home", "my home", "my house", "work", "my work", "my office", "current location", "here",
-        "집", "우리 집", "우리집", "내 집", "직장", "회사", "우리 회사", "여기", "현재 위치", "내 위치",
-        "自宅", "家", "職場", "会社", "現在地", "ここ", "mi casa", "mi trabajo", "aquí",
-        "zuhause", "mein zuhause", "meine arbeit", "hier", "minha casa", "meu trabalho", "aqui",
-        "chez moi", "mon domicile", "mon travail", "ici"
+        "home", "my home", "house", "my house", "work", "my work", "workplace", "my workplace",
+        "office", "my office", "school", "my school", "current location", "my location", "here",
+        "집", "우리 집", "우리집", "내 집", "내집", "직장", "내 직장", "회사", "우리 회사",
+        "사무실", "내 사무실", "학교", "우리 학교", "내 학교", "여기", "현재 위치", "현 위치", "내 위치",
+        "自宅", "家", "私の家", "職場", "私の職場", "会社", "オフィス", "私のオフィス", "事務所",
+        "学校", "私の学校", "現在地", "現在の場所", "ここ",
+        "casa", "mi casa", "hogar", "mi hogar", "trabajo", "mi trabajo", "oficina", "mi oficina",
+        "escuela", "mi escuela", "colegio", "mi colegio", "ubicación actual", "mi ubicación", "aquí",
+        "zuhause", "zu hause", "mein zuhause", "arbeit", "meine arbeit", "arbeitsplatz", "mein arbeitsplatz",
+        "büro", "mein büro", "buero", "mein buero", "schule", "meine schule", "aktueller standort", "mein standort", "hier",
+        "minha casa", "lar", "meu lar", "trabalho", "meu trabalho", "escritório", "meu escritório",
+        "escola", "minha escola", "localização atual", "minha localização", "aqui",
+        "maison", "ma maison", "chez moi", "domicile", "mon domicile", "travail", "mon travail",
+        "bureau", "mon bureau", "école", "mon école", "position actuelle", "ma position", "ici",
     ]
 }

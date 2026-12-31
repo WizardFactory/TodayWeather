@@ -38,6 +38,11 @@ to surface an essential terrain gap for advice about an approximate point.
 ## Public catalog and POI
 
 The built-in city points come from the shared city catalog and native town data.
+The catalog includes the localized place names used in MCP and Android
+discovery examples. Bare personal aliases in the seven supported languages
+lead to clarification before provider lookup. The service also checks exact
+matches in locality components separated by commas, semicolons, slashes or
+ideographic commas. Multiword proper names can still use public lookup.
 Configuration can supply another independently reviewed catalog. It should
 include known collisions, verified local aliases, an IANA zone and the actual
 forecast point. A substitute includes a named forecast site and limitations.

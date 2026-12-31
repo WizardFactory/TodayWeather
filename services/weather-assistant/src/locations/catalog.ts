@@ -23,14 +23,29 @@ const koreanCities = [
   ['andong', 'Andong', '안동', '경상북도', 36.569, 128.729],
 ] as const;
 
+type KoreanCityId = typeof koreanCities[number][0];
+
+const koreanCityNames: Partial<Record<KoreanCityId, PublicPlace['names']>> = {
+  seoul: { es: 'Seúl', ja: 'ソウル', pt: 'Seul', fr: 'Séoul' },
+  busan: { ja: '釜山' },
+};
+
+const koreanCityAliases: Partial<Record<KoreanCityId, readonly string[]>> = {
+  seoul: ['서울시', '서울특별시'],
+  busan: ['부산시', '부산광역시', 'Busán', 'プサン'],
+  jeju: ['Jeju', '제주'],
+};
+
 const worldCities: readonly PublicPlace[] = [
-  { id: 'tokyo', label: 'Tokyo', names: { ja: '東京', ko: '도쿄', es: 'Tokio', de: 'Tokio' },
+  { id: 'tokyo', label: 'Tokyo', names: { ja: '東京', ko: '도쿄', es: 'Tokio', de: 'Tokio', pt: 'Tóquio' },
+    aliases: ['東京都'],
     locality: 'Tokyo', country: 'JP', zone: 'Asia/Tokyo', lat: 35.69, lon: 139.692,
     resolution: 'exact', slug: 'tokyo', source: 'TodayWeather city catalog' },
   { id: 'london', label: 'London', names: { ko: '런던', es: 'Londres', pt: 'Londres', fr: 'Londres', ja: 'ロンドン' },
     locality: 'Greater London', country: 'GB', zone: 'Europe/London', lat: 51.507, lon: -0.128,
     resolution: 'exact', slug: 'london', source: 'TodayWeather city catalog' },
   { id: 'new-york', label: 'New York', names: { ko: '뉴욕', es: 'Nueva York', pt: 'Nova York', ja: 'ニューヨーク' },
+    aliases: ['New York City', 'NYC', 'Nova Iorque'],
     locality: 'New York', country: 'US', zone: 'America/New_York', lat: 40.713, lon: -74.006,
     resolution: 'exact', slug: 'new-york', source: 'TodayWeather city catalog' },
   { id: 'berlin', label: 'Berlin', names: { ko: '베를린', es: 'Berlín', ja: 'ベルリン' },
@@ -43,8 +58,8 @@ const worldCities: readonly PublicPlace[] = [
 
 export const builtInCatalog: readonly PublicPlace[] = [
   ...koreanCities.map(([id, label, ko, locality, lat, lon]): PublicPlace => ({
-    id, label, names: { ko }, locality,
-    aliases: id === 'jeju' ? ['Jeju', '제주'] : [ko + '시'],
+    id, label, names: { ko, ...koreanCityNames[id] }, locality,
+    aliases: koreanCityAliases[id] ?? [ko + '시'],
     lat, lon, slug: id, zone: 'Asia/Seoul', country: 'KR', resolution: 'exact', source: 'TodayWeather city catalog',
   })),
   { id: 'gwangju-metro', label: 'Gwangju Metropolitan City', names: { ko: '광주광역시', ja: '光州広域市' },
@@ -90,15 +105,26 @@ export function publicNameText(value: string): boolean {
 }
 
 const personalAliases = new Set([
-  'home', 'my home', 'my house', 'work', 'my work', 'my office', 'current location', 'here',
-  '집', '우리 집', '우리집', '내 집', '직장', '회사', '우리 회사', '여기', '현재 위치', '내 위치',
-  '自宅', '家', '職場', '会社', '現在地', 'ここ', 'mi casa', 'mi trabajo', 'aquí',
-  'zuhause', 'mein zuhause', 'meine arbeit', 'hier', 'minha casa', 'meu trabalho', 'aqui',
-  'chez moi', 'mon domicile', 'mon travail', 'ici',
+  'home', 'my home', 'house', 'my house', 'work', 'my work', 'workplace', 'my workplace',
+  'office', 'my office', 'school', 'my school', 'current location', 'my location', 'here',
+  '집', '우리 집', '우리집', '내 집', '내집', '직장', '내 직장', '회사', '우리 회사',
+  '사무실', '내 사무실', '학교', '우리 학교', '내 학교', '여기', '현재 위치', '현 위치', '내 위치',
+  '自宅', '家', '私の家', '職場', '私の職場', '会社', 'オフィス', '私のオフィス', '事務所',
+  '学校', '私の学校', '現在地', '現在の場所', 'ここ',
+  'casa', 'mi casa', 'hogar', 'mi hogar', 'trabajo', 'mi trabajo', 'oficina', 'mi oficina',
+  'escuela', 'mi escuela', 'colegio', 'mi colegio', 'ubicación actual', 'mi ubicación', 'aquí',
+  'zuhause', 'zu hause', 'mein zuhause', 'arbeit', 'meine arbeit', 'arbeitsplatz', 'mein arbeitsplatz',
+  'büro', 'mein büro', 'buero', 'mein buero', 'schule', 'meine schule', 'aktueller standort', 'mein standort', 'hier',
+  'minha casa', 'lar', 'meu lar', 'trabalho', 'meu trabalho', 'escritório', 'meu escritório',
+  'escola', 'minha escola', 'localização atual', 'minha localização', 'aqui',
+  'maison', 'ma maison', 'chez moi', 'domicile', 'mon domicile', 'travail', 'mon travail',
+  'bureau', 'mon bureau', 'école', 'mon école', 'position actuelle', 'ma position', 'ici',
 ]);
 
 export function isPersonalAlias(query: PublicName): boolean {
-  return [query.name, query.locality].some(value => value !== undefined && personalAliases.has(normalized(value)));
+  if (personalAliases.has(normalized(query.name))) return true;
+  const locality = normalized(query.locality ?? '');
+  return locality.split(/[,;/、]/u).some(component => personalAliases.has(component.trim()));
 }
 
 function publicStrings(values: unknown, limit: number): values is string[] {

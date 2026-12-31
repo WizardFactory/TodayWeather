@@ -53,14 +53,35 @@ with fixture responses and checks the displayed tab or pollutant and preserved
 favorites. Review desktop, standalone PWA and installed app navigation
 individually. Verify that declining the detail action leaves the answer usable.
 
-The release workflow runs the [iOS fixture runner](../../scripts/verification/weather-assistant-ios.sh)
-and [Android package inspection](../../scripts/verification/weather-assistant-apk.py).
-On the pinned Xcode 26.6 CI image, the iOS runner uses separate unsigned Debug
+The [iOS release runner](../../scripts/verification/weather-assistant-ios.sh)
+uses the pinned Xcode 26.6 CI image and separate unsigned Debug
 simulator builds. The intent suite enables fixture transport. The source
 approval suite enables registration with an empty server URL and without the
 fixture define or fixture resource. It checks that registration grants no
 weather access, blocked sources do no work, and the transport requires explicit
-approval. The default build omits registration.
+approval.
+
+The [bundle checker](../../ios/tools/check_assistant_bundle.swift) compares
+the seven assistant language tables in both enabled builds with the source
+tables. The fixture build also checks the extracted intent and entity
+metadata. The clean default build omits assistant registration and language
+tables. It retains the existing iOS localization list (`en`, `ja`, `ko`,
+`zh-Hans`, `zh-Hant`), permission strings and language fallback.
+
+Use the iOS release artifact for the matching SHA and run attempt. It includes
+`hosted.json` and `hosted.xcresult` for fixture intents, `approval.json` and
+`approval.xcresult` for source approval, `enabled.actionsdata` for fixture
+registration, and build and localization logs for the enabled and default
+bundles.
+
+The [Android APK inspector](../../scripts/verification/weather-assistant-apk.py)
+finds an executable `build-tools/*/aapt` under `ANDROID_HOME` or
+`ANDROID_SDK_ROOT` and prefers the latest installed stable version. It checks
+the enabled APK's manifest, six-function inventory and bundled assistant
+resources, including the Android summary phrases. It checks that the default
+APK omits the assistant declarations and resources. The release artifact
+includes both APKs, the enabled test APK and `verdict.txt` with both app APK
+digests.
 
 For an Android framework replay, use the opt-in Debug and test APKs from the
 same build and the `WeatherAppFunctionsDeviceTest` instrumentation class on

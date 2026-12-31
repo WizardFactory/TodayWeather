@@ -91,7 +91,7 @@ class RequestPathsTest {
 
         assertEquals(emptyList(), verdicts.mapNotNull { v -> v.problem?.let { "${v.method} ${v.path}: $it" } }.distinct())
         assertEquals(EXPECTED, verdicts.map { it.route }.toSet(), "the routes the native client reaches")
-        assertEquals(listOf("E1", "E2", "E3", "E4"), register.map { it.text("id") })
+        assertEquals(listOf("E1", "E2", "E3", "E4", "E5"), register.map { it.text("id") })
         assertEquals(listOf("E1", "E2"), register.filter { it.text("observedBy") == "RequestPathsTest" }.map { it.text("id") })
         assertEquals(setOf("E1"), verdicts.mapNotNull { it.exception }.toSet(), "the server's exceptions the client still sends")
         assertEquals(listOf("GET $FEED_PATH"), photos.requests.map { "${it.method} ${it.target}" }, "E2: the photo feed, at its own URL")
@@ -108,6 +108,7 @@ class RequestPathsTest {
         assertEquals("E1", verdict("GET", "/weather/v000903/addr/1/2%20Abbey%20Road").exception)
         for ((method, path) in listOf(
             "POST" to "/weather/v000903/addr/London",
+            "POST" to "/v1/places/resolve",
             "GET" to "/geocode/v000903/not-a-route",
             "GET" to "/weather/v000903/address/London",
             "GET" to "/weather/v000903/addr/",

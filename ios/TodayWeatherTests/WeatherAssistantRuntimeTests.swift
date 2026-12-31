@@ -179,11 +179,18 @@ final class WeatherAssistantRuntimeTests: XCTestCase {
             (.init(.resolve), .selection("saved:expired"), true),
             (.init(.resolve), .publicPoint(lat: 12, lon: 13), true),
             (.init(.resolve), .publicName(" Fixture   Alias ", country: nil, locality: nil), true),
+            (.init(.resolve), .publicName("Public Park", country: "US", locality: "Fixture Alias"), true),
+            (.init(.resolve), .publicName(" ＯＦＦＩＣＥ ", country: nil, locality: nil), true),
+            (.init(.resolve), .publicName("Public Park", country: "US", locality: "BU\u{0308}RO"), true),
             (.init(.resolve), .publicName("Seoul", country: nil, locality: nil), true),
         ]
         for (query, input, enabled) in attempts {
             _ = await runtime.run(query, places: [input], time: .now, allowPublicLookup: enabled)
         }
+        access.state = nil
+        let unreadableState = await runtime.run(.init(.resolve), places: [miss], time: .now, allowPublicLookup: true)
+        XCTAssertEqual(unreadableState.status, .needsLocation)
+        access.state = savedFixture()
         let readsBeforeOptIn = await replies.items
         XCTAssertTrue(readsBeforeOptIn.isEmpty)
         let resolved = await runtime.run(.init(.resolve), places: [miss], time: .now, allowPublicLookup: true)

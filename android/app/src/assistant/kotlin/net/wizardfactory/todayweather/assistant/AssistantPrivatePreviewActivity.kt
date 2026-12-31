@@ -121,7 +121,7 @@ class AssistantPrivatePreviewActivity : ComponentActivity() {
                     val selected = saved[index]
                     read(selected.place) { activeGrant() && selected.resolve(AppStateStore.readSnapshot(this@AssistantPrivatePreviewActivity)) != null }
                 }.setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
-                .setOnCancelListener { finish() }.show()
+                .setOnCancelListener { finish() }.showSecure()
         }
     }
 
@@ -173,7 +173,12 @@ class AssistantPrivatePreviewActivity : ComponentActivity() {
         if (positive == null) builder.setPositiveButton(android.R.string.ok) { _, _ -> finish() }
         else builder.setPositiveButton(positive) { _, _ -> confirm?.invoke() }
             .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
-        dialog = builder.show()
+        dialog = builder.showSecure()
+    }
+
+    private fun AlertDialog.Builder.showSecure(): AlertDialog = create().apply {
+        checkNotNull(window).addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        show()
     }
 
     override fun onDestroy() {

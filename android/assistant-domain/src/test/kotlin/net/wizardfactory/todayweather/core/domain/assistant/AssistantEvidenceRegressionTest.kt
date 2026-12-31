@@ -18,7 +18,7 @@ class AssistantEvidenceRegressionTest {
     private val units = AssistantUnits("C", "m/s", "mm", "airkorea")
     private val at = instant("04:10")
     private val korea = AssistantTarget("seoul", "Seoul", 37.5, 127.0, "Asia/Seoul", "KR")
-    private val world = AssistantTarget("new-york", "New York", 40.713, -74.006, "America/New_York", "US")
+    private val world = AssistantTarget("new-york", "New York", 40.71, -74.01, "America/New_York", "US")
     private val forecast = AssistantTime("interval", from = instant("05:00").toString(), until = instant("08:00").toString())
     private val kma = fixture("weather-wire").obj("korea")
     private val vc = fixture("overseas-hourly-evidence").obj("qualified")
@@ -50,6 +50,80 @@ class AssistantEvidenceRegressionTest {
         assertEquals(6.0, kaqGrade.value)
         assertEquals("KAQ", kaqGrade.credit)
         assertEquals(listOf("pm25"), readAir(otherScale, "kaq", query = aqicn).facts.map { it.metric })
+    }
+
+    @Test
+    fun currentAirAtTheForecastHourKeepsOnlyObservations() {
+        val now = instant("06:00")
+        val time = AssistantTime("now")
+        val window = resolveTime(time, korea.zone, now) as TimeResolution.Window
+        val raw = airForecast("airkorea", "09:00", 0)
+        val result = AssistantEvidence(setOf("airkorea")).read(raw, korea, air.copy(time = time),
+            window, setOf("pm25", "air_grade"), now)
+        assertEquals(listOf("observed", "observed"), result.facts.map { it.basis })
+    }
+
+    @Test
+    fun coordinatesFollowTheSourceSpecificBoundaries() {
+        val time = AssistantTime("now")
+        val window = resolveTime(time, korea.zone, at) as TimeResolution.Window
+        val query = request(ReadOperation.WEATHER, time, "briefing")
+        val reader = AssistantEvidence(setOf("KMA", "VC"))
+        fun readKma(lat: Double, lon: Double) = reader.read(
+            kma.with("location", JsonObject(mapOf("lat" to JsonPrimitive(lat), "long" to JsonPrimitive(lon)))),
+            korea, query, window, setOf("temperature"), at,
+        )
+        assertTrue(readKma(37.5, 127.0).facts.isNotEmpty())
+        assertTrue(readKma(37.500001, 127.0).facts.isEmpty())
+        assertTrue(readKma(37.5, 127.000001).facts.isEmpty())
+
+        val now = Instant.parse("2026-11-01T04:35:00Z")
+        val vcTime = AssistantTime("interval", from = now.toString(), until = "2026-11-01T08:00:00Z")
+        val vcWindow = resolveTime(vcTime, world.zone, now) as TimeResolution.Window
+        fun readVc(lat: Double?, lon: Double) = reader.read(
+            vc.with("location", JsonObject(mapOf("lat" to (lat?.let(::JsonPrimitive) ?: JsonNull), "lon" to JsonPrimitive(lon)))),
+            world, rain.copy(time = vcTime), vcWindow, setOf("temperature"), now,
+        )
+        assertTrue(readVc(world.latitude + 0.0005, world.longitude - 0.0005).facts.isNotEmpty())
+        assertTrue(readVc(world.latitude + 0.000502, world.longitude).facts.isEmpty())
+        assertTrue(readVc(world.latitude, world.longitude - 0.000502).facts.isEmpty())
+        assertTrue(readVc(null, world.longitude).facts.isEmpty())
+        assertTrue(readVc(91.0, world.longitude).facts.isEmpty())
+    }
+
+    @Test
+    fun kmaSkyPrefersOnlyAMatchingDongnaeSlot() {
+        val time = AssistantTime("now")
+        val window = resolveTime(time, korea.zone, at) as TimeResolution.Window
+        val query = request(ReadOperation.WEATHER, time, "briefing")
+        val reader = AssistantEvidence(setOf("KMA"))
+        val current = kma.obj("current")
+        fun sky(row: JsonObject): String? =
+            reader.read(kma.with("current", row), korea, query, window, setOf("sky"), at).facts.singleOrNull()?.text
+        val matching = JsonObject(mapOf("date" to JsonPrimitive("20261231"), "time" to JsonPrimitive(13), "sky" to JsonPrimitive(4)))
+        assertEquals("overcast", sky(current.with("dongnae", matching)))
+        assertNull(sky(current.with("dongnae", matching.with("time", JsonPrimitive(12)))))
+        assertEquals("clear", sky(current.with("dongnae", matching.without("sky"))))
+        assertEquals("clear", sky(current))
+        assertNull(sky(current.with("dongnae", JsonNull)))
+    }
+
+    @Test
+    fun unavailableWeatherAndPrecipitationExposeNoDetailOrRainState() = runTest {
+        val engine = AssistantEngine(AssistantReader { _, _, _, _, _ ->
+            ReadEvidence(emptyList(), listOf(AssistantGap("approval_missing")))
+        }, clock = { at })
+        for (query in listOf(rain, request(ReadOperation.WEATHER, AssistantTime("now"), "briefing"))) {
+            val answer = engine.read(query)
+            assertEquals("unavailable", answer.status)
+            assertNull(answer.precipitation)
+            assertNull(answer.detailUrl)
+            assertTrue(answer.gaps.any { it.reason == "approval_missing" })
+        }
+        val phrases = AssistantPhrases()
+        val malformed = AssistantAnswer("unavailable", precipitation = PrecipitationState("wet"),
+            decision = AssistantDecision("recommend", "comfort", "proceed"))
+        assertEquals(phrases.summary(AssistantAnswer("unavailable"), "en"), phrases.summary(malformed, "en"))
     }
 
     @Test
@@ -104,7 +178,8 @@ class AssistantEvidenceRegressionTest {
         val unrelated = precipitation(prior, period("08:00", "09:00", "rain"))
         assertEquals("unavailable", unrelated.status)
         assertTrue(unrelated.facts.isEmpty())
-        assertEquals("unknown", unrelated.precipitation?.state)
+        assertNull(unrelated.precipitation)
+        assertNull(unrelated.detailUrl)
     }
 
     @Test
@@ -261,7 +336,9 @@ class AssistantEvidenceRegressionTest {
         var reads = 0
         val engine = AssistantEngine(AssistantReader { target, call, window, wanted, at ->
             reads++
-            reader.read(vc.without("timezone"), target, call, window, wanted, at)
+            // Rebind the reusable timing fixture to the catalog's three-decimal request point.
+            val location = JsonObject(mapOf("lat" to JsonPrimitive(40.713), "lon" to JsonPrimitive(-74.006)))
+            reader.read(vc.without("timezone").with("location", location), target, call, window, wanted, at)
         }, clock = { now })
         val answer = engine.read(request)
         assertEquals(1, reads)

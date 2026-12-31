@@ -27,7 +27,7 @@ class NativePublicPlacesTest {
             assertEquals("synthetic-bearer", bearer)
             assertEquals(native.obj("query"), Json.parseToJsonElement(body))
             matched()
-        }, enabled = { true }, clock = { now })
+        }, enabled = { true }, clock = { now }, savedLabels = { emptyList() })
         val engine = engine(client)
         val resolved = engine.read(request)
         assertEquals("ok", resolved.status)
@@ -43,13 +43,15 @@ class NativePublicPlacesTest {
         val client = NativePublicPlaces(origin, { error("Alias must not load an external lookup grant") },
             NativePlacesTransport { _, _, _ -> error("Alias must not reach external lookup") }, { true }, { now })
         val engine = engine(client)
-        for (alias in listOf("home", "ＨＯＭＥ", "우리집", "우리 집")) {
+        for (alias in listOf("office", "사무실", "학교", "casa", "maison", "BÜRO", "学校", "escritório", "bureau",
+            "home", "ＨＯＭＥ", "우리집", "우리 집")) {
             val answer = engine.read(request.copy(places = listOf(AssistantPlace(name = alias))))
             assertEquals("needs_location", answer.status)
             assertEquals(AssistantGap("unknown_name", inputIndex = 0), answer.gaps.single())
             assertTrue(answer.sites.isEmpty())
             assertTrue(answer.choices.isEmpty())
         }
+        assertTrue(isPublicName("Tokyo School of Music"))
         val comparison = engine.read(AssistantRead(ReadOperation.COMPARE, "en",
             listOf(AssistantPlace(name = "Unlisted place"), AssistantPlace(name = "home")),
             AssistantTime("now"), "temperature", direction = "higher", units = request.units))
@@ -58,9 +60,59 @@ class NativePublicPlacesTest {
     }
 
     @Test
+    fun missingSavedStateFailsClosedBeforeGrantOrExchange() = runTest {
+        var calls = 0
+        val client = NativePublicPlaces(origin, { calls++; grant() },
+            NativePlacesTransport { _, _, _ -> calls++; matched() }, { true }, { now })
+        assertEquals("needs_location", engine(client).read(request).status)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun savedNamesAndLocalityComponentsStayLocalAcrossSnapshotChanges() = runTest {
+        var snapshot: Collection<String>? = listOf("  Ｍy   Garden  ", "Private road")
+        var grants = 0
+        var exchanges = 0
+        val client = NativePublicPlaces(origin, { grants++; grant() }, NativePlacesTransport { _, _, _ ->
+            exchanges++
+            matched()
+        }, { true }, { now }, savedLabels = { snapshot })
+        val engine = engine(client)
+        for (place in listOf(AssistantPlace(name = "MY garden"), AssistantPlace(name = "Gwangju", locality = "Jeolla, Private road"),
+            AssistantPlace(name = "Gwangju", locality = "Jeolla、학교"))) {
+            val answer = engine.read(request.copy(places = listOf(place)))
+            assertEquals("needs_location", answer.status)
+            assertEquals("unknown_name", answer.gaps.single().reason)
+            assertTrue(answer.choices.isEmpty() && answer.sites.isEmpty())
+        }
+        assertEquals(0, grants)
+        assertEquals(0, exchanges)
+        snapshot = null
+        assertEquals("needs_location", engine.read(request).status)
+        assertEquals(0, grants)
+        snapshot = emptyList()
+        assertEquals("ok", engine.read(request).status)
+        assertEquals(1, grants)
+        assertEquals(1, exchanges)
+    }
+
+    @Test
+    fun lookupRevokedWhileReadingSavedLabelsStopsBeforeGrant() = runTest {
+        var enabled = true
+        var calls = 0
+        val client = NativePublicPlaces(origin, { calls++; grant() },
+            NativePlacesTransport { _, _, _ -> calls++; matched() }, { enabled }, { now }, savedLabels = {
+                enabled = false
+                emptyList()
+            })
+        assertEquals("needs_location", engine(client).read(request).status)
+        assertEquals(0, calls)
+    }
+
+    @Test
     fun localCatalogWinsAndOnlyAnExplicitPublicResolveCanSendAName() = runTest {
         val noExchange = NativePlacesTransport { _, _, _ -> throw AssertionError("Must not send a name or reference") }
-        val client = NativePublicPlaces(origin, { grant() }, noExchange, { true }, { now })
+        val client = NativePublicPlaces(origin, { grant() }, noExchange, { true }, { now }, savedLabels = { emptyList() })
         val local = engine(client, catalog = AssistantCatalog())
         val localResult = local.read(request)
         assertEquals("needs_location", localResult.status)
@@ -91,12 +143,12 @@ class NativePublicPlacesTest {
         assertEquals("needs_location", engine(defaultOff).read(request).status)
         for (address in listOf("http://places.test.invalid", "$origin/redirect", "$origin?x=1", "$origin#fragment",
             "https://name:secret@places.test.invalid", "$origin/")) {
-            val badOrigin = NativePublicPlaces(address, { throw AssertionError("Invalid fixed origin") }, noExchange, { true }, { now })
+            val badOrigin = NativePublicPlaces(address, { throw AssertionError("Invalid fixed origin") }, noExchange, { true }, { now }, savedLabels = { emptyList() })
             assertEquals("needs_location", engine(badOrigin).read(request).status, address)
         }
         for (authorization in listOf(null, grant(audience = "https://other.test.invalid"), grant(expiry = now),
             grant(issued = now.plusSeconds(1)), grant(expiry = now.plusSeconds(301)), grant(caller = ""), grant(bearer = "with spaces"))) {
-            val client = NativePublicPlaces(origin, { authorization }, noExchange, { true }, { now })
+            val client = NativePublicPlaces(origin, { authorization }, noExchange, { true }, { now }, savedLabels = { emptyList() })
             val result = engine(client).read(request)
             assertEquals("needs_location", result.status)
             assertEquals("unknown_name", result.gaps.single().reason)
@@ -113,7 +165,7 @@ class NativePublicPlacesTest {
             val json = Json.parseToJsonElement(body) as JsonObject
             bodies += json
             if ("ref" in json) matched() else choices()
-        }, { true }, { at })
+        }, { true }, { at }, savedLabels = { emptyList() })
         var reads = 0
         val engine = engine(client, AssistantReader { target, _, _, _, _ ->
             reads++
@@ -170,7 +222,7 @@ class NativePublicPlacesTest {
             val client = NativePublicPlaces(origin, { grant() }, NativePlacesTransport { _, _, _ ->
                 exchanges++
                 response
-            }, { true }, { now })
+            }, { true }, { now }, savedLabels = { emptyList() })
             val rejected = engine(client).read(request)
             assertEquals("needs_location", rejected.status, response)
             assertTrue(rejected.sites.isEmpty() && rejected.choices.isEmpty(), response)
@@ -184,7 +236,7 @@ class NativePublicPlacesTest {
         val client = NativePublicPlaces(origin, { grant(expiry = now.plusSeconds(1)) }, NativePlacesTransport { _, _, _ ->
             at = now.plusSeconds(1)
             matched()
-        }, { true }, { at })
+        }, { true }, { at }, savedLabels = { emptyList() })
         assertEquals("needs_location", engine(client).read(request).status)
     }
 

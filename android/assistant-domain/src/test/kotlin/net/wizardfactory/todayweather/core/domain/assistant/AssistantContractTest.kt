@@ -115,7 +115,7 @@ class AssistantContractTest {
         assertEquals("expired_ref", engine.read(selection).gaps.single().reason)
         val landmark = engine.read(base.copy(places = listOf(AssistantPlace(name = "Disneyland", country = "JP"))))
         assertEquals("ok", landmark.status)
-        assertTrue(landmark.detailUrl.orEmpty().startsWith("https://link.todayweather.ai/loc?"))
+        assertNull(landmark.detailUrl)
         val alias = engine.read(base.copy(places = listOf(AssistantPlace(name = "우리집"))))
         assertEquals("needs_location", alias.status)
         assertEquals("unknown_name", alias.gaps.single().reason)
@@ -150,12 +150,31 @@ class AssistantContractTest {
             val target = row.obj("target")
             val selection = row.obj("selection")
             val place = AssistantTarget("fixture", "Fixture", checkNotNull(target.number("lat")), checkNotNull(target.number("lon")),
-                "UTC", target.text("country"), slug = target.text("slug"), pointPreview = target.text("slug") == null)
+                "UTC", target.text("country"), slug = target.text("slug"))
             val operation = checkNotNull(row.text("operation"))
             val option = selection.text("view") ?: selection.text("pollutant")
-            assertEquals(row.text("url"), detailUrl(place, operation, option), row.text("name"))
+            assertEquals(row.text("url")?.takeUnless { it.startsWith("https://link.todayweather.ai/loc?") },
+                detailUrl(place, operation, option), row.text("name"))
             val private = AssistantTarget("private", "Synthetic private", place.latitude, place.longitude, "UTC", null, isPrivate = true)
             assertNull(detailUrl(private, operation, option))
+        }
+    }
+
+    @Test
+    fun localizedDiscoveryNamesResolveFromTheBundledCatalog() = runTest {
+        val engine = AssistantEngine(AssistantReader { _, _, _, _, _ -> error("Location lookup does not read weather") })
+        val examples = mapOf(
+            "en" to listOf("Seoul", "Tokyo", "New York City", "Tokyo Disneyland"),
+            "es" to listOf("Seúl", "Tokio", "Nueva York", "Tokyo Disneyland"),
+            "ja" to listOf("ソウル", "東京", "ニューヨーク", "東京ディズニーランド"),
+            "de" to listOf("Seoul", "Tokio", "New York", "Tokyo Disneyland"),
+            "pt" to listOf("Seul", "Tóquio", "Nova Iorque", "Tokyo Disneyland"),
+            "fr" to listOf("Séoul", "Tokyo", "New York", "Tokyo Disneyland"),
+            "ko" to listOf("서울특별시", "도쿄", "뉴욕", "도쿄 디즈니랜드"),
+        )
+        for ((language, names) in examples) for (name in names) {
+            val answer = engine.read(AssistantRead(ReadOperation.LOCATION, language, listOf(AssistantPlace(name = name)), units = units))
+            assertEquals("ok", answer.status, "$language/$name")
         }
     }
 
@@ -190,7 +209,7 @@ class AssistantContractTest {
     @Test
     fun sharedOverseasWireUsesConverterAndDoesNotInventAnIssueOrOnset() {
         val raw = (fixture("overseas-hourly-evidence") as JsonObject).obj("qualified")
-        val target = AssistantTarget("new-york", "New York", 40.713, -74.006, "America/New_York", "US")
+        val target = AssistantTarget("new-york", "New York", 40.71, -74.01, "America/New_York", "US")
         val at = Instant.parse("2026-11-01T04:35:00Z")
         val time = AssistantTime("interval", from = at.toString(), until = "2026-11-01T08:00:00Z")
         val request = AssistantRead(ReadOperation.PRECIPITATION, "en", listOf(AssistantPlace(name = "New York")), time, units = units)
@@ -213,7 +232,7 @@ class AssistantContractTest {
         val at = Instant.parse("2026-11-01T04:35:00Z")
         val time = AssistantTime("interval", from = at.toString(), until = "2026-11-01T10:00:00Z")
         val request = AssistantRead(ReadOperation.PRECIPITATION, "en", listOf(AssistantPlace(name = "New York")), time, units = units)
-        val target = AssistantTarget("new-york", "New York", 40.713, -74.006, "America/New_York", "US")
+        val target = AssistantTarget("new-york", "New York", 40.71, -74.01, "America/New_York", "US")
         val window = resolveTime(time, target.zone, at) as TimeResolution.Window
         val wanted = setOf("temperature", "precipitation_amount", "precipitation_probability")
         val standard = reader.read(cases.obj("default"), target, request, window, wanted, at)

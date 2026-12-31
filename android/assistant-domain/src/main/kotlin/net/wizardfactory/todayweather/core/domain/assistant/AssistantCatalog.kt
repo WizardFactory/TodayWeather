@@ -34,7 +34,7 @@ data class AssistantPlace(
         device != null -> device in setOf("current", "saved") && listOf(name, country, locality, ref).all { it == null }
         ref != null -> Regex("[A-Za-z0-9_-]{8,128}").matches(ref) && listOf(name, country, locality).all { it == null }
         name != null -> (isPrivateAlias(name) || isPublicName(name)) &&
-            (locality == null || isPrivateAlias(locality) || isPublicName(locality)) &&
+            (locality == null || isPrivateLocality(locality) || isPublicName(locality)) &&
             (country == null || Regex("[A-Z]{2}").matches(country))
         else -> false
     }
@@ -50,7 +50,6 @@ class AssistantTarget(
     val country: String?,
     val isPrivate: Boolean = false,
     internal val slug: String? = null,
-    internal val pointPreview: Boolean = false,
     val resolution: String = "exact",
     internal val locality: String? = null,
     internal val names: List<String> = emptyList(),
@@ -63,19 +62,32 @@ internal data class CatalogSelection(
 )
 private data class Reference(val id: String, val expiresAt: Instant)
 
-private fun normalized(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFKC).trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+internal fun normalized(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFKC).trim().replace(Regex("(?U)\\s+"), " ").lowercase(Locale.ROOT)
 
 private val privateAliases = setOf(
-    "home", "my home", "my house", "work", "my work", "my office", "current location", "here",
-    "집", "우리 집", "우리집", "내 집", "직장", "회사", "우리 회사", "여기", "현재 위치", "내 위치",
-    "自宅", "家", "職場", "会社", "現在地", "ここ", "mi casa", "mi trabajo", "aquí",
-    "zuhause", "mein zuhause", "meine arbeit", "hier", "minha casa", "meu trabalho", "aqui",
-    "chez moi", "mon domicile", "mon travail", "ici",
+    "home", "my home", "house", "my house", "work", "my work", "workplace", "my workplace",
+    "office", "my office", "school", "my school", "current location", "my location", "here",
+    "집", "우리 집", "우리집", "내 집", "내집", "직장", "내 직장", "회사", "우리 회사",
+    "사무실", "내 사무실", "학교", "우리 학교", "내 학교", "여기", "현재 위치", "현 위치", "내 위치",
+    "自宅", "家", "私の家", "職場", "私の職場", "会社", "オフィス", "私のオフィス", "事務所",
+    "学校", "私の学校", "現在地", "現在の場所", "ここ",
+    "casa", "mi casa", "hogar", "mi hogar", "trabajo", "mi trabajo", "oficina", "mi oficina",
+    "escuela", "mi escuela", "colegio", "mi colegio", "ubicación actual", "mi ubicación", "aquí",
+    "zuhause", "zu hause", "mein zuhause", "arbeit", "meine arbeit", "arbeitsplatz", "mein arbeitsplatz",
+    "büro", "mein büro", "buero", "mein buero", "schule", "meine schule", "aktueller standort", "mein standort", "hier",
+    "minha casa", "lar", "meu lar", "trabalho", "meu trabalho", "escritório", "meu escritório",
+    "escola", "minha escola", "localização atual", "minha localização", "aqui",
+    "maison", "ma maison", "chez moi", "domicile", "mon domicile", "travail", "mon travail",
+    "bureau", "mon bureau", "école", "mon école", "position actuelle", "ma position", "ici",
 )
 private val unsafe = Regex("""[\p{Cc}\p{Cf}]|:|[?=&]|\d\s*°|[+-]?\d+(?:\.\d+)?\s*[,;]\s*[+-]?\d+(?:\.\d+)?""")
 
 internal fun isPrivateAlias(text: String): Boolean = normalized(text) in privateAliases
+
+internal fun localityComponents(locality: String): List<String> = normalized(locality).split(',', ';', '/', '、').map(String::trim)
+
+internal fun isPrivateLocality(locality: String): Boolean = localityComponents(locality).any { it in privateAliases }
 
 internal fun isPublicName(text: String): Boolean {
     val name = normalized(text)
@@ -128,7 +140,7 @@ class AssistantCatalog(private val file: String = resource("catalog")) {
         return AssistantTarget(
             id, names.text(language) ?: label, checkNotNull(row.number("lat")), checkNotNull(row.number("lon")),
             checkNotNull(row.text("zone")), checkNotNull(row.text("country")),
-            slug = slug, pointPreview = id.startsWith("disneyland-") || id.endsWith("-disneyland"),
+            slug = slug,
             resolution = checkNotNull(row.text("resolution")), locality = locality,
             names = (names.values.filterIsInstance<JsonPrimitive>().map { it.content } + row.strings("aliases") + label).map(::normalized),
             localityNames = (row.strings("localityAliases") + locality).map(::normalized),
@@ -139,24 +151,13 @@ class AssistantCatalog(private val file: String = resource("catalog")) {
 fun detailUrl(target: AssistantTarget, operation: String, selection: String?): String? {
     if (target.isPrivate || target.resolution != "exact" || selection == "life" ||
         operation in setOf("get_activity_advice", "compare_locations")) return null
-    val slug = target.slug
+    val slug = target.slug ?: return null
     val pollutant = selection?.takeIf { it in pollutants }?.takeUnless { it == "aqi" }
     val view = selection?.takeIf { it == "daily" }
-    val path = when {
-        slug != null && operation == "get_air_quality" -> "/air/$slug" + (pollutant?.let { "?pollutant=$it" } ?: "")
-        slug != null -> "/place/$slug" + (view?.let { "?view=$it" } ?: "")
-        target.pointPreview -> {
-            val selectedView = if (operation == "get_air_quality") "air" else view
-            "/loc?lat=${previewCoordinate(target.latitude)}&lon=${previewCoordinate(target.longitude)}" +
-                (selectedView?.let { "&view=$it" } ?: "") + (pollutant?.let { "&pollutant=$it" } ?: "")
-        }
-        else -> return null
-    }
+    val path = if (operation == "get_air_quality") "/air/$slug" + (pollutant?.let { "?pollutant=$it" } ?: "")
+        else "/place/$slug" + (view?.let { "?view=$it" } ?: "")
     return URI("https://link.todayweather.ai$path").toASCIIString()
 }
-
-private fun previewCoordinate(value: Double): String =
-    java.math.BigDecimal.valueOf(kotlin.math.floor(value * 1000 + 0.5) / 1000).stripTrailingZeros().toPlainString()
 
 val languages = setOf("en", "es", "ja", "de", "pt", "fr", "ko")
 val pollutants = setOf("pm25", "pm10", "aqi", "o3", "co", "no2", "so2")

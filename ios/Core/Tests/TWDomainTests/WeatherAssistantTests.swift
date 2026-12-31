@@ -360,6 +360,92 @@ extension WeatherAssistantTests {
         XCTAssertTrue(conflicting.gaps.contains { $0.metric == .precipitationType && $0.reason == .coverageMismatch })
     }
 
+    func testVCAbsentZoneOnlyMarksRequestedCivilEvidence() throws {
+        let wire = try JSONValue.parse(Data("""
+            {"source":"VC","location":{"lat":40.7,"lon":-74},"units":{"temperatureUnit":"C","airUnit":"airnow"},
+             "pubDate":{"VC":"2026-11-01T04:00:00Z"},"hourlyDetails":[{"at":"2026-11-01T05:00:00Z","uvIndex":2}],
+             "thisTime":[{"stnDateTime":"2026.11.01 00:01","dateObj":"2026-11-01T00:01:00-04:00","t1h":15}],
+             "airInfo":{"source":"visualcrossing","last":{"dataTime":"2026.11.01 00:00","pm25Value":0}}}
+            """.utf8))
+        let point = AssistantWeatherReader.Point(lat: 40.7, lon: -74, country: "US")
+        let now = try date(.string("2026-11-01T04:05:00Z"))
+        let at = try date(.string("2026-11-01T05:00:00Z"))
+        let zone = "America/New_York"
+        func read(_ query: AssistantWeatherQuery, time: AssistantTime) throws -> AssistantEvidence {
+            let window = try AssistantWindow.resolve(time, at: now, zone: zone)
+            return AssistantWeatherReader.read(wire, point: point, query: query, window: window, at: now,
+                                               approvedSources: ["VC", "visualcrossing"])
+        }
+        let hourly = try read(.init(.weather, metrics: [.uv]), time: .instant(at))
+        XCTAssertEqual(hourly.facts.map(\.value), [.number(2)])
+        XCTAssertFalse(hourly.gaps.contains { $0.reason == .unknownZone })
+        for query in [AssistantWeatherQuery(.weather, view: .daily, metrics: [.uv]),
+                      .init(.weather, life: true, metrics: [.uv]), .init(.weather, briefing: true, metrics: [.uv])] {
+            let daily = try read(query, time: .civil(day: "today"))
+            XCTAssertTrue(daily.gaps.contains { $0.reason == .unknownZone && $0.metric == .uv })
+            XCTAssertFalse(daily.gaps.contains { $0.metric != .uv })
+        }
+        let observation = try read(.init(.weather, metrics: [.temperature]), time: .now)
+        XCTAssertEqual(observation.facts.first?.observedAt, now.addingTimeInterval(-240))
+        XCTAssertEqual(observation.facts.first?.value, .number(15))
+        XCTAssertFalse(observation.gaps.contains { $0.reason == .unknownZone })
+        let air = try read(.init(.air, pollutant: .pm25, air: .airnow), time: .now)
+        XCTAssertTrue(air.facts.isEmpty)
+        XCTAssertTrue(air.gaps.contains { $0.reason == .unknownZone && $0.metric == .pm25 })
+        XCTAssertFalse(air.gaps.contains { $0.reason == .unknownZone && $0.metric != .pm25 })
+    }
+
+    func testVCObservedAirQualifiesSourceCreditScaleAndExpiry() throws {
+        let point = AssistantWeatherReader.Point(lat: 40.7, lon: -74, country: "US")
+        let observed = try date(.string("2026-11-01T04:00:00Z"))
+        let expiry = observed.addingTimeInterval(8 * 3600)
+        func read(_ provider: String, approval: String, lastSource: String? = nil, credit: String? = nil,
+                  airUnit: String = "airnow", metric: AssistantMetric = .pm25,
+                  stamp: String = "2026-11-01T00:00:00-04:00", at: Date) throws -> AssistantEvidence {
+            let json = """
+                {"source":"VC","location":{"lat":40.7,"lon":-74},"units":{"airUnit":"\(airUnit)"},
+                 "airInfo":{"source":"\(provider)","last":{"observedAt":"\(stamp)",
+                    "pm25Value":0,"pm25Grade":2,"aqiValue":48,"aqiGrade":2}}}
+                """
+            var raw = try XCTUnwrap(JSONValue.parse(Data(json.utf8)).objectValue)
+            var selected = try XCTUnwrap(raw["airInfo"]?.objectValue)
+            var last = try XCTUnwrap(selected["last"]?.objectValue)
+            last["source"] = lastSource.map(JSONValue.string)
+            last["attribution"] = credit.map(JSONValue.string)
+            selected["last"] = .object(last)
+            raw["airInfo"] = .object(selected)
+            let window = try AssistantWindow.resolve(.now, at: at, zone: "America/New_York")
+            return AssistantWeatherReader.read(.object(raw), point: point, query: .init(.air, pollutant: metric, air: .airnow),
+                                               window: window, at: at, approvedSources: ["VC", approval])
+        }
+        let now = observed.addingTimeInterval(60)
+        for (source, approval, label) in [("google", "google_air", "Google Air Quality"),
+                                          ("openweather", "openweather", "OpenWeather"),
+                                          ("visualcrossing", "visualcrossing", "Visual Crossing")] {
+            let valid = try read(source, approval: approval, at: now)
+            XCTAssertEqual(valid.facts.map(\.value), [.number(0), .number(2)], source)
+            XCTAssertEqual(valid.facts.map(\.source), [source, source])
+            XCTAssertEqual(valid.facts.map(\.credit), [label, label])
+            XCTAssertEqual(valid.facts.map(\.expiresAt), [expiry, expiry])
+            XCTAssertTrue(valid.gaps.isEmpty, source)
+            XCTAssertEqual(try read(source, approval: approval, credit: "Wire credit", at: now).facts.map(\.credit),
+                           ["Wire credit", "Wire credit"])
+            XCTAssertTrue(try read(source, approval: "unapproved", at: now).facts.isEmpty)
+            XCTAssertTrue(try read(source, approval: approval, lastSource: "airkorea", at: now).facts.isEmpty)
+            XCTAssertTrue(try read(source, approval: approval, at: expiry).facts.isEmpty)
+            XCTAssertTrue(try read(source, approval: approval, at: observed.addingTimeInterval(-1)).facts.isEmpty)
+            XCTAssertEqual(try read(source, approval: approval, airUnit: "aqicn", at: now).facts.map(\.metric), [.pm25])
+            XCTAssertTrue(try read(source, approval: approval, airUnit: "aqicn", metric: .aqi, at: now).facts.isEmpty)
+        }
+        XCTAssertTrue(try read("google", approval: "google", at: now).facts.isEmpty)
+        XCTAssertTrue(try read("google_air", approval: "google_air", at: now).facts.isEmpty)
+        XCTAssertTrue(try read("waqi", approval: "waqi", metric: .aqi, at: now).facts.isEmpty)
+        XCTAssertTrue(try read("waqi", approval: "waqi", credit: " ", metric: .aqi, at: now).facts.isEmpty)
+        XCTAssertTrue(try read("waqi", approval: "waqi", credit: "Station and WAQI", at: now).facts.isEmpty)
+        XCTAssertEqual(try read("waqi", approval: "waqi", credit: "Station and WAQI", metric: .aqi, at: now)
+            .facts.map(\.value), [.number(48), .number(2)])
+    }
+
     func testPublicLookupAndExactPreview() throws {
         let fixtures = try vector("locations")
         let fake = try XCTUnwrap(fixtures["publicCatalog"])
@@ -378,6 +464,26 @@ extension WeatherAssistantTests {
         XCTAssertEqual(seoul.preview(view: .hourly)?.absoluteString, links[0]["url"]?.stringValue)
         XCTAssertEqual(seoul.preview(view: .daily)?.absoluteString, links[1]["url"]?.stringValue)
         XCTAssertEqual(seoul.preview(view: .air, pollutant: "pm25")?.absoluteString, links[2]["url"]?.stringValue)
+    }
+
+    func testBundledCatalogResolvesAdvertisedAndLocalizedNames() {
+        let examples = [
+            ("seoul", ["Seoul", "서울", "Seúl", "ソウル", "Seul", "Séoul", "서울특별시"]),
+            ("busan", ["Busan", "부산", "釜山"]),
+            ("tokyo", ["Tóquio"]),
+            ("new-york", ["Nova Iorque", "New York City"]),
+            ("paris-disneyland", ["Disneyland Paris", "Disneyland París", "ディズニーランド・パリ",
+                                  "Disneyland de Paris", "파리 디즈니랜드"]),
+        ]
+        for (id, names) in examples {
+            for name in names {
+                guard case .matched(let place) = AssistantCatalog.bundled.resolve(name: name) else {
+                    XCTFail("Unresolved discovery place: \(name)")
+                    continue
+                }
+                XCTAssertEqual(place.id, id, name)
+            }
+        }
     }
 
     func testEveryLanguageHasEveryReason() throws {
@@ -512,7 +618,14 @@ extension WeatherAssistantTests {
         guard case .clarify(.unknownName) = await missing.resolve(name, optedIn: true) else { return XCTFail("Missing grant") }
         let requests = await recorder.items
         XCTAssertTrue(requests.isEmpty)
-        for input in ["my home", "회사", "自宅", "mi trabajo", "서울 37.5, 127", "https://example.test"] {
+        let aliases = ["  ＯＦＦＩＣＥ  ", "사무실", "학교", "Ｃａｓａ", "ＭＡＩＳＯＮ", "BU\u{0308}RO",
+                       "my home", "회사", "自宅", "mi trabajo"]
+        for input in aliases {
+            XCTAssertNil(AssistantPublicLookup.Name(language: "en", query: input), input)
+            XCTAssertNil(AssistantPublicLookup.Name(language: "en", query: "Public University", locality: input), input)
+        }
+        XCTAssertNotNil(AssistantPublicLookup.Name(language: "en", query: "Seoul National University"))
+        for input in ["서울 37.5, 127", "https://example.test"] {
             XCTAssertNil(AssistantPublicLookup.Name(language: "en", query: input), input)
         }
         for url in ["http://lookup.example.test", "https://lookup.example.test/path", "https://user@lookup.example.test"] {

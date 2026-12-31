@@ -145,6 +145,10 @@ internal fun net.wizardfactory.todayweather.core.domain.assistant.AssistantAnswe
         FunctionTimeChoice(choice.inputIndex, checkNotNull(value.zone), checkNotNull(value.day), checkNotNull(value.clock),
             value.options.map { FunctionTimeOption(it.at, it.offset) })
     },
-    policyVersion, decision?.let { FunctionDecision(it.kind, it.reason, it.facts, it.action, it.winnerIndex) },
-    precipitation?.let { FunctionPrecipitation(it.state, it.firstWetAt?.toString(), it.onsetAt?.toString()) }, detailUrl, preview,
+    policyVersion,
+    decision?.takeIf { status != "unavailable" || it.kind == "abstain" }
+        ?.let { FunctionDecision(it.kind, it.reason, it.facts, it.action, it.winnerIndex) },
+    precipitation?.takeIf { status != "unavailable" && facts.isNotEmpty() }
+        ?.let { FunctionPrecipitation(it.state, it.firstWetAt?.toString(), it.onsetAt?.toString()) },
+    detailUrl.takeUnless { status == "unavailable" }, preview.takeUnless { status == "unavailable" },
 )

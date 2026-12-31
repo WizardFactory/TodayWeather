@@ -80,20 +80,21 @@ internal class AssistantSummary(language: String, private val phrase: (section: 
         }
         if (other.size > otherLimit) add(label("labels", "moreReadings"))
 
-        answer.precipitation?.let { precipitation ->
+        answer.precipitation?.takeIf { answer.status != "unavailable" && answer.facts.isNotEmpty() }?.let { precipitation ->
             val site = answer.sites.singleOrNull()
             val zone = zone(site)
             add(label("precipitation", precipitation.state))
             precipitation.firstWetAt?.let { add(join(label("labels", "firstWetAt"), instant(it, zone, sameDate(site)))) }
             precipitation.onsetAt?.let { add(join(label("labels", "onsetAt"), instant(it, zone, sameDate(site)))) }
         }
-        answer.decision?.let { decision ->
+        val decision = answer.decision?.takeIf { answer.status != "unavailable" || it.kind == "abstain" }
+        if (decision != null) {
             decision.action?.let { add(label("actions", it)) }
             if (decision.kind == "tie") add(label("labels", "tie"))
             val winner = sites[decision.winnerIndex]
             if (multipleSites && winner != null) add(join(label("labels", "recommend"), winner.label))
         }
-        addAll((answer.gaps.map { it.reason } + listOfNotNull(answer.decision?.reason))
+        addAll((answer.gaps.map { it.reason } + listOfNotNull(decision?.reason))
             .distinct().map { label("reasons", it) })
         val attribution = credits.filter(String::isNotBlank)
         if (attribution.isNotEmpty()) add(attribution.joinToString(" · "))

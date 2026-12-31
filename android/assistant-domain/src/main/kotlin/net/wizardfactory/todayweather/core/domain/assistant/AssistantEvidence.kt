@@ -6,6 +6,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -30,12 +31,9 @@ class AssistantEvidence(
         raw: JsonObject, target: AssistantTarget, request: AssistantRead, window: TimeResolution.Window,
         wanted: Set<String>, at: Instant,
     ): ReadEvidence {
-        val point = raw.obj("location")
-        val lat = point.number("lat")
-        val lon = point.number("lon") ?: point.number("long")
-        val source = raw.text("source") ?: if (raw.obj("pubDate").text("VC") != null) "VC" else ""
-        if (lat == null || lon == null || abs(lat - target.latitude) > 0.005001 || abs(lon - target.longitude) > 0.005001 ||
-            (source !in setOf("KMA", "VC")) || (target.country == "KR") != (source == "KMA")) {
+        val source = primarySource(raw)
+        if (source == null || (target.country == "KR") != (source == "KMA") ||
+            !matchesPoint(raw, target.latitude, target.longitude, source)) {
             return ReadEvidence(emptyList(), listOf(AssistantGap("coverage_mismatch")))
         }
         val zone = verifiedZone(target.zone) ?: return ReadEvidence(emptyList(), listOf(AssistantGap("unknown_zone")))
@@ -105,7 +103,7 @@ class AssistantEvidence(
                             number(source, "feels_like", temperature(row, "sensorytem", source), "C", start, expires = expires, issue = issue)
                         }
                         if (windOk) number(source, "wind", row.nonnegative("wsd"), "m/s", start, expires = expires, issue = issue)
-                        text(source, "sky", kmaSky(row), start, expires = expires, issue = issue)
+                        text(source, "sky", kmaSky(row.number("sky")), start, expires = expires, issue = issue)
                     }
                 }
             }
@@ -174,6 +172,28 @@ class AssistantEvidence(
             if (wanted.any { it in pollutants }) readAir(raw, source, civilZone, request, airOk, now)
         }
         return collector.result(request.units)
+    }
+
+    companion object {
+        fun primarySource(raw: JsonObject): String? {
+            val source = raw.text("source") ?: "VC".takeIf { raw.obj("pubDate").text("VC") != null }
+            return source?.takeIf { it == "KMA" || it == "VC" }
+        }
+
+        /** The primary coordinate route returns the exact KMA point or VC's three-decimal point. */
+        fun matchesPoint(raw: JsonObject, latitude: Double, longitude: Double, source: String): Boolean {
+            val point = raw.obj("location")
+            val lat = point.number("lat") ?: return false
+            val lon = if (point["lon"] != null && point["lon"] != JsonNull) point.number("lon")
+                else point.number("long")
+            if (lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0 ||
+                latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return false
+            return when (source) {
+                "KMA" -> lat == latitude && lon == longitude
+                "VC" -> abs(lat - latitude) <= 0.000501 && abs(lon - longitude) <= 0.000501
+                else -> false
+            }
+        }
     }
 }
 
@@ -287,7 +307,20 @@ private class EvidenceCollector(
         if (primaryStamp == null || primaryStamp > at) {
             gap(observationGap, "sky")
         } else {
-            val sky = if (domestic) kmaSky(current) else current.number("cloud")?.takeIf { it in 0.0..100.0 }?.let {
+            val sky = if (domestic) {
+                val local = current["dongnae"]
+                val forecast = local as? JsonObject
+                val matchesSlot = when (local) {
+                    is JsonObject -> slot(local, kst) == primaryStamp
+                    null -> true
+                    is JsonPrimitive -> local != JsonNull
+                    else -> false
+                }
+                if (matchesSlot) {
+                    val forecastSky = forecast?.get("sky")
+                    kmaSky(if (forecastSky == null || forecastSky == JsonNull) current.number("sky") else forecast.number("sky"))
+                } else null
+            } else current.number("cloud")?.takeIf { it in 0.0..100.0 }?.let {
                 when {
                     it <= 20 -> "clear"
                     it <= 50 -> "partly_cloudy"
@@ -328,7 +361,7 @@ private class EvidenceCollector(
                 } else gap("unsupported_region", metric)
             }
             val forecast = row.text("forecastSource")
-            if (primary != "KMA" || metric !in setOf("pm25", "pm10") || forecast !in setOf("airkorea", "kaq") ||
+            if (now || primary != "KMA" || metric !in setOf("pm25", "pm10") || forecast !in setOf("airkorea", "kaq") ||
                 row.text("forecastStationName").isNullOrBlank()) continue
             for (hour in row.obj("pollutants").obj(metric).rows("hourly")) {
                 val from = wall(hour.text("date"), zone)?.takeIf { it >= at && window.contains(it) } ?: continue
@@ -373,7 +406,7 @@ private fun grade(row: JsonObject, key: String, range: IntRange) =
     row.number(key)?.takeIf { it % 1 == 0.0 && it >= range.first && it <= range.last }
 private fun temperature(row: JsonObject, field: String, source: String) =
     row.number(field)?.takeIf { if (source == "KMA") it > -50 && it <= 60 else it in -90.0..90.0 }
-private fun kmaSky(row: JsonObject) = when (row.number("sky")) {
+private fun kmaSky(value: Double?) = when (value) {
     1.0 -> "clear"
     3.0 -> "partly_cloudy"
     4.0 -> "overcast"

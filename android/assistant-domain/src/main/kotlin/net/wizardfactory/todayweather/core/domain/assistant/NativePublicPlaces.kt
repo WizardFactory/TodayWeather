@@ -36,6 +36,7 @@ class NativePublicPlaces(
     private val transport: NativePlacesTransport,
     private val enabled: () -> Boolean = { false },
     private val clock: () -> Instant = Instant::now,
+    private val savedLabels: suspend () -> Collection<String>? = { null },
 ) {
     private val audience = canonicalOrigin(origin)
 
@@ -62,7 +63,9 @@ class NativePublicPlaces(
         val selection = fromSelection?.selection
         if (selection is Selection.Choice && !explicitResolve) return null
         if (fromSelection == null &&
-            (!explicitResolve || name == null || !publicName(name) || place.locality?.let(::publicName) == false)) return null
+            (!explicitResolve || name == null || !publicName(name) ||
+                place.locality?.let { isPrivateLocality(it) || !publicName(it) } == true ||
+                !canSendPublicText(name, place.locality) || !available())) return null
 
         val grant = try {
             verifiedGrant(origin)?.takeIf { it.validFor(origin, clock()) }
@@ -116,6 +119,19 @@ class NativePublicPlaces(
             } else null
             else -> null
         }
+    }
+
+    private suspend fun canSendPublicText(name: String, locality: String?): Boolean {
+        val labels = try {
+            savedLabels()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        val saved = labels.mapTo(hashSetOf(), ::normalized)
+        return normalized(name) !in saved && (locality == null ||
+            normalized(locality) !in saved && localityComponents(locality).none(saved::contains))
     }
 
     private fun readMatch(

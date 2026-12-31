@@ -1,6 +1,7 @@
 package net.wizardfactory.todayweather.assistant
 
 import java.io.IOException
+import java.net.URI
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -28,7 +29,6 @@ import net.wizardfactory.todayweather.core.storage.AppStateStore
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class AndroidAssistant(
     private val app: TodayWeatherApp,
@@ -45,7 +45,10 @@ internal class AndroidAssistant(
         val raw = weather(Location(target.latitude, target.longitude), request)
         if (raw == null) ReadEvidence(emptyList(), listOf(AssistantGap("provider_unavailable")))
         else evidence.read(raw, target, request, window, metrics, at)
-    }, clock = clock, phrases = phrases, nativePlaces = nativePlaceAccess?.client(clock))
+    }, clock = clock, phrases = phrases, nativePlaces = nativePlaceAccess?.client(clock) {
+        AppStateStore.readSnapshot(app)?.places?.filterNot { it.currentPosition }
+            ?.flatMap { listOfNotNull(it.name, it.address) }
+    })
 
     suspend fun units(explicit: FunctionUnits?): AssistantUnits {
         val defaults = UnitSettings.defaults(app.deviceRegion())
@@ -86,13 +89,9 @@ internal class AndroidAssistant(
         if (!authorized()) return denied()
         val raw = weather(point, request) ?: return AssistantAnswer("unavailable", gaps = listOf(AssistantGap("provider_unavailable")))
         if (!authorized()) return denied()
-        val domestic = raw.string("source") == "KMA"
-        if (primary != null && (primary == "KMA") != domestic) return denied()
-        val wirePoint = raw["location"] as? JsonObject
-        val lat = wirePoint?.string("lat")?.toDoubleOrNull()
-        val lon = (wirePoint?.string("lon") ?: wirePoint?.string("long"))?.toDoubleOrNull()
-        if (lat == null || lon == null || !lat.isFinite() || !lon.isFinite() ||
-            kotlin.math.abs(lat - point.lat) > 0.005001 || kotlin.math.abs(lon - point.long) > 0.005001) return denied()
+        val source = AssistantEvidence.primarySource(raw) ?: return denied()
+        val domestic = source == "KMA"
+        if (primary != null && primary != source || !AssistantEvidence.matchesPoint(raw, point.lat, point.long, source)) return denied()
         val zone = if (domestic) "Asia/Seoul" else savedZone ?: (raw["timezone"] as? JsonObject)?.string("timezoneId")
         if (zone == null || zone !in java.time.ZoneId.getAvailableZoneIds()) {
             return AssistantAnswer("needs_time", gaps = listOf(AssistantGap("unknown_zone")))
@@ -111,9 +110,10 @@ internal class AndroidAssistant(
     private fun denied() = AssistantAnswer("permission_required", gaps = listOf(AssistantGap("no_permission")))
 
     private suspend fun weather(point: Location, request: AssistantRead): JsonObject? {
-        val origin = app.serverUrl().toHttpUrlOrNull()?.takeIf {
-            it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
-                it.encodedPath == "/" && it.query == null && it.fragment == null
+        val origin = runCatching { URI(app.serverUrl().trim()) }.getOrNull()?.takeIf {
+            it.scheme.equals("https", ignoreCase = true) && it.host != null && it.rawUserInfo == null &&
+                it.rawPath in setOf("", "/") && it.rawQuery == null && it.rawFragment == null &&
+                (it.port == -1 || it.port in 1..65535)
         } ?: return null
         val units = UnitSettings.defaults(null).copy(temperatureUnit = "C", windSpeedUnit = "m/s",
             precipitationUnit = "mm", airUnit = request.units.air)

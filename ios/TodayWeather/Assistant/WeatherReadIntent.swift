@@ -240,7 +240,7 @@ struct WeatherReadIntent: AppIntent {
         let query: AssistantWeatherQuery
         switch operation {
         case .resolve: query = .init(.resolve)
-        case .briefing, .hourly: query = .init(.weather)
+        case .briefing, .hourly: query = .init(.weather, briefing: operation == .briefing)
         case .daily: query = .init(.weather, view: .daily)
         case .life: query = .init(.weather, life: true)
         case .precipitation: query = .init(.precipitation)
