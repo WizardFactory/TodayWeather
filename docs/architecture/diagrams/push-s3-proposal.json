@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "a5cfd50ebeaaf6ee1493ab4cee4347b07c46f166",
+      "revision": "d9ca27eabbbc01b7d23c681752909f998fb81ed3",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -208,7 +208,8 @@
         {
           "path": "server/lib/pushNavigation.js",
           "line": 46,
-          "end_line": 80
+          "end_line": 83,
+          "label": "Tap target and its earliest valid end"
         }
       ]
     },
@@ -503,7 +504,7 @@
         "When the budget admits a submission, the guard reads readiness again. The zone that is sent supplies the issue, text and tap target.",
         "One retry budget follows the job across zones and saved places: five submissions and one backoff, held in process memory and not checkpointed.",
         "An expired job stays expired. After a restart the count starts again within the campaign's original deadline.",
-        "The app opens a delivered warning as its snapshot until its known end. No list answer replaces or cancels it."
+        "The app opens a delivered warning as its snapshot until its known end, the event's earliest valid end. No list answer replaces or cancels it."
       ]
     }
   ]

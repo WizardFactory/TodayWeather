@@ -12,7 +12,7 @@
     "output": "docs/architecture/diagrams/push-notifications.html",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "a5cfd50ebeaaf6ee1493ab4cee4347b07c46f166",
+      "revision": "d9ca27eabbbc01b7d23c681752909f998fb81ed3",
       "provider": "github",
       "link_mode": "local-only"
     }
@@ -183,7 +183,7 @@
         {
           "path": "server/lib/pushNavigation.js",
           "line": 8,
-          "end_line": 80
+          "end_line": 83
         }
       ]
     },
