@@ -17,37 +17,52 @@ export async function regionalFixture(
   let missingMetric = true;
   let reversed = false;
   const observed = "2026-09-23 23:00";
-  const warnings = [
-    {
-      name: "가상 특보 A",
-      announcement: "2026-09-23T13:00:00Z",
-      bulletin: "101",
-      comment: "첫 번째 안내",
-      situationList: [
-        {
-          weatherStr: "강풍",
-          levelStr: "주의보",
-          info: [{ location: "대구광역시 북구" }],
-        },
-      ],
-    },
-    {
-      name: "가상 특보 B",
+  // Bulletin A is a row from before the raw codes: no type, hazard or level code. Bulletin B carries them, as the
+  // server sends them in every language (#2613 DR-10); only its words follow the request language.
+  type Bulletin = Record<string, unknown> & { announcement: string };
+  let editB: ((row: Bulletin) => Bulletin | null) | undefined;
+  let held: Promise<void> | undefined;
+  let failing = false;
+  const warningRequests: { language: string; query: string }[] = [];
+  const warnings = (language: string): Bulletin[] => {
+    const english = language.toLowerCase().startsWith("en");
+    const b: Bulletin = {
+      type: 1,
+      name: english ? "Sample warning B" : "가상 특보 B",
       announcement: "2026-09-23T14:00:00Z",
       bulletin: "102",
-      comment: "두 번째 안내",
+      comment: english ? "Second notice" : "두 번째 안내",
       situationList: [
         {
-          weatherStr: "강풍",
-          levelStr: "주의보",
+          weather: 1,
+          weatherStr: english ? "Strong wind" : "강풍",
+          level: 1,
+          levelStr: english ? "Advisory" : "주의보",
           info: [
             { location: "대구광역시 중구" },
             { location: "대구광역시 동구" },
           ],
         },
       ],
-    },
-  ];
+    };
+    const edited = editB ? editB(b) : b;
+    return [
+      {
+        name: "가상 특보 A",
+        announcement: "2026-09-23T13:00:00Z",
+        bulletin: "101",
+        comment: "첫 번째 안내",
+        situationList: [
+          {
+            weatherStr: "강풍",
+            levelStr: "주의보",
+            info: [{ location: "대구광역시 북구" }],
+          },
+        ],
+      },
+      ...(edited ? [edited] : []),
+    ];
+  };
   await page.route(upstream + "/v000903/nation/**", (route) =>
     route.fulfill({
       json: {
@@ -66,11 +81,16 @@ export async function regionalFixture(
       },
     }),
   );
-  await page.route(legacyApiPath("/v000903/kma/special"), (route) =>
-    route.fulfill({
-      json: reversed ? [...warnings].reverse() : warnings,
-    }),
-  );
+  await page.route(legacyApiPath("/v000903/kma/special"), async (route) => {
+    const language = route.request().headers()["accept-language"] ?? "";
+    warningRequests.push({ language, query: new URL(route.request().url()).search });
+    // The answer is what the server held when the request arrived.
+    const rows = warnings(language);
+    const fails = failing;
+    await held;
+    if (fails) return route.fulfill({ status: 500, contentType: "text/plain", body: "x" });
+    return route.fulfill({ json: reversed ? rows.reverse() : rows });
+  });
   await page.route(upstream + "/weather/v000903/coord/**", (route) => {
     const url = new URL(route.request().url());
     const [lat, lon] = url.pathname
@@ -124,6 +144,26 @@ export async function regionalFixture(
     reorderWarnings() {
       reversed = true;
     },
+    /** Later answers carry bulletin B as edited; null leaves it out. */
+    editWarning(edit: (row: Bulletin) => Bulletin | null) {
+      editB = edit;
+    },
+    /** Later requests fail, or succeed again. */
+    failWarnings(fail: boolean) {
+      failing = fail;
+    },
+    /** Answers wait until the returned function is called. */
+    holdWarnings() {
+      let release = () => {};
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        held = undefined;
+        release();
+      };
+    },
+    warningRequests,
   };
 }
 

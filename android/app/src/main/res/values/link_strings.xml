@@ -23,4 +23,5 @@
     <string name="warning_status_ended">Warning ended</string>
     <string name="warning_status_unavailable">Current warning unavailable</string>
     <string name="warning_affected_area">Affected area: %1$s</string>
+    <string name="warning_selection_unavailable">The selected warning was not found in the latest list.</string>
 </resources>

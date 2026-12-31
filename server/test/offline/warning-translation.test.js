@@ -1093,6 +1093,60 @@ runner.test('the key never appears in logs, errors, responses or stored document
     });
 });
 
+// #2613 DR-10. A client may recognize one notice across responses only by fields that no language changes.
+function sourceIdentity(body) {
+    return JSON.parse(body).map(function (bulletin) {
+        return {type: bulletin.type, announcement: bulletin.announcement,
+            sections: (bulletin.situationList || []).map(function (section) {
+                return {weather: section.weather, level: section.level,
+                    locations: (section.info || []).map(function (row) { return row.location; })};
+            })};
+    });
+}
+runner.test('#2613 DR-10: type, announcement, hazard and level codes and locations are the same in every language', async function () {
+    var fs = require('fs'), path = require('path');
+    var copies = ['ios/Core/Tests/TWDomainTests/Corpus/inputs/special.json',
+        'android/core-domain/src/test/resources/corpus/inputs/special.json'].map(function (file) {
+        return fs.readFileSync(path.resolve(__dirname, '../../..', file), 'utf8');
+    });
+    assert.strictEqual(copies[0], copies[1], 'the iOS and Android corpus inputs are one input');
+    // The corpus is the Korean response. A stored document has no type name and holds KST wall-clock time as UTC.
+    var corpus = JSON.parse(copies[0]).map(function (bulletin) {
+        var doc = Object.assign({}, bulletin, {announcement: KST(bulletin.announcement)});
+        delete doc.name;
+        return doc;
+    });
+    // rich(): an unparsed hazard (weather -1), a free-form time and a catalog time, which translation rewrites.
+    var inputs = {corpus: corpus.concat([old(4)]), rich: rich()};
+    for (var name of Object.keys(inputs)) {
+        reset();
+        seed(inputs[name]);
+        await create().kick();
+        var korean = await special('ko');
+        var expected = sourceIdentity(korean.body);
+        assert(expected.length >= 2 && expected.every(function (bulletin) {
+            return Number.isInteger(bulletin.type) && !isNaN(Date.parse(bulletin.announcement));
+        }), name);
+        if (name === 'corpus') assert.deepStrictEqual(expected, sourceIdentity(copies[0]), 'the route serves the corpus identity');
+        for (var language of ['en', 'de', 'ja', 'es', 'fr', 'pt', 'zh-TW']) {
+            var translated = await special(language);
+            assert.strictEqual(translated.status, 200, name + ' ' + language);
+            assert.deepStrictEqual(sourceIdentity(translated.body), expected, name + ' ' + language);
+            // The comparison is against a response that was in fact localized.
+            var words = function (body) {
+                return JSON.parse(body).map(function (bulletin) {
+                    return [bulletin.name].concat((bulletin.situationList || []).map(function (section) {
+                        return [section.weatherStr, section.levelStr, (section.info || []).map(function (row) {
+                            return row.timeStr;
+                        })];
+                    }));
+                });
+            };
+            assert.notDeepStrictEqual(words(translated.body), words(korean.body), name + ' ' + language);
+        }
+    }
+});
+
 async function main() {
     await stub.start();
     app = express();

@@ -11,6 +11,7 @@ import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
 import net.wizardfactory.todayweather.core.domain.nation.RegionalNavigation
 import net.wizardfactory.todayweather.core.domain.nation.WarningSelection
+import net.wizardfactory.todayweather.core.domain.nation.WarningView
 import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import net.wizardfactory.todayweather.ui.shell.blockCoveredFocus
 import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -41,7 +43,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,6 +69,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -79,6 +88,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -131,21 +143,45 @@ private val PAGE = Color(0xFFF5F5F5)
  * - [region] gives S10's and S11's title (`getNationName`).
  * - [units] gives S10's unit labels (`Units.getUnit`) and S11's air standard.
  * - [texts] translates as the translate filter does.
+ * - S12 shows what RegionalNavigation.warningView decides for the reader's [warning], kept by the caller (issue 2613, A1):
+ *   - a line or section chosen in the list waits for the page's answer (its words belong to the answer before) and then
+ *     shows that answer's card of the same notice. A choice the answer does not name returns to the list, which says so
+ *     once ([warningLost]); [warningAnswer], the cards it was chosen in ([onWarningAnswer]), reads a choice without a key;
+ *   - [warningArea], the area of a weather summary, is looked up in each answer while the reader has no choice;
+ *   - a delivered notification stays as delivered, whatever the list answers, and ends at its known end, judged with
+ *     each answer and each return to the app.
+ *   [onWarning] gives the caller the selection as it now stands and whether the list says a choice was not found. A
+ *   failed answer names nothing: it ends a choice from the list without a note and leaves a delivered notification.
  * The page covers what is under it and takes its touches.
  */
 @Composable
 fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: String?, units: UnitSettings, texts: ChartTexts,
                  onBack: () -> Unit, onRegional: ((RegionalEntry) -> Unit)? = null,
                  warning: WarningSelection? = null, warningArea: String? = null,
-                 now: () -> Long = System::currentTimeMillis, onCloseWarning: () -> Unit = {}) {
+                 now: () -> Long = System::currentTimeMillis, onCloseWarning: () -> Unit = {},
+                 warningAnswer: List<WarningCard>? = null, warningLost: Boolean = false,
+                 onWarningAnswer: (List<WarningCard>) -> Unit = {},
+                 onWarning: (selection: WarningSelection?, lost: Boolean) -> Unit = { _, _ -> }) {
     val colors = ShellColors.menu(theme)
     val loading = route != NationRoutes.WARNINGS && (page == null || page == NationPageState.Loading)
-    val cards = (page as? NationPageState.Warnings)?.cards.orEmpty()
-    val matched = remember(cards, warningArea) {
-        warningArea?.let { RegionalNavigation.warningForSummary(it, cards) }
+    val warnings = page as? NationPageState.Warnings
+    val cards = warnings?.cards.orEmpty()
+    val time = clockOnReturn(now)
+    val view = when {
+        route != NationRoutes.WARNINGS -> WarningView.Cards()
+        warnings?.failed == true && warning?.origin !is WarningSelection.Origin.Notification -> WarningView.Cards()
+        else -> RegionalNavigation.warningView(warning, warningAnswer, warnings?.cards, warningArea, time)
     }
-    val detail = warning ?: matched
-    val close = if (detail != null) onCloseWarning else onBack
+    // What the caller keeps: the notice as this answer has it or as it has ended, and nothing once the list shows. The
+    // area a summary's hint found is not the reader's choice and is not kept.
+    val settled = when (view) {
+        is WarningView.Detail -> view.selection.takeUnless { it.origin == WarningSelection.Origin.Summary }
+        WarningView.Waiting -> warning
+        is WarningView.Cards -> null
+    }
+    val lost = warningLost || (view as? WarningView.Cards)?.lost == true
+    if (route == NationRoutes.WARNINGS) SideEffect { if (settled != warning || lost != warningLost) onWarning(settled, lost) }
+    val close = if (view is WarningView.Cards) onBack else onCloseWarning
     BackHandler { if (!loading) close() }
     Box(Modifier.fillMaxSize().background(PAGE).pointerInput(Unit) {}.testTag(NationTags.PAGE)) {
         Column(Modifier.fillMaxSize().layerFocusContainer().blockCoveredFocus { loading }) {
@@ -157,13 +193,38 @@ fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: St
                 when (route) {
                     NationRoutes.NATION -> NationWeather(page as? NationPageState.Nation, theme, units, texts, now, onRegional)
                     NationRoutes.NATION_AIR -> NationAir(page as? NationPageState.Nation, units, texts, onRegional)
-                    else -> if (detail != null) RegionalWarning(detail, texts)
-                    else WarningsList(cards, texts, onRegional?.let { open -> { selected -> open(RegionalEntry.Warning(selected)) } })
+                    else -> when (view) {
+                        is WarningView.Detail -> RegionalWarning(view.selection, texts)
+                        WarningView.Waiting -> WarningWaiting()
+                        is WarningView.Cards -> {
+                            // The answer in hand goes with the choice: a line without a key is read only in it.
+                            val choose = onRegional?.let { open ->
+                                { selected: WarningSelection -> onWarningAnswer(cards); open(RegionalEntry.Warning(selected)) }
+                            }
+                            if (!lost) WarningsList(cards, texts, choose) else Column(Modifier.fillMaxSize()) {
+                                WarningNotFound()
+                                WarningsList(cards, texts, choose)
+                            }
+                        }
+                    }
                 }
             }
         }
         if (loading) IonicLoading()
     }
+}
+
+/** The clock now, read again at each return to the app (ON_RESUME) as well as whenever the caller composes. */
+@Composable
+private fun clockOnReturn(now: () -> Long): Long {
+    var returns by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) returns++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return key(returns) { now() }
 }
 
 /** S10: the three mode buttons (`changeWeatherType`), then the map with NationCtrl's labels in the chosen mode. */
@@ -484,8 +545,15 @@ internal fun WarningCardBox(card: WarningCard, note: String, modifier: Modifier,
         if (blocks) {
             Spacer(Modifier.height(strutLine()))
             card.situations.forEach { s ->
-                WarningLine(s.title, bold, onWarning?.let { { it(WarningSelection(card, s, null)) } })
-                s.lines.forEach { area -> WarningLine(area, body, onWarning?.let { { it(WarningSelection(card, s, area)) } }) }
+                // A tap selects the notice by the fields its answer sent, where it sent them (RegionalNavigation.warningKey).
+                WarningLine(s.title, bold, onWarning?.let {
+                    { it(WarningSelection(card, s, null, origin = WarningSelection.Origin.List(RegionalNavigation.warningKey(s)))) }
+                })
+                s.lines.forEachIndexed { row, area ->
+                    WarningLine(area, body, onWarning?.let {
+                        { it(WarningSelection(card, s, area, origin = WarningSelection.Origin.List(RegionalNavigation.warningKey(s, row)))) }
+                    })
+                }
                 Spacer(Modifier.height(strutLine()))
             }
             if (card.note) Paragraph(note, bold)
@@ -511,6 +579,22 @@ private fun strutLine(): Dp {
 private fun WarningLine(text: String, style: TextStyle, open: (() -> Unit)?) {
     if (open == null) Paragraph(text, style)
     else Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)) { Paragraph(text, style) }
+}
+
+/** The reader's choice while the page's answer is on its way: the app's spinner, and none of the answer before. */
+@Composable
+private fun WarningWaiting() {
+    Box(Modifier.fillMaxSize().background(Color.White).progressSemantics().testTag("warning-detail-loading"), contentAlignment = Alignment.Center) {
+        Bubbles(Modifier.size(28.dp), Color(0xFF444444))
+    }
+}
+
+/** Above the list, once the reader's choice was not found in the answer: announced without taking the focus. */
+@Composable
+private fun WarningNotFound() {
+    Text(stringResource(R.string.warning_selection_unavailable), color = Color(0xFF444444), style = TextStyle(fontSize = 14.sp),
+        modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }.testTag("warning-selection-unavailable"))
 }
 
 @Composable

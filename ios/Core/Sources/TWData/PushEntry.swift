@@ -33,7 +33,10 @@ public struct PushEntry: Equatable, Sendable {
                 result.position = end
             }.values
             let minute = parts[0...2].joined(separator: "-") + " " + parts[3...4].joined(separator: ":") + " KST"
-            return WarningSelection(card: card, section: section, area: area, status: status, issuedAt: minute)
+            let delivered = [reference.areaCode, reference.issue, reference.sequence, reference.type, reference.level,
+                             reference.command].joined(separator: "/")
+            return WarningSelection(card: card, section: section, area: area, status: status, issuedAt: minute,
+                                    origin: .notification(reference: delivered, end: end))
         }
     }
 

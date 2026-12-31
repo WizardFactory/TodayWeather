@@ -283,6 +283,8 @@ const de: Catalog = {
   "warnings.backToList": "Zurück zu Warnungen",
   "warnings.unverified": "Aktueller Status nicht bestätigt",
   "warnings.affectedArea": "Betroffenes Gebiet",
+  "warnings.selectionUnavailable":
+    "Die ausgewählte Warnung wurde in der aktuellen Liste nicht gefunden.",
   "nation.description": "Vergleichen Sie die Messwerte der Regionen.",
   "nation.tab.temperature": "Temperatur",
   "nation.tab.rain": "Niederschlag",

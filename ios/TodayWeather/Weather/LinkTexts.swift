@@ -112,6 +112,8 @@ struct RegionalNavigationTexts: Equatable {
     let warningUnverified: String
     let warningEnded: String
     let warningUnavailable: String
+    /// The list's message when the reader's selected warning is not in the answer that replaced its own (#2613).
+    let selectionUnavailable: String
     let affectedAreaFormat: String
 
     func dateUnavailable(_ date: String) -> String { dateUnavailableFormat.replacingOccurrences(of: "%@", with: date) }
@@ -138,6 +140,7 @@ struct RegionalNavigationTexts: Equatable {
             warningUnverified: "현재 발효 여부 미확인",
             warningEnded: "종료된 특보",
             warningUnavailable: "현재 특보 정보 없음",
+            selectionUnavailable: "선택한 특보를 최신 목록에서 찾을 수 없습니다.",
             affectedAreaFormat: "대상 지역: %@")
         case "ja": RegionalNavigationTexts(
             forecastDate: "予報日",
@@ -149,6 +152,7 @@ struct RegionalNavigationTexts: Equatable {
             warningUnverified: "現在の発表状況は未確認",
             warningEnded: "解除された警報・注意報",
             warningUnavailable: "現在の警報・注意報の情報なし",
+            selectionUnavailable: "選択した警報・注意報は最新の一覧に見つかりません。",
             affectedAreaFormat: "対象地域: %@")
         case "de": RegionalNavigationTexts(
             forecastDate: "Vorhersagedatum",
@@ -160,6 +164,7 @@ struct RegionalNavigationTexts: Equatable {
             warningUnverified: "Aktueller Status nicht bestätigt",
             warningEnded: "Warnung beendet",
             warningUnavailable: "Aktuelle Warnung nicht verfügbar",
+            selectionUnavailable: "Die ausgewählte Warnung wurde in der aktuellen Liste nicht gefunden.",
             affectedAreaFormat: "Betroffenes Gebiet: %@")
         case "es": RegionalNavigationTexts(
             forecastDate: "Fecha del pronóstico",
@@ -171,6 +176,7 @@ struct RegionalNavigationTexts: Equatable {
             warningUnverified: "Estado actual sin verificar",
             warningEnded: "Aviso finalizado",
             warningUnavailable: "Aviso actual no disponible",
+            selectionUnavailable: "No se encontró el aviso seleccionado en la lista más reciente.",
             affectedAreaFormat: "Zona afectada: %@")
         case "fr": RegionalNavigationTexts(
             forecastDate: "Date des prévisions",
@@ -182,6 +188,7 @@ struct RegionalNavigationTexts: Equatable {
             warningUnverified: "État actuel non vérifié",
             warningEnded: "Alerte terminée",
             warningUnavailable: "Alerte actuelle indisponible",
+            selectionUnavailable: "L’alerte sélectionnée est introuvable dans la dernière liste.",
             affectedAreaFormat: "Zone concernée : %@")
         case "pt": RegionalNavigationTexts(
             forecastDate: "Data da previsão",
@@ -193,6 +200,7 @@ struct RegionalNavigationTexts: Equatable {
             warningUnverified: "Estado atual não verificado",
             warningEnded: "Alerta encerrado",
             warningUnavailable: "Alerta atual indisponível",
+            selectionUnavailable: "O alerta selecionado não foi encontrado na lista mais recente.",
             affectedAreaFormat: "Área afetada: %@")
         default: RegionalNavigationTexts(
             forecastDate: "Forecast date",
@@ -204,6 +212,7 @@ struct RegionalNavigationTexts: Equatable {
             warningUnverified: "Current status unverified",
             warningEnded: "Warning ended",
             warningUnavailable: "Current warning unavailable",
+            selectionUnavailable: "The selected warning was not found in the latest list.",
             affectedAreaFormat: "Affected area: %@")
         }
     }

@@ -217,13 +217,17 @@ tests.test('late group snapshots survive revalidation after the first zone is ca
     var registry = new (require('events').EventEmitter)();
     registry.get = function () { return row; };
     registry.warningRefs = function () { return [row.ref]; };
+    registry.members = new Map([[row.deviceKey, [row.ref]]]);
     function item(code, end, id) {
         return {id: id, observedAt: now, sourceAt: now, notify: true, event: {command: '1', areaCode: code,
             areaName: code, tmFc: 202612170929, tmSeq: 7, warnVar: 2, warnStress: 0, allEndTime: end, rank: 1}};
     }
-    var first = item('KR1', 202612170950, 'first');
     var second = item('KR2', 202612171100, 'second');
-    for (var late of [false, true]) {
+    // `crossing`: KR1 is cancelled before the worker's first guard and authorization finishes after KR1's own end.
+    for (var scenario of [[false, false], [true, false], [false, true], [true, true]]) {
+        var late = scenario[0], crossing = scenario[1];
+        now = require('../../lib/pushCoordinator/warningFeed').publishedAt(202612170930);
+        var first = item('KR1', crossing ? 202612170931 : 202612170950, 'first');
         var queue = late ? [first] : [first, second];
         documents.clear();
         sent.length = 0;
@@ -241,17 +245,19 @@ tests.test('late group snapshots survive revalidation after the first zone is ca
             var campaign = Array.from(engine.campaigns.values())[0];
             assert.strictEqual(campaign.event.zoneEvents.KR2.allEndTime, 202612171100);
             await engine.admit(campaign);
+            cancelled = Object.assign({}, first.event, {command: '2', tmFc: 202612170930, tmSeq: 8});
+            if (crossing) require('../../lib/kmaWarningZones').applyEvents(engine.activeZones, [cancelled]);
             var timer;
             try {
                 await Promise.race([waiting, new Promise(function (_, reject) {
                     timer = setTimeout(function () { reject(new Error('Warning did not reach authorization')); }, 1000);
                 })]);
             } finally { clearTimeout(timer); }
-            cancelled = Object.assign({}, first.event, {command: '2', tmFc: 202612170930, tmSeq: 8});
-            require('../../lib/kmaWarningZones').applyEvents(engine.activeZones, [cancelled]);
+            if (crossing) now = require('../../lib/pushCoordinator/warningFeed').publishedAt(202612170931) + 30000;
+            else require('../../lib/kmaWarningZones').applyEvents(engine.activeZones, [cancelled]);
             release({projectId: 'fixture-project'});
             await dispatcher.idle();
-            assert.strictEqual(sent.length, 1);
+            assert.strictEqual(sent.length, 1, 'late ' + late + ', crossing ' + crossing);
             var data = require('../../lib/pushNavigation').data(row, sent[0].notification.navigation,
                 {title: sent[0].notification.title, body: sent[0].notification.text}, 'fixture');
             assert.strictEqual(data.areaCode, 'KR2');

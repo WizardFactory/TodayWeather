@@ -22,4 +22,5 @@
     <string name="warning_status_ended">Warnung beendet</string>
     <string name="warning_status_unavailable">Aktuelle Warnung nicht verfügbar</string>
     <string name="warning_affected_area">Betroffenes Gebiet: %1$s</string>
+    <string name="warning_selection_unavailable">Die ausgewählte Warnung wurde in der aktuellen Liste nicht gefunden.</string>
 </resources>

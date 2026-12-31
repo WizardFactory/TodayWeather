@@ -82,16 +82,46 @@ public enum NationPages {
     }
 }
 
+/// The fields of a warning section that no language, unit or number format changes (issue 2613, A1): the bulletin's
+/// type and its announcement exactly as sent, and the section's hazard and level codes. A detail screen follows a
+/// notice from one answer to the next through these only, never through its words or its position.
+public struct WarningSource: Hashable, Sendable {
+    public let type: Int
+    public let announcement: String
+    public let weather: Int
+    public let level: Int
+
+    public init(type: Int, announcement: String, weather: Int, level: Int) {
+        self.type = type
+        self.announcement = announcement
+        self.weather = weather
+        self.level = level
+    }
+}
+
+/// The location of a line as sent: one name or a list of names. A list never equals one name that reads the same.
+public enum WarningLocation: Hashable, Sendable {
+    case name(String)
+    case names([String])
+}
+
 /// A situation of an S12 card: the bold hazard and level, then a line per `info`.
 public struct WarningSituation: Hashable, Sendable {
     public let title: String
     public let lines: [String]
     public let locations: [String]
+    /// Nil when the answer does not prove which notice this is: an old or malformed row, or a delivered notification.
+    public let source: WarningSource?
+    /// The location of each line as sent; nil for a line without a name and for every line of a section without a source.
+    public let rawLocations: [WarningLocation?]
 
-    public init(title: String, lines: [String], locations: [String]? = nil) {
+    public init(title: String, lines: [String], locations: [String]? = nil, source: WarningSource? = nil,
+                rawLocations: [WarningLocation?]? = nil) {
         self.title = title
         self.lines = lines
         self.locations = locations ?? lines
+        self.source = source
+        self.rawLocations = rawLocations ?? Array(repeating: nil, count: lines.count)
     }
 }
 
@@ -119,11 +149,21 @@ public enum WarningCards {
     /// (`ng-if="specialList"` with a failed request, or a body that is not a list: the Cordova page repeats an object's
     /// values, a difference the Android port decided too, its B12). Texts are as the WebView renders them: AngularJS
     /// interpolation, then HTML white-space collapsing.
-    public static func cards(_ list: JSONValue?) -> [WarningCard] {
+    ///
+    /// `source` is the answer as it was sent, before `Warnings.parse` replaced each announcement with display text: with
+    /// it a section carries its raw identity (`WarningSource`). Without it, or with anything but a list of the same
+    /// length, no section has one.
+    public static func cards(_ list: JSONValue?, source: JSONValue? = nil) -> [WarningCard] {
         guard case .array(let items)? = list else { return [] }
-        return items.map { special in
+        var sent: [JSONValue]?
+        if case .array(let raw)? = source, raw.count == items.count { sent = raw }
+        return items.enumerated().map { index, special in
             let o = special.objectValue
-            let situations: [WarningSituation] = Js.truthy(o?["situationList"]) ? repeated(o?["situationList"]).map(situation) : []
+            let bulletin = sent?[index].objectValue
+            let type = code(bulletin?["type"], last: 4)
+            let announcement = instant(bulletin?["announcement"])
+            let situations: [WarningSituation] = Js.truthy(o?["situationList"])
+                ? repeated(o?["situationList"]).map { situation($0, type: type, announcement: announcement) } : []
             let image = Js.display(o?["imageUrl"])
             return WarningCard(heading: ForecastPage.collapse(Js.display(o?["name"]) + " " + Js.display(o?["announcement"])),
                                imageUrl: image.isEmpty ? nil : image, situations: situations, note: isNoteType(o?["type"]),
@@ -131,15 +171,56 @@ public enum WarningCards {
         }
     }
 
-    private static func situation(_ value: JSONValue) -> WarningSituation {
+    private static func situation(_ value: JSONValue, type: Int?, announcement: String?) -> WarningSituation {
         let o = value.objectValue
         let info = Js.truthy(o?["info"]) ? repeated(o?["info"]) : []
         let lines = info.map { item in
             let io = item.objectValue
             return ForecastPage.collapse(Js.display(io?["timeStr"]) + " " + Js.display(io?["location"]))
         }
+        var source: WarningSource?
+        if let type, let announcement, let weather = code(o?["weather"], last: 13), let level = code(o?["level"], last: 4) {
+            source = WarningSource(type: type, announcement: announcement, weather: weather, level: level)
+        }
         return WarningSituation(title: ForecastPage.collapse(Js.display(o?["weatherStr"]) + Js.display(o?["levelStr"])),
-                                lines: lines, locations: info.map { Js.display($0.objectValue?["location"]) })
+                                lines: lines, locations: info.map { Js.display($0.objectValue?["location"]) },
+                                source: source,
+                                rawLocations: source == nil ? nil : info.map { rawLocation($0.objectValue?["location"]) })
+    }
+
+    /// A code the server defines (server/models/modelKmaSpecialWeatherSituation.js): bulletin types 1 to 4, hazards 1 to
+    /// 13 and levels 1 to 4. Hazard 0 is both 없음 and an unrecognized hazard, level 0 is none and -1 is an unparsed
+    /// line, so none of them identifies a notice.
+    private static func code(_ value: JSONValue?, last: Int) -> Int? {
+        guard case .number(let n)? = value else { return nil }
+        let d = n.double
+        return d >= 1 && d <= Double(last) && d == d.rounded() ? Int(d) : nil
+    }
+
+    /// The announcement when it is an instant as the server writes a date: an ISO 8601 date that exists, a time from
+    /// 00:00 to 23:59:59 and `Z` or an offset. The same rule as the Web app's and the Android app's.
+    private static func instant(_ value: JSONValue?) -> String? {
+        let form = /([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]+)?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])/
+        guard case .string(let text)? = value, let m = text.wholeMatch(of: form),
+              let year = Int(m.1), let month = Int(m.2), let day = Int(m.3) else { return nil }
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        let days = month == 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].contains(month) ? 30 : 31
+        return day <= days ? text : nil
+    }
+
+    /// One name, or a list of names, each with something other than white space; nil for anything else.
+    private static func rawLocation(_ value: JSONValue?) -> WarningLocation? {
+        func name(_ value: JSONValue) -> String? {
+            guard case .string(let text) = value, text.contains(where: { !$0.isWhitespace }) else { return nil }
+            return text
+        }
+        switch value {
+        case .string?: return name(value!).map(WarningLocation.name)
+        case .array(let items)? where !items.isEmpty:
+            let names = items.compactMap(name)
+            return names.count == items.count ? .names(names) : nil
+        default: return nil
+        }
     }
 
     /// `special.type === 1 || special.type === 2`: strict equality with the numbers 1 and 2.

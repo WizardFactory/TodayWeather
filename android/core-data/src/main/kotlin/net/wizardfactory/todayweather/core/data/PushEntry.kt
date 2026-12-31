@@ -25,7 +25,9 @@ data class PushEntry private constructor(val receipt: String, val key: String?, 
                 val minute = SimpleDateFormat("yyyy-MM-dd HH:mm 'KST'", Locale.ROOT).apply {
                     timeZone = TimeZone.getTimeZone("GMT+09:00")
                 }.format(Date(requireNotNull(parseMinute(reference.issue))))
-                return WarningSelection(WarningCard(title, null, listOf(section), false, emptyList()), section, area, status, minute)
+                val delivered = with(reference) { listOf(areaCode, issue, sequence, type, level, command) }.joinToString("/")
+                return WarningSelection(WarningCard(title, null, listOf(section), false, emptyList()), section, area, status, minute,
+                    WarningSelection.Origin.Notification(delivered, end))
             }
         }
     }

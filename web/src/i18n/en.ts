@@ -274,6 +274,8 @@ const en: Catalog = {
   "warnings.backToList": "Back to warnings",
   "warnings.unverified": "Current status unverified",
   "warnings.affectedArea": "Affected area",
+  "warnings.selectionUnavailable":
+    "The selected warning was not found in the latest list.",
   "nation.description": "Compare observations across regions.",
   "nation.tab.temperature": "Temperature",
   "nation.tab.rain": "Rain",

@@ -12,10 +12,21 @@ import UserNotifications
 extension HostedShellTests {
     @MainActor
     struct NotificationNavigationScreenTests {
+        /// The answer of `/kma/special`, which a test can change.
+        private final class SpecialAnswer: @unchecked Sendable {
+            private let lock = NSLock()
+            private var behavior: NationTests.Server.Behavior
+            init(_ behavior: NationTests.Server.Behavior) { self.behavior = behavior }
+            var value: NationTests.Server.Behavior { lock.withLock { behavior } }
+            func set(_ behavior: NationTests.Server.Behavior) { lock.withLock { self.behavior = behavior } }
+        }
+
         @MainActor private struct Fixture {
             let launch: AppLaunch
             var state: AppState
             let payload: JSONObject
+            let special: SpecialAnswer
+            let server: NationTests.Server
 
             init(kind: String = "weather", event: String = "fixture-1", started: Bool = true,
                  languages: [String] = ["ko-KR"]) throws {
@@ -34,12 +45,14 @@ extension HostedShellTests {
                     ("placeKey", .string(key)), ("navKind", .string(kind))
                 ])
                 let city = try NationFixtures.body("kma-seoul")
-                let special = try NationFixtures.body("special")
+                let special = SpecialAnswer(.answer(0, try NationFixtures.body("special")))
+                self.special = special
                 let server = NationTests.Server { url in
                     if url.path.contains("/weather/") { return .answer(0, city) }
-                    if url.path.hasSuffix("/kma/special") { return .answer(0, special) }
+                    if url.path.hasSuffix("/kma/special") { return special.value }
                     return .fail(0, 404)
                 }
+                self.server = server
                 launch = AppLaunch(store: MemoryStore(), environment: .init(preferredLanguages: languages, photosURL: nil,
                     version: "fixture", serverURL: "https://notification.test.invalid"), weatherHTTP: server,
                     weatherCache: nil, placeSearch: { nil })
@@ -202,6 +215,71 @@ extension HostedShellTests {
             #expect(matchesEnglish == (code == "en" || code.hasPrefix("zh")))
         }
 
+        /// GEM-2 (issue 2613): the link, widget, regional and notification texts have every label in each of the seven
+        /// languages, with the English placeholders. A label is the English one only where the word is the same.
+        @Test(arguments: ["en", "ko", "de", "ja", "es", "fr", "pt"])
+        func linkRegionalAndPushTextsAreCompleteInEachLanguage(_ code: String) throws {
+            func fields(_ texts: Any) -> [(name: String, text: String)] {
+                let children = Mirror(reflecting: texts).children
+                let named = children.compactMap { child -> (name: String, text: String)? in
+                    guard let name = child.label, let text = child.value as? String else { return nil }
+                    return (name, text)
+                }
+                #expect(named.count == children.count, "every label is a text")
+                return named
+            }
+            let groups: [(String, Any, Any)] = [
+                ("LinkTexts", LinkTexts.of(code), LinkTexts.of("en")),
+                ("RegionalNavigationTexts", RegionalNavigationTexts.of(code), RegionalNavigationTexts.of("en")),
+                ("PushEntryTexts", PushEntryTexts.of(code), PushEntryTexts.of("en")),
+            ]
+            // Labels that read the same in English: none today.
+            let sameAsEnglish: [String: Set<String>] = [:]
+            var checked = 0
+            for (group, localized, english) in groups {
+                let here = fields(localized), there = fields(english)
+                #expect(here.map(\.name) == there.map(\.name))
+                #expect(here.count >= 3)
+                for (label, base) in zip(here, there) {
+                    let name = "\(code) \(group).\(label.name)"
+                    #expect(!label.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(name) is empty")
+                    #expect(label.text.components(separatedBy: "%@").count == base.text.components(separatedBy: "%@").count,
+                            "\(name): the English placeholders")
+                    #expect(label.text.replacingOccurrences(of: "%@", with: "").contains("%") == false, "\(name): only %@")
+                    if code != "en" {
+                        let allowed = sameAsEnglish[code]?.contains("\(group).\(label.name)") == true
+                        #expect((label.text == base.text) == allowed, "\(name) is the English text")
+                    }
+                    checked += 1
+                }
+            }
+            // The three widget labels are among them.
+            let link = fields(LinkTexts.of(code)).map(\.name)
+            #expect(Set(["widgetTitle", "widgetPlaceGone", "widgetNoPlaceFormat"]).isSubset(of: link))
+            #expect(checked >= 21)
+
+            // A formatted label holds its argument and no placeholder.
+            let regional = RegionalNavigationTexts.of(code)
+            for (text, argument) in [(regional.dateUnavailable("2026-12-31"), "2026-12-31"),
+                                     (regional.affectedArea("대구광역시 동구"), "대구광역시 동구"),
+                                     (LinkTexts.of(code).widgetNoPlace("Locations"), "Locations")] {
+                #expect(!text.contains("%@"))
+                #expect(text.contains(argument) && text != argument)
+            }
+        }
+
+        /// Chinese has no catalog since #2613 and an unknown language never had one: both read English.
+        @Test(arguments: ["zh-CN", "zh-TW", "zh-Hant-TW", "it-IT", "xx"])
+        func aLanguageWithoutACatalogReadsEnglish(_ tag: String) {
+            let catalog = ShellLocale(preferredLanguages: [tag]).catalog
+            #expect(LinkTexts.of(catalog) == LinkTexts.of("en"))
+            #expect(RegionalNavigationTexts.of(catalog) == RegionalNavigationTexts.of("en"))
+            #expect(PushEntryTexts.of(catalog) == PushEntryTexts.of("en"))
+            #expect(LinkTexts.of(tag) == LinkTexts.of("en"))
+            #expect(RegionalNavigationTexts.of(tag) == RegionalNavigationTexts.of("en"))
+            #expect(PushEntryTexts.of(tag) == PushEntryTexts.of("en"))
+        }
+
         /// Without an Air tab (#2613) the triggered pollutant opens as the forecast's air detail at the saved place.
         @Test func threeTabRegionsOpenTheTriggeredMetricOverTheForecast() async throws {
             let f = try Fixture(kind: "air", languages: ["fr-FR"])
@@ -242,6 +320,107 @@ extension HostedShellTests {
             f.tap(row.setting("eventId", .string("ended")).setting("endTime", .string("200011070945")))
             try await wait(hosted) { f.launch.nation?.warningSelection?.status == .ended }
             try capture(hosted, "warning-ended")
+        }
+
+        /// A delivered warning is its own snapshot (issue 2613, A1): a new language, new units, a list that fails, is
+        /// empty or names the same area leave its delivered words, issuance and status; only its known end ends it,
+        /// when the page loads again or the app returns to the foreground.
+        @Test(arguments: [true, false])
+        func aDeliveredWarningKeepsItsSnapshotUntilItsKnownEnd(endsOnResume: Bool) async throws {
+            let f = try Fixture(kind: "warning")
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host()
+            defer { hosted.close() }
+            let nation = try #require(f.launch.nation)
+            func requests() -> Int { f.server.requests.filter { $0.0.path.hasSuffix("/kma/special") }.count }
+            func label(_ identifier: String) -> String? { hosted.element(identifier)?.accessibilityLabel }
+            var row = f.payload
+            for (field, value) in [("issuer", "KMA"), ("areaCode", "KR2"), ("tmFc", "209911070900"), ("endTime", "209911071000"),
+                ("tmSeq", "7"), ("warnVar", "2"), ("warnStress", "0"), ("command", "1")] { row[field] = .string(value) }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+            let end = try #require(calendar.date(from: DateComponents(year: 2099, month: 11, day: 7, hour: 10)))
+
+            // The tap comes before the list has loaded.
+            f.special.set(.answer(0.6, try NationFixtures.body("special")))
+            f.tap(row)
+            try await wait(hosted) { hosted.element("warning-affected-area") != nil && hosted.element("warning-issued-at") != nil }
+            #expect(nation.cards.isEmpty)
+            let delivered = try #require(nation.warningSelection)
+            #expect(delivered.origin == .notification(reference: "KR2/209911070900/7/2/0/1", end: end))
+            #expect(delivered.status == .unverified)
+            try await wait(hosted) { !nation.cards.isEmpty }
+            #expect(nation.warningSelection == delivered)
+            #expect(label("warning-status") == RegionalNavigationTexts.of("ko").warningUnverified)
+
+            // Another language with region KR: the list names the same title and area, and is not the delivered notice.
+            f.special.set(.answer(0, Data("""
+                [{"name":"대구 가상 알림","type":1,"announcement":"2099-11-07T00:00:00.000Z","comment":"list",
+                  "situationList":[{"weather":2,"level":1,"weatherStr":"대구 가상 알림","levelStr":"",
+                    "info":[{"timeStr":"","location":"대구광역시 동구"}]}]}]
+                """.utf8)))
+            var count = requests()
+            f.launch.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try await wait(hosted) { requests() == count + 1 && nation.cards.count == 1 }
+            #expect(nation.warningSelection == delivered)
+            #expect(label("warning-status") == RegionalNavigationTexts.of("fr").warningUnverified)
+            #expect(label("warning-affected-area") == RegionalNavigationTexts.of("fr").affectedArea("대구광역시 동구"))
+            #expect(label("warning-issued-at") == "2099-11-07 09:00 KST")
+            #expect(!hosted.elements().contains { $0.accessibilityLabel == "list" }, "no list comment under a delivered notice")
+
+            // Other units, then an empty list and a failed one: none of them cancels a delivered notice.
+            count = requests()
+            let session = try #require(f.launch.weather?.session)
+            SettingsActions(holder: f.launch.holder, session: session, push: nil).choose("temperatureUnit", value: "F")
+            try await wait(hosted) { requests() == count + 1 }
+            #expect(nation.warningSelection == delivered)
+            nation.now = { end.addingTimeInterval(-1) }
+            f.special.set(.answer(0, Data("[]".utf8)))
+            count = requests()
+            f.launch.setDeviceLocale(ShellLocale(preferredLanguages: ["de-KR"]))
+            try await wait(hosted) { requests() == count + 1 && nation.cards.isEmpty }
+            try await hosted.settle(300)
+            #expect(nation.warningSelection == delivered)
+            f.special.set(.fail(0, 503))
+            count = requests()
+            f.launch.setDeviceLocale(ShellLocale(preferredLanguages: ["ja-KR"]))
+            try await wait(hosted) { requests() == count + 1 }
+            try await hosted.settle(300)
+            #expect(nation.warningSelection == delivered)
+            #expect(label("warning-status") == RegionalNavigationTexts.of("ja").warningUnverified)
+            f.launch.entries.submit(.resume)
+            try await hosted.settle(300)
+            #expect(nation.warningSelection == delivered, "one second before its end it is not ended")
+
+            // At its end it is ended.
+            nation.now = { end }
+            let language: String
+            if endsOnResume {
+                f.launch.entries.submit(.resume)
+                language = "ja"
+            } else {
+                count = requests()
+                f.launch.setDeviceLocale(ShellLocale(preferredLanguages: ["es-KR"]))
+                try await wait(hosted) { requests() == count + 1 }
+                language = "es"
+            }
+            try await wait(hosted) { nation.warningSelection?.status == .ended }
+            #expect(label("warning-status") == RegionalNavigationTexts.of(language).warningEnded)
+            #expect(label("warning-affected-area") == RegionalNavigationTexts.of(language).affectedArea("대구광역시 동구"))
+            #expect(label("warning-issued-at") == "2099-11-07 09:00 KST")
+            #expect(nation.warningSelection?.card == delivered.card)
+
+            // It stays ended, whatever a later list or clock says.
+            nation.now = { end.addingTimeInterval(-3600) }
+            f.special.set(.answer(0, try NationFixtures.body("special")))
+            count = requests()
+            f.launch.setDeviceLocale(ShellLocale(preferredLanguages: ["ko-KR"]))
+            try await wait(hosted) { requests() == count + 1 && !nation.cards.isEmpty }
+            f.launch.entries.submit(.resume)
+            try await hosted.settle(300)
+            #expect(nation.warningSelection?.status == .ended)
+            #expect(nation.warningSelection?.card == delivered.card)
+            #expect(label("warning-status") == RegionalNavigationTexts.of("ko").warningEnded)
         }
 
         @Test func newerEntriesReplaceOldPromptsAndDetails() async throws {

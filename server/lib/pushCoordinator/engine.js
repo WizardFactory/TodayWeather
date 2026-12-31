@@ -69,6 +69,8 @@ class Engine {
         this.now = o.now || Date.now;
         this.campaigns = new Map();
         this.warningContexts = new WeakMap();
+        // Transport submissions a warning job has used in this process. Not checkpointed: a restart starts again.
+        this.transportAttempts = new WeakMap();
         this.seen = new Set();
         this.activeZones = {};
         this.state = {};
@@ -272,15 +274,48 @@ class Engine {
         return (event.zones || [event.areaCode]).find((zone) =>
             this.warningMatches(event, record, zone));
     }
+    // The notice of one zone for this record's catalog, with that zone's own identity, end and tap target.
+    zoneWarning(event, record, zone) {
+        var selected = this.zoneContext(event, zone);
+        var notification = this.runtime.warning(selected.event, record, selected.id);
+        return notification ? {zone: zone, id: selected.id, deadline: selected.deadline,
+            notification: Object.assign({}, notification, {navigation: selected.navigation})} : null;
+    }
     readyWarning(event, record) {
         for (var zone of event.zones || [event.areaCode]) {
             if (!this.warningMatches(event, record, zone)) continue;
-            var selected = this.zoneContext(event, zone);
-            var notification = this.runtime.warning(selected.event, record, selected.id);
-            if (notification) return {zone: zone, id: selected.id, deadline: selected.deadline,
-                notification: Object.assign({}, notification, {navigation: selected.navigation})};
+            var ready = this.zoneWarning(event, record, zone);
+            if (ready) return ready;
         }
         return null;
+    }
+    // A live ready zone for the endpoint: this place first, then its other places with the same catalog.
+    chooseWarning(c, record) {
+        var selection = this.eligible(c, record) ? this.readyWarning(c.event, record) : null;
+        if (selection) return {record: record, selection: selection};
+        // Multiple saved places can share one endpoint. An alternate
+        // eligible place may have a ready bundle for the same catalog.
+        for (var alternate of this.warningRegistrations(record)) {
+            if (alternate.ref === record.ref || !this.eligible(c, alternate)) continue;
+            selection = this.readyWarning(c.event, alternate);
+            if (selection) return {record: alternate, selection: selection};
+        }
+        return null;
+    }
+    // The latest end among live zones of the endpoint's same-catalog places, or -Infinity. This is how long a
+    // queued or retrying job is worth keeping. It reads registry and zone state only, never readiness, and it
+    // authorizes nothing: the send guard picks the zone and applies that zone's own end.
+    warningHorizon(c, record) {
+        var latest = -Infinity;
+        var listed = c.event.zones || [c.event.areaCode];
+        for (var candidate of this.warningRegistrations(record)) {
+            if (!this.eligible(c, candidate)) continue;
+            for (var zone of candidate.zoneIds) {
+                if (listed.indexOf(zone) >= 0 && this.warningActive(c.event, zone))
+                    latest = Math.max(latest, this.zoneContext(c.event, zone).deadline);
+            }
+        }
+        return latest;
     }
     *warningRegistrations(record) {
         var catalog = fromPush(record).catalog;
@@ -406,16 +441,9 @@ class Engine {
                     c.dirty = true;
                     continue;
                 }
-                selection = this.readyWarning(c.event, r);
-                if (!selection) {
-                    // Multiple saved places can share one endpoint. An alternate
-                    // eligible place may have a ready bundle for the same catalog.
-                    for (var alternate of this.warningRegistrations(r)) {
-                        if (alternate.ref === r.ref || !this.eligible(c, alternate)) continue;
-                        selection = this.readyWarning(c.event, alternate);
-                        if (selection) { r = alternate; break; }
-                    }
-                }
+                var choice = this.chooseWarning(c, r);
+                selection = choice && choice.selection;
+                if (choice) r = choice.record;
                 if (!selection) {
                     if (j.reason !== 'waiting-translation') {
                         j.reason = 'waiting-translation';
@@ -437,65 +465,82 @@ class Engine {
             c.dirty = true;
             (function (index, job, record, selected) {
                 var revision = record.deviceRevision;
-                self.dispatcher
-                    .enqueue({
-                        project: record.package,
-                        priority: c.kind === 'warning' ? 'warning' : 'normal',
-                        deadline: selected ? Math.min(c.deadline, selected.deadline) : c.deadline,
-                        preparationAttempts: job.preparationAttempts || 0,
-                        preparationFailures: job.preparationFailures || 0,
-                        onPreparationFailure: function (n) {
-                            job.preparationFailures = n;
-                            c.dirty = true;
-                        },
-                        // Checkpoints must keep the count of an unfinished job so restarts cannot reset the bound.
-                        onPreparation: function (n) {
-                            job.preparationAttempts = n;
-                            c.dirty = true;
-                        },
-                        ref: record.ref,
-                        generation: record.generation,
-                        guard: function (payload) {
-                            var fresh = self.registry.get(job.ref);
-                            if (!fresh || fresh.deviceRevision !== revision || !self.eligible(c, fresh)) return false;
-                            if (!selected) return true;
-                            if (!self.warningMatches(c.event, fresh, selected.zone) ||
-                                self.zoneContext(c.event, selected.zone).id !== selected.id) {
-                                // The first zone was released while waiting: send another ready zone of this group instead.
-                                var next = self.readyWarning(c.event, fresh);
-                                if (!next) return false;
-                                selected = next;
-                            }
-                            if (payload) payload.notification = selected.notification;
-                            return true;
-                        },
-                        prepare: async function () {
-                            var payload = await self.prepare(c, job, record, selected && selected.notification);
-                            if (payload && self.runtime.authorize) {
-                                payload.authorization = await self.runtime.authorize(record.package);
-                                payload.urgent = c.kind === 'warning';
-                            }
-                            return payload;
+                var task = {
+                    project: record.package,
+                    priority: c.kind === 'warning' ? 'warning' : 'normal',
+                    generation: record.generation,
+                    preparationAttempts: job.preparationAttempts || 0,
+                    preparationFailures: job.preparationFailures || 0,
+                    onPreparationFailure: function (n) {
+                        job.preparationFailures = n;
+                        c.dirty = true;
+                    },
+                    // Checkpoints must keep the count of an unfinished job so restarts cannot reset the bound.
+                    onPreparation: function (n) {
+                        job.preparationAttempts = n;
+                        c.dirty = true;
+                    },
+                    // `submitting`: the dispatcher sends this payload now unless the guard refuses.
+                    guard: function (payload, submitting) {
+                        var fresh = self.registry.get(job.ref);
+                        if (!fresh || fresh.deviceRevision !== revision) return false;
+                        if (!selected) return self.eligible(c, fresh);
+                        var current = self.eligible(c, fresh) && self.warningMatches(c.event, fresh, selected.zone) &&
+                            self.zoneContext(c.event, selected.zone).id === selected.id;
+                        // The submission carries the notice that is ready at this instant: a bundle withdrawn or
+                        // replaced since admission, however briefly, is read again here. A payload that only
+                        // waits for budget skips this read; its zone's release and end are checked above.
+                        if (current && payload && submitting) {
+                            var confirmed = self.zoneWarning(c.event, fresh, selected.zone);
+                            if (confirmed) selected = confirmed;
+                            else current = false;
                         }
-                    })
+                        if (!current) {
+                            // The zone was released, ended or lost its notice while waiting. Another ready zone of
+                            // the endpoint takes over this same queue entry, with its attempts and backoff.
+                            var next = self.chooseWarning(c, fresh);
+                            if (!next) return false;
+                            selected = next.selection;
+                            record = next.record;
+                            if (job.ref !== record.ref) {
+                                job.ref = record.ref;
+                                c.dirty = true;
+                            }
+                        }
+                        if (payload) {
+                            payload.notification = selected.notification;
+                            payload.record = record;
+                        }
+                        return true;
+                    },
+                    prepare: async function () {
+                        var payload = await self.prepare(c, job, record, selected && selected.notification);
+                        if (payload && self.runtime.authorize) {
+                            payload.authorization = await self.runtime.authorize(record.package);
+                            payload.urgent = c.kind === 'warning';
+                        }
+                        return payload;
+                    }
+                };
+                Object.defineProperty(task, 'ref', {enumerable: true, get: function () { return record.ref; }});
+                // The dispatcher reads this at every queue, preparation, retry and pre-send check. A warning job
+                // stays queued while any same-catalog place of the endpoint has a live zone, within the campaign.
+                Object.defineProperty(task, 'deadline', {enumerable: true, get: function () {
+                    if (!selected) return c.deadline;
+                    var live = self.warningHorizon(c, record);
+                    return Math.min(c.deadline, live === -Infinity ? selected.deadline : live);
+                }});
+                if (selected) task.transportAttempts = self.transportAttempts.get(job) || 0;
+                self.dispatcher
+                    .enqueue(task)
                     .then(
                         function (result) {
                             recordResult(job, result);
+                            // An expired warning job stays expired in this campaign: the deadline above already
+                            // covered every place of the endpoint, and a new queue entry would skip the backoff.
+                            // A job that returns to the queue for another reason keeps the submissions it used.
+                            if (selected) self.transportAttempts.set(job, task.transportAttempts + (Number(result.attempts) || 0));
                             var fresh = self.registry.get(record.ref);
-                            if (result.status === 'expired' && selected && c.deadline > self.now()) {
-                                var current = fresh && fresh.fcmToken === record.fcmToken &&
-                                    fresh.package === record.package ? fresh : record;
-                                for (var candidate of self.warningRegistrations(current)) {
-                                    if (!self.eligible(c, candidate) || self.warningZone(c.event, candidate) === selected.zone)
-                                        continue;
-                                    job.ref = candidate.ref;
-                                    job.warningCatalog = fromPush(candidate).catalog;
-                                    job.status = 'pending';
-                                    delete job.stage;
-                                    delete job.reason;
-                                    break;
-                                }
-                            }
                             if (
                                 result.status === 'accepted' &&
                                 job.nextState &&

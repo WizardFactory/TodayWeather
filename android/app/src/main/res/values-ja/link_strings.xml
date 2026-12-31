@@ -22,4 +22,5 @@
     <string name="warning_status_ended">解除された警報・注意報</string>
     <string name="warning_status_unavailable">現在の警報・注意報の情報なし</string>
     <string name="warning_affected_area">対象地域: %1$s</string>
+    <string name="warning_selection_unavailable">選択した警報・注意報は最新の一覧に見つかりません。</string>
 </resources>

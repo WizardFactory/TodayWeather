@@ -49,9 +49,20 @@ final class NationScreens {
 
     var tomorrow = false
     @ObservationIgnored var now: () -> Date = Date.init
+    /// The warning detail shown over the list (issue 2613, A1). What a new answer does to it depends on where it came
+    /// from (`WarningSelection.Origin`): a line the reader chose follows its notice by its raw key, a summary's area is
+    /// looked up again, and a delivered notification stays the snapshot that was delivered.
     private(set) var warningSelection: WarningSelection?
+    /// The reader's choice waits for the answer in the new language or units; nothing of the earlier answer shows.
+    private(set) var warningAwaited = false
+    /// The reader's choice was not found in the answer that replaced its own; the list says so.
+    private(set) var warningSelectionLost = false
     /// The area whose warning the page opened on; a new language or unit loads it again.
     @ObservationIgnored private var warningArea: String?
+    /// The reader's choice and the answer it was made in, while the page loads the next one.
+    @ObservationIgnored private var carried: (selection: WarningSelection, answer: [WarningCard])?
+    /// The answer the detail shown was chosen or found in.
+    @ObservationIgnored private var selectionAnswer: [WarningCard] = []
     @ObservationIgnored var onRegionalEntry: (RegionalEntry) -> Void = { _ in }
 
     func selectRegion(_ region: String) {
@@ -65,9 +76,23 @@ final class NationScreens {
         }
     }
 
+    /// A line the reader chose in the list, or a delivered notification. It replaces a summary's hint, an earlier choice
+    /// and its message; the list keeps the answer it has.
     func showWarning(_ notice: WarningSelection) {
         if page != .warnings { open(.warnings) }
-        warningSelection = notice
+        warningArea = nil
+        carried = nil
+        warningAwaited = false
+        warningSelectionLost = false
+        selectionAnswer = cards
+        warningSelection = notice.at(now())
+    }
+
+    /// The app returned to the foreground: a delivered notice whose known end has come is ended.
+    func resumed() {
+        guard let shown = warningSelection else { return }
+        let current = shown.at(now())
+        if current != shown { warningSelection = current }
     }
 
     @ObservationIgnored let shell: ShellModel
@@ -124,6 +149,10 @@ final class NationScreens {
         response = nil
         cards = []
         warningSelection = nil
+        warningAwaited = false
+        warningSelectionLost = false
+        carried = nil
+        selectionAnswer = []
         self.warningArea = warningArea
         tomorrow = false
         mode = .skyTemperature
@@ -147,13 +176,39 @@ final class NationScreens {
                 let load = await source.special(acceptLanguage: preferences.language, refresh: refresh, units: preferences.units)
                 guard let self, self.visit == visit, !Task.isCancelled, self.warningPreferences == preferences else { return }
                 if case .loaded(let list) = load {
-                    cards = WarningCards.cards(Warnings.parse(list, languageTag: preferences.language,
-                                                              timeZoneId: "Asia/Seoul", localization: preferences.formattingLocale))
-                    if let warningArea, warningSelection == nil {
-                        warningSelection = RegionalNavigation.warningForSummary(warningArea, cards: cards)
-                    }
+                    // The identity of a notice comes from the answer as sent; the parsed list holds display text.
+                    received(WarningCards.cards(Warnings.parse(list, languageTag: preferences.language, timeZoneId: "Asia/Seoul",
+                                                               localization: preferences.formattingLocale), source: list))
+                } else {
+                    // The page's failed state is no card. A failure is not a newer list: nothing is reported gone.
+                    carried = nil
+                    warningAwaited = false
                 }
+                resumed()
             }
+        }
+    }
+
+    /// The page's answer arrived.
+    private func received(_ answer: [WarningCard]) {
+        cards = answer
+        if let carried {
+            self.carried = nil
+            warningAwaited = false
+            // The same answer again is the choice's own answer. In any other, only its raw key finds it: exactly one
+            // section and, for a line, exactly one line. Words, position and time prove nothing.
+            var found: WarningSelection?
+            if answer == carried.answer {
+                found = carried.selection
+            } else if case .list(let key?) = carried.selection.origin {
+                found = RegionalNavigation.warningForKey(key, cards: answer)
+            }
+            warningSelection = found
+            selectionAnswer = answer
+            warningSelectionLost = found == nil
+        } else if let warningArea, warningSelection == nil {
+            warningSelection = RegionalNavigation.warningForSummary(warningArea, cards: answer)
+            selectionAnswer = answer
         }
     }
 
@@ -171,15 +226,31 @@ final class NationScreens {
     /// A locale update can arrive here through both the shell and the mounted page's unit observer.
     func warningPreferencesChanged() {
         guard page == .warnings, requestedWarningPreferences != warningPreferences else { return }
+        let shown = warningSelection, waiting = carried, answer = selectionAnswer, lost = warningSelectionLost
         open(.warnings, warningArea: warningArea, refresh: true)
+        warningSelectionLost = lost
+        switch shown?.origin {
+        case .notification?:
+            // The delivered snapshot stays; only the labels around it follow the language.
+            warningSelection = shown?.at(now())
+        case .list?:
+            carried = shown.map { ($0, answer) }
+        case .summary?, nil:
+            // A summary's area is looked up again in the new answer; a choice already waiting keeps waiting.
+            carried = waiting
+        }
+        warningAwaited = carried != nil
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is
     /// cancelled. Nothing while `$ionicLoading` covers the page.
     func back() {
         guard !loading else { return }
-        if warningSelection != nil {
+        if warningSelection != nil || warningAwaited {
+            // Back leaves the detail, shown or still loading, for the list; a late answer does not reopen it.
             warningSelection = nil
+            carried = nil
+            warningAwaited = false
             warningArea = nil
             return
         }
@@ -192,6 +263,8 @@ final class NationScreens {
         request?.cancel()
         request = nil
         requestedWarningPreferences = nil
+        carried = nil
+        warningAwaited = false
         visit += 1
         page = nil
     }

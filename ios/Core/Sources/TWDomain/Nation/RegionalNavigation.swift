@@ -19,20 +19,55 @@ public struct RegionalReading: Sendable {
     public var unit: String { AirQuality.codeUnit(metric) }
 }
 
-public struct WarningSelection: Sendable {
+/// One section of a warning, or one line of it when `location` is set, as a later answer can find it again.
+public struct WarningKey: Hashable, Sendable {
+    public let source: WarningSource
+    public let location: WarningLocation?
+
+    public init(source: WarningSource, location: WarningLocation? = nil) {
+        self.source = source
+        self.location = location
+    }
+}
+
+public struct WarningSelection: Hashable, Sendable {
     public enum Status: Sendable { case unverified, ended, unavailable }
+
+    /// Where a detail came from, which decides what a later answer or a later time does to it (issue 2613, A1).
+    public enum Origin: Hashable, Sendable {
+        /// A section or line the reader chose in the list. Its key finds the same notice in the next answer; without
+        /// one (an answer that does not prove which notice it is) the selection ends with the answer it was made in.
+        case list(WarningKey?)
+        /// The area of a weather summary: a hint, looked up again in each answer.
+        case summary
+        /// A delivered notification: the snapshot that was delivered, with its own reference (KMA's area code, issue
+        /// minute, sequence, hazard, level and command, joined by `/`). No list answer replaces or confirms it; its
+        /// known end, when it has one, ends it.
+        case notification(reference: String, end: Date?)
+    }
+
     public let card: WarningCard
     public let section: WarningSituation
     public let area: String?
     public let status: Status
     public let issuedAt: String?
+    public let origin: Origin
 
-    public init(card: WarningCard, section: WarningSituation, area: String?, status: Status = .unverified, issuedAt: String? = nil) {
+    public init(card: WarningCard, section: WarningSituation, area: String?, status: Status = .unverified, issuedAt: String? = nil,
+                origin: Origin = .list(nil)) {
         self.card = card
         self.section = section
         self.area = area
         self.status = status
         self.issuedAt = issuedAt
+        self.origin = origin
+    }
+
+    /// The selection as it stands at `now`: a delivered notice has ended once its known end has come (`end <= now`).
+    /// Nothing else changes, and an ended notice does not become current again.
+    public func at(_ now: Date) -> WarningSelection {
+        guard case .notification(_, let end?) = origin, end <= now, status != .ended else { return self }
+        return WarningSelection(card: card, section: section, area: area, status: .ended, issuedAt: issuedAt, origin: origin)
     }
 }
 
@@ -96,11 +131,32 @@ public enum RegionalNavigation {
                     let weight = warningAreaWeight(hint, names: names, area: area)
                     if weight == 0 { continue }
                     guard weight == 1, found == nil else { return nil }
-                    found = WarningSelection(card: card, section: section, area: line)
+                    found = WarningSelection(card: card, section: section, area: line, origin: .summary)
                 }
             }
         }
         return found
+    }
+
+    /// What a tap on `section`, or on its line `row`, selects; nil when the answer does not prove which notice it is.
+    public static func warningKey(_ section: WarningSituation, row: Int? = nil) -> WarningKey? {
+        guard let source = section.source else { return nil }
+        guard let row else { return WarningKey(source: source) }
+        guard section.rawLocations.indices.contains(row), let location = section.rawLocations[row] else { return nil }
+        return WarningKey(source: source, location: location)
+    }
+
+    /// The selected notice in another answer: exactly one section with the same raw fields and, for a line, exactly
+    /// one line of it with the same raw location. Anything else is nil, and the caller returns to the list.
+    public static func warningForKey(_ key: WarningKey, cards: [WarningCard]) -> WarningSelection? {
+        let matches = cards.flatMap { card in card.situations.filter { $0.source == key.source }.map { (card, $0) } }
+        guard matches.count == 1, let (card, section) = matches.first else { return nil }
+        guard let location = key.location else {
+            return WarningSelection(card: card, section: section, area: nil, origin: .list(key))
+        }
+        let rows = section.rawLocations.indices.filter { section.rawLocations[$0] == location }
+        guard rows.count == 1, section.lines.indices.contains(rows[0]) else { return nil }
+        return WarningSelection(card: card, section: section, area: section.lines[rows[0]], origin: .list(key))
     }
 
     private static func warningAreaWeight(_ hint: String, names: Set<String>, area: String) -> Int {

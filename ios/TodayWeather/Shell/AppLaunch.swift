@@ -371,6 +371,7 @@ final class AppLaunch {
             if event == .resume {
                 refreshSystemLocale()
                 location?.check()
+                nation?.resumed()
             }
             shell?.handle(event)
         }
@@ -610,7 +611,9 @@ final class AppLaunch {
             focusDate = nil
             reading = regionalReading
         case .warning(let notice):
-            closeForLink()
+            // A line chosen in the open list stays in the answer it was chosen in, as on Android: the page is not
+            // closed and opened again, so the choice sends no request of its own.
+            if nation?.page != .warnings { closeForLink() }
             nation?.showWarning(notice)
             return
         }

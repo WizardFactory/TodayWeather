@@ -270,6 +270,7 @@ const ko = {
   "warnings.backToList": "특보 목록",
   "warnings.unverified": "현재 발효 여부 미확인",
   "warnings.affectedArea": "대상 지역",
+  "warnings.selectionUnavailable": "선택한 특보를 최신 목록에서 찾을 수 없습니다.",
   "nation.description": "지역별 관측 정보를 비교해 보세요.",
   "nation.tab.temperature": "기온",
   "nation.tab.rain": "강수",

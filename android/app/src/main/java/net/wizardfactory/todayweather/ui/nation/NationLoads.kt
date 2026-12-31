@@ -38,7 +38,19 @@ sealed interface NationPageState {
     data class Nation(val response: NationResponse?) : NationPageState
 
     /** S12: the cards; none after a failure. */
-    data class Warnings(val cards: List<WarningCard>) : NationPageState
+    data class Warnings(val cards: List<WarningCard>) : NationPageState {
+        /**
+         * The request failed, which is why there are no cards (issue 2613, A1). It is not part of equality: the page
+         * shows a failed answer as one without cards, and the difference decides only what becomes of a reader's choice.
+         */
+        var failed: Boolean = false
+            private set
+
+        companion object {
+            /** The page of a failed request. */
+            fun failed() = Warnings(emptyList()).also { it.failed = true }
+        }
+    }
 }
 
 /**
@@ -66,6 +78,12 @@ class NationLoads(
     /** The state of each open page by route. */
     val pages: StateFlow<Map<String, NationPageState>> = states.asStateFlow()
 
+    /**
+     * The cards a reader chose a warning in (issue 2613, A1). A choice its answer cannot name again is read only in that
+     * same answer, so the page still has to know it after a configuration change; a new process starts without it.
+     */
+    var chosenIn: List<WarningCard>? = null
+
     /** The page [route] opens: its request starts, replacing an earlier one of the same route. */
     fun open(route: String) {
         val tags = languages()
@@ -81,13 +99,14 @@ class NationLoads(
                         val zone = timeZone()
                         val cards = withContext(compute) {
                             val formats = DeviceWeatherFormats(tags)
+                            // The answer as sent names each notice by fields that no language changes.
                             WarningCards.cards(Warnings.parse(load.value, language, zone) { timestamp, localZone ->
                                 formats.dateTime(localZone).format(java.util.Date(timestamp))
-                            })
+                            }, source = load.value)
                         }
                         NationPageState.Warnings(cards)
                     }
-                    is PageLoad.Failed -> NationPageState.Warnings(emptyList())
+                    is PageLoad.Failed -> NationPageState.Warnings.failed()
                 }
                 else -> {
                     val stored = selectedUnits
@@ -109,6 +128,7 @@ class NationLoads(
     fun close(route: String) {
         jobs.remove(route)?.cancel()
         pagePreferences.remove(route)
+        if (route == NationRoutes.WARNINGS) chosenIn = null
         states.update { it - route }
     }
 }

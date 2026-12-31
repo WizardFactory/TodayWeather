@@ -173,12 +173,36 @@ export type NationalAirReading = {
   coverage?: "province-average" | "representative-point";
   representativeCity?: string;
 };
+/**
+ * The fields of one warning section that no language, unit or number format changes (#2613 A1). A detail screen
+ * may follow a notice from one response to the next only through these, never through its words or position.
+ */
+export type WarningSource = {
+  type: number;
+  /** The announcement exactly as sent. */
+  announcement: string;
+  weather: number;
+  level: number;
+};
+/** One section, or one area line of it when `location` is set. */
+export type WarningSelection = WarningSource & { location?: string };
 export type WarningBulletin = {
   id: string;
   name: string;
   announcement: string;
   comment: string;
-  sections: { title: string; details: string[]; areas: string[] }[];
+  sections: {
+    title: string;
+    details: string[];
+    areas: string[];
+    /** Absent when the response does not prove which notice this is: an old or malformed row. */
+    source?: WarningSource;
+    /**
+     * With `source`: the raw location of each line as JSON, so a list of names never equals one name that reads
+     * the same. Null for an empty location.
+     */
+    locations?: (string | null)[];
+  }[];
   imageUrl?: string;
   type: number | null;
   /** Mobile shows the <참고사항> line only for numeric types 1 and 2. */
@@ -967,12 +991,37 @@ function warningImage(value: unknown): string | undefined {
     return;
   }
 }
+// The server's codes (server/models/modelKmaSpecialWeatherSituation.js): bulletin types 1 to 4, hazards 1 to 13 and
+// levels 1 to 4. Hazard 0 is both "none" and an unrecognized hazard and -1 is an unparsed line, so neither
+// identifies a notice.
+const warningCode = (v: unknown, last: number) =>
+  typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= last ? v : null;
+// An instant as the server writes a date: an ISO 8601 date that exists, a time from 00:00 to 23:59:59 and `Z` or an
+// offset. The iOS and Android apps apply the same rule, so a notice has a key on all three or on none.
+const INSTANT =
+  /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+function instant(v: unknown): v is string {
+  const m = typeof v === "string" ? INSTANT.exec(v) : null;
+  if (!m) return false;
+  const year = Number(m[1]),
+    month = Number(m[2]);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return Number(m[3]) <= (month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31);
+}
+function rawLocation(v: unknown): string | null {
+  const named = (x: unknown) => typeof x === "string" && x.trim() !== "";
+  return named(v) || (Array.isArray(v) && v.length > 0 && v.every(named))
+    ? JSON.stringify(v)
+    : null;
+}
 export function normalizeWarnings(value: unknown): WarningBulletin[] {
   if (!Array.isArray(value)) throw new Error("Invalid warning response");
   return value.map((v) => {
     const r = record(v);
     const type =
       typeof r.type === "number" && Number.isInteger(r.type) ? r.type : null;
+    const announced = instant(r.announcement) ? r.announcement : null;
+    const kind = warningCode(type, 4);
     return {
       id: JSON.stringify([str(r.bulletin), str(r.announcement), str(r.name), type]),
       type,
@@ -982,6 +1031,8 @@ export function normalizeWarnings(value: unknown): WarningBulletin[] {
       comment: str(r.comment),
       sections: array(r.situationList).map((x) => {
         const s = record(x);
+        const weather = warningCode(s.weather, 13),
+          level = warningCode(s.level, 4);
         return {
           title: [str(s.weatherStr), str(s.levelStr)]
             .filter(Boolean)
@@ -1001,6 +1052,12 @@ export function normalizeWarnings(value: unknown): WarningBulletin[] {
               .filter(Boolean)
               .join(" ");
           }),
+          ...(kind !== null && announced !== null && weather !== null && level !== null
+            ? {
+                source: { type: kind, announcement: announced, weather, level },
+                locations: array(s.info).map((y) => rawLocation(record(y).location)),
+              }
+            : {}),
         };
       }),
       ...(warningImage(r.imageUrl)
@@ -1008,6 +1065,47 @@ export function normalizeWarnings(value: unknown): WarningBulletin[] {
         : {}),
     };
   });
+}
+/** What a tap on a section, or on line `row` of it, selects. Undefined for a row whose identity is not proven. */
+export function warningSelection(
+  bulletin: WarningBulletin,
+  section: number,
+  row?: number,
+): WarningSelection | undefined {
+  const picked = bulletin.sections[section];
+  if (!picked?.source) return;
+  if (row === undefined) return { ...picked.source };
+  const location = picked.locations?.[row];
+  return location ? { ...picked.source, location } : undefined;
+}
+/**
+ * The selected notice in another response: exactly one section with the same raw fields and, for a line, exactly
+ * one line of it with the same raw location. Anything else is undefined; the caller returns to the list.
+ */
+export function resolveWarning(
+  items: readonly WarningBulletin[],
+  selection: WarningSelection,
+):
+  | { bulletin: WarningBulletin; section: WarningBulletin["sections"][number]; row?: number }
+  | undefined {
+  const matches = items.flatMap((bulletin) =>
+    bulletin.sections
+      .filter(
+        ({ source }) =>
+          source !== undefined &&
+          source.type === selection.type &&
+          source.announcement === selection.announcement &&
+          source.weather === selection.weather &&
+          source.level === selection.level,
+      )
+      .map((section) => ({ bulletin, section })),
+  );
+  if (matches.length !== 1) return;
+  if (selection.location === undefined) return matches[0];
+  const rows = (matches[0].section.locations ?? []).flatMap((location, row) =>
+    location === selection.location ? [row] : [],
+  );
+  return rows.length === 1 ? { ...matches[0], row: rows[0] } : undefined;
 }
 export const PLACES: Place[] = [
   ["seoul", "서울", "서울특별시 중구", "KR", 37.567, 126.978],

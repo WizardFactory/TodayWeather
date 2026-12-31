@@ -295,4 +295,49 @@ struct PushNavigationTests {
         other["tmFc"] = "209902300900"
         #expect(PushEntry(data: other, title: nil, body: nil, platformID: "bad")?.kind == nil)
     }
+
+    /// A delivered warning is its own snapshot (issue 2613, A1): the list has no issue and sequence to match it by, so
+    /// only its known end or an exact cancellation changes it, and nothing makes it current again.
+    @Test func aDeliveredWarningKeepsItsSnapshotAndEndsAtItsKnownEnd() throws {
+        let key = "0123456789abcdef0123456789abcdef"
+        var fields = ["navVersion": "1", "placeKey": key, "navKind": "warning", "cityIndex": "2", "issuer": "KMA",
+                      "areaCode": "KR2", "tmFc": "209911070900", "tmSeq": "7", "warnVar": "2", "warnStress": "0", "command": "1"]
+        func notice(_ data: [String: String]) throws -> PushEntry.Notice {
+            let push = try #require(PushEntry(data: data, title: "대구 가상 알림", body: "대구광역시 동구", platformID: "message"))
+            guard case .warning(let notice) = push.kind else { throw CancellationError() }
+            return notice
+        }
+        let open = try notice(fields)
+        #expect(open.selection(now: .distantPast).origin == .notification(reference: "KR2/209911070900/7/2/0/1", end: nil))
+        #expect(open.selection(now: .distantFuture).status == .unverified, "no known end: time alone never ends it")
+        #expect(open.selection(now: .distantPast).at(.distantFuture).status == .unverified)
+
+        fields["endTime"] = "209911071000"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        let end = try #require(calendar.date(from: DateComponents(year: 2099, month: 11, day: 7, hour: 10)))
+        let timed = try notice(fields)
+        let before = timed.selection(now: end.addingTimeInterval(-1))
+        #expect(before.origin == .notification(reference: "KR2/209911070900/7/2/0/1", end: end))
+        #expect(before.status == .unverified)
+        #expect(before.at(end.addingTimeInterval(-0.001)).status == .unverified)
+        #expect(before.at(end).status == .ended, "at its end it is no longer in force")
+        #expect(before.at(end.addingTimeInterval(60)).status == .ended)
+        #expect(timed.selection(now: end).status == .ended)
+        // An ended notice stays ended, and its delivered words and issuance stay what they were.
+        let ended = before.at(end)
+        #expect(ended.at(end.addingTimeInterval(-3600)).status == .ended)
+        #expect(timed.selection(now: .distantPast, cancelled: timed.reference).at(.distantPast).status == .ended)
+        for selection in [before, ended] {
+            #expect(selection.card.heading == "대구 가상 알림")
+            #expect(selection.section.title == "대구 가상 알림")
+            #expect(selection.area == "대구광역시 동구")
+            #expect(selection.issuedAt == "2099-11-07 09:00 KST")
+            #expect(selection.origin == .notification(reference: "KR2/209911070900/7/2/0/1", end: end))
+            #expect(selection.section.source == nil, "a delivered notice is never a list notice")
+        }
+        // Another sequence of the same issue is another delivered notice.
+        fields["tmSeq"] = "8"
+        #expect(try notice(fields).selection(now: .distantPast).origin == .notification(reference: "KR2/209911070900/8/2/0/1", end: end))
+    }
 }

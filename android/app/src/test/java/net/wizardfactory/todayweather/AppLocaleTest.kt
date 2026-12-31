@@ -86,6 +86,6 @@ class AppLocaleTest {
         R.string.push_repair_current, R.string.push_place_unavailable, R.string.nation_map_current,
         R.string.regional_date_unavailable, R.string.regional_province_average, R.string.regional_representative,
         R.string.regional_observation, R.string.warning_status_unverified, R.string.warning_status_ended,
-        R.string.warning_status_unavailable, R.string.warning_affected_area,
+        R.string.warning_status_unavailable, R.string.warning_affected_area, R.string.warning_selection_unavailable,
     )
 }

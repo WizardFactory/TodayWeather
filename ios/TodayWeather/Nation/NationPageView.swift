@@ -19,9 +19,15 @@ struct NationPageView: View {
                             chooseTomorrow: { screens.tomorrow = $0 },
                             todayLabel: screens.catalog("LOC_TODAY"), tomorrowLabel: screens.catalog("LOC_TOMORROW"),
                             regionalTexts: .of(screens.shell.locale.catalog), warning: screens.warningSelection,
+                            warningPending: screens.warningAwaited, warningLost: screens.warningSelectionLost,
                             onWarning: { screens.onRegionalEntry(.warning($0)) })
                 .onChange(of: screens.warningUnits) {
                     screens.warningPreferencesChanged()
+                }
+                .onChange(of: screens.warningSelectionLost) { _, lost in
+                    guard lost else { return }
+                    UIAccessibility.post(notification: .announcement,
+                                         argument: RegionalNavigationTexts.of(screens.shell.locale.catalog).selectionUnavailable)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nation-page-\(page.rawValue)")
@@ -59,6 +65,10 @@ struct NationPageFrame: View {
     var tomorrowLabel = "Tomorrow"
     var regionalTexts = RegionalNavigationTexts.of("en")
     var warning: WarningSelection?
+    /// The reader's choice waits for a new answer: nothing of the earlier one shows.
+    var warningPending = false
+    /// The reader's choice was not found in the new answer: the list says so.
+    var warningLost = false
     var onWarning: ((WarningSelection) -> Void)?
 
     var body: some View {
@@ -126,6 +136,23 @@ struct NationPageFrame: View {
             case .warnings:
                 if let warning {
                     RegionalWarningView(notice: warning, note: content.note, texts: regionalTexts)
+                } else if warningPending {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 32)
+                        .accessibilityLabel(loadingLabel)
+                        .accessibilityIdentifier("warning-detail-loading")
+                } else if warningLost {
+                    VStack(spacing: 0) {
+                        Text(regionalTexts.selectionUnavailable)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.black)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .accessibilityIdentifier("warning-selection-unavailable")
+                        WarningsBody(cards: content.cards, note: content.note, onWarning: onWarning)
+                    }
                 } else {
                     WarningsBody(cards: content.cards, note: content.note, onWarning: onWarning)
                 }
@@ -609,9 +636,11 @@ struct WarningCardView: View {
             if blocks {
                 strut
                 ForEach(Array(card.situations.enumerated()), id: \.offset) { _, s in
-                    warningLine(s.title, weight: .bold, selection: WarningSelection(card: card, section: s, area: nil))
-                    ForEach(Array(s.lines.enumerated()), id: \.offset) { _, line in
-                        warningLine(line, weight: .regular, selection: WarningSelection(card: card, section: s, area: line))
+                    warningLine(s.title, weight: .bold, selection: WarningSelection(
+                        card: card, section: s, area: nil, origin: .list(RegionalNavigation.warningKey(s))))
+                    ForEach(Array(s.lines.enumerated()), id: \.offset) { row, line in
+                        warningLine(line, weight: .regular, selection: WarningSelection(
+                            card: card, section: s, area: line, origin: .list(RegionalNavigation.warningKey(s, row: row))))
                     }
                     strut
                 }

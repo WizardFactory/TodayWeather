@@ -272,6 +272,7 @@ const ja: Catalog = {
   "warnings.backToList": "警報一覧に戻る",
   "warnings.unverified": "現在の発表状況は未確認",
   "warnings.affectedArea": "対象地域",
+  "warnings.selectionUnavailable": "選択した警報・注意報は最新の一覧に見つかりません。",
   "nation.description": "地域ごとの観測情報を比較してみましょう。",
   "nation.tab.temperature": "気温",
   "nation.tab.rain": "降水",

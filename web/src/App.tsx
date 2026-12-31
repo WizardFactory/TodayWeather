@@ -59,10 +59,13 @@ import {
   nullschoolUrl,
   officialWarningLinks,
   resolveStartupTab,
+  resolveWarning,
   shellCapabilities,
+  warningSelection,
   type Place,
   type Nation,
   type WarningBulletin,
+  type WarningSelection,
   type Pollutant,
   type Units,
 } from "@todayweather/core";
@@ -1724,23 +1727,64 @@ function Warnings() {
     staleTime: 180000,
   });
   const route = useLocation();
+  // What the reader tapped (issue 2613, A1): its place in the answer it was tapped in and, when that answer proves which
+  // notice it is, the raw fields that find the same notice in a later answer. The words shown always come from
+  // the answer in hand, so a change of language or units never leaves the earlier text on screen.
   const [selection, setSelection] = useState<{
-    bulletin: WarningBulletin; section: WarningBulletin["sections"][number]; area?: string;
+    items: WarningBulletin[]; bulletin: number; section: number; row?: number; key?: WarningSelection;
   } | null>(null);
+  const [lost, setLost] = useState(false);
   const [showList, setShowList] = useState(false);
+  const items = q.data?.items;
+  const picked = !selection || !items ? undefined
+    : items === selection.items
+      ? { bulletin: items[selection.bulletin], section: items[selection.bulletin].sections[selection.section], row: selection.row }
+      : selection.key && resolveWarning(items, selection.key);
+  // Another answer that does not hold the selection, or cannot prove it does: the list, never a similar notice.
+  // Only a settled, successful answer decides that; a kept answer whose refresh is under way or failed does not.
+  const gone = !!selection && !!items && !picked && !q.isFetching && !q.isError;
+  useEffect(() => {
+    if (!gone) return;
+    setSelection(null);
+    setLost(true);
+  }, [gone]);
+  const close = () => { setSelection(null); setLost(false); setShowList(true); };
+  const open = (answer: WarningBulletin[], bulletin: number, section: number, row?: number) => {
+    setLost(false);
+    setShowList(true);
+    setSelection({ items: answer, bulletin, section, row, key: warningSelection(answer[bulletin], section, row) });
+  };
+  // The area a summary link names is a weaker request than a tap: it applies until the reader chooses or goes back.
   const hint = route.state?.warningArea;
-  const matched = !showList && typeof hint === "string" ? q.data?.items.flatMap((bulletin) =>
+  const matched = !showList && !selection && !lost && typeof hint === "string" ? items?.flatMap((bulletin) =>
     bulletin.sections.flatMap((section) =>
       section.areas.map((area) => ({ bulletin, section, area, weight: warningAreaWeight(hint, area) }))
         .filter(({ weight }) => weight > 0),
     ),
   ) : undefined;
-  const detail = selection ?? (matched?.length === 1 && matched[0].weight === 1 ? matched[0] : undefined);
+  const detail = picked
+    ? { bulletin: picked.bulletin, section: picked.section, area: picked.row === undefined ? undefined : picked.section.areas[picked.row] }
+    : matched?.length === 1 && matched[0].weight === 1 ? matched[0] : undefined;
+  // A failed request keeps the answer it had. That answer is not shown as the current notice: the page's error
+  // state takes its place, with a retry and the way back.
+  const failed = q.isError && (!!selection || !!detail);
+  // The answer for the new language or units is on its way; the earlier one is not shown as current.
+  const waiting = !!selection && !picked && (q.isPending || q.isFetching);
+  if (failed || waiting) {
+    return (
+      <section className="panel bulletin" aria-label={t("nav.warnings")}>
+        <div className="button-row">
+          <button className="button" onClick={close}>{t("warnings.backToList")}</button>
+        </div>
+        {failed ? <ErrorState error={q.error} retry={() => void q.refetch()} /> : <Loading />}
+      </section>
+    );
+  }
   if (detail) {
     return (
       <section className="panel bulletin" aria-label={t("nav.warnings")}>
         <div className="button-row">
-          <button className="button" onClick={() => { setSelection(null); setShowList(true); }}>{t("warnings.backToList")}</button>
+          <button className="button" onClick={close}>{t("warnings.backToList")}</button>
           <button className="button" onClick={() => void q.refetch()}>{t("weather.refresh")}</button>
         </div>
         <h1>{coreText(detail.bulletin.name)}</h1>
@@ -1772,8 +1816,11 @@ function Warnings() {
           {q.data.mode === "demo" && (
             <div className="notice demo">{t("warnings.demo")}</div>
           )}
+          {(lost || gone) && (
+            <p className="notice" role="status">{t("warnings.selectionUnavailable")}</p>
+          )}
           {q.data.items.length ? (
-            q.data.items.map((b) => (
+            q.data.items.map((b, at) => (
               <article className="panel bulletin" key={b.id}>
                 <h2>{coreText(b.name)}</h2>
                 <Stamp
@@ -1786,9 +1833,9 @@ function Warnings() {
                 )}
                 {b.sections.map((s, i) => (
                   <section key={i}>
-                    <h3><button className="warning-action" onClick={() => setSelection({ bulletin: b, section: s })}>{s.title}</button></h3>
+                    <h3><button className="warning-action" onClick={() => open(q.data.items, at, i)}>{s.title}</button></h3>
                     {s.details.map((d, j) => (
-                      <p key={j}><button className="warning-action" onClick={() => setSelection({ bulletin: b, section: s, area: s.areas[j] })}>{d}</button></p>
+                      <p key={j}><button className="warning-action" onClick={() => open(q.data.items, at, i, j)}>{d}</button></p>
                     ))}
                   </section>
                 ))}

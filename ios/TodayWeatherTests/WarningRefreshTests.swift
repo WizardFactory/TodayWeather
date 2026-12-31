@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import TWData
+import TWDomain
 import TWStorage
 @testable import TodayWeather
 
@@ -228,6 +229,380 @@ extension HostedShellTests {
             scope.shell.holder.change { $0.selectUnit("airUnit", value: "airkorea") }
             #expect(scope.visible().isEmpty)
             #expect(http.requests(to: scope.path).count == 1)
+        }
+
+        // MARK: A reader's selection through a new answer (issue 2613, A1)
+
+        private struct Notice {
+            var announcement = "2026-11-07T15:00:00.000Z"
+            var level = 1
+            var title = ("Dry conditions", " advisory")
+            var comment = "first"
+            var rows = [("Nov 6", "강원도"), ("Nov 7", "경상북도")]
+            /// Without codes: an answer that does not prove which notice a row is.
+            var coded = true
+        }
+
+        private static let other = Notice(announcement: "2026-11-06T03:00:00.000Z", level: 3, title: ("High seas", " watch"),
+                                          comment: "other", rows: [("Nov 6 night", "동해남부앞바다")])
+        private static let unavailableInFrench = "L’alerte sélectionnée est introuvable dans la dernière liste."
+
+        private static func answer(_ notices: [Notice]) throws -> Data {
+            try JSONSerialization.data(withJSONObject: notices.map { notice -> [String: Any] in
+                var section: [String: Any] = ["weatherStr": notice.title.0, "levelStr": notice.title.1,
+                                              "info": notice.rows.map { ["timeStr": $0.0, "location": $0.1] }]
+                var bulletin: [String: Any] = ["name": "KMA", "announcement": notice.announcement, "comment": notice.comment]
+                if notice.coded {
+                    section["weather"] = 5
+                    section["level"] = notice.level
+                    bulletin["type"] = 1
+                }
+                bulletin["situationList"] = [section]
+                return bulletin
+            })
+        }
+
+        private func shown(_ hosted: HostedView, _ condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<40 {
+                try await hosted.settle(100)
+                if condition() { return true }
+            }
+            return condition()
+        }
+
+        private func label(_ hosted: HostedView, _ identifier: String) -> String? {
+            hosted.element(identifier)?.accessibilityLabel
+        }
+
+        /// Whether anything on screen reads one of `words`.
+        private func reads(_ hosted: HostedView, _ words: String...) -> Bool {
+            hosted.elements().contains { element in
+                guard let label = element.accessibilityLabel else { return false }
+                return words.contains { label.contains($0) }
+            }
+        }
+
+        /// The warnings page with `first` as its answer and the line `line` chosen in it.
+        private func choose(_ line: String, in first: [Notice], through http: ReleasedWarningsHTTP,
+                            hint: String? = nil) async throws -> (app: AppLaunch, nation: NationScreens, hosted: HostedView) {
+            let app = launch(http, automatic: false)
+            let shell = try #require(app.shell)
+            let nation = try #require(app.nation)
+            if let hint { nation.open(.warnings, warningArea: hint) } else { nation.menuRow(.specialWeather) }
+            let hosted = try HostedView(ShellView(model: shell, page: app.pageView), size: CGSize(width: 375, height: 667))
+            let call = try await request(to: Self.nationalPath, number: 1, through: http)
+            try finish(call, through: http, with: try Self.answer(first))
+            try #require(await shown(hosted) { nation.cards.count == first.count && hosted.element("warning-target-\(line)") != nil })
+            if hint != nil { #expect(nation.warningSelection == nil, "an ambiguous hint opens nothing") }
+            try hosted.tap("warning-target-\(line)")
+            try #require(await shown(hosted) { hosted.element("warning-detail") != nil })
+            return (app, nation, hosted)
+        }
+
+        @Test func aChosenLineFollowsItsNoticeIntoAnotherLanguageAndUnits() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let (app, nation, hosted) = try await choose("Nov 7 경상북도", in: [Notice(), Self.other], through: http)
+            defer { hosted.close() }
+            // The tap stays in the answer it was made in: no request of its own.
+            try await hosted.settle()
+            #expect(http.requests(to: Self.nationalPath).count == 1)
+            #expect(nation.warningSelection?.area == "Nov 7 경상북도")
+            #expect(label(hosted, "warning-affected-area") == "Affected area: Nov 7 경상북도")
+
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            expectPersonalizedWarningRequest(french.request, language: "fr-KR", units: .defaults(region: "KR"))
+            try await hosted.settle()
+            // Nothing of the earlier answer shows while the new one loads.
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(hosted.element("warning-detail-loading") != nil)
+            #expect(!reads(hosted, "Dry conditions", "first", "경상북도"))
+
+            // The same notice in French, behind a newer bulletin, with its lines the other way round.
+            var translated = Notice()
+            translated.title = ("Sécheresse", " vigilance")
+            translated.comment = "traduit"
+            translated.rows = [("7 nov.", "경상북도"), ("6 nov.", "강원도")]
+            var newer = Notice()
+            newer.announcement = "2026-11-08T01:00:00.000Z"
+            newer.level = 2
+            newer.comment = "newer"
+            try finish(french, through: http, with: try Self.answer([newer, Self.other, translated]))
+            try #require(await shown(hosted) { hosted.element("warning-detail") != nil })
+            #expect(nation.warningSelection?.card.comment == ["traduit"])
+            #expect(nation.warningSelection?.section.title == "Sécheresse vigilance")
+            #expect(nation.warningSelection?.area == "7 nov. 경상북도")
+            #expect(label(hosted, "warning-affected-area") == RegionalNavigationTexts.of("fr").affectedArea("7 nov. 경상북도"))
+            #expect(hosted.element("warning-selection-unavailable") == nil)
+
+            let session = try #require(app.weather?.session)
+            SettingsActions(holder: try #require(app.shell).holder, session: session, push: nil).choose("temperatureUnit", value: "F")
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 3 })
+            let converted = try await request(to: Self.nationalPath, number: 3, through: http)
+            try await hosted.settle()
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(hosted.element("warning-detail-loading") != nil)
+            #expect(!reads(hosted, "Sécheresse", "traduit"))
+            translated.comment = "converti"
+            try finish(converted, through: http, with: try Self.answer([translated, Self.other]))
+            try #require(await shown(hosted) { nation.warningSelection?.card.comment == ["converti"] })
+            #expect(nation.warningSelection?.area == "7 nov. 경상북도")
+            #expect(http.requests(to: Self.nationalPath).count == 3)
+        }
+
+        @Test func aChosenSectionStaysASection() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let (app, nation, hosted) = try await choose("Dry conditions advisory", in: [Notice(), Self.other], through: http)
+            defer { hosted.close() }
+            #expect(nation.warningSelection?.area == nil)
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            var one = Notice()
+            one.title = ("Sécheresse", " vigilance")
+            one.rows = [("6 nov.", "강원도")]
+            try finish(french, through: http, with: try Self.answer([Self.other, one]))
+            try #require(await shown(hosted) { hosted.element("warning-detail") != nil })
+            #expect(nation.warningSelection?.section.title == "Sécheresse vigilance")
+            #expect(nation.warningSelection?.area == nil, "one remaining line does not become the selection")
+            #expect(hosted.element("warning-affected-area") == nil)
+            #expect(reads(hosted, "6 nov. 강원도"))
+        }
+
+        @Test(arguments: ["replaced", "removed", "another level", "area no longer named"])
+        func aChosenLineThatIsGoneReturnsToTheListAndSaysSo(_ change: String) async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let (app, nation, hosted) = try await choose("Nov 7 경상북도", in: [Notice(), Self.other], through: http)
+            defer { hosted.close() }
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            // The words and the position are the same; the notice is not.
+            var next = Notice()
+            next.comment = "suivant"
+            switch change {
+            case "replaced": next.announcement = "2026-11-07T16:00:00.000Z"
+            case "another level": next.level = 2
+            case "area no longer named": next.rows[1].1 = "경상북도(울진평지)"
+            default: break
+            }
+            let list = change == "removed" ? [Self.other] : [next, Self.other]
+            try finish(french, through: http, with: try Self.answer(list))
+            try #require(await shown(hosted) { nation.cards.count == list.count })
+            try await hosted.settle()
+            #expect(nation.warningSelection == nil, "never another notice")
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(hosted.element("nation-warnings") != nil)
+            #expect(label(hosted, "warning-selection-unavailable") == Self.unavailableInFrench)
+
+            // Choosing again clears the message, and going back on purpose shows none.
+            let line = try #require(nation.cards.first?.situations.first?.lines.first)
+            try hosted.tap("warning-target-\(line)")
+            try #require(await shown(hosted) { hosted.element("warning-detail") != nil })
+            #expect(hosted.element("warning-selection-unavailable") == nil)
+            nation.back()
+            try await hosted.settle()
+            #expect(nation.page == .warnings)
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("nation-warnings") != nil)
+            #expect(hosted.element("warning-selection-unavailable") == nil)
+            #expect(http.requests(to: Self.nationalPath).count == 2)
+        }
+
+        @Test func aNoticeWithoutCodesOpensOnTapAndIsNotCarriedIntoAnotherAnswer() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            var legacy = Notice()
+            legacy.coded = false
+            var others = Self.other
+            others.coded = false
+            let (app, nation, hosted) = try await choose("Nov 7 경상북도", in: [legacy, others], through: http)
+            defer { hosted.close() }
+            // It stays readable in the answer it was tapped in.
+            try await hosted.settle(600)
+            #expect(hosted.element("warning-detail") != nil)
+            #expect(nation.warningSelection?.area == "Nov 7 경상북도")
+            #expect(nation.warningSelection?.origin == .list(nil))
+            #expect(http.requests(to: Self.nationalPath).count == 1)
+
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            // The same words at the same place, this time with codes: neither proves it is the same notice.
+            try finish(french, through: http, with: try Self.answer([Notice(), Self.other]))
+            try #require(await shown(hosted) { nation.cards.count == 2 })
+            try await hosted.settle()
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(label(hosted, "warning-selection-unavailable") == Self.unavailableInFrench)
+        }
+
+        @Test func backBeforeALateAnswerKeepsTheDetailClosed() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let (app, nation, hosted) = try await choose("Nov 7 경상북도", in: [Notice(), Self.other], through: http)
+            defer { hosted.close() }
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            try await hosted.settle()
+            nation.back()
+            try await hosted.settle()
+            #expect(nation.page == .warnings, "Back leaves the detail, not the page")
+            #expect(hosted.element("warning-detail-loading") == nil)
+            try finish(french, through: http, with: try Self.answer([Notice(), Self.other]))
+            try #require(await shown(hosted) { nation.cards.count == 2 })
+            try await hosted.settle()
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(hosted.element("warning-selection-unavailable") == nil, "the reader left; nothing was lost")
+            #expect(http.requests(to: Self.nationalPath).count == 2)
+        }
+
+        @Test func onlyTheNewestAnswerOpensTheDetail() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let (app, nation, hosted) = try await choose("Nov 7 경상북도", in: [Notice(), Self.other], through: http)
+            defer { hosted.close() }
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            let session = try #require(app.weather?.session)
+            SettingsActions(holder: try #require(app.shell).holder, session: session, push: nil).choose("temperatureUnit", value: "F")
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 3 })
+            let fahrenheit = try await request(to: Self.nationalPath, number: 3, through: http)
+            var obsolete = Notice()
+            obsolete.comment = "obsolete"
+            try finish(french, through: http, with: try Self.answer([obsolete, Self.other]))
+            try await hosted.settle(300)
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(hosted.element("warning-detail-loading") != nil)
+            var current = Notice()
+            current.comment = "current"
+            try finish(fahrenheit, through: http, with: try Self.answer([current, Self.other]))
+            try #require(await shown(hosted) { nation.warningSelection?.card.comment == ["current"] })
+            #expect(nation.warningSelection?.area == "Nov 7 경상북도")
+            #expect(http.requests(to: Self.nationalPath).count == 3)
+        }
+
+        @Test func aFailedAnswerShowsNothingOfTheEarlierOne() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let (app, nation, hosted) = try await choose("Nov 7 경상북도", in: [Notice(), Self.other], through: http)
+            defer { hosted.close() }
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            try #require(http.finish(french, .failure(URLSessionGet.StatusError(status: 503))))
+            try await hosted.settle(500)
+            // The page's own failed state: no card. A failure is not a newer list, so nothing is reported gone.
+            #expect(nation.page == .warnings)
+            #expect(nation.cards.isEmpty)
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(hosted.element("warning-detail-loading") == nil)
+            #expect(hosted.element("warning-selection-unavailable") == nil)
+            #expect(!reads(hosted, "Dry conditions", "first", "경상북도"))
+        }
+
+        @Test func theSummaryHintNeverStandsInForAReadersOwnChoice() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            // Two bulletins name 서울특별시: the hint opens nothing and the reader chooses a line.
+            var seoul = Notice()
+            seoul.rows = [("Nov 6", "서울특별시")]
+            var again = Self.other
+            again.rows = [("Nov 6 night", "서울특별시")]
+            let (app, nation, hosted) = try await choose("Nov 6 night 서울특별시", in: [seoul, again], through: http, hint: "서울")
+            defer { hosted.close() }
+            #expect(nation.warningSelection?.card.comment == ["other"])
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            // The reader's notice is gone, and the hint's area is now named exactly once.
+            try finish(french, through: http, with: try Self.answer([seoul]))
+            try #require(await shown(hosted) { nation.cards.count == 1 })
+            try await hosted.settle()
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(label(hosted, "warning-selection-unavailable") == Self.unavailableInFrench)
+        }
+
+        @Test func theSummaryHintIsLookedUpAgainAndBackClearsIt() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let app = launch(http, automatic: false)
+            let shell = try #require(app.shell)
+            let nation = try #require(app.nation)
+            nation.open(.warnings, warningArea: "서울")
+            let hosted = try HostedView(ShellView(model: shell, page: app.pageView), size: CGSize(width: 375, height: 667))
+            defer { hosted.close() }
+            var seoul = Notice()
+            seoul.rows = [("Nov 6", "서울특별시")]
+            let first = try await request(to: Self.nationalPath, number: 1, through: http)
+            try finish(first, through: http, with: try Self.answer([seoul, Self.other]))
+            try #require(await shown(hosted) { hosted.element("warning-detail") != nil })
+            #expect(nation.warningSelection?.origin == .summary)
+            #expect(nation.warningSelection?.area == "Nov 6 서울특별시")
+
+            // A new language looks the area up again in its own answer.
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            try await hosted.settle()
+            #expect(hosted.element("warning-detail") == nil)
+            var translated = seoul
+            translated.rows = [("6 nov.", "서울특별시")]
+            try finish(french, through: http, with: try Self.answer([Self.other, translated]))
+            try #require(await shown(hosted) { nation.warningSelection?.area == "6 nov. 서울특별시" })
+
+            // Back from a hinted detail clears the hint: a later answer does not reopen it.
+            nation.back()
+            try await hosted.settle()
+            #expect(nation.page == .warnings && nation.warningSelection == nil)
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["de-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 3 })
+            let german = try await request(to: Self.nationalPath, number: 3, through: http)
+            try finish(german, through: http, with: try Self.answer([translated, Self.other]))
+            try #require(await shown(hosted) { nation.cards.count == 2 })
+            try await hosted.settle()
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("warning-detail") == nil)
+            #expect(hosted.element("warning-selection-unavailable") == nil)
+        }
+
+        @Test func aHintThatNoLongerFindsOneAreaShowsTheListWithoutAMessage() async throws {
+            let http = ReleasedWarningsHTTP(weather: RegionalWeatherTests.weather(Date(), country: "ES"))
+            defer { http.finishPending() }
+            let app = launch(http, automatic: false)
+            let shell = try #require(app.shell)
+            let nation = try #require(app.nation)
+            nation.open(.warnings, warningArea: "서울")
+            let hosted = try HostedView(ShellView(model: shell, page: app.pageView), size: CGSize(width: 375, height: 667))
+            defer { hosted.close() }
+            var seoul = Notice()
+            seoul.rows = [("Nov 6", "서울특별시")]
+            let first = try await request(to: Self.nationalPath, number: 1, through: http)
+            try finish(first, through: http, with: try Self.answer([seoul, Self.other]))
+            try #require(await shown(hosted) { hosted.element("warning-detail") != nil })
+            app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
+            try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
+            let french = try await request(to: Self.nationalPath, number: 2, through: http)
+            // The area is named twice now: a hint that finds no single area is not a lost choice.
+            var again = Self.other
+            again.rows = [("Nov 6 night", "서울특별시")]
+            try finish(french, through: http, with: try Self.answer([seoul, again]))
+            try #require(await shown(hosted) { nation.cards.count == 2 })
+            try await hosted.settle()
+            #expect(nation.warningSelection == nil)
+            #expect(hosted.element("nation-warnings") != nil)
+            #expect(hosted.element("warning-selection-unavailable") == nil)
         }
 
         private func launch(_ http: ReleasedWarningsHTTP, automatic: Bool) -> AppLaunch {

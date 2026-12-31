@@ -20,4 +20,5 @@
     <string name="warning_status_ended">Aviso finalizado</string>
     <string name="warning_status_unavailable">Aviso actual no disponible</string>
     <string name="warning_affected_area">Zona afectada: %1$s</string>
+    <string name="warning_selection_unavailable">No se encontró el aviso seleccionado en la lista más reciente.</string>
 </resources>

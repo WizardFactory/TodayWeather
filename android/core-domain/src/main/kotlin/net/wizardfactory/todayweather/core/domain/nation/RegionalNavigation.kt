@@ -26,11 +26,55 @@ data class RegionalReading(
     val unit: String get() = AirQuality.codeUnit(metric)
 }
 
+/** One section of a warning, or one line of it when [location] is set, as a later answer can find it again. */
+data class WarningKey(val source: WarningSource, val location: WarningLocation? = null)
+
 data class WarningSelection(
     val card: WarningCard, val section: WarningSituation, val area: String?, val status: Status = Status.UNVERIFIED,
-    val issuedAt: String? = null,
+    val issuedAt: String? = null, val origin: Origin = Origin.List(null),
 ) {
     enum class Status { UNVERIFIED, ENDED, UNAVAILABLE }
+
+    /** Where a detail came from, which decides what a later answer or a later time does to it (issue 2613, A1). */
+    sealed interface Origin {
+        /**
+         * A section or line the reader chose in the list. Its key finds the same notice in the next answer; without one
+         * (an answer that does not prove which notice it is, or an older build's saved state) the selection ends with the
+         * answer it was made in.
+         */
+        data class List(val key: WarningKey?) : Origin
+
+        /** The area of a weather summary: a hint, looked up again in each answer. */
+        data object Summary : Origin
+
+        /**
+         * A delivered notification: the snapshot that was delivered, with its own [reference] (KMA's area code, issue
+         * minute, sequence, hazard, level and command, joined by `/`). No list answer replaces or confirms it; its known
+         * [end], when it has one, ends it.
+         */
+        data class Notification(val reference: String, val end: Long?) : Origin
+    }
+
+    /**
+     * The selection as it stands at [now]: a delivered notice has ended once its known end has come (`end <= now`).
+     * Nothing else changes, and an ended notice does not become current again.
+     */
+    fun at(now: Long): WarningSelection {
+        val end = (origin as? Origin.Notification)?.end ?: return this
+        return if (end <= now && status != Status.ENDED) copy(status = Status.ENDED) else this
+    }
+}
+
+/** What the warnings page shows for the reader's selection and the page's answer. */
+sealed interface WarningView {
+    /** The detail of [selection], which replaces the saved selection when it is not the same. */
+    data class Detail(val selection: WarningSelection) : WarningView
+
+    /** The reader's choice waits for the page's answer: nothing of an earlier answer shows. */
+    data object Waiting : WarningView
+
+    /** The list. With [lost], the reader's choice was not found in the answer that replaced its own. */
+    data class Cards(val lost: Boolean = false) : WarningView
 }
 
 object RegionalNavigation {
@@ -93,11 +137,59 @@ object RegionalNavigation {
             card.situations.flatMap { section ->
                 section.locations.zip(section.lines).mapNotNull { (area, line) ->
                     val weight = warningAreaWeight(hint, names, area)
-                    if (weight == 0) null else WarningSelection(card, section, line) to weight
+                    if (weight == 0) null else WarningSelection(card, section, line, origin = WarningSelection.Origin.Summary) to weight
                 }
             }
         }
         return candidates.singleOrNull()?.takeIf { it.second == 1 }?.first
+    }
+
+    /** What a tap on [section], or on its line [row], selects; null when the answer does not prove which notice it is. */
+    fun warningKey(section: WarningSituation, row: Int? = null): WarningKey? {
+        val source = section.source ?: return null
+        if (row == null) return WarningKey(source)
+        return section.rawLocations.getOrNull(row)?.let { WarningKey(source, it) }
+    }
+
+    /**
+     * The selected notice in another answer: exactly one section with the same raw fields and, for a line, exactly one
+     * line of it with the same raw location. Anything else is null, and the caller returns to the list.
+     */
+    fun warningForKey(key: WarningKey, cards: List<WarningCard>): WarningSelection? {
+        val (card, section) = cards.flatMap { card -> card.situations.filter { it.source == key.source }.map { card to it } }
+            .singleOrNull() ?: return null
+        val origin = WarningSelection.Origin.List(key)
+        val location = key.location ?: return WarningSelection(card, section, null, origin = origin)
+        val row = section.rawLocations.indices.singleOrNull { section.rawLocations[it] == location } ?: return null
+        return section.lines.getOrNull(row)?.let { WarningSelection(card, section, it, origin = origin) }
+    }
+
+    /**
+     * What the warnings page shows.
+     * - [selection]: the reader's choice or a delivered notification, as saved; null without one.
+     * - [answer]: the cards [selection] was chosen in, while the page remembers them (not after a restoration).
+     * - [cards]: the page's answer; null while it loads.
+     * - [hint]: the area of the summary the page was opened from, used only without a selection.
+     */
+    fun warningView(selection: WarningSelection?, answer: List<WarningCard>?, cards: List<WarningCard>?, hint: String?,
+                    now: Long): WarningView {
+        if (selection == null) {
+            return hint?.let { area -> cards?.let { warningForSummary(area, it) } }?.let(WarningView::Detail) ?: WarningView.Cards()
+        }
+        return when (val origin = selection.origin) {
+            // The delivered snapshot, whatever the list says: an empty or failed list cancels nothing.
+            is WarningSelection.Origin.Notification -> WarningView.Detail(selection.at(now))
+            WarningSelection.Origin.Summary ->
+                if (cards != null && answer == cards) WarningView.Detail(selection) else WarningView.Cards()
+            is WarningSelection.Origin.List -> when {
+                cards == null -> WarningView.Waiting
+                // The raw key finds the notice in any answer, and the answer's own card shows (a restored selection has
+                // words cut to a bound). Where the key names nothing, the choice is read only in its own answer, which
+                // the same answer again is: words, position and time prove nothing.
+                else -> origin.key?.let { warningForKey(it, cards) }?.let(WarningView::Detail)
+                    ?: if (answer == cards) WarningView.Detail(selection) else WarningView.Cards(lost = true)
+            }
+        }
     }
 
     private fun warningAreaWeight(hint: String, names: Set<String>, area: String): Int {

@@ -1,7 +1,12 @@
 package net.wizardfactory.todayweather
 
 import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
+import net.wizardfactory.todayweather.core.domain.nation.WarningCard
+import net.wizardfactory.todayweather.core.domain.nation.WarningKey
+import net.wizardfactory.todayweather.core.domain.nation.WarningLocation
 import net.wizardfactory.todayweather.core.domain.nation.WarningSelection
+import net.wizardfactory.todayweather.core.domain.nation.WarningSituation
+import net.wizardfactory.todayweather.core.domain.nation.WarningSource
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -631,8 +636,11 @@ fun AppContent(
             }
         }
     }
+    // The warnings page's place in its list (issue 2613, A1): the reader's choice or a delivered notification, the area
+    // of the weather summary it was opened from, and whether its list says that a choice was not found in it.
     var warning by rememberSaveable(stateSaver = regionalWarningSaver) { mutableStateOf<WarningSelection?>(null) }
     var warningArea by rememberSaveable { mutableStateOf<String?>(null) }
+    var warningLost by rememberSaveable { mutableStateOf(false) }
     // The settings pages (SettingsRoutes) and the nationwide and warning pages (NationRoutes) open over the tabs, last on
     // top; a saved route this version does not have is dropped. About is a popup over the menu (O10).
     val known = { route: String -> SettingsRoutes.known(route) || NationRoutes.known(route) || (alarms != null && AlarmRoutes.known(route)) }
@@ -654,6 +662,7 @@ fun AppContent(
             if (it == NationRoutes.WARNINGS) {
                 warning = null
                 warningArea = null
+                warningLost = false
             }
         }
         val remaining = saved.filter(known).dropLast(1)
@@ -668,6 +677,7 @@ fun AppContent(
         if (route == NationRoutes.WARNINGS) {
             warning = null
             warningArea = area
+            warningLost = false
         }
         navigation.menuOpen = false
         nation?.open(route)
@@ -681,6 +691,7 @@ fun AppContent(
         about = false
         warning = null
         warningArea = null
+        warningLost = false
         focusDate = null
         regionalAir = null
         regionalTab = null
@@ -809,7 +820,11 @@ fun AppContent(
                 is LinkRoute.Page -> {
                     val exact = link.regional as? RegionalEntry.Warning
                     if (exact != null && pages.lastOrNull() == NationRoutes.WARNINGS) {
+                        // The reader's own choice or a delivered notification: the summary's hint ends with it, so that it
+                        // cannot stand in for a choice a later answer does not name.
                         warning = exact.notice
+                        warningArea = null
+                        warningLost = false
                     } else {
                         closeForLink()
                         openNation(when (route.page) {
@@ -959,7 +974,10 @@ fun AppContent(
                             LaunchedEffect(route, deviceTags, state.units) { nation?.ensure(route) }
                             NationScreen(route, nationPages[route], theme, deviceRegion, state.units, texts, onBack = ::back,
                                 onRegional = onRegional, warning = warning, warningArea = warningArea, now = forecastNow,
-                                onCloseWarning = { warning = null; warningArea = null })
+                                onCloseWarning = { warning = null; warningArea = null },
+                                warningAnswer = nation?.chosenIn, warningLost = warningLost,
+                                onWarningAnswer = { nation?.chosenIn = it },
+                                onWarning = { selection, lost -> warning = selection; warningLost = lost })
                         } else {
                             SettingsScreen(route, state, theme, texts, onBack = ::back,
                                 onUnit = { name -> open(SettingsRoutes.list(name), openerKey = name) },
@@ -1408,23 +1426,82 @@ private val regionalAirSaver = listSaver<RegionalEntry.Air?, String>(
     },
 )
 
-private val regionalWarningSaver = listSaver<WarningSelection?, String>(
+/**
+ * What a recreated activity keeps of the warning selection (issue 2613, DR-11): the words it showed, cut to a bound as
+ * before, and where it came from.
+ * - A choice from the list keeps its key whole or not at all: a cut key could name another notice.
+ * - A delivered notification keeps its reference and its known end, which is judged again after the restoration.
+ * - The eight values of the build before this one, or an origin that cannot be read, restore as a choice without a key,
+ *   which the page reads only until its next answer. Nothing is guessed from the words.
+ */
+internal val regionalWarningSaver = listSaver<WarningSelection?, String>(
     save = { notice ->
         if (notice == null) emptyList() else listOf(notice.card.heading.take(500), notice.section.title.take(500),
             notice.area.orEmpty().take(500), notice.status.name, notice.issuedAt.orEmpty().take(40),
             notice.card.note.toString(), notice.section.lines.take(12).joinToString("\u0001") { it.take(256) },
-            notice.card.comment.take(12).joinToString("\u0001") { it.take(256) })
+            notice.card.comment.take(12).joinToString("\u0001") { it.take(256) }) + savedOrigin(notice.origin)
     },
     restore = { values ->
-        if (values.size != 8) null else {
-            val section = net.wizardfactory.todayweather.core.domain.nation.WarningSituation(values[1],
-                values[6].split('\u0001').filter { it.isNotEmpty() })
-            val card = net.wizardfactory.todayweather.core.domain.nation.WarningCard(values[0], null, listOf(section),
-                values[5].toBoolean(), values[7].split('\u0001').filter { it.isNotEmpty() })
-            WarningSelection(card, section, values[2].ifEmpty { null }, WarningSelection.Status.valueOf(values[3]), values[4].ifEmpty { null })
+        val status = WarningSelection.Status.entries.firstOrNull { it.name == values.getOrNull(3) }
+        if (values.size < 8 || status == null) null else {
+            val section = WarningSituation(values[1], values[6].split('\u0001').filter { it.isNotEmpty() })
+            val card = WarningCard(values[0], null, listOf(section), values[5].toBoolean(), values[7].split('\u0001').filter { it.isNotEmpty() })
+            WarningSelection(card, section, values[2].ifEmpty { null }, status, values[4].ifEmpty { null }, restoredOrigin(values.drop(8)))
         }
     },
 )
+
+/** The longest announcement, list of names and reference kept: the server's are far shorter. */
+private const val SAVED_INSTANT = 64
+private const val SAVED_NAMES = 16
+private const val SAVED_NAME_CHARACTERS = 512
+private const val SAVED_REFERENCE = 64
+
+private fun savedOrigin(origin: WarningSelection.Origin): List<String> = when (origin) {
+    WarningSelection.Origin.Summary -> listOf("summary")
+    is WarningSelection.Origin.Notification ->
+        if (origin.reference.isEmpty() || origin.reference.length > SAVED_REFERENCE) listOf("list")
+        else listOf("notification", origin.reference, origin.end?.toString().orEmpty())
+    is WarningSelection.Origin.List -> {
+        val key = origin.key
+        val names = when (val location = key?.location) {
+            null -> emptyList()
+            is WarningLocation.Name -> listOf(location.value)
+            is WarningLocation.Names -> location.values
+        }
+        if (key == null || key.source.announcement.length > SAVED_INSTANT || names.size > SAVED_NAMES ||
+            names.sumOf { it.length } > SAVED_NAME_CHARACTERS) listOf("list")
+        else with(key.source) { listOf("list", type.toString(), announcement, weather.toString(), level.toString()) } +
+            when (key.location) { null -> ""; is WarningLocation.Name -> "name"; is WarningLocation.Names -> "names" } + names
+    }
+}
+
+private fun restoredOrigin(values: List<String>): WarningSelection.Origin {
+    val none = WarningSelection.Origin.List(null)
+    return when (values.firstOrNull()) {
+        "summary" -> if (values.size == 1) WarningSelection.Origin.Summary else none
+        "notification" -> {
+            if (values.size != 3 || values[1].isEmpty()) return none
+            val end = if (values[2].isEmpty()) null else values[2].toLongOrNull() ?: return none
+            WarningSelection.Origin.Notification(values[1], end)
+        }
+        "list" -> {
+            if (values.size < 6) return none
+            val type = values[1].toIntOrNull() ?: return none
+            val weather = values[3].toIntOrNull() ?: return none
+            val level = values[4].toIntOrNull() ?: return none
+            val names = values.drop(6)
+            val location = when (values[5]) {
+                "" -> if (names.isEmpty()) null else return none
+                "name" -> WarningLocation.Name(names.singleOrNull() ?: return none)
+                "names" -> if (names.isEmpty()) return none else WarningLocation.Names(names)
+                else -> return none
+            }
+            WarningSelection.Origin.List(WarningKey(WarningSource(type, values[2], weather, level), location))
+        }
+        else -> none
+    }
+}
 
 /** The Cordova state name of a page over the tabs (`screen_view`). */
 private fun screenName(route: String): String = when {

@@ -48,6 +48,175 @@ struct RegionalNavigationTests {
         }
     }
 
+    // MARK: A reader's selection in a later answer (issue 2613, A1)
+
+    private struct Row { var time: String; var location: String }
+    private struct Part { var weather = 5; var level = 1; var title = ("건조", "주의보"); var rows: [Row] }
+    private struct Bulletin {
+        var type = 1
+        var announcement = "2026-11-07T15:00:00.000Z"
+        var name = "기상특보"
+        var comment = "c"
+        var parts: [Part]
+    }
+
+    /// Each location is JSON text; a nil code leaves the field out, as an old answer does.
+    private static func cards(_ bulletins: [Bulletin], coded: Bool = true, language: String = "ko-KR") throws -> [WarningCard] {
+        let text = "[" + bulletins.map { b in
+            let sections = b.parts.map { p in
+                let info = p.rows.map { "{\"timeStr\":\"\($0.time)\",\"location\":\($0.location)}" }.joined(separator: ",")
+                let codes = coded ? "\"weather\":\(p.weather),\"level\":\(p.level)," : ""
+                return "{\(codes)\"weatherStr\":\"\(p.title.0)\",\"levelStr\":\"\(p.title.1)\",\"info\":[\(info)]}"
+            }.joined(separator: ",")
+            let type = coded ? "\"type\":\(b.type)," : ""
+            return "{\"name\":\"\(b.name)\",\(type)\"announcement\":\"\(b.announcement)\",\"comment\":\"\(b.comment)\","
+                + "\"situationList\":[\(sections)]}"
+        }.joined(separator: ",") + "]"
+        let list = try JSONValue.parse(text)
+        return WarningCards.cards(Warnings.parse(list, languageTag: language, timeZoneId: "Asia/Seoul"), source: list)
+    }
+
+    private static let dry = Part(rows: [Row(time: "11월 06일", location: "\"강원도\""), Row(time: "11월 07일", location: "\"경상북도\"")])
+    private static let waves = Part(weather: 2, level: 3, title: ("풍랑", "예비특보"),
+                                    rows: [Row(time: "11월 06일 밤", location: "[\"동해남부앞바다\",\"제주도앞바다\"]")])
+    private static let first = Bulletin(parts: [dry])
+    private static let second = Bulletin(type: 2, announcement: "2026-11-06T03:00:00.000Z", name: "예비특보", comment: "d", parts: [waves])
+
+    @Test func aListSelectionFollowsItsNoticeIntoAnotherLanguageAndOrder() throws {
+        let korean = try Self.cards([Self.first, Self.second])
+        let section = try #require(korean.first?.situations.first)
+        let line = try #require(RegionalNavigation.warningKey(section, row: 1))
+        #expect(line == WarningKey(source: WarningSource(type: 1, announcement: "2026-11-07T15:00:00.000Z", weather: 5, level: 1),
+                                   location: .name("경상북도")))
+        // The same notices in English, after a newer bulletin, with the lines the other way round.
+        var translated = Self.first
+        translated.name = "Weather warning"
+        translated.comment = "translated"
+        translated.parts = [Part(title: ("Dry conditions", " advisory"),
+                                 rows: [Row(time: "Nov 7", location: "\"경상북도\""), Row(time: "Nov 6", location: "\"강원도\"")])]
+        let newer = Bulletin(type: 1, announcement: "2026-11-08T01:00:00.000Z", parts: [Part(weather: 7, level: 2, rows: Self.dry.rows)])
+        let english = try Self.cards([newer, Self.second, translated], language: "en-US")
+        let found = try #require(RegionalNavigation.warningForKey(line, cards: english))
+        #expect(found.card == english[2])
+        #expect(found.card.comment == ["translated"])
+        #expect(found.section.title == "Dry conditions advisory")
+        #expect(found.area == "Nov 7 경상북도", "the same area, not the same position")
+        #expect(found.origin == .list(line))
+        #expect(found.status == .unverified && found.issuedAt == nil)
+        // A list of names is found as a list.
+        let sea = try #require(RegionalNavigation.warningKey(korean[1].situations[0], row: 0))
+        #expect(sea.location == .names(["동해남부앞바다", "제주도앞바다"]))
+        #expect(RegionalNavigation.warningForKey(sea, cards: english)?.card == english[1])
+        #expect(RegionalNavigation.warningForKey(sea, cards: english)?.area == english[1].situations[0].lines[0])
+    }
+
+    @Test func aSectionSelectionStaysASection() throws {
+        let korean = try Self.cards([Self.first, Self.second])
+        let key = try #require(RegionalNavigation.warningKey(korean[0].situations[0]))
+        #expect(key.location == nil)
+        var one = Self.first
+        one.parts = [Part(rows: [Row(time: "11월 06일", location: "\"강원도\"")])]
+        let found = try #require(RegionalNavigation.warningForKey(key, cards: try Self.cards([Self.second, one])))
+        #expect(found.area == nil, "one remaining line does not turn a section into that line")
+        #expect(found.section.lines == ["11월 06일 강원도"])
+        #expect(found.origin == .list(key))
+    }
+
+    @Test func aNoticeThatIsGoneReplacedOrChangedIsNotFound() throws {
+        let korean = try Self.cards([Self.first, Self.second])
+        let section = try #require(RegionalNavigation.warningKey(korean[0].situations[0]))
+        let line = try #require(RegionalNavigation.warningKey(korean[0].situations[0], row: 0))
+        func answer(_ change: (inout Bulletin) -> Void) throws -> [WarningCard] {
+            var changed = Self.first
+            change(&changed)
+            return try Self.cards([changed, Self.second])
+        }
+        // A newer bulletin with the same words, the same hazard at another level, another hazard, another type.
+        let replaced = [
+            try answer { $0.announcement = "2026-11-07T16:00:00.000Z" }, try answer { $0.parts[0].level = 2 },
+            try answer { $0.parts[0].weather = 6 }, try answer { $0.type = 3 }, try Self.cards([Self.second]), [],
+        ]
+        for cards in replaced {
+            #expect(RegionalNavigation.warningForKey(section, cards: cards) == nil)
+            #expect(RegionalNavigation.warningForKey(line, cards: cards) == nil)
+        }
+        // The notice stays and no longer names the area: the line is gone, the section is not.
+        let renamed = try answer { $0.parts[0].rows[0].location = "\"강원도(동해평지)\"" }
+        #expect(RegionalNavigation.warningForKey(line, cards: renamed) == nil, "no match by a part of the name")
+        #expect(RegionalNavigation.warningForKey(section, cards: renamed) != nil)
+        // An answer without codes proves nothing, whatever its words.
+        #expect(RegionalNavigation.warningForKey(section, cards: try Self.cards([Self.first, Self.second], coded: false)) == nil)
+    }
+
+    @Test func anAmbiguousAnswerIsNotFound() throws {
+        let korean = try Self.cards([Self.first, Self.second])
+        let section = try #require(RegionalNavigation.warningKey(korean[0].situations[0]))
+        let line = try #require(RegionalNavigation.warningKey(korean[0].situations[0], row: 0))
+        // Two sections with the same raw fields, in one bulletin or in two.
+        var twice = Self.first
+        twice.parts = [Self.dry, Self.dry]
+        for cards in [try Self.cards([twice]), try Self.cards([Self.first, Self.first])] {
+            #expect(RegionalNavigation.warningForKey(section, cards: cards) == nil)
+            #expect(RegionalNavigation.warningForKey(line, cards: cards) == nil)
+        }
+        // Two lines with the same location: the section is one, the line is not.
+        var repeated = Self.first
+        repeated.parts[0].rows = [Row(time: "11월 06일", location: "\"강원도\""), Row(time: "11월 07일", location: "\"강원도\"")]
+        let cards = try Self.cards([repeated])
+        #expect(RegionalNavigation.warningForKey(line, cards: cards) == nil)
+        #expect(RegionalNavigation.warningForKey(section, cards: cards) != nil)
+    }
+
+    @Test func aListOfNamesIsNotOneNameThatReadsTheSame() throws {
+        var listed = Self.first
+        listed.parts[0].rows = [Row(time: "11월 06일", location: "[\"강원도\",\"경상북도\"]")]
+        var joined = Self.first
+        // The page shows a list as AngularJS does, as JSON; a name can be that very text.
+        joined.parts[0].rows = [Row(time: "11월 06일", location: #""[\"강원도\",\"경상북도\"]""#)]
+        let a = try Self.cards([listed]), b = try Self.cards([joined])
+        #expect(a[0].situations[0].lines == b[0].situations[0].lines, "they read the same")
+        let list = try #require(RegionalNavigation.warningKey(a[0].situations[0], row: 0))
+        let name = try #require(RegionalNavigation.warningKey(b[0].situations[0], row: 0))
+        #expect(RegionalNavigation.warningForKey(list, cards: b) == nil)
+        #expect(RegionalNavigation.warningForKey(name, cards: a) == nil)
+        #expect(RegionalNavigation.warningForKey(list, cards: a)?.area == a[0].situations[0].lines[0])
+    }
+
+    @Test func aRowWithoutProvenIdentityHasNoKey() throws {
+        let legacy = try Self.cards([Self.first, Self.second], coded: false)
+        #expect(RegionalNavigation.warningKey(legacy[0].situations[0]) == nil)
+        #expect(RegionalNavigation.warningKey(legacy[0].situations[0], row: 0) == nil)
+        var unknown = Self.first
+        unknown.parts[0].weather = 0
+        #expect(RegionalNavigation.warningKey(try Self.cards([unknown])[0].situations[0], row: 0) == nil)
+        // A line without a name has no key of its own; its section has, and a row outside the section has none.
+        var blank = Self.first
+        blank.parts[0].rows[1].location = "\"  \""
+        let section = try Self.cards([blank])[0].situations[0]
+        #expect(RegionalNavigation.warningKey(section) != nil)
+        #expect(RegionalNavigation.warningKey(section, row: 0) != nil)
+        #expect(RegionalNavigation.warningKey(section, row: 1) == nil)
+        #expect(RegionalNavigation.warningKey(section, row: 2) == nil)
+        #expect(RegionalNavigation.warningKey(section, row: -1) == nil)
+        // A selection made without a key (an old answer, a card built from a notification) is a list selection without one.
+        let plain = WarningSelection(card: legacy[0], section: legacy[0].situations[0], area: nil)
+        #expect(plain.origin == .list(nil))
+    }
+
+    @Test func theSummaryHintIsItsOwnOrigin() throws {
+        var seoul = Self.first
+        seoul.parts[0].rows = [Row(time: "11월 06일", location: "\"서울특별시\"")]
+        let cards = try Self.cards([seoul])
+        let hinted = try #require(RegionalNavigation.warningForSummary("서울", cards: cards))
+        #expect(hinted.origin == .summary)
+        #expect(hinted.area == "11월 06일 서울특별시")
+        // Time changes a delivered notice only; a list or summary selection is what its answer says.
+        #expect(hinted.at(.distantFuture) == hinted)
+        let key = try #require(RegionalNavigation.warningKey(cards[0].situations[0]))
+        let listed = try #require(RegionalNavigation.warningForKey(key, cards: cards))
+        #expect(listed.at(.distantFuture) == listed)
+    }
+
     @Test func selectedMetricSurvivesPartialAirAndRecovery() {
         func record(_ pm25: JSONValue) -> JSONObject {
             JSONObject([("name", "대구"), ("airInfoList", .array([.object(JSONObject([

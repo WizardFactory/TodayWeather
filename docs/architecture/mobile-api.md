@@ -386,7 +386,35 @@ All paths below are appended to `clientConfig.serverUrl`. The checked-in value i
 | Push registrations | `/v000902/push`, `/v000902/push-list` | Separate service with registration/update/delete operations |
 | Purchase validation (retired client flow) | No call from the maintained Cordova app | Server endpoint retirement tracked separately in #2642 |
 
-Native S10 and S11 resolve the tapped region through the existing place link and temporary preview flow. Nationwide forecast uses the Daily startup setting or opens Hourly. A selected Tomorrow date follows the Korean calendar and is applied to the forecast after layout. Nationwide air carries its explicitly selected metric through missing data and refresh. S12 warning detail keeps the clicked notice and affected area. See the [user guide](../user/regional-weather/README.md).
+Native S10 and S11 resolve the tapped region through the existing place link and temporary preview flow. Nationwide forecast uses the Daily startup setting or opens Hourly. A selected Tomorrow date follows the Korean calendar and is applied to the forecast after layout. Nationwide air carries its explicitly selected metric through missing data and refresh. S12 warning detail follows the notice the reader chose, the area of a weather summary or a delivered notification; see [warning detail origins](#warning-detail-origins-2613) and the [user guide](../user/regional-weather/README.md).
+
+### Warning detail origins (#2613)
+
+The warnings page reads `GET /v000903/kma/special` again when the language, a unit or the device locale changes. What an open detail shows afterwards depends on where it came from. The WebApp, iOS and Android apply the same rules. The wire contract is unchanged.
+
+| Origin | What it stands for | With a new answer |
+| --- | --- | --- |
+| A section or one of its lines chosen in the list | One KMA notice, by the raw fields below | The same notice from the new answer. If it is not found, the list with a note |
+| The area of a weather summary | A hint | Looked up again in each answer: one exact supported area opens, anything else shows the list without a note |
+| A delivered notification (native) | The snapshot that was delivered | Unchanged by every list answer. It ends at its known end |
+
+**Identity of a list selection.** The clients read an optional key from the answer as sent, before any locale formatting: the bulletin's `type` (1 to 4) and `announcement`, the section's `weather` (1 to 13) and `level` (1 to 4), and the raw `location` of the line when a line was chosen. A code is a JSON number with an integral value. The announcement is an ISO 8601 instant with a zone, `YYYY-MM-DDThh:mm[:ss[.fraction]]` followed by `Z` or `±hh:mm`, on a calendar day that exists. The three clients apply this one explicit rule and not their platform date parsers, which disagree on dates such as 30 February. A location is one string, or a list of strings, with a visible character; a list never equals a single name. A match is exactly one section with the same four fields and, for a line, exactly one row of it with the same location. A row without these fields, with a code outside those ranges or with a key that names more than one section has no key. The server writes hazard `0` for an unknown hazard as well as for none, so `0` proves nothing. Localized words, list position, the nearest time and substrings of an area are never used.
+
+**While the new answer is pending** the detail shows a loading state and none of the earlier answer's words. An answer to a request that is no longer the newest, or one that arrives after Back, changes nothing.
+
+**A selection without a key** is readable in the answer it was chosen in, which an identical answer received again also is. Any other answer returns to the list.
+
+**The note.** When a deliberate list selection is not found, the list shows with one localized sentence, "The selected warning was not found in the latest list.", in all seven catalogs, exposed to assistive technology as a polite announcement. Back, a failed request and a summary hint that finds nothing show no note.
+
+**A failed request** shows each client's existing failure state and never the earlier detail as current. Native clients end a list selection. The WebApp shows its error state with retry and Back over a kept answer and decides a loss only from a settled successful answer.
+
+**Summary area.** The hint is weaker than a choice. Choosing a row or receiving a notification ends it, Back clears it, and it never takes the place of a selection that was not found.
+
+**Delivered notification.** The detail keeps the delivered title, area and issue minute and its own reference (area code, issue minute, sequence, hazard, level and command). The list carries no such reference, so no answer confirms, replaces or cancels it, and an empty or failed answer changes nothing. Its status is unverified until its known end and ended from `end <= now` on; an ended notice does not become current again. The end is judged with each answer and each return to the app. The labels around the snapshot are in the app's current language.
+
+**Android recreation.** The saved state holds the bounded display fields as before, and the origin: a list selection's key, kept whole or left out and never cut, or a notification's reference and end. No list is saved. The answer a selection was chosen in is kept in memory through a configuration change and not into a new process. State saved by an earlier build restores as a selection without a key and gives way to the list at the next successful answer.
+
+Sources: [shared key and match](../../packages/weather-core/src/index.ts), [WebApp route](../../web/src/App.tsx), [iOS rules](../../ios/Core/Sources/TWDomain/Nation/RegionalNavigation.swift) and [screens](../../ios/TodayWeather/Nation/NationScreens.swift), [Android rules](../../android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/nation/RegionalNavigation.kt), [screen](../../android/app/src/main/java/net/wizardfactory/todayweather/ui/nation/NationScreens.kt) and [saved state](../../android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt).
 
 The exact coordinate condition uses truthiness, so latitude `0` does not take the normal coordinate branch. Address fallback prefixes `대한민국` when missing before extracting region/city/town. This is legacy behavior, not general worldwide address parsing. URL builders concatenate strings; they do not explicitly encode each path segment.
 

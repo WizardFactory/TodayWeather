@@ -97,7 +97,8 @@
   ],
   "HostedShellTests/RegionalWeatherTests/untaggedLegacyAirDoesNotInheritTheNewResponseLanguage()": [],
   "HostedShellTests/AlarmsScreenTests/savingTheDefaultsRegistersThemOnce()": [],
-  "HostedShellTests/AlarmsScreenTests/aNotificationTapOpensItsPlace()": [],
+  "HostedShellTests/NotificationNavigationScreenTests/coldTapOpensTheSavedTargetOnce()": [],
+  "HostedShellTests/NotificationNavigationScreenTests/staleTargetsOfferChoiceOrGuidance()": [],
   "HostedShellTests/PlacesScreenTests/theListShowsThePlacesAndARowOpensTheStartupPage()": [],
   "HostedShellTests/FoldableContentColumnTests/bookPlacesAndOverlaysAvoidTheEightPointCreaseClearance()": [],
   "HostedShellTests/FoldableContentColumnTests/popupsNoticeAndLoadingOverlaysCenterInContentColumn(_:)": [

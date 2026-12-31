@@ -20,4 +20,5 @@
     <string name="warning_status_ended">Alerta encerrado</string>
     <string name="warning_status_unavailable">Alerta atual indisponível</string>
     <string name="warning_affected_area">Área afetada: %1$s</string>
+    <string name="warning_selection_unavailable">O alerta selecionado não foi encontrado na lista mais recente.</string>
 </resources>

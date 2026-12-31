@@ -250,6 +250,48 @@ class PushNavigationTest {
         assertNull(PushEntry.parse(fields + ("tmFc" to "209902300900"), null, null, "bad")?.kind)
     }
 
+    /**
+     * A delivered warning is its own snapshot (issue 2613, A1): the list has no issue and sequence to match it by, so
+     * only its known end or an exact cancellation changes it, and nothing makes it current again.
+     */
+    @Test fun aDeliveredWarningKeepsItsSnapshotAndEndsAtItsKnownEnd() {
+        val key = "0123456789abcdef0123456789abcdef"
+        val fields = mapOf("navVersion" to "1", "placeKey" to key, "navKind" to "warning", "cityIndex" to "2", "issuer" to "KMA",
+            "areaCode" to "KR2", "tmFc" to "209911070900", "tmSeq" to "7", "warnVar" to "2", "warnStress" to "0", "command" to "1")
+        fun notice(data: Map<String, String>) =
+            PushEntry.parse(data, "대구 가상 알림", "대구광역시 동구", "message")?.kind as PushEntry.Kind.Notice
+        val reference = "KR2/209911070900/7/2/0/1"
+        val open = notice(fields)
+        assertEquals(WarningSelection.Origin.Notification(reference, null), open.selection(0).origin)
+        assertEquals(WarningSelection.Status.UNVERIFIED, open.selection(Long.MAX_VALUE).status, "no known end: time alone never ends it")
+        assertEquals(WarningSelection.Status.UNVERIFIED, open.selection(0).at(Long.MAX_VALUE).status)
+
+        val end = java.time.OffsetDateTime.parse("2099-11-07T10:00:00+09:00").toInstant().toEpochMilli()
+        val timed = notice(fields + ("endTime" to "209911071000"))
+        val before = timed.selection(end - 1)
+        assertEquals(WarningSelection.Origin.Notification(reference, end), before.origin)
+        assertEquals(WarningSelection.Status.UNVERIFIED, before.status)
+        assertEquals(WarningSelection.Status.UNVERIFIED, before.at(end - 1).status)
+        assertEquals(WarningSelection.Status.ENDED, before.at(end).status, "at its end it is no longer in force")
+        assertEquals(WarningSelection.Status.ENDED, before.at(end + 60_000).status)
+        assertEquals(WarningSelection.Status.ENDED, timed.selection(end).status)
+        // An ended notice stays ended, and its delivered words and issuance stay what they were.
+        val ended = before.at(end)
+        assertEquals(WarningSelection.Status.ENDED, ended.at(end - 3_600_000).status)
+        assertEquals(WarningSelection.Status.ENDED, timed.selection(0, timed.reference).at(0).status)
+        for (selection in listOf(before, ended)) {
+            assertEquals("대구 가상 알림", selection.card.heading)
+            assertEquals("대구 가상 알림", selection.section.title)
+            assertEquals("대구광역시 동구", selection.area)
+            assertEquals("2099-11-07 09:00 KST", selection.issuedAt)
+            assertEquals(WarningSelection.Origin.Notification(reference, end), selection.origin)
+            assertNull(selection.section.source, "a delivered notice is never a list notice")
+        }
+        // Another sequence of the same issue is another delivered notice.
+        assertEquals(WarningSelection.Origin.Notification("KR2/209911070900/8/2/0/1", end),
+            notice(fields + ("endTime" to "209911071000") + ("tmSeq" to "8")).selection(0).origin)
+    }
+
     private class MemoryData(initial: AppState) : DataStore<AppState> {
         override val data = MutableStateFlow(initial)
         override suspend fun updateData(transform: suspend (AppState) -> AppState): AppState =

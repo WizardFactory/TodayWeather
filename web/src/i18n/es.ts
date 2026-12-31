@@ -282,6 +282,8 @@ const es: Catalog = {
   "warnings.backToList": "Volver a las alertas",
   "warnings.unverified": "Estado actual sin verificar",
   "warnings.affectedArea": "Zona afectada",
+  "warnings.selectionUnavailable":
+    "No se encontró la alerta seleccionada en la lista más reciente.",
   "nation.description": "Compara las observaciones de cada región.",
   "nation.tab.temperature": "Temperatura",
   "nation.tab.rain": "Lluvia",

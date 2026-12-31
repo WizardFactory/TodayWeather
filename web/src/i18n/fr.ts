@@ -284,6 +284,8 @@ const fr: Catalog = {
   "warnings.backToList": "Retour aux alertes",
   "warnings.unverified": "État actuel non vérifié",
   "warnings.affectedArea": "Zone concernée",
+  "warnings.selectionUnavailable":
+    "L'alerte sélectionnée est introuvable dans la dernière liste.",
   "nation.description": "Comparez les observations par région.",
   "nation.tab.temperature": "Température",
   "nation.tab.rain": "Précipitations",
