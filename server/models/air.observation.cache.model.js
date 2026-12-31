@@ -8,7 +8,7 @@
 var mongoose = require('mongoose');
 
 var airObservationCacheSchema = new mongoose.Schema({
-    _id: String,                                // "<lat>,<lon>" rounded to 0.01°
+    _id: String,                                // "<lat>,<lon>" rounded to 0.01°; "selected:<source>:<lat>,<lon>" for one explicit source (#3534)
     outcome: String,                            // 'ok' (observation stored) or 'failed' (reason stored)
     provider: String,                           // adapter id that answered
     reason: String,

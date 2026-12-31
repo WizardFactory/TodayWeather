@@ -1173,7 +1173,7 @@ function ControllerTown24h() {
         }
 
         try {
-            if (!req.current || _hasAirValue(req.current.arpltn)) {
+            if (req.airSelection || !req.current || _hasAirValue(req.current.arpltn)) {
                 return done();
             }
             var gCoord = req.gCoord || req.airGCoord;
@@ -1220,6 +1220,10 @@ function ControllerTown24h() {
      * @returns {ControllerTown24h}
      */
     this.makeAirInfoList = function (req, res, next) {
+        if (req.airSelection) {
+            next();
+            return this;
+        }
         var meta = {};
         meta.sID = req.sessionID;
         meta.method = 'makeAirInfoList';
@@ -1379,6 +1383,9 @@ function ControllerTown24h() {
     };
 
     this.AirForecastList = function (req, res, next) {
+        if (req.airSelection) {
+            return next();
+        }
         var meta = {};
         meta.sID = req.sessionID;
         meta.method = 'AirForecastList';
@@ -1557,13 +1564,19 @@ function ControllerTown24h() {
         }
     };
 
-    this.makeSummaryWeather = function(current, yesterday, units, res) {
+    /**
+     * @param codedOnly take the phenomenon and the warning from reviewed weather codes, not from their text (#3534)
+     */
+    this.makeSummaryWeather = function(current, yesterday, units, res, codedOnly) {
         var str = "";
         var item;
         var itemList = [];
         var diffTemp;
         var tmpGrade;
         var ts = res;
+        var terms = codedOnly && require('../lib/air/weatherTerms');
+        var weatherText = terms ? terms.phenomenon(current.weatherType, ts) : self._hasWeatherText(current) && current.weather;
+        var warning;
 
         /**
          * diff temp와 weather가 2.5로 특별한 날씨가 정보가 없으면 온도차와 날씨를 표시
@@ -1577,16 +1590,22 @@ function ControllerTown24h() {
             itemList.push(item);
         }
 
-        if (self._hasWeatherText(current)) {
+        if (weatherText) {
             tmpGrade = 2.5;
             if (current.weatherType > 3) {
                 tmpGrade = 3;
             }
-            item = {str: current.weather, grade: tmpGrade};
+            item = {str: weatherText, grade: tmpGrade};
             itemList.push(item);
         }
 
-        if (current.hasOwnProperty('specialInfo')) {
+        if (terms) {
+            warning = terms.warning(current.specialInfo);
+            if (warning) {
+                itemList.push({str: warning.text, grade: warning.weather+5});
+            }
+        }
+        else if (current.hasOwnProperty('specialInfo')) {
             var obj = current.specialInfo[0];
             item = {str: obj.weatherStr+obj.levelStr, grade: obj.weather+5};
             itemList.push(item);
@@ -1735,6 +1754,12 @@ function ControllerTown24h() {
                 }
             }
 
+            if (req.airSelection) {
+                // the only summary of an explicit air selection (#3534); airSelection.respond adds it
+                req.weatherSummary = self.makeSummaryWeather(current, current.yesterday, req.query, res, true);
+                next();
+                return this;
+            }
             current.summaryWeather = self.makeSummaryWeather(current, current.yesterday, req.query, res);
             current.summaryAir = self.makeSummaryAir(current, req.query, res);
             //앱 공유 문구가 hasOwnProperty('summaryAir')로 검사하므로 빈 값은 보내지 않음
@@ -1883,10 +1908,15 @@ function ControllerTown24h() {
         var regions = require('../lib/kmaForecastRegions');
         var office = req.result && req.result.source === 'KMA' && regions.forProvince(req.result.regionName);
         var narrative = require('../lib/kmaForecastNarrativeResponse');
-        narrative.attach(req.result, office && office.stationId, res, function () {
+        function send() {
             if (req.version === 'v000903') {
                 // Direct domestic requests negotiate locale through i18n (including its cookie).
                 if (res.vary) { res.vary('Accept-Language'); res.vary('Cookie'); }
+            }
+            if (req.airSelection) {
+                return res.json(require('../lib/air/airSelection').respond(req, req.result));
+            }
+            if (req.version === 'v000903') {
                 var date = req.kmaSummaryDate;
                 var now = Date.now();
                 var ttl = rankedSummary.remainingSeconds(req.result && req.result.current, now);
@@ -1899,7 +1929,12 @@ function ControllerTown24h() {
                 }
             }
             res.json(req.result);
-        });
+        }
+        if (req.airSelection) {
+            // KMA prose has no weather-only guarantee, so an explicit answer does not even read it (#3534).
+            return send();
+        }
+        narrative.attach(req.result, office && office.stationId, res, send);
     };
 
     this._convertAirInfo = function (airInfo, airUnit, currentDate) {
@@ -1929,7 +1964,9 @@ function ControllerTown24h() {
         log.info(meta);
 
         try {
-            req.kmaRankedSummaryInput = rankedSummary.capture(req, res);
+            if (!req.airSelection) {
+                req.kmaRankedSummaryInput = rankedSummary.capture(req, res);
+            }
         } catch (err) {
             log.warn('Korean ranked summary inputs unavailable', err.message);
         }

@@ -6661,6 +6661,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>AirKorea current/detail: age &lt;8 h. Parsing, hourly slots and 24:00 use KST; a stale station is omitted; a current station keeps 24 h of history.</li>
         </ul>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot emerald"></div>
+          <h3>Explicit airProvider (#3534)</h3>
+        </div>
+        <ul>
+          <li>This sequence is the automatic path. none and disabled names skip it; airkorea reads the AirKorea store alone, one station, within 1.5 s.</li>
+          <li>A miss returns weather with source null: no fallback, cache, budget or provider. Every explicit answer is no-store.</li>
+        </ul>
+      </div>
     </div>
     <nav class="node-outline no-print" id="node-outline" hidden aria-labelledby="node-outline-title">
       <div class="node-outline-head">
@@ -6725,101 +6736,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </button>
       </div>
     </details>
-  <!-- archify-update-notice:start --><style data-archify-update-notice-style="">.archify-update-notice{display:flex;justify-content:center;box-sizing:border-box;width:100%;margin:16px 0 20px;grid-column:1/-1;flex:1 0 100%;font:500 11px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:0;text-align:center}
-.page-feedback>.archify-update-notice{margin:0}
-.archify-update-notice[data-header]{position:absolute;width:max-content;margin:0;z-index:10}
-.archify-update-notice__pill{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;column-gap:8px;row-gap:2px;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:2px 2px 2px 12px;border:1px solid rgba(100,116,139,.30);border-radius:14px;background:rgba(255,255,255,.88);color:#475569}
-.archify-update-notice[data-header] .archify-update-notice__pill{flex-wrap:nowrap;max-width:none;white-space:nowrap}
-.archify-update-notice__link,.archify-update-notice__copy{color:#0f766e;text-decoration:underline;text-underline-offset:2px}
-.archify-update-notice__copy{font:inherit;background:none;border:0;padding:0;cursor:pointer}
-.archify-update-notice__close{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;color:#64748b;cursor:pointer;font-size:14px;line-height:1}
-.archify-update-notice__close:hover{background:rgba(100,116,139,.16)}
-.archify-update-notice__close:focus-within{outline:2px solid currentColor;outline-offset:1px}
-.archify-update-notice__dismiss{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
-.archify-update-notice:has(.archify-update-notice__dismiss:checked){display:none}
-html[data-theme="dark"] .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}
-html[data-theme="dark"] :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}
-html[data-theme="dark"] .archify-update-notice__close{color:#94a3b8}
-@media (prefers-color-scheme:dark){html:not([data-theme]) .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}html:not([data-theme]) :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}}
-html .archify-update-notice[data-header] .archify-update-notice__pill{border-color:color-mix(in srgb,var(--panel-border,#94a3b8) 85%,transparent);background:color-mix(in srgb,var(--panel,#fff) 78%,transparent);box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 20px -14px rgba(15,23,42,.22);backdrop-filter:blur(12px)}
-html[data-present="true"] .archify-update-notice,html[data-embed="true"] .archify-update-notice{display:none}
-@media (min-width:1080px){html:not([data-present="true"], [data-embed="true"]):has(.archify-update-notice[data-viewer]) .header-row{width:fit-content;max-width:100%}}
-@media print{.archify-update-notice{display:none!important}}</style>
-<div class="archify-update-notice no-print" data-archify-update-notice="" data-installed-version="3.3.5" data-available-version="3.4.0" role="note" aria-label="Archify update"><div class="archify-update-notice__pill"><span class="archify-update-notice__text">↑ Archify 3.4.0 available</span><button class="archify-update-notice__copy" type="button" hidden data-prompt="Update my installed Archify skill to 3.4.0 (confirm my current install method and scope first, then follow https://archify.si/llms.txt)." data-copied-label="Copied for Agent"><span aria-live="polite">Copy update prompt</span></button><a class="archify-update-notice__link" href="https://github.com/tt-a1i/archify/releases/tag/v3.4.0" target="_blank" rel="noopener noreferrer">Notes</a><label class="archify-update-notice__close" title="Dismiss update notice"><input class="archify-update-notice__dismiss" type="checkbox" aria-label="Dismiss update notice"><span aria-hidden="true">×</span></label></div><script>(() => {
-  const notice = document.currentScript.parentElement;
-  const copy = notice.querySelector('.archify-update-notice__copy');
-  const label = copy.firstElementChild;
-  const originalLabel = label.textContent;
-  let resetLabel;
-  copy.hidden = false;
-  copy.addEventListener('click', async () => {
-    const prompt = copy.dataset.prompt;
-    try {
-      await navigator.clipboard.writeText(prompt);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = prompt;
-      textarea.readOnly = true;
-      textarea.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0';
-      document.body.append(textarea);
-      textarea.focus({ preventScroll: true });
-      textarea.select();
-      try {
-        if (!document.execCommand('copy')) return;
-      } catch {
-        return;
-      } finally {
-        textarea.remove();
-        copy.focus({ preventScroll: true });
-      }
-    }
-    label.textContent = copy.dataset.copiedLabel;
-    copy.dataset.copied = 'true';
-    clearTimeout(resetLabel);
-    resetLabel = setTimeout(() => {
-      label.textContent = originalLabel;
-      delete copy.dataset.copied;
-    }, 2000);
-  });
-
-  const header = document.querySelector('.header');
-  const toolbar = document.querySelector('.toolbar');
-  const title = header?.querySelector('h1');
-  const root = document.documentElement;
-  if (!title || !toolbar || root.matches('[data-archify-artifact="explainer"], [data-hosted="explainer"]')) return;
-  const row = title.closest('.header-row') || title;
-  const footer = notice.parentElement;
-  notice.dataset.viewer = '';
-  const wide = matchMedia('(min-width: 1080px)');
-  const pill = notice.firstElementChild;
-  function dock() {
-    if (!notice.isConnected) {
-      observer.disconnect();
-      return;
-    }
-    const box = pill.getBoundingClientRect();
-    if (!box.width) return;
-    const heading = row.getBoundingClientRect();
-    const left = Math.max(heading.right, title.getBoundingClientRect().right) + 12;
-    const right = toolbar.getBoundingClientRect().left - 12;
-    if (!wide.matches || right - left < box.width) {
-      if (notice.hasAttribute('data-header')) {
-        delete notice.dataset.header;
-        footer.append(notice);
-      }
-      return;
-    }
-    notice.style.left = (left + (right - left - box.width) / 2 + scrollX) + 'px';
-    notice.style.top = (heading.top + (heading.height - box.height) / 2 + scrollY) + 'px';
-    if (!notice.hasAttribute('data-header')) {
-      notice.dataset.header = '';
-      document.body.append(notice);
-    }
-  }
-  const observer = new ResizeObserver(() => requestAnimationFrame(dock));
-  for (const element of new Set([root, header, row, title, toolbar, pill])) observer.observe(element);
-})();</script></div><!-- archify-update-notice:end -->
-</footer>
+  </footer>
 
 
   <script>

@@ -170,7 +170,8 @@ function ControllerTown() {
                 log.silly('GaD> coord : ', coord);
 
                 if (!_isKoreaArea(gCoord.lat, gCoord.lon)) {
-                    var url = self._getUrlWithCoord(gCoord.lat, gCoord.lon, req.query);
+                    var url = req.airSelection ? self._getSelectedUrlWithCoord(gCoord.lat, gCoord.lon, req) :
+                        self._getUrlWithCoord(gCoord.lat, gCoord.lon, req.query);
                     log.error('This area is not in Korea. redirect='+url, '>sID=', req.sessionID);
                     return res.redirect(url);
                 }
@@ -2593,6 +2594,11 @@ function ControllerTown() {
                 req.current.date = nowDate.date;
             }
 
+            if (req.airSelection) {
+                self._getSelectedAir(req, next);
+                return this;
+            }
+
             self._getTownInfo(req.params.region, req.params.city, req.params.town, function (err, townInfo) {
                 if (err) {
                     err.message += ' ' + JSON.stringify(meta);
@@ -2630,7 +2636,40 @@ function ControllerTown() {
         return this;
     };
 
+    /** The one requested air source (#3534) into req.selectedAir; without it the weather goes on alone. */
+    this._getSelectedAir = function (req, next) {
+        function atTown(done, reader) {
+            if (req.gCoord) {
+                return reader(req.gCoord);
+            }
+            self._getTownInfo(req.params.region, req.params.city, req.params.town, function (err, townInfo) {
+                if (err || !(townInfo && townInfo.gCoord)) {
+                    return done(err);
+                }
+                reader(townInfo.gCoord);
+            });
+        }
+        require('../lib/air/airSelection').read(req, 'KR', {
+            local: function (done, isExpired) {
+                atTown(done, function (gCoord) {
+                    KecoController.getSelectedObservation(gCoord, new Date(), done, isExpired);
+                });
+            },
+            external: function (done) {
+                atTown(done, function (gCoord) {
+                    require('../lib/AQI/airFallback').getSelected(req.airSelection.requested, 'KR', gCoord, new Date(), done);
+                });
+            }
+        }, function (observation) {
+            req.selectedAir = observation;
+            next();
+        });
+    };
+
     this.getKecoDustForecast = function (req, res, next) {
+        if (req.airSelection) {
+            return next();
+        }
         var meta = {};
         meta.sID = req.sessionID;
         meta.method = 'getKecoDustForecast';
@@ -5662,6 +5701,19 @@ ControllerTown.prototype._getDaySummaryList = function(pastList) {
     });
 
     return daySummaryList;
+};
+
+/** Redirect target of an explicit air selection (#3534): the same version and exactly one selector. */
+ControllerTown.prototype._getSelectedUrlWithCoord = function (lat, lon, req) {
+    var defaults = {};
+    UnitConverter.getUnitList().concat('airForecastSource').forEach(function (name) {
+        // checkQueryValidation has replaced missing and '(null)' values
+        if (typeof req.query[name] === 'string') {
+            defaults[name] = req.query[name];
+        }
+    });
+    return config.apiServer.url + '/weather/v000903/coord/' + lat + ',' + lon +
+        require('../lib/air/airSelection').redirectQuery(req, defaults);
 };
 
 ControllerTown.prototype._getUrlWithCoord = function (lat, lon, queries) {
