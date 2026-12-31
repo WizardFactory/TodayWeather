@@ -2,7 +2,8 @@
  * Offline smoke of the WebApp release tools (#3459 SC-7b). It runs the shell
  * text of the steps in .github/workflows/web-release.yml, and the manual and
  * restore commands, as separate processes. `aws` is web/test/fake-aws.cjs;
- * GitHub and the linked page are the synthetic transport. One log holds every
+ * GitHub and the linked page are the synthetic transport, and the public WebApp
+ * is what the fake bucket holds. The browser smoke is not run. One log holds every
  * request and AWS call in order. No credential, approval or network is used.
  *
  *   node scripts/verification/web-link-guard-smoke.mjs [--scenario SC-7b-1]
@@ -13,7 +14,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,6 +123,7 @@ class Rehearsal {
       "Check the linked pages",
       "Private rollback snapshot",
       "Upload approved artifact",
+      PUBLISHED,
     ]) {
       before[name]?.();
       const result = this.step(name, env);
@@ -131,6 +133,25 @@ class Rehearsal {
       if (name.startsWith("Verify Release")) copyFileSync(join(this.work, "candidate.json"), join(this.work, "approved/candidate.json"));
     }
     return null;
+  }
+  /** The workflow's last step, with the job result GitHub would give it. */
+  rollout(job) {
+    const result = this.step("Record rollout separately from publication", {
+      JOB_STATUS: job, SMOKE_STATUS: "success", SNAPSHOT_STATUS: "success", SOURCE_COMMIT: this.published.manifest.sourceCommit, RUN_URL: "synthetic",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(readFileSync(join(this.work, "test-results/rollout.json"), "utf8"));
+  }
+  /** The command an operator runs after an upload or a restore. */
+  confirm(proof) {
+    return this.run(process.execPath, ["scripts/web-release-guard.mjs", "published", proof]);
+  }
+  /** Replaces objects of the public bucket outside the tools. */
+  put(files) {
+    const state = JSON.parse(readFileSync(this.at("state.json"), "utf8"));
+    const { objects } = state.buckets["live-bucket"];
+    for (const [key, content] of Object.entries(files)) objects[key] = { ...objects[key], body: Buffer.from(content).toString("base64") };
+    writeFileSync(this.at("state.json"), JSON.stringify(state));
   }
   get events() {
     return readFileSync(this.at("log"), "utf8").split("\n").filter(Boolean).map((line) => {
@@ -152,6 +173,7 @@ class Rehearsal {
     return this.run(process.execPath, [...nodeArgs, "scripts/deploy-web-static.mjs", "--bucket", "live-bucket", "--distribution", "D123", ...args], env);
   }
 }
+const PUBLISHED = "Check the published page and its links";
 /** What the public bucket holds before a guarded release. */
 const SHARE_IMAGE = "earlier share image";
 const EARLIER = {
@@ -221,6 +243,18 @@ const scenarios = {
     assert.equal(recovery.events.some((event) => event.startsWith("site")), false);
     for (const call of ["github actions/runs/", "aws cloudfront get-distribution-config", "aws cloudfront get-response-headers-policy"])
       assert.ok(recovery.events.some((event) => event.startsWith(call)), call);
+    const uploaded = recovery.writes.length;
+    const proof = join(recovery.at("exact"), "proof.json");
+    const confirmed = recovery.confirm(proof);
+    assert.equal(confirmed.status, 0, confirmed.stderr);
+    assert.match(confirmed.stdout, /no linked page/);
+    recovery.put({ "index.html": LINKED });
+    const stale = recovery.confirm(proof);
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /index\.html in the release proof/);
+    assert.equal(recovery.events.some((event) => event.startsWith("site")), false);
+    assert.equal(recovery.writes.length, uploaded, "the published check writes nothing");
+    note("after the recovery: public page and version confirmed against the proof; a stale linked page is reported, without a target request");
     note(`link-free recovery (${options["--recovery"] ? basename(options["--recovery"]) : "synthetic"}): ${recovery.writes.length} fake writes after origin, byte, hosting and header checks; no target request; one changed byte wrote nothing`);
   },
 
@@ -230,11 +264,15 @@ const scenarios = {
     const { events } = s;
     const probes = events.flatMap((event, index) => (event.startsWith("site") ? [index] : []));
     const backup = events.indexOf("backup webapp-rollbacks/100-1/snapshot.json");
-    assert.equal(probes.length, 2);
+    assert.equal(probes.length, 3);
     assert.ok(probes[0] < events.findIndex((event) => event.startsWith("aws")), "first check before any AWS call");
     assert.ok(probes[0] < backup && backup < probes[1], "backup between the checks");
     assert.equal(events[probes[1] + 1], "write assets/index-AbCd1234.js", "second check directly before the first write");
     assert.deepEqual(s.writes.slice(-3), ["write index.html", "write sw.js", "write invalidation"]);
+    assert.deepEqual(events.slice(events.indexOf("write invalidation") + 1), [
+      "aws cloudfront wait", "app https://app.todayweather.ai/release.json", "app https://app.todayweather.ai/", events[probes[0]],
+    ], "after the invalidation: public version, public page, linked page");
+    assert.equal(s.rollout("success").deploymentStatus, "deployed");
     assert.deepEqual(s.objects(), bytes({ ...EARLIER, ...s.files }));
     const read = (name) => JSON.parse(readFileSync(join(s.work, name), "utf8"));
     const proof = read("test-results/provenance.json");
@@ -244,7 +282,7 @@ const scenarios = {
     assert.deepEqual(approved.artifactBinding, { artifactDigest: proof.artifactDigest, sourceCommit: COMMIT, siteActivationDigest: digest });
     assert.deepEqual(proof.files, Object.keys(s.files).sort().map((path) => ({ path, sha256: sha256(s.files[path]) })));
     assert.deepEqual(Object.keys(read("test-results/upload.json")), ["commit", "builtAt", "invalidationId"]);
-    note(`guarded release: live check, backup, live check, ${s.writes.length} fake writes; candidate, record and proof digests agree`);
+    note(`guarded release: live check, backup, live check, ${s.writes.length} fake writes, invalidation wait, public version and page, live check, recorded as deployed; candidate, record and proof digests agree`);
   },
 
   "SC-7b-3"(note) {
@@ -287,6 +325,22 @@ const scenarios = {
       if (!failing.startsWith("Upload")) assert.equal(s.events.some((event) => /^(aws|backup)/.test(event)), false, name);
       note(`${name}: stopped at "${stopped}", no public write`);
     }
+    // The release is public in these cases: the check withholds "deployed", nothing more.
+    const later = [
+      ["page down after the release", /503/, (s) => s.answer([503, ""])],
+      ["public page without the link", /index\.html in the release proof/, (s) => s.put({ "index.html": LINK_FREE })],
+      ["another public version", /release\.json in the release proof/, (s) => s.put({ "release.json": artifactFiles({ commit: "b2".repeat(20) })["release.json"] })],
+    ];
+    for (const [name, message, action] of later) {
+      const s = new Rehearsal({ linked: true });
+      const stopped = s.guarded({ [PUBLISHED]: () => action(s) });
+      assert.equal(stopped, PUBLISHED, `${name}: ${s.output}`);
+      assert.match(s.output, message, name);
+      assert.equal(s.writes.at(-1), "write invalidation", name);
+      const { deploymentStatus, operatorReconciliationRequired } = s.rollout("failure");
+      assert.deepEqual([deploymentStatus, operatorReconciliationRequired], ["failed", true], name);
+      note(`${name}: ${s.writes.length} fake writes had been made; stopped at "${stopped}", recorded as failed`);
+    }
     restore(note);
     note(operatorRehearsal());
   },
@@ -328,42 +382,83 @@ function keptRelease() {
 function restore(note) {
   const s = new Rehearsal({ linked: true });
   assert.equal(s.guarded(), null, s.output);
-  const next = new Rehearsal({ linked: true, files: { ...s.files, "theme.js": "/* newer theme */" } });
-  copyFileSync(s.at("state.json"), next.at("state.json"));
+  const commit = "b2".repeat(20);
+  const files = { ...artifactFiles({ index: LINKED, commit }), "theme.js": "/* newer theme */" };
+  const newer = () => {
+    const rehearsal = new Rehearsal({ linked: true, files, published: release(files, { commit }) });
+    copyFileSync(s.at("state.json"), rehearsal.at("state.json"));
+    return rehearsal;
+  };
+  const next = newer();
   const stopped = next.guarded({ "Upload approved artifact": () => next.answer([503, ""]) }, { WEB_SNAPSHOT_ID: "200-1" });
   assert.equal(stopped, "Upload approved artifact", next.output);
   assert.deepEqual(next.writes, []);
   assert.deepEqual(next.objects(), s.objects());
   const prefix = "webapp-rollbacks/200-1/";
-  mkdirSync(s.at("objects"), { mode: 0o700 });
+  // The runbook's command, under a common umask.
+  assert.equal(s.run("sh", ["-c", `umask 022; cd "${s.root}"; mkdir -m 700 restore restore/objects`]).status, 0);
+  for (const name of ["restore", "restore/objects"]) assert.equal(statSync(s.at(name)).mode & 0o777, 0o700, name);
   for (const [key, content] of Object.entries(next.objects("backup-bucket")))
-    if (key.startsWith(prefix)) writeFileSync(s.at(key.slice(prefix.length)), content);
+    if (key.startsWith(prefix)) writeFileSync(s.at("restore/" + key.slice(prefix.length)), content);
   // The run log of the completed backup step is the source of this pin.
   const recorded = next.outputs["Private rollback snapshot"].match(/snapshot\.json SHA-256 ([a-f0-9]{64})/)[1];
-  assert.equal(recorded, sha256(readFileSync(s.at("snapshot.json"))));
+  assert.equal(recorded, sha256(readFileSync(s.at("restore/snapshot.json"))));
   const pins = {
     WEB_APPROVED_SNAPSHOT_SHA256: recorded,
     WEB_APPROVED_PROOF_SHA256: sha256(readFileSync(join(s.work, "test-results/provenance.json"))),
     GH_TOKEN: TOKEN,
   };
   writeFileSync(s.at("activation.json"), JSON.stringify(RECORD));
-  const args = ["--snapshot", s.at("snapshot.json"), "--objects", s.at("objects"), "--release-proof", join(s.work, "test-results/provenance.json")];
+  const proof = join(s.work, "test-results/provenance.json");
+  const copy = ["--snapshot", s.at("restore/snapshot.json"), "--objects", s.at("restore/objects")];
+  const args = [...copy, "--release-proof", proof];
   const check = (more = ["--site-activation", s.at("activation.json")], env = {}) =>
     s.run(process.execPath, ["scripts/web-restore-guard.mjs", ...args, ...more], { ...pins, ...env });
   const before = s.writes.length;
   const good = check();
   assert.equal(good.status, 0, good.stderr);
   const plan = JSON.parse(good.stdout);
-  assert.deepEqual(Object.fromEntries(plan.restore.map((item) => [item.key, readFileSync(join(s.at("objects"), item.object))])), bytes(s.files));
+  assert.deepEqual(Object.fromEntries(plan.restore.map((item) => [item.key, readFileSync(join(s.at("restore/objects"), item.object))])), bytes(s.files));
   assert.deepEqual(plan.notRestored, Object.keys(EARLIER).filter((key) => key !== "index.html").sort());
   note("release refused after its backup: the digest from the backup step and the earlier version's proof open that backup; an older script and share image stay behind");
   const refusedProof = join(next.work, "test-results/provenance.json");
-  const object = join(s.at("objects"), plan.restore.find((item) => item.key === "index.html").object);
+
+  // The newer version is released after all; then the planned files are copied back by hand.
+  const live = newer();
+  assert.equal(live.guarded({}, { WEB_SNAPSHOT_ID: "300-1" }), null, live.output);
+  const confirm = (file, message) => {
+    const result = live.confirm(file);
+    if (message) assert.match(result.stderr, message);
+    assert.equal(result.status, message ? 1 : 0, result.stderr);
+  };
+  const newerProof = join(live.work, "test-results/provenance.json");
+  confirm(proof, /release\.json in the release proof/);
+  live.put(Object.fromEntries(plan.restore.map((item) => [item.key, readFileSync(join(s.at("restore/objects"), item.object))])));
+  confirm(proof);
+  confirm(newerProof, /release\.json in the release proof/);
+  live.answer([503, ""]);
+  confirm(proof, /503/);
+  note("restored version: confirmed only with its own proof and a working page; before the copy, and with the replaced version's proof, it is refused");
+
+  const object = join(s.at("restore/objects"), plan.restore.find((item) => item.key === "index.html").object);
   const original = readFileSync(object);
   const refusals = {
     "the refused release's proof": [
       () => check(["--site-activation", s.at("activation.json"), "--release-proof", refusedProof], { WEB_APPROVED_PROOF_SHA256: sha256(readFileSync(refusedProof)) }),
-      /theme\.js/,
+      /release\.json/,
+    ],
+    "no release proof": [
+      () => s.run(process.execPath, ["scripts/web-restore-guard.mjs", ...copy, "--site-activation", s.at("activation.json")], pins),
+      /a backup without a release proof cannot be restored/,
+    ],
+    "a shared objects directory in a private one": [
+      () => {
+        chmodSync(s.at("restore/objects"), 0o755);
+        const result = check();
+        chmodSync(s.at("restore/objects"), 0o700);
+        return result;
+      },
+      /chmod 700/,
     ],
     "no activation": [() => check([]), /--site-activation/],
     "unapproved snapshot": [() => check(undefined, { WEB_APPROVED_SNAPSHOT_SHA256: "0".repeat(64) }), /WEB_APPROVED_SNAPSHOT_SHA256/],
@@ -379,7 +474,7 @@ function restore(note) {
     note(`restore with ${name}: refused`);
   }
   assert.equal(s.writes.length, before, "the restore guard writes nothing");
-  assert.ok(existsSync(s.at("objects")));
+  assert.ok(existsSync(s.at("restore/objects")));
 }
 
 /**

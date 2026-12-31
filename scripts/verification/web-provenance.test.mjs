@@ -16,7 +16,8 @@ import {
   withPrivateDirectory,
   writeProof,
 } from "../web-provenance.mjs";
-import { COMMIT, LINKED, RECORD, TAG, TOKEN, artifactFiles, candidate, readFiles, release, sha256, transport, writeFiles, zip } from "./fixtures/web-release.mjs";
+import { main as guard } from "../web-release-guard.mjs";
+import { APP, CITY, COMMIT, LINKED, LINK_FREE, RECORD, TAG, TOKEN, artifactFiles, candidate, cityPage, publicApp, readFiles, release, sha256, transport, writeFiles, zip } from "./fixtures/web-release.mjs";
 
 const temporary = [];
 const directory = () => {
@@ -238,6 +239,97 @@ test("rechecks the live target of a linked artifact", async () => {
   await verify(free.options, async (verified) => {
     await recheckRelease(verified, { fetcher: () => assert.fail("a link-free release has no target") });
   });
+});
+
+/** A proof file of a published release and the command that compares the public site with it. */
+async function published({ linked = true, change = () => {} } = {}) {
+  const s = setup({ linked });
+  const proof = await verify(s.options, (verified) => verified.proof);
+  change(proof);
+  const file = join(s.root, "provenance.json");
+  writeFileSync(file, serializeProof(proof));
+  return {
+    ...s,
+    proof,
+    async check({ files = s.files, ...answers } = {}) {
+      const log = [];
+      const printed = [];
+      const { log: print } = console;
+      console.log = (line) => printed.push(line);
+      try {
+        await guard(["published", file], { fetcher: transport(s.published, { app: publicApp(files), log, ...answers }) });
+        return { log, printed: printed.join("\n") };
+      } catch (error) {
+        return { log, printed: printed.join("\n"), error: error.message };
+      } finally {
+        console.log = print;
+      }
+    },
+  };
+}
+
+test("after a release the public version, page and linked page are read once more", async () => {
+  for (const linked of [true, false]) {
+    const s = await published({ linked });
+    const { log, printed, error } = await s.check();
+    assert.equal(error, undefined);
+    assert.deepEqual(log, [`app ${APP}release.json`, `app ${APP}`, ...(linked ? [`site ${CITY}`] : [])]);
+    assert.ok(printed.includes(COMMIT) && printed.includes(sha256(serializeProof(s.proof))), printed);
+    assert.match(printed, linked ? /ready: \/ko\/weather\// : /no linked page/);
+  }
+});
+
+test("a public site that is not the proven release is not confirmed and no target is asked", async () => {
+  const linked = await published();
+  const free = await published({ linked: false });
+  const other = JSON.stringify({ ...JSON.parse(linked.files["release.json"]), commit: "b2".repeat(20) });
+  const html = (body, headers = {}, status = 200) => (path) =>
+    path ? publicApp(linked.files)(path) : new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", ...headers } });
+  const cases = {
+    "another version with the same page": [linked, { files: { ...linked.files, "release.json": other } }, /release\.json/],
+    "a page without the link": [linked, { files: { ...linked.files, "index.html": LINK_FREE } }, /index\.html/],
+    "a stale page with the link": [free, { files: { ...free.files, "index.html": LINKED } }, /index\.html/],
+    "one added byte order mark": [linked, { app: html("\ufeff" + LINKED) }, /index\.html/],
+    "a changed line end": [linked, { app: html(LINKED + "\n") }, /index\.html/],
+    "a page that is not public": [linked, { app: html("", {}, 403) }, /403/],
+    "a redirect": [linked, { app: html(null, { location: "/" }, 302) }, /302/],
+    "a Refresh header": [linked, { app: html(LINKED, { refresh: "0; url=/" }) }, /Refresh/],
+    "another type": [linked, { app: html(LINKED, { "content-type": "text/plain" }) }, /HTML/],
+    "no release.json": [linked, { files: { "index.html": LINKED } }, /403/],
+    "an app that cannot be reached": [linked, { app: () => { throw Error("no route"); } }, /no route/],
+  };
+  for (const [name, [s, answers, message]] of Object.entries(cases)) {
+    const result = await s.check(answers);
+    assert.match(result.error ?? "", message, name);
+    assert.equal(result.printed, "", name);
+    assert.equal(result.log.some((line) => line.startsWith("site")), false, name);
+  }
+});
+
+test("a linked page that fails after the release is reported", async () => {
+  const s = await published();
+  for (const [site, message] of [
+    [() => new Response("", { status: 503 }), /ko\/weather\/.*503/],
+    [() => cityPage("점검 중"), /heading/],
+  ]) {
+    const result = await s.check({ site });
+    assert.match(result.error ?? "", message);
+    assert.equal(result.printed, "");
+  }
+});
+
+test("the published check needs a proof whose links and activation belong together", async () => {
+  for (const [linked, digest] of [[true, null], [false, activationDigest(RECORD)]]) {
+    const s = await published({ linked, change: (proof) => (proof.siteActivationDigest = digest) });
+    const result = await s.check();
+    assert.match(result.error ?? "", /do not belong together/);
+    assert.equal(result.log.some((line) => line.startsWith("site")), false);
+  }
+  const s = await published();
+  writeFileSync(join(s.root, "provenance.json"), JSON.stringify(s.proof));
+  const result = await s.check();
+  assert.match(result.error ?? "", /release proof has an invalid/);
+  assert.deepEqual(result.log, []);
 });
 
 test("reads the candidate strictly", () => {

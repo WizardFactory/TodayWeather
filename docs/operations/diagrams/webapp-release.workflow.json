@@ -106,7 +106,7 @@
       "col": 5,
       "type": "backend",
       "label": "Verify live release",
-      "sublabel": "Full SHA \u00b7 browser smoke",
+      "sublabel": "Smoke \u00b7 proof \u00b7 link again",
       "width": 180
     },
     {
@@ -115,7 +115,7 @@
       "col": 5,
       "type": "external",
       "label": "Record deployed",
-      "sublabel": "Only after smoke passes",
+      "sublabel": "Only after both checks pass",
       "width": 180
     },
     {
@@ -183,8 +183,9 @@
       "title": "Artifact that links to todayweather.ai",
       "items": [
         "Needs the site activation record, bound to the approved artifact",
-        "The page is requested before the backup and again before the first public write",
-        "Any refusal writes nothing public; without the link both checks are skipped"
+        "The page is requested before the backup, before the first public write and after the smoke",
+        "A refusal before the write publishes nothing; a later one only withholds \"deployed\"",
+        "Without the link, the record and the page requests are skipped"
       ]
     },
     {

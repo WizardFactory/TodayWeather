@@ -11,13 +11,15 @@
 
 /** Fixed addresses and headings; requests are built from these only. */
 export const SITE_ORIGIN = "https://todayweather.ai";
+/** The public WebApp, read once more after a release. */
+export const WEBAPP_ORIGIN = "https://app.todayweather.ai";
 export const TARGETS = Object.freeze({
   "/ko/weather/": "도시별 날씨",
   "/ko/guide/": "날씨 가이드",
   "/ko/help/": "오늘날씨 이용 안내",
 });
 const SITES = {
-  webapp: { origin: "https://app.todayweather.ai", targets: ["/ko/weather/"] },
+  webapp: { origin: WEBAPP_ORIGIN, targets: ["/ko/weather/"] },
   marketing: { origin: SITE_ORIGIN, targets: Object.keys(TARGETS) },
 };
 

@@ -122,6 +122,11 @@ jobs:
       - name: Verify deployed release and live smoke
         id: smoke
         run: node scripts/web-live-smoke.mjs --base https://app.todayweather.ai --expect-commit "$SOURCE_COMMIT" --json test-results/web-live-smoke.json
+      # The public version, page and linked page once more, against the proof this
+      # run wrote (#3459 SC-7b). Too late to stop a write: a failure fails the job,
+      # and the next step then records "failed".
+      - name: Check the published page and its links
+        run: node scripts/web-release-guard.mjs published test-results/provenance.json
       - name: Record rollout separately from publication
         if: always()
         env:

@@ -15,8 +15,8 @@ import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, wri
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { activationDigest, canonicalActivation, parseActivation, readActivationFile, writtenFields } from "./site-activation.mjs";
-import { packageLinks } from "./site-links.mjs";
-import { checkTargets } from "./site-target-check.mjs";
+import { WEBAPP_ORIGIN, packageLinks } from "./site-links.mjs";
+import { checkTargets, decodeUtf8, readDirect } from "./site-target-check.mjs";
 
 export const REPOSITORY = "WizardFactory/TodayWeather";
 export const TAG_PATTERN = /^webapp\/v\d+\.\d+\.\d+$/;
@@ -522,4 +522,35 @@ export async function verifyRelease(options, work) {
 export async function recheckRelease({ dist, links, proof }, { fetcher } = {}) {
   assertSameFiles(await hashFiles(dist), proof.files, "the verified release");
   await checkTargets(links, { fetcher });
+}
+
+/**
+ * After a release or restore: the public version and page are, byte for byte,
+ * those of its proof, and the page the public HTML links to works. It only
+ * reads; what is public stays public when it throws. Returns the proof with its
+ * SHA-256 and the links.
+ */
+export async function checkPublished(file, { fetcher } = {}) {
+  const text = await readRegularFile(file);
+  const proof = parseProof(text.toString("utf8"));
+  const read = async (path, name, type) => {
+    const url = WEBAPP_ORIGIN + path;
+    const bytes = await readDirect(url, type, { fetcher }).catch((error) => {
+      throw Error(`Public address ${url} is not confirmed: ${error.message}`);
+    });
+    requireValue(
+      sha256(bytes) === proof.files.find((entry) => entry.path === name)?.sha256,
+      `Public address ${url} differs from ${name} in the release proof`,
+    );
+    return bytes;
+  };
+  // The page can be equal in two versions; release.json names the commit.
+  await read("/release.json", "release.json", "json");
+  const links = packageLinks([decodeUtf8(await read("/", "index.html", "html"))], "webapp");
+  requireValue(
+    links.length > 0 === (proof.siteActivationDigest !== null),
+    "The release proof and the links of the public page do not belong together",
+  );
+  await checkTargets(links, { fetcher });
+  return { proof, digest: sha256(text), links };
 }

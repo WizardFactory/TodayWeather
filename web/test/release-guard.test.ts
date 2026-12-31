@@ -8,7 +8,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { join, resolve } from "node:path";
 // @ts-expect-error synthetic releases shared with the script tests
 import * as synthetic from "../../scripts/verification/fixtures/web-release.mjs";
 // @ts-expect-error standalone release guard
@@ -253,6 +254,8 @@ it("SC-7b: checks the approved activation and the linked page before credentials
     "Private rollback snapshot",
     "Upload approved artifact",
     "Verify deployed release and live smoke",
+    "Check the published page and its links",
+    "Record rollout separately from publication",
   ].map((name) => names.indexOf(name));
   expect(order).not.toContain(-1);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -282,6 +285,35 @@ it("SC-7b: checks the approved activation and the linked page before credentials
   ])
     expect(upload).toContain(option);
   expect(text.slice(text.lastIndexOf("path: |"))).toContain("test-results/provenance.json");
+  // The last check reads the proof this run wrote. Its failure fails the job.
+  const published = step("Check the published page and its links");
+  expect(published).toMatch(/\n {8}run: node scripts\/web-release-guard\.mjs published test-results\/provenance\.json\s*$/);
+  expect(published).not.toMatch(/continue-on-error|if:|env:/);
+  const record = step("Record rollout separately from publication");
+  expect(record).toContain("if: always()");
+  expect(record).toContain("JOB_STATUS: ${{ job.status }}");
+});
+it.each([
+  ["deployed", "success", false],
+  ["failed", "failure", true],
+])("SC-7b: records %s when the job ends with %s after a passed smoke", { timeout: 30_000 }, (status, job, reconcile) => {
+  const root = mkdtempSync(join(tmpdir(), "tw-rollout-"));
+  try {
+    const step = steps(readFileSync(".github/workflows/web-release.yml", "utf8")).find(([name]) => name === "Record rollout separately from publication")![1];
+    const run = step.match(/\n {8}run: \|\n((?: {10}.*(?:\n|$))+)/)![1].replace(/^ {10}/gm, "");
+    const result = spawnSync("bash", ["-e", "-c", run.replace("scripts/", resolve("scripts") + "/")], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, JOB_STATUS: job, SMOKE_STATUS: "success", SNAPSHOT_STATUS: "success", SOURCE_COMMIT: sha, RUN_URL: "https://example.invalid/run" },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "test-results/rollout.json"), "utf8"))).toMatchObject({
+      deploymentStatus: status,
+      operatorReconciliationRequired: reconcile,
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 it("SC-7b: the Web app workflow runs the guard's script tests", () => {
   const web = readFileSync(".github/workflows/web.yml", "utf8");

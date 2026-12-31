@@ -17,6 +17,7 @@ export const ARTIFACT_ID = 7001;
 export const TAG = "webapp/v9.9.9";
 export const TOKEN = "synthetic-token";
 export const CITY = "https://todayweather.ai/ko/weather/";
+export const APP = "https://app.todayweather.ai/";
 export const RECORD = {
   version: 1,
   host: "todayweather.ai",
@@ -175,11 +176,20 @@ export function candidate({ manifest }, record = null) {
   };
 }
 
+/** Answers of the public WebApp that serves these files. */
+export const publicApp = (files) => (path) => {
+  const file = path || "index.html";
+  return Object.hasOwn(files, file)
+    ? new Response(files[file], { headers: { "content-type": HEADERS[file.split(".").pop()] } })
+    : new Response("", { status: 403 });
+};
+
 /**
- * A transport that knows GitHub's API for one release and the city index.
- * `site` answers the live check; `log` receives one line for each request.
+ * A transport that knows GitHub's API for one release, the city index and the
+ * public WebApp. `site` answers the live check, `app` a path of the WebApp;
+ * `log` receives one line for each request.
  */
-export function transport(published, { site = () => cityPage(), log = [] } = {}) {
+export function transport(published, { site = () => cityPage(), app = publicApp({}), log = [] } = {}) {
   const api = "https://api.github.com/repos/WizardFactory/TodayWeather/";
   const { sourceCommit, buildRunId, artifactId } = published.manifest;
   const routes = {
@@ -199,6 +209,10 @@ export function transport(published, { site = () => cityPage(), log = [] } = {})
       return answer instanceof Response
         ? answer
         : new Response(answer, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (String(url).startsWith(APP)) {
+      log.push("app " + url);
+      return app(url.slice(APP.length));
     }
     if (!String(url).startsWith(api)) throw Error("Unexpected request: " + url);
     const path = url.slice(api.length);

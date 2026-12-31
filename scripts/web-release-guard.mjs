@@ -15,6 +15,7 @@ import {
   assertArtifactCommit,
   assertSameFiles,
   checkActivationUse,
+  checkPublished,
   createCandidate,
   downloadArtifact,
   githubReader,
@@ -192,7 +193,7 @@ async function selectBuild(runId, artifactId, fetcher) {
 }
 const readCandidate = async (file) => parseCandidate(await readFile(file, "utf8"));
 const USAGE =
-  "Usage: web-release-guard.mjs fetch TAG OUTPUT [DIST] | select RUN_ID ARTIFACT_ID OUTPUT | check SNAPSHOT OUTPUT [DIST] | download CANDIDATE DIST | activation CANDIDATE OUTPUT | targets CANDIDATE DIST";
+  "Usage: web-release-guard.mjs fetch TAG OUTPUT [DIST] | select RUN_ID ARTIFACT_ID OUTPUT | check SNAPSHOT OUTPUT [DIST] | download CANDIDATE DIST | activation CANDIDATE OUTPUT | targets CANDIDATE DIST | published PROOF";
 /** `fetcher` is for tests; no option or variable replaces it. */
 export async function main(argv, { fetcher = fetch } = {}) {
   const [command, ...args] = argv;
@@ -218,6 +219,14 @@ export async function main(argv, { fetcher = fetch } = {}) {
     checkActivationUse(links, candidate.siteActivation);
     await checkTargets(links, { fetcher });
     console.log(links.length ? `Linked pages are ready: ${links.join(", ")}` : "No linked page to check");
+    return;
+  }
+  if (command === "published") {
+    requireValue(args.length === 1, USAGE);
+    const { proof, digest, links } = await checkPublished(args[0], { fetcher });
+    console.log(
+      `Public release ${proof.sourceCommit} matches the release proof with SHA-256 ${digest}; ${links.length ? `linked pages are ready: ${links.join(", ")}` : "no linked page to check"}`,
+    );
     return;
   }
   let selected;
