@@ -27,6 +27,13 @@ object NationRoutes {
     const val NATION = "nation"
     const val NATION_AIR = "nation-air"
     fun known(route: String) = route == WARNINGS || route == NATION || route == NATION_AIR
+
+    /**
+     * Whether the device has left Korea since these pages were last shown (issue 2613, S17): [shown] is the device's
+     * region recorded then and [device] its region now. Only Korea followed by another region, or by none, is a
+     * departure; a region that was never recorded restores as the device's own, which is none.
+     */
+    fun leftKorea(shown: String?, device: String?) = shown == "KR" && device != "KR"
 }
 
 /** What an open nationwide or warnings page has. */

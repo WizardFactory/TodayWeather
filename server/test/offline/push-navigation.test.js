@@ -547,4 +547,108 @@ tests.test('conditional forecast and batch enroll failures keep private fields o
     }
 });
 
+// #2613 A1 correction 3 (S16). One event can carry two different ends, in either field. Issue: 09:29 KST.
+function twoEnds(endTime, allEndTime) {
+    var event = {command: '1', tmFc: 202612310929, tmSeq: 7, warnVar: 2, warnStress: 0};
+    if (endTime !== undefined) event.endTime = endTime;
+    if (allEndTime !== undefined) event.allEndTime = allEndTime;
+    return event;
+}
+
+tests.test('the tap target ends at the earliest valid end at or after the issue, whichever field holds it', function () {
+    var nav = require('../../lib/pushNavigation');
+    var malformed = ['202612312560', '202702300932', '202612320932', '20261231093', '2026123109320', '2026-12-31T09:32',
+        '189912310932', 'soon', '', true, {}];
+    // [endTime, allEndTime, expected end]. Four digits are a time on 2026-12-31.
+    var rows = [
+        ['1100', '0932', '0932'], ['0932', '1100', '0932'],
+        ['0930', '0929', '0929'], ['0929', '0930', '0929'],
+        ['1100', '1000', '1000'], ['1000', '1100', '1000'],
+        // Both ends are later than the five minute delivery cutoff at 09:34: the real end is kept, not the cutoff.
+        ['0940', '0935', '0935'], ['0935', '0940', '0935'],
+        ['202701010000', '2359', '2359'], ['2359', '202701010000', '2359'],
+        ['1100', '1100', '1100'], ['0929', '0929', '0929'],
+        ['1100', undefined, '1100'], [undefined, '1100', '1100'], ['1100', null, '1100'], [null, '1100', '1100'],
+        ['0928', '0932', '0932'], ['0932', '0928', '0932'],
+        ['0928', undefined, undefined], [undefined, '0928', undefined], ['0928', '0927', undefined],
+        [undefined, undefined, undefined], [null, null, undefined]
+    ];
+    malformed.forEach(function (value) {
+        rows.push([value, '1100', '1100'], ['1100', value, '1100'], [value, undefined, undefined], [value, value, undefined]);
+    });
+    function full(value) { return typeof value === 'string' && /^[0-9]{4}$/.test(value) ? '20261231' + value : value; }
+    var wrong = [], checked = 0;
+    rows.forEach(function (row) {
+        var want = full(row[2]);
+        [String, Number].forEach(function (form) {
+            var ends = row.slice(0, 2).map(function (value) {
+                value = full(value);
+                return typeof value === 'string' && /^[0-9]{12}$/.test(value) ? form(value) : value;
+            });
+            var target = nav.warning(twoEnds(ends[0], ends[1]), 'KR2');
+            checked++;
+            if (target.endTime !== want || ('endTime' in target) !== (want !== undefined)) {
+                wrong.push({endTime: ends[0], allEndTime: ends[1], want: want, got: target.endTime});
+            }
+        });
+    });
+    assert.strictEqual(checked, (23 + malformed.length * 4) * 2);
+    assert.strictEqual(wrong.length, 0, JSON.stringify(wrong));
+});
+
+tests.test('choosing the end leaves the event identity, the delivery cutoff and the payload shape as they were', function () {
+    var nav = require('../../lib/pushNavigation');
+    var feed = require('../../lib/pushCoordinator/warningFeed');
+    var prepare = require('../../lib/kmaWarningZones').prepareEvents;
+    // Recorded on 32f62a318, before the end selection changed.
+    var recorded = [
+        {ends: [202612311100, 202612310932], cutoff: '2026-12-31T00:32:00.000Z',
+            id: '6dd116524871c525cf7a93fc24eabf014525b762e307e0f956fab1fc2c465a31'},
+        {ends: [202612310932, 202612311100], cutoff: '2026-12-31T00:32:00.000Z',
+            id: '5d7bd1467ff9542934d27aa68a1bbac2bf007a711bd807580dc367a72ce06d16'},
+        {ends: [202612310940, 202612310935], cutoff: '2026-12-31T00:34:00.000Z',
+            id: '019854c6334c297fff5e27b9cffdf154af0f9e9e88b8a5320bbba53899681b46'},
+        // An end before the issue still closes delivery at once, as before.
+        {ends: [202612310928, 202612311100], cutoff: '2026-12-31T00:28:00.000Z',
+            id: '6bfab351f3c60727421b3926d5747b4d13490ba8efd50406d8db7e99051aaf7b'},
+        {ends: [undefined, undefined], cutoff: '2026-12-31T00:34:00.000Z',
+            id: 'adfec912ed77b91afd6f6bc3214e15eaa0c6ebcf70c45b18dc5e24674d3c8cfb'}
+    ];
+    var shape = ['navKind', 'issuer', 'areaCode', 'tmFc', 'tmSeq', 'warnVar', 'warnStress', 'command'];
+    var carried = ['areaCode', 'cityIndex', 'command', 'eventId', 'issuer', 'navKind', 'navVersion', 'notification_body',
+        'notification_title', 'placeKey', 'tmFc', 'tmSeq', 'warnStress', 'warnVar'];
+    recorded.forEach(function (entry) {
+        var event = prepare([{areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202612310929, tmSeq: 20,
+            endTime: entry.ends[0], allEndTime: entry.ends[1]}])[0];
+        var label = JSON.stringify(entry.ends);
+        assert.strictEqual(feed.eventId(event), entry.id, 'feed identity ' + label);
+        assert.strictEqual(new Date(feed.deadline(event, Infinity)).toISOString(), entry.cutoff, 'delivery cutoff ' + label);
+        var target = nav.warning(event, '37');
+        var ended = entry.ends[0] !== undefined;
+        assert.deepStrictEqual(Object.keys(target), ended ? shape.concat('endTime') : shape, 'target fields ' + label);
+        Object.keys(target).forEach(function (field) { assert.strictEqual(typeof target[field], 'string', field + ' ' + label); });
+        assert.deepStrictEqual(Object.keys(nav.data(fixed, target, {title: 'Daegu', body: 'Rain'}, 'fixture')).sort(),
+            ended ? carried.concat('endTime').sort() : carried, 'payload fields ' + label);
+    });
+});
+
+tests.test('a zone snapshot with two ends gives its own earlier end to the tap target and to nothing else', function () {
+    var feed = require('../../lib/pushCoordinator/warningFeed');
+    var Engine = require('../../lib/pushCoordinator/engine').Engine;
+    var engine = new Engine({registry: new (require('events').EventEmitter)(),
+        now: function () { return feed.publishedAt(202612310930); }, runtime: {}});
+    var own = {areaCode: 'B', tmFc: 202612310929, tmSeq: 7, warnVar: 2, warnStress: 0, command: '1',
+        endTime: 202612311100, allEndTime: 202612310932};
+    var event = {zones: ['A', 'B'], areaCode: 'A', tmFc: 202612310929, tmSeq: 7, warnVar: 2, warnStress: 0, command: '1',
+        endTime: 202612311100, allEndTime: 202612310940, zoneEvents: {B: own}};
+    var b = engine.zoneContext(event, 'B');
+    assert.strictEqual(b.id, feed.eventId(own));
+    assert.strictEqual(new Date(b.deadline).toISOString(), '2026-12-31T00:32:00.000Z', 'the cutoff was already the earlier end');
+    var bare = engine.zoneContext(Object.assign({}, event, {zoneEvents: {}}), 'B').navigation;
+    assert.deepStrictEqual([bare.areaCode, bare.tmFc, bare.endTime], ['B', '202612310929', undefined]);
+    var a = engine.zoneContext(event, 'A').navigation;
+    assert.deepStrictEqual([[b.navigation.areaCode, b.navigation.endTime], [a.areaCode, a.endTime]],
+        [['B', '202612310932'], ['A', '202612310940']]);
+});
+
 tests.run().then(function (failed) { process.exitCode = failed ? 1 : 0; });

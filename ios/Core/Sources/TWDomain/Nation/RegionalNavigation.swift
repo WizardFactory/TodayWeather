@@ -159,6 +159,24 @@ public enum RegionalNavigation {
         return WarningSelection(card: card, section: section, area: section.lines[rows[0]], origin: .list(key))
     }
 
+    /// What a tap on section `section` of card `card`, or on its line `row`, selects in the answer `cards`; nil for a
+    /// position the answer does not have. The selection carries a key only when the whole answer proves which notice
+    /// was tapped: `warningForKey` finds that section, and that line, and nothing else. Two notices alike in every raw
+    /// field are told apart by nothing a later answer has, so neither is followed, also when one of them is the only
+    /// one left; the selection is then read in its own answer alone.
+    public static func tappedWarning(_ cards: [WarningCard], card: Int, section: Int, row: Int? = nil) -> WarningSelection? {
+        guard cards.indices.contains(card), cards[card].situations.indices.contains(section) else { return nil }
+        let chosen = cards[card], tapped = chosen.situations[section]
+        if let row, !tapped.lines.indices.contains(row) { return nil }
+        let area = row.map { tapped.lines[$0] }
+        var proven: WarningKey?
+        if let key = warningKey(tapped, row: row), let found = warningForKey(key, cards: cards),
+           found.card == chosen, found.section == tapped, found.area == area {
+            proven = key
+        }
+        return WarningSelection(card: chosen, section: tapped, area: area, origin: .list(proven))
+    }
+
     private static func warningAreaWeight(_ hint: String, names: Set<String>, area: String) -> Int {
         var depth = 0
         var first = true

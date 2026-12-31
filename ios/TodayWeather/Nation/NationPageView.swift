@@ -603,7 +603,12 @@ struct WarningsBody: View {
     var body: some View {
         VStack(spacing: -1) {
             ForEach(Array(cards.enumerated()), id: \.offset) { i, card in
-                WarningCardView(card: card, note: note, onWarning: onWarning, identifier: "nation-card-\(i)")
+                // A tap is read in the whole answer, which alone can prove which notice it is.
+                WarningCardView(card: card, note: note, onWarning: onWarning.map { open in
+                    { section, row in
+                        if let selection = RegionalNavigation.tappedWarning(cards, card: i, section: section, row: row) { open(selection) }
+                    }
+                }, identifier: "nation-card-\(i)")
             }
         }
         .accessibilityElement(children: .contain)
@@ -622,7 +627,8 @@ struct WarningsBody: View {
 struct WarningCardView: View {
     let card: WarningCard
     let note: String
-    var onWarning: ((WarningSelection) -> Void)?
+    /// A tap on the title of the card's section at an index, or on that section's line at `row`.
+    var onWarning: ((_ section: Int, _ row: Int?) -> Void)?
     var identifier: String?
     @ScaledMetric(relativeTo: .body) private var textSize = NationMetrics.cardText
 
@@ -635,12 +641,10 @@ struct WarningCardView: View {
                 .accessibilityIdentifier(identifier ?? "")
             if blocks {
                 strut
-                ForEach(Array(card.situations.enumerated()), id: \.offset) { _, s in
-                    warningLine(s.title, weight: .bold, selection: WarningSelection(
-                        card: card, section: s, area: nil, origin: .list(RegionalNavigation.warningKey(s))))
+                ForEach(Array(card.situations.enumerated()), id: \.offset) { section, s in
+                    warningLine(s.title, weight: .bold, section: section, row: nil)
                     ForEach(Array(s.lines.enumerated()), id: \.offset) { row, line in
-                        warningLine(line, weight: .regular, selection: WarningSelection(
-                            card: card, section: s, area: line, origin: .list(RegionalNavigation.warningKey(s, row: row))))
+                        warningLine(line, weight: .regular, section: section, row: row)
                     }
                     strut
                 }
@@ -667,9 +671,9 @@ struct WarningCardView: View {
         .accessibilityElement(children: onWarning == nil ? .combine : .contain)
     }
 
-    @ViewBuilder private func warningLine(_ text: String, weight: Font.Weight, selection: WarningSelection) -> some View {
+    @ViewBuilder private func warningLine(_ text: String, weight: Font.Weight, section: Int, row: Int?) -> some View {
         if let onWarning {
-            Button { onWarning(selection) } label: {
+            Button { onWarning(section, row) } label: {
                 Text(text)
                     .font(.system(size: textSize, weight: weight))
                     .foregroundStyle(NationMetrics.cardColor.color)

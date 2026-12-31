@@ -423,6 +423,68 @@ extension HostedShellTests {
             #expect(label("warning-status") == RegionalNavigationTexts.of("ko").warningEnded)
         }
 
+        /// DR-15 (issue 2613, A1 correction 3): the known end is read when the notice opens, not only when an answer
+        /// or a return follows. 09:29 and 09:32 KST on a day the real clock, which the entry also reads, has not reached.
+        @Test(arguments: [-1.0, 0.0, 60.0])
+        func aDeliveredWarningOpenedAtOrAfterItsEndIsEnded(secondsFromEnd: Double) async throws {
+            let f = try Fixture(kind: "warning")
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host()
+            defer { hosted.close() }
+            let nation = try #require(f.launch.nation)
+            var row = f.payload
+            for (field, value) in [("issuer", "KMA"), ("areaCode", "KR2"), ("tmFc", "209912310929"), ("endTime", "209912310932"),
+                ("tmSeq", "7"), ("warnVar", "2"), ("warnStress", "0"), ("command", "1")] { row[field] = .string(value) }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+            let end = try #require(calendar.date(from: DateComponents(year: 2099, month: 12, day: 31, hour: 9, minute: 32)))
+            let texts = RegionalNavigationTexts.of("ko")
+            nation.now = { end.addingTimeInterval(secondsFromEnd) }
+            f.tap(row)
+            try await wait(hosted) { hosted.element("warning-status") != nil && !nation.cards.isEmpty }
+            #expect(nation.warningSelection?.origin == .notification(reference: "KR2/209912310929/7/2/0/1", end: end))
+            #expect(nation.warningSelection?.status == (secondsFromEnd < 0 ? .unverified : .ended))
+            #expect(hosted.element("warning-status")?.accessibilityLabel == (secondsFromEnd < 0 ? texts.warningUnverified : texts.warningEnded))
+            #expect(hosted.element("warning-issued-at")?.accessibilityLabel == "2099-12-31 09:29 KST")
+            guard secondsFromEnd < 0 else { return }
+            // One second later, on return to the app, it has ended.
+            nation.now = { end }
+            f.launch.entries.submit(.resume)
+            try await wait(hosted) { nation.warningSelection?.status == .ended }
+            #expect(hosted.element("warning-status")?.accessibilityLabel == texts.warningEnded)
+        }
+
+        @Test func anEndAtTheIssueMinuteEndsAtOnceAndANoticeWithoutAnEndNeverEnds() async throws {
+            let f = try Fixture(kind: "warning")
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host()
+            defer { hosted.close() }
+            let nation = try #require(f.launch.nation)
+            var open = f.payload
+            for (field, value) in [("issuer", "KMA"), ("areaCode", "KR2"), ("tmFc", "209912310929"),
+                ("tmSeq", "7"), ("warnVar", "2"), ("warnStress", "0"), ("command", "1")] { open[field] = .string(value) }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+            let issue = try #require(calendar.date(from: DateComponents(year: 2099, month: 12, day: 31, hour: 9, minute: 29)))
+
+            // No end: no time ends it, on open, on an answer or on return.
+            nation.now = { .distantFuture }
+            f.tap(open)
+            try await wait(hosted) { hosted.element("warning-status") != nil && !nation.cards.isEmpty }
+            #expect(nation.warningSelection?.origin == .notification(reference: "KR2/209912310929/7/2/0/1", end: nil))
+            #expect(nation.warningSelection?.status == .unverified)
+            f.launch.entries.submit(.resume)
+            try await hosted.settle(300)
+            #expect(nation.warningSelection?.status == .unverified)
+
+            // An end at the issue minute is an end: the notice is over from that minute, not refused.
+            nation.now = { issue }
+            f.tap(open.setting("eventId", .string("same-minute")).setting("endTime", .string("209912310929")), id: "same-minute")
+            try await wait(hosted) { nation.warningSelection?.origin == .notification(reference: "KR2/209912310929/7/2/0/1", end: issue) }
+            #expect(nation.warningSelection?.status == .ended)
+            #expect(hosted.element("warning-status")?.accessibilityLabel == RegionalNavigationTexts.of("ko").warningEnded)
+        }
+
         @Test func newerEntriesReplaceOldPromptsAndDetails() async throws {
             let f = try Fixture()
             f.launch.migrationFinished(f.state)

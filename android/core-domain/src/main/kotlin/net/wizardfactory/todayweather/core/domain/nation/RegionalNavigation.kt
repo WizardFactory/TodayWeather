@@ -165,6 +165,22 @@ object RegionalNavigation {
     }
 
     /**
+     * What a tap on the section [section] of the card [card] of [cards], or on its line [row], selects: what was tapped,
+     * as the answer on screen has it. It carries a key only when [warningForKey] finds exactly that section, and that
+     * line, by it in the whole answer. A notice the answer cannot tell from another is read only in this answer, so the
+     * one of them a later answer has left is never taken for it. Null for a position the answer does not have.
+     */
+    fun tappedWarning(cards: List<WarningCard>, card: Int, section: Int, row: Int? = null): WarningSelection? {
+        val chosen = cards.getOrNull(card) ?: return null
+        val tapped = chosen.situations.getOrNull(section) ?: return null
+        val area = if (row == null) null else tapped.lines.getOrNull(row) ?: return null
+        val key = warningKey(tapped, row)?.takeIf { key ->
+            warningForKey(key, cards)?.let { it.card === chosen && it.section === tapped && it.area == area } == true
+        }
+        return WarningSelection(chosen, tapped, area, origin = WarningSelection.Origin.List(key))
+    }
+
+    /**
      * What the warnings page shows.
      * - [selection]: the reader's choice or a delivered notification, as saved; null without one.
      * - [answer]: the cards [selection] was chosen in, while the page remembers them (not after a restoration).

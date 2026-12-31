@@ -257,13 +257,19 @@ final class NationScreens {
         closePage()
     }
 
-    /// Leave the page and cancel its request, including when a widget link arrives during a load.
+    /// Leave the page and cancel its request, including when a widget link arrives during a load. None of the page's
+    /// warning state outlives it: a choice, a summary's area, a delivered notice, the note of a lost choice and the
+    /// answer a choice was made in all go with the page, so a late answer or a return to the app finds nothing to act on.
     func closePage() {
         loading = false
         request?.cancel()
         request = nil
         requestedWarningPreferences = nil
+        warningSelection = nil
+        warningSelectionLost = false
+        warningArea = nil
         carried = nil
+        selectionAnswer = []
         warningAwaited = false
         visit += 1
         page = nil

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { normalizeWarnings, resolveWarning, warningSelection } from "../src/index";
+import { normalizeWarnings, resolveWarning, tappedWarning, warningSelection } from "../src/index";
 
 test("the issued bulletin remains the same after the list is reordered", () => {
   const first = {
@@ -256,4 +256,103 @@ test("a row without codes is never matched by its words or position", () => {
   // A keyed selection does not land on it either.
   const [selected] = normalizeWarnings([keyed({ announcement: "2026-09-23T14:00:00Z" })]);
   expect(resolveWarning([bulletin], warningSelection(selected, 0)!)).toBeUndefined();
+});
+
+// #2613 A1 correction 3 (S15): a tap carries a key only when the whole answer it was made in proves which notice
+// it is. Two Busan lines at 10:00 and 11:00 share every raw field.
+const wind = (...times: string[]): Section => ({
+  weather: 1, weatherStr: "강풍", level: 1, levelStr: "주의보",
+  info: times.map((timeStr) => ({ timeStr, location: "부산" })),
+});
+const twins = {
+  lines: (...times: string[]) => normalizeWarnings([keyed({ situationList: [wind(...times)] })]),
+  sections: (...times: string[]) => normalizeWarnings([keyed({ situationList: times.map((time) => wind(time)) })]),
+  bulletins: (...times: string[]) =>
+    normalizeWarnings(times.map((time) => keyed({ bulletin: time, situationList: [wind(time)] }))),
+};
+
+test("a tap carries a key only when the whole answer proves which notice it is", () => {
+  const unique = normalizeWarnings([keyed()]);
+  expect(tappedWarning(unique, 0, 0)).toEqual(warningSelection(unique[0], 0));
+  expect(tappedWarning(unique, 0, 0, 1)).toEqual(warningSelection(unique[0], 0, 1));
+  expect(tappedWarning(unique, 0, 1, 0)).toEqual(warningSelection(unique[0], 1, 0));
+  // Two lines of one section: the section is proven, neither line is.
+  const lines = twins.lines("10:00", "11:00");
+  expect(tappedWarning(lines, 0, 0)).toEqual(lines[0].sections[0].source);
+  expect(tappedWarning(lines, 0, 0, 0)).toBeUndefined();
+  expect(tappedWarning(lines, 0, 0, 1)).toBeUndefined();
+  // Two sections of one bulletin, and the same in two bulletins of one answer: nothing in them is proven.
+  const sections = twins.sections("10:00", "11:00");
+  const bulletins = twins.bulletins("10:00", "11:00");
+  for (const at of [0, 1]) {
+    expect(tappedWarning(sections, 0, at)).toBeUndefined();
+    expect(tappedWarning(sections, 0, at, 0)).toBeUndefined();
+    expect(tappedWarning(bulletins, at, 0)).toBeUndefined();
+    expect(tappedWarning(bulletins, at, 0, 0)).toBeUndefined();
+  }
+  // A neighbour that differs in one raw field is another notice and takes nothing away.
+  for (const other of [
+    keyed({ announcement: "2026-11-07T18:00:00.000Z", situationList: [wind("11:00")] }),
+    keyed({ type: 2, situationList: [wind("11:00")] }),
+    keyed({ situationList: [{ ...wind("11:00"), weather: 2 }] }),
+    keyed({ situationList: [{ ...wind("11:00"), level: 2 }] }),
+    // A row without codes that reads the same.
+    { name: "기상특보", announcement: "2026-11-07T15:00:00.000Z", situationList: [{ ...wind("11:00"), weather: undefined }] },
+  ]) {
+    const answer = normalizeWarnings([keyed({ situationList: [wind("10:00")] }), other]);
+    expect(tappedWarning(answer, 0, 0)).toEqual(answer[0].sections[0].source);
+    expect(tappedWarning(answer, 0, 0, 0)).toEqual({ ...answer[0].sections[0].source, location: '"부산"' });
+  }
+  // Rows without codes, lines without a location and positions outside the answer carry nothing.
+  const legacy = normalizeWarnings([{ name: "가상 특보", announcement: "2026-09-23T14:00:00Z",
+    situationList: [{ weatherStr: "강풍", levelStr: "주의보", info: [{ location: "부산" }] }] }]);
+  expect(tappedWarning(legacy, 0, 0)).toBeUndefined();
+  expect(tappedWarning(legacy, 0, 0, 0)).toBeUndefined();
+  const empty = normalizeWarnings([keyed({ situationList: [{ ...wind(), info: [{ location: "" }, { location: "부산" }] }] })]);
+  expect(tappedWarning(empty, 0, 0, 0)).toBeUndefined();
+  expect(tappedWarning(empty, 0, 0, 1)).toEqual({ ...empty[0].sections[0].source, location: '"부산"' });
+  for (const [bulletin, section, row] of [
+    [1, 0], [-1, 0], [0.5, 0], [0, 2], [0, -1], [0, 0.5], [0, 0, 2], [0, 0, -1], [0, 0, 0.5], [0, 0, NaN],
+  ])
+    expect(tappedWarning(unique, bulletin, section, row)).toBeUndefined();
+  expect(tappedWarning([], 0, 0)).toBeUndefined();
+});
+
+test("a carried key is the one that finds its own tap, in every position of every answer", () => {
+  const answers = [
+    normalizeWarnings([keyed()]), normalizeWarnings([keyed(), keyed()]),
+    twins.lines("10:00", "11:00"), twins.sections("10:00", "11:00"), twins.bulletins("10:00", "11:00"),
+    normalizeWarnings([keyed({ situationList: [wind("10:00", "11:00"), wind("12:00")] })]),
+    normalizeWarnings([keyed({ situationList: [wind("10:00"), { ...wind("10:00", "11:00"), level: 2 }] })]),
+  ];
+  let carried = 0, dropped = 0;
+  for (const answer of answers)
+    answer.forEach((bulletin, b) =>
+      bulletin.sections.forEach((section, s) => {
+        for (const row of [undefined, ...section.details.keys()]) {
+          const single = warningSelection(bulletin, s, row);
+          const found = single && resolveWarning(answer, single);
+          const proven = !!found && found.section === section && found.row === row;
+          expect(tappedWarning(answer, b, s, row)).toEqual(proven ? single : undefined);
+          if (proven) carried++; else dropped++;
+        }
+      }),
+    );
+  // 5 + 0 + 1 + 0 + 0 + 0 + 3 positions carry a key; 0 + 10 + 2 + 4 + 4 + 5 + 2 do not.
+  expect([carried, dropped]).toEqual([9, 27]);
+});
+
+test("a twin that was opened is not followed once it, or its twin, is the last one left", () => {
+  for (const shape of ["lines", "sections", "bulletins"] as const) {
+    const before = twins[shape]("10:00", "11:00");
+    for (const [time, at] of [["10:00", 0], ["11:00", 1]] as const) {
+      const [bulletin, section, row] = shape === "lines" ? [0, 0, at] : shape === "sections" ? [0, at, 0] : [at, 0, 0];
+      expect(before[bulletin].sections[section].details[row]).toBe(`${time} 부산`);
+      expect(tappedWarning(before, bulletin, section, row)).toBeUndefined();
+      // The key of the tapped section alone would land on whichever twin is left: the reason it is not carried.
+      const unproven = warningSelection(before[bulletin], section, row)!;
+      for (const left of ["10:00", "11:00"])
+        expect(resolveWarning(twins[shape](left), unproven)?.section.details).toEqual([`${left} 부산`]);
+    }
+  }
 });

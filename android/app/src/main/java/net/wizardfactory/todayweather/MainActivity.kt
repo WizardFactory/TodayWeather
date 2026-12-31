@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -646,7 +647,13 @@ fun AppContent(
     val known = { route: String -> SettingsRoutes.known(route) || NationRoutes.known(route) || (alarms != null && AlarmRoutes.known(route)) }
     var saved by rememberSaveable { mutableStateOf(listOf<String>()) }
     var returnFocus by rememberSaveable { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val pages = saved.filter(known)
+    // The device's region these pages were last shown under (issue 2613, S17). When the device leaves Korea, the pages of
+    // Korea open then are not composed again, so that none of them draws or asks under the new region, and what they
+    // had ends once (below). State saved before this record existed restores as the device's region: no departure. The
+    // record has its own key: the states around it share one and restore by their order, which a new one would shift.
+    var shownRegion by rememberSaveable(key = "AppContent.shownRegion") { mutableStateOf(deviceRegion) }
+    val leftKorea = NationRoutes.leftKorea(shownRegion, deviceRegion)
+    val pages = saved.filter(known).let { if (leftKorea) it.filterNot(NationRoutes::known) else it }
     fun open(route: String, openerKey: String? = null) {
         val current = saved.filter(known)
         if (openerKey != null && current.isNotEmpty()) {
@@ -684,6 +691,26 @@ fun AppContent(
         open(route)
     }
     val nationPages by (nation?.pages ?: remember { MutableStateFlow(emptyMap()) }).collectAsState()
+    if (shownRegion != deviceRegion) {
+        SideEffect {
+            if (leftKorea) {
+                // Their requests, their answers and the answer a choice was made in; the choice, the summary's hint and
+                // the list's note. The other pages over the tabs stay, with the focus their return restores.
+                listOf(NationRoutes.WARNINGS, NationRoutes.NATION, NationRoutes.NATION_AIR).forEach { nation?.close(it) }
+                warning = null
+                warningArea = null
+                warningLost = false
+                val over = saved.filter(known)
+                val remaining = over.filterNot(NationRoutes::known)
+                if (remaining != over) {
+                    saved = remaining
+                    returnFocus = returnFocus.filterKeys { it in remaining }
+                    if (remaining.isEmpty()) returns++
+                }
+            }
+            shownRegion = deviceRegion
+        }
+    }
     var about by rememberSaveable { mutableStateOf(false) }
     // A link closes the menu, About and every page over the tabs at once (an open nationwide page's request ends).
     fun closeForLink() {
@@ -787,8 +814,9 @@ fun AppContent(
         searchFrom = null
         session.openFromSearch(index)
     }
-    // A link (specs/deeplink.md §6.2): the menu, About and the pages over the tabs close, then its tab or page opens.
-    if (link != null) {
+    // A link (specs/deeplink.md §6.2): the menu, About and the pages over the tabs close, then its tab or page opens. One
+    // that arrives as the device leaves Korea is applied after the pages of Korea have ended, once.
+    if (link != null && !leftKorea) {
         LaunchedEffect(link.id) {
             when (val route = link.route) {
                 is LinkRoute.Weather -> {
@@ -819,7 +847,14 @@ fun AppContent(
                 }
                 is LinkRoute.Page -> {
                     val exact = link.regional as? RegionalEntry.Warning
-                    if (exact != null && pages.lastOrNull() == NationRoutes.WARNINGS) {
+                    val open = pages.lastOrNull() == NationRoutes.WARNINGS
+                    // A choice made in the list is its own page's (DR-12): that page holds the answer it was made in
+                    // until it closes. Once it has closed, by Back, a link or the device leaving Korea, the choice is
+                    // taken from the queue and opens nothing, also on a page opened since.
+                    val listed = exact?.notice?.origin is WarningSelection.Origin.List
+                    if (listed && !(open && nation?.chosenIn != null)) {
+                        // Nothing opens.
+                    } else if (exact != null && open) {
                         // The reader's own choice or a delivered notification: the summary's hint ends with it, so that it
                         // cannot stand in for a choice a later answer does not name.
                         warning = exact.notice
@@ -1429,7 +1464,9 @@ private val regionalAirSaver = listSaver<RegionalEntry.Air?, String>(
 /**
  * What a recreated activity keeps of the warning selection (issue 2613, DR-11): the words it showed, cut to a bound as
  * before, and where it came from.
- * - A choice from the list keeps its key whole or not at all: a cut key could name another notice.
+ * - A choice from the list keeps its key whole or not at all: a cut key could name another notice. The key is saved as
+ *   `proven`: this build carries a key only when the whole answer proved which notice it is (S15). The build before saved
+ *   the tapped section's key as `list` whether or not its answer had a twin of it, so that form restores without a key.
  * - A delivered notification keeps its reference and its known end, which is judged again after the restoration.
  * - The eight values of the build before this one, or an origin that cannot be read, restore as a choice without a key,
  *   which the page reads only until its next answer. Nothing is guessed from the words.
@@ -1471,7 +1508,7 @@ private fun savedOrigin(origin: WarningSelection.Origin): List<String> = when (o
         }
         if (key == null || key.source.announcement.length > SAVED_INSTANT || names.size > SAVED_NAMES ||
             names.sumOf { it.length } > SAVED_NAME_CHARACTERS) listOf("list")
-        else with(key.source) { listOf("list", type.toString(), announcement, weather.toString(), level.toString()) } +
+        else with(key.source) { listOf("proven", type.toString(), announcement, weather.toString(), level.toString()) } +
             when (key.location) { null -> ""; is WarningLocation.Name -> "name"; is WarningLocation.Names -> "names" } + names
     }
 }
@@ -1485,7 +1522,7 @@ private fun restoredOrigin(values: List<String>): WarningSelection.Origin {
             val end = if (values[2].isEmpty()) null else values[2].toLongOrNull() ?: return none
             WarningSelection.Origin.Notification(values[1], end)
         }
-        "list" -> {
+        "proven" -> {
             if (values.size < 6) return none
             val type = values[1].toIntOrNull() ?: return none
             val weather = values[3].toIntOrNull() ?: return none

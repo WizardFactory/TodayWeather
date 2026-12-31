@@ -251,4 +251,13 @@ class NationLoadsTest {
         val page = loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings
         assertEquals("기상특보 2026. 11. 8. 오전 12:00:00", page.cards.first().heading)
     }
+
+    /** DR-16 (issue 2613, S17): only Korea followed by another region, or by none, is the device leaving Korea. */
+    @Test
+    fun onlyKoreaFollowedByAnotherRegionOrNoneIsLeavingKorea() {
+        val regions = listOf("KR", "US", "JP", null)
+        val leaving = regions.flatMap { shown -> regions.map { device -> shown to device } }
+            .filter { (shown, device) -> NationRoutes.leftKorea(shown, device) }
+        assertEquals(listOf("KR" to "US", "KR" to "JP", "KR" to null), leaving)
+    }
 }

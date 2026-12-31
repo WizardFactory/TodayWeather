@@ -297,6 +297,29 @@ function setPreferences(page: import("@playwright/test").Page, language: string,
     [preferenceKey, language, temperatureUnit],
   );
 }
+type Page = import("@playwright/test").Page;
+type Twin = Record<string, unknown> & { announcement: string; situationList?: unknown };
+const busan = (timeStr: string) => ({ timeStr, location: "부산" });
+const strongWind = (row: Twin) => (row.situationList as Record<string, unknown>[])[0];
+const twins = {
+  lines: (...times: string[]) => (row: Twin): Twin => ({
+    ...row, situationList: [{ ...strongWind(row), info: times.map(busan) }],
+  }),
+  sections: (...times: string[]) => (row: Twin): Twin => ({
+    ...row, situationList: times.map((time) => ({ ...strongWind(row), info: [busan(time)] })),
+  }),
+  bulletins: (...times: string[]) => (row: Twin): Twin[] => times.map((time) => ({
+    ...row,
+    ...(time === "11:00" ? { bulletin: "103", name: "가상 특보 C" } : {}),
+    situationList: [{ ...strongWind(row), info: [busan(time)] }],
+  })),
+};
+/** Asks for the warnings again from an open detail and waits until that answer has arrived. */
+async function refresh(page: Page) {
+  const answered = page.waitForResponse((response) => response.url().includes("/kma/special"));
+  await page.getByRole("button", { name: "날씨 새로고침" }).click();
+  await answered;
+}
 for (const standalone of [false, true]) {
   const layout = standalone ? "standalone PWA" : "desktop";
   test.describe(`warning detail, ${layout}`, () => {
@@ -466,6 +489,104 @@ for (const standalone of [false, true]) {
       await expect(page.getByRole("heading", { name: "Sample warning B", level: 2 })).toBeVisible();
       await expect(page.getByRole("heading", { level: 1, name: /warning B/ })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Back to warnings" })).toHaveCount(0);
+      await expect(page.getByRole("status").filter({ hasText: /not found/ })).toHaveCount(0);
+    });
+
+    // #2613 A1 correction 3 (S15): Busan at 10:00 and at 11:00 share every raw field, as two lines of one section,
+    // as two sections of one bulletin or as two bulletins of one answer.
+    for (const [shape, tap] of [
+      ["lines", "line"], ["sections", "line"], ["sections", "title"], ["bulletins", "line"], ["bulletins", "title"],
+    ] as const) {
+      const what = `two identical ${shape}, opened by a ${tap}`;
+      const open = async (page: Page, time: string) => {
+        const fixture = await regionalFixture(page);
+        fixture.editWarning(twins[shape]("10:00", "11:00"));
+        await page.goto("/warnings");
+        await expect(page.locator(".bulletin")).toHaveCount(shape === "bulletins" ? 3 : 2);
+        await (tap === "line"
+          ? page.getByRole("button", { name: `${time} 부산`, exact: true })
+          : page.locator(".bulletin section").filter({ hasText: `${time} 부산` })
+              .getByRole("button", { name: "강풍 · 주의보", exact: true })
+        ).click();
+        // The tap opens what was tapped.
+        const name = shape === "bulletins" && time === "11:00" ? "가상 특보 C" : "가상 특보 B";
+        await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+        await expect(page.getByText("대상 지역 · 부산", { exact: true })).toHaveCount(tap === "line" ? 1 : 0);
+        await expect(page.getByText(`${time} 부산`, { exact: true })).toBeVisible();
+        if (shape !== "lines") {
+          const other = time === "10:00" ? "11:00" : "10:00";
+          await expect(page.getByText(`${other} 부산`, { exact: true })).toHaveCount(0);
+        }
+        return fixture;
+      };
+      const listSaysSo = async (page: Page) => {
+        await expect(page.getByRole("status").filter({ hasText: selectionLost })).toBeVisible();
+        await expect(page.locator(".bulletin")).toHaveCount(2);
+        await expect(page.getByRole("button", { name: "특보 목록" })).toHaveCount(0);
+        await expect(page.getByRole("heading", { level: 1, name: /가상 특보/ })).toHaveCount(0);
+      };
+
+      test(`${what}: the one that is withdrawn is not replaced by its twin`, async ({ page }) => {
+        const fixture = await open(page, "10:00");
+        // The same answer again: still the tapped one.
+        await refresh(page);
+        await expect(page.getByRole("heading", { name: "가상 특보 B", level: 1 })).toBeVisible();
+        await expect(page.getByText(selectionLost)).toHaveCount(0);
+        // 10:00 is withdrawn. 11:00 is another notice, however alike.
+        fixture.editWarning(twins[shape]("11:00"));
+        await refresh(page);
+        await listSaysSo(page);
+        // What is left is unique now. It opens, and Back during a further refresh keeps it closed.
+        await page.getByRole("button", { name: "11:00 부산", exact: true }).click();
+        await expect(page.getByText("대상 지역 · 부산", { exact: true })).toBeVisible();
+        await expect(page.getByText(selectionLost)).toHaveCount(0);
+        const release = fixture.holdWarnings();
+        await setPreferences(page, "en", "F");
+        await page.getByRole("button", { name: "Back to warnings" }).click();
+        release();
+        await expect(page.locator(".bulletin")).toHaveCount(2);
+        await expect(page.getByRole("heading", { level: 1, name: /가상 특보|Sample warning/ })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Back to warnings" })).toHaveCount(0);
+        await expect(page.getByRole("status").filter({ hasText: /not found/ })).toHaveCount(0);
+      });
+
+      test(`${what}: the last one left is not taken for the one that was opened`, async ({ page }) => {
+        const fixture = await open(page, "11:00");
+        fixture.editWarning(twins[shape]("11:00"));
+        await refresh(page);
+        await listSaysSo(page);
+      });
+    }
+
+    test("a section of two identical lines is followed as a section, and a unique line through a reorder", async ({ page }) => {
+      const fixture = await regionalFixture(page);
+      fixture.editWarning(twins.lines("10:00", "11:00"));
+      await page.goto("/warnings");
+      await page.locator(".bulletin").filter({ hasText: "가상 특보 B" })
+        .getByRole("button", { name: "강풍 · 주의보", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "가상 특보 B", level: 1 })).toBeVisible();
+      await expect(page.getByText("대상 지역", { exact: false })).toHaveCount(0);
+      fixture.editWarning(twins.lines("11:00"));
+      fixture.reorderWarnings();
+      await refresh(page);
+      await expect(page.getByRole("heading", { name: "가상 특보 B", level: 1 })).toBeVisible();
+      await expect(page.getByText("11:00 부산", { exact: true })).toBeVisible();
+      await expect(page.getByText("10:00 부산", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("대상 지역", { exact: false })).toHaveCount(0);
+      await expect(page.getByText(selectionLost)).toHaveCount(0);
+      // Lines that differ, in another order and another language: the line opened is the line shown.
+      fixture.editWarning((row) => row);
+      await page.reload();
+      await page.getByRole("button", { name: "대구광역시 동구", exact: true }).click();
+      await expect(page.getByText("대상 지역 · 대구광역시 동구", { exact: true })).toBeVisible();
+      fixture.editWarning((row) => ({
+        ...row,
+        situationList: [{ ...strongWind(row), info: ["대구광역시 동구", "부산", "대구광역시 중구"].map((location) => ({ location })) }],
+      }));
+      await setPreferences(page, "en", "F");
+      await expect(page.getByRole("heading", { name: "Sample warning B", level: 1 })).toBeVisible();
+      await expect(page.getByText("Affected area · 대구광역시 동구", { exact: true })).toBeVisible();
+      await expect(page.getByText("부산", { exact: true })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: /not found/ })).toHaveCount(0);
     });
   });

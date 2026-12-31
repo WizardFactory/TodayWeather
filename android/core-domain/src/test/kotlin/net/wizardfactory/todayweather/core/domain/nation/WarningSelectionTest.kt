@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlinx.serialization.json.Json
 import net.wizardfactory.todayweather.core.domain.Warnings
 
@@ -165,6 +166,114 @@ class WarningSelectionTest {
         val key = assertNotNull(RegionalNavigation.warningKey(answer[0].situations[0]))
         val listed = assertNotNull(RegionalNavigation.warningForKey(key, answer))
         assertEquals(listed, listed.at(Long.MAX_VALUE))
+    }
+
+    // What a tap selects (issue 2613, A1, correction 3).
+
+    /** Busan at [times] under one set of codes: twins when there are two of them. */
+    private fun busan(vararg times: String, others: List<Row> = emptyList()) =
+        Part(1, 1, "강풍" to "주의보", times.map { Row(it, "\"부산\"") } + others)
+
+    /** The key a tap on a section, or on its line [row], carries. The selection itself is always what was tapped. */
+    private fun carried(answer: List<WarningCard>, card: Int, section: Int, row: Int? = null): WarningKey? {
+        val tapped = assertNotNull(RegionalNavigation.tappedWarning(answer, card, section, row), "$card $section $row")
+        val situation = answer[card].situations[section]
+        assertSame(answer[card], tapped.card)
+        assertSame(situation, tapped.section)
+        assertEquals(row?.let { situation.lines[it] }, tapped.area)
+        assertEquals(WarningSelection.Status.UNVERIFIED, tapped.status)
+        assertNull(tapped.issuedAt)
+        return (tapped.origin as WarningSelection.Origin.List).key
+    }
+
+    @Test
+    fun aTapCarriesAKeyOnlyWhenTheWholeAnswerProvesWhichNoticeItIs() {
+        // One of a kind: the key the section gives, for the section and for each of its lines.
+        val plain = cards(listOf(first, second))
+        val section = plain[0].situations[0]
+        assertEquals(assertNotNull(RegionalNavigation.warningKey(section)), carried(plain, 0, 0))
+        assertEquals(assertNotNull(RegionalNavigation.warningKey(section, 0)), carried(plain, 0, 0, 0))
+        assertEquals(WarningKey(source, WarningLocation.Name("경상북도")), carried(plain, 0, 0, 1))
+        assertEquals(WarningLocation.Names(listOf("동해남부앞바다", "제주도앞바다")), carried(plain, 1, 0, 0)?.location)
+
+        // Two lines of one section with the same location: the section is one of a kind, and so is Ulsan; the twins are
+        // not, whichever of them is tapped.
+        val twinLines = cards(listOf(first.copy(parts = listOf(busan("10:00", "11:00", others = listOf(Row("12:00", "\"울산\""))))), second))
+        assertEquals(WarningKey(source.copy(weather = 1)), carried(twinLines, 0, 0))
+        assertNull(carried(twinLines, 0, 0, 0))
+        assertNull(carried(twinLines, 0, 0, 1))
+        assertEquals(WarningLocation.Name("울산"), carried(twinLines, 0, 0, 2)?.location)
+        assertNotNull(RegionalNavigation.warningKey(twinLines[0].situations[0], 0), "the section alone would have named it")
+
+        // Two sections with the same codes, in one bulletin and in two: neither they nor their lines, while the section
+        // beside them keeps its key.
+        val inOne = cards(listOf(first.copy(parts = listOf(busan("10:00"), dry, busan("11:00"))), second))
+        val inTwo = cards(listOf(first.copy(parts = listOf(busan("10:00"), dry)), second,
+            first.copy(comment = "later", parts = listOf(busan("11:00")))))
+        for ((answer, twins) in listOf(inOne to listOf(0 to 0, 0 to 2), inTwo to listOf(0 to 0, 2 to 0))) {
+            for ((card, part) in twins) {
+                assertNull(carried(answer, card, part))
+                assertNull(carried(answer, card, part, 0))
+                assertNotNull(RegionalNavigation.warningKey(answer[card].situations[part]))
+            }
+            assertNotNull(carried(answer, 0, 1))
+            assertEquals(WarningLocation.Name("경상북도"), carried(answer, 0, 1, 1)?.location)
+        }
+
+        // An answer without codes proves nothing, and a line without a name has no key of its own.
+        val legacy = cards(listOf(first, second), coded = false)
+        assertNull(carried(legacy, 0, 0))
+        assertNull(carried(legacy, 0, 0, 1))
+        val unnamed = cards(listOf(first.copy(parts = listOf(dry.copy(rows = listOf(dry.rows[0], Row("11월 07일", "\"  \"")))))))
+        assertNotNull(carried(unnamed, 0, 0))
+        assertNotNull(carried(unnamed, 0, 0, 0))
+        assertNull(carried(unnamed, 0, 0, 1))
+    }
+
+    @Test
+    fun aTapOutsideTheAnswerSelectsNothing() {
+        val answer = cards(listOf(first, second))
+        for ((card, section, row) in listOf(Triple(-1, 0, null), Triple(2, 0, null), Triple(0, -1, null), Triple(0, 1, null),
+            Triple(0, 0, -1), Triple(0, 0, 2), Triple(1, 0, 1))) {
+            assertNull(RegionalNavigation.tappedWarning(answer, card, section, row), "$card $section $row")
+        }
+        assertNull(RegionalNavigation.tappedWarning(emptyList(), 0, 0))
+    }
+
+    /**
+     * In every position of every answer: a tap carries a key exactly when the resolver, given the key of the tapped
+     * section alone, returns the tapped section and line from the whole answer; and a carried key finds its own tap.
+     */
+    @Test
+    fun aCarriedKeyIsTheOneThatFindsItsOwnTap() {
+        val lines = first.copy(parts = listOf(busan("10:00", "11:00", others = listOf(Row("12:00", "\"울산\"")))))
+        val sections = first.copy(parts = listOf(busan("10:00"), dry, busan("11:00")))
+        val later = first.copy(parts = listOf(busan("11:00")))
+        val blank = first.copy(parts = listOf(dry.copy(rows = listOf(dry.rows[0], Row("11월 07일", "\"  \"")))))
+        val answers = listOf(cards(listOf(first, second)), cards(listOf(lines, second)), cards(listOf(sections, second)),
+            cards(listOf(sections, later)), cards(listOf(first, first)), cards(listOf(blank, second)),
+            cards(listOf(first, second), coded = false))
+        var carried = 0
+        var dropped = 0
+        for (answer in answers) answer.forEachIndexed { c, card ->
+            card.situations.forEachIndexed { s, section ->
+                for (row in listOf<Int?>(null) + section.lines.indices) {
+                    val area = row?.let { section.lines[it] }
+                    val tapped = assertNotNull(RegionalNavigation.tappedWarning(answer, c, s, row))
+                    val alone = RegionalNavigation.warningKey(section, row)
+                    val whole = alone?.let { RegionalNavigation.warningForKey(it, answer) }
+                    val proven = whole != null && whole.card === card && whole.section === section && whole.area == area
+                    assertEquals(WarningSelection.Origin.List(alone.takeIf { proven }), tapped.origin, "$c $s $row")
+                    val key = (tapped.origin as WarningSelection.Origin.List).key
+                    if (key == null) dropped++ else {
+                        carried++
+                        assertEquals(tapped, RegionalNavigation.warningForKey(key, answer))
+                    }
+                }
+            }
+        }
+        // 5 + 4 + 5 + 3 + 0 + 4 + 0 carried; 0 + 2 + 4 + 6 + 6 + 1 + 5 dropped.
+        assertEquals(21 to 24, carried to dropped)
     }
 
     // What the warnings page shows for the saved selection, the answer it was chosen in and the page's answer.

@@ -1369,7 +1369,7 @@ async function liveWarning(options) {
             tmFc: options.tmFc || 202609281700, tmSeq: 20, allEndTime: ends[area]}, extra);
     }
     await feed.publish([]);
-    var rows = (options.zones || ['37', '38']).map(function (area) { return row(area); });
+    var rows = (options.zones || ['37', '38']).map(function (area) { return row(area, options.rows && options.rows[area]); });
     await feed.publish(options.reverse ? rows.reverse() : rows);
     await engine.init();
     if (options.cooldown) {
@@ -1766,6 +1766,93 @@ runner.test('S11: the checkpoint records the place that was sent and no dispatch
         assert.deepStrictEqual(Object.keys(saved).sort(), ['attempts', 'deviceKey', 'endpoint', 'preparationAttempts',
             'preparationFailures', 'ref', 'status', 'warningCatalog']);
     } finally { x.close(); }
+});
+
+// #2613 A1 correction 3 (S16). The scenario's own times: issued at 09:29 KST on 2026-12-31 and observed 30 s later.
+// One zone row carries two different ends. Times below are milliseconds after the issue.
+var S16_ISSUE = feature('warningFeed').publishedAt(202612310929) - LIVE_ORIGIN;
+async function twoEnds(rows, options) {
+    var zones = Object.keys(rows);
+    var x = await liveWarning(Object.assign({tmFc: 202612310929, observed: S16_ISSUE + 30000, zones: zones, rows: rows,
+        records: zones.length > 1 ? undefined
+            : [record({uuid: '37', fcmToken: '37', lang: 'en', location: {lat: 37, long: 127}})]}, options));
+    x.after = function (ms) { return x.to(S16_ISSUE + ms); };
+    return x;
+}
+runner.test('S16: the delivered tap target carries the earlier of two ends in either field', async function () {
+    // [row fields, expected end, hold the submission until this time after the issue]
+    var pairs = [
+        [{endTime: 202612311100, allEndTime: 202612310932}, '202612310932'],
+        [{endTime: 202612310932, allEndTime: 202612311100}, '202612310932'],
+        [{endTime: 202612311100, allEndTime: 202612310932}, '202612310932', 179000],
+        // Both ends are later than the 09:34 delivery cutoff: the tap target keeps the real end.
+        [{endTime: 202612310940, allEndTime: 202612310935}, '202612310935'],
+        [{endTime: 202612310940, allEndTime: 202612310935}, '202612310935', 299000]
+    ];
+    var wrong = [];
+    for (var pair of pairs) {
+        var x = await twoEnds({37: pair[0]}, {hold: pair[2] !== undefined});
+        var label = JSON.stringify(pair);
+        try {
+            if (pair[2]) {
+                await x.engine.tick();
+                await x.after(pair[2]);
+                x.release();
+            }
+            await x.after(400000);
+            assert.strictEqual(x.sent.length, 1, 'one acceptance ' + label);
+            assert.strictEqual(x.job().status, 'accepted', label);
+            var at = x.sent[0].at - S16_ISSUE;
+            assert(pair[2] ? at >= pair[2] && at < pair[2] + 1000 : at < 60000, 'submitted at ' + at + ' ' + label);
+            if (x.sent[0].end !== pair[1]) wrong.push([pair[0], pair[2], x.sent[0].end]);
+        } finally { x.close(); }
+    }
+    // Two zones of one campaign, each with its own pair, in both feed orders.
+    for (var reverse of [false, true]) {
+        x = await twoEnds({37: {endTime: 202612311100, allEndTime: 202612310932},
+            38: {endTime: 202612311100, allEndTime: 202612310933}}, {reverse: reverse});
+        try {
+            await x.after(60000);
+            assert.deepStrictEqual(x.sent.map(function (entry) { return entry.area; }), [reverse ? '38' : '37']);
+            if (x.sent[0].end !== (reverse ? '202612310933' : '202612310932')) wrong.push(['order ' + reverse, x.sent[0].end]);
+        } finally { x.close(); }
+    }
+    assert.strictEqual(wrong.length, 0, JSON.stringify(wrong));
+});
+runner.test('S16: the earlier end and the publication cutoff still close delivery, and a bad end still prevents it', async function () {
+    // [row fields, release time after the issue, campaign identity, feed identity]. The identities were recorded
+    // on 32f62a318 and do not move with the tap target.
+    var cases = [
+        [{endTime: 202612311100, allEndTime: 202612310932}, 180000,
+            '3dc6d1ad7008ec07df689418cd019fd2b3c2b03052077decc0c481af84d76823',
+            '6dd116524871c525cf7a93fc24eabf014525b762e307e0f956fab1fc2c465a31'],
+        [{endTime: 202612310932, allEndTime: 202612311100}, 180000,
+            '50c8880e589fb18edcdf1ef202394bb9bf82b10fb0c30e4e02f6924845afb42c',
+            '5d7bd1467ff9542934d27aa68a1bbac2bf007a711bd807580dc367a72ce06d16'],
+        [{endTime: 202612310940, allEndTime: 202612310935}, 300000,
+            '49b0aaa0e7431be185f8543702c211809bf74000f1777be9ba1950e95d513a16',
+            '019854c6334c297fff5e27b9cffdf154af0f9e9e88b8a5320bbba53899681b46'],
+        // An end before the issue closed delivery before this change and still does, whatever the other field says.
+        [{endTime: 202612310928, allEndTime: 202612311100}, 31000,
+            '6d9b417206aee469401ebc0b51f20a649883a766e90610b8c15d28856a243c60',
+            '6bfab351f3c60727421b3926d5747b4d13490ba8efd50406d8db7e99051aaf7b'],
+        [{endTime: 202612311100, allEndTime: 202612310928}, 31000,
+            '3dc6d1ad7008ec07df689418cd019fd2b3c2b03052077decc0c481af84d76823']
+    ];
+    for (var entry of cases) {
+        var x = await twoEnds({37: entry[0]}, {hold: true});
+        var label = JSON.stringify(entry.slice(0, 2));
+        try {
+            await x.engine.tick();
+            assert.strictEqual(x.campaign().id, entry[2], 'campaign identity ' + label);
+            if (entry[3]) assert.strictEqual(x.engine.zoneContext(x.campaign().event, '37').id, entry[3], 'feed identity ' + label);
+            await x.after(entry[1]);
+            x.release();
+            await x.after(400000);
+            assert.deepStrictEqual(x.sent, [], 'nothing is submitted at or after the cutoff ' + label);
+            assert.strictEqual(x.job().status, 'expired', label);
+        } finally { x.close(); }
+    }
 });
 
 if (require.main === module)

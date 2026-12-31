@@ -512,7 +512,14 @@ private fun WarningsList(cards: List<WarningCard>, texts: ChartTexts, onWarning:
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().offset(y = (-1).dp).scrollOwner(scroll).verticalScroll(scroll).testTag(NationTags.WARNINGS)) {
         cards.forEachIndexed { i, card ->
-            WarningCardBox(card, texts["LOC_SPECIAL_WEATHER_NOTE"], Modifier.offset(y = (-i).dp).testTag(NationTags.card(i)), onWarning)
+            // A tap selects what was tapped, with a key only where the whole answer proves which notice it is.
+            val tapped = onWarning?.let { open ->
+                { section: Int, row: Int? ->
+                    val selected = RegionalNavigation.tappedWarning(cards, i, section, row)
+                    if (selected != null) open(selected)
+                }
+            }
+            WarningCardBox(card, texts["LOC_SPECIAL_WEATHER_NOTE"], Modifier.offset(y = (-i).dp).testTag(NationTags.card(i)), tapped)
         }
     }
 }
@@ -525,9 +532,11 @@ private fun WarningsList(cards: List<WarningCard>, texts: ChartTexts, onWarning:
  * - the note heading (types 1 and 2);
  * - the comment's lines.
  * Lines are `line-height: normal`: 23 dp with Korean, 19 dp without, and 19 dp for an empty line (the strut).
+ * [onWarning] gets the tapped section's place in the card and, for one of its lines, the line's.
  */
 @Composable
-internal fun WarningCardBox(card: WarningCard, note: String, modifier: Modifier, onWarning: ((WarningSelection) -> Unit)? = null) {
+internal fun WarningCardBox(card: WarningCard, note: String, modifier: Modifier,
+                            onWarning: ((section: Int, row: Int?) -> Unit)? = null) {
     val body = TextStyle(fontSize = 16.sp, color = Color(0xFF444444), textMotion = TextMotion.Animated, lineBreak = LineBreak.Simple)
     val bold = body.copy(fontWeight = FontWeight.Bold)
     val heading = line(16.sp, 19.2.sp, Color.Black).copy(textMotion = TextMotion.Animated, lineBreak = LineBreak.Simple)
@@ -544,16 +553,9 @@ internal fun WarningCardBox(card: WarningCard, note: String, modifier: Modifier,
         Spacer(Modifier.height(16.dp))
         if (blocks) {
             Spacer(Modifier.height(strutLine()))
-            card.situations.forEach { s ->
-                // A tap selects the notice by the fields its answer sent, where it sent them (RegionalNavigation.warningKey).
-                WarningLine(s.title, bold, onWarning?.let {
-                    { it(WarningSelection(card, s, null, origin = WarningSelection.Origin.List(RegionalNavigation.warningKey(s)))) }
-                })
-                s.lines.forEachIndexed { row, area ->
-                    WarningLine(area, body, onWarning?.let {
-                        { it(WarningSelection(card, s, area, origin = WarningSelection.Origin.List(RegionalNavigation.warningKey(s, row)))) }
-                    })
-                }
+            card.situations.forEachIndexed { section, s ->
+                WarningLine(s.title, bold, onWarning?.let { { it(section, null) } })
+                s.lines.forEachIndexed { row, area -> WarningLine(area, body, onWarning?.let { { it(section, row) } }) }
                 Spacer(Modifier.height(strutLine()))
             }
             if (card.note) Paragraph(note, bold)

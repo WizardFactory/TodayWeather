@@ -292,6 +292,43 @@ class PushNavigationTest {
             notice(fields + ("endTime" to "209911071000") + ("tmSeq" to "8")).selection(0).origin)
     }
 
+    /**
+     * A known end is in force from its own minute (`end <= now`), judged whenever the notice is read: when it opens, at
+     * an answer, on a return to the app and after a restoration. Nothing runs a timer for it.
+     */
+    @Test fun aDeliveredEndIsInForceFromItsOwnMinute() {
+        val fields = mapOf("navVersion" to "1", "placeKey" to "0123456789abcdef0123456789abcdef", "navKind" to "warning",
+            "cityIndex" to "2", "issuer" to "KMA", "areaCode" to "37", "tmFc" to "202612310929", "endTime" to "202612310932",
+            "tmSeq" to "20", "warnVar" to "2", "warnStress" to "1", "command" to "1")
+        fun notice(data: Map<String, String>) = PushEntry.parse(data, "Fixture", "Busan", "message")?.kind as? PushEntry.Kind.Notice
+        fun kst(time: String) = java.time.OffsetDateTime.parse("2026-12-31T$time+09:00").toInstant().toEpochMilli()
+        val reference = "37/202612310929/20/2/1/1"
+        val timed = assertNotNull(notice(fields))
+        val end = kst("09:32:00")
+        val opened = timed.selection(kst("09:31:59"))
+        assertEquals(WarningSelection.Origin.Notification(reference, end), opened.origin)
+        assertEquals(WarningSelection.Status.UNVERIFIED, opened.status)
+        assertEquals(WarningSelection.Status.ENDED, timed.selection(end).status, "opened at its end")
+        assertEquals(WarningSelection.Status.ENDED, timed.selection(kst("09:34:00")).status, "opened after it")
+        // Read again later.
+        assertEquals(WarningSelection.Status.UNVERIFIED, opened.at(kst("09:31:59")).status)
+        assertEquals(WarningSelection.Status.ENDED, opened.at(end).status)
+        assertEquals(WarningSelection.Status.ENDED, opened.at(end).at(kst("09:30:00")).status, "it does not come back")
+
+        // An end at the issue minute is an end; one before it is not a notice the app can read.
+        val issue = kst("09:29:00")
+        val brief = assertNotNull(notice(fields + ("endTime" to "202612310929")))
+        assertEquals(WarningSelection.Origin.Notification(reference, issue), brief.selection(issue - 1).origin)
+        assertEquals(WarningSelection.Status.UNVERIFIED, brief.selection(issue - 1).status)
+        assertEquals(WarningSelection.Status.ENDED, brief.selection(issue).status)
+        assertNull(notice(fields + ("endTime" to "202612310928")))
+        // Without an end, time never ends it.
+        val open = assertNotNull(notice(fields - "endTime"))
+        assertEquals(WarningSelection.Origin.Notification(reference, null), open.selection(issue).origin)
+        assertEquals(WarningSelection.Status.UNVERIFIED, open.selection(Long.MAX_VALUE).status)
+        assertEquals(WarningSelection.Status.UNVERIFIED, open.selection(issue).at(Long.MAX_VALUE).status)
+    }
+
     private class MemoryData(initial: AppState) : DataStore<AppState> {
         override val data = MutableStateFlow(initial)
         override suspend fun updateData(transform: suspend (AppState) -> AppState): AppState =

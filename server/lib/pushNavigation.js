@@ -55,7 +55,10 @@ function warning(event, areaCode) {
         ['1', '3', '6', '7'].indexOf(command) < 0) return null;
     var result = {navKind: 'warning', issuer: 'KMA', areaCode: areaCode, tmFc: issue, tmSeq: sequence,
         warnVar: variable, warnStress: stress, command: command};
-    var end = [minute(event.endTime), minute(event.allEndTime)].find(function (value) { return value && value >= issue; });
+    // The two fields can differ and arrive in either order: the event ends at the earlier valid one. An end
+    // before the issue or off the calendar is not an end, and no delivery cutoff stands in for a missing one.
+    var end = [minute(event.endTime), minute(event.allEndTime)]
+        .filter(function (value) { return value && value >= issue; }).sort()[0];
     if (end) result.endTime = end;
     return result;
 }

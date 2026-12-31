@@ -61,7 +61,7 @@ import {
   resolveStartupTab,
   resolveWarning,
   shellCapabilities,
-  warningSelection,
+  tappedWarning,
   type Place,
   type Nation,
   type WarningBulletin,
@@ -1727,9 +1727,10 @@ function Warnings() {
     staleTime: 180000,
   });
   const route = useLocation();
-  // What the reader tapped (issue 2613, A1): its place in the answer it was tapped in and, when that answer proves which
-  // notice it is, the raw fields that find the same notice in a later answer. The words shown always come from
-  // the answer in hand, so a change of language or units never leaves the earlier text on screen.
+  // What the reader tapped (issue 2613, A1): its place in the answer it was tapped in and, when that whole answer
+  // proves which notice it is, the raw fields that find the same notice in a later answer. A notice with a twin in
+  // its own answer has no such fields and is read only from that answer. The words shown always come from the
+  // answer in hand, so a change of language or units never leaves the earlier text on screen.
   const [selection, setSelection] = useState<{
     items: WarningBulletin[]; bulletin: number; section: number; row?: number; key?: WarningSelection;
   } | null>(null);
@@ -1752,7 +1753,7 @@ function Warnings() {
   const open = (answer: WarningBulletin[], bulletin: number, section: number, row?: number) => {
     setLost(false);
     setShowList(true);
-    setSelection({ items: answer, bulletin, section, row, key: warningSelection(answer[bulletin], section, row) });
+    setSelection({ items: answer, bulletin, section, row, key: tappedWarning(answer, bulletin, section, row) });
   };
   // The area a summary link names is a weaker request than a tap: it applies until the reader chooses or goes back.
   const hint = route.state?.warningArea;

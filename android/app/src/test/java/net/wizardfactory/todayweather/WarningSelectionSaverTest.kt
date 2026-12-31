@@ -181,6 +181,54 @@ class WarningSelectionSaverTest {
         }
     }
 
+    /**
+     * Correction 3 (S15). The build before this one saved the key of the tapped section under `list`, whether or not its
+     * answer had a twin of it. Nothing saved says which, so that key is not followed: the choice restores as one without
+     * a key, with what it showed.
+     */
+    @Test
+    fun aKeySavedBeforeAKeyHadToBeProvenIsNotFollowed() {
+        val instant = "2026-11-07T15:00:00.000Z"
+        for (tail in listOf(listOf("list", "1", instant, "5", "1", ""), listOf("list", "1", instant, "5", "1", "name", "경상북도"),
+            listOf("list", "1", instant, "5", "1", "names", "동해남부앞바다", "제주도앞바다"))) {
+            val restored = restore(before + tail)!!
+            assertEquals(Origin.List(null), restored.origin, "$tail")
+            assertEquals("11월 07일 경상북도", restored.area)
+            assertEquals("건조주의보", restored.section.title)
+            // The one notice an answer has under those fields is not known to be the one that was chosen.
+            val answer = listOf(card)
+            assertEquals(WarningView.Waiting, RegionalNavigation.warningView(restored, null, null, null, 0))
+            assertEquals(WarningView.Cards(lost = true), RegionalNavigation.warningView(restored, null, answer, null, 0))
+        }
+    }
+
+    /** A key this build saves was proven by its whole answer, and is saved apart from the earlier form. */
+    @Test
+    fun aProvenKeyIsSavedApartFromTheEarlierFormAndFollowed() {
+        val instant = "2026-11-07T15:00:00.000Z"
+        val key = WarningKey(source, WarningLocation.Name("경상북도"))
+        val saved = save(WarningSelection(card, section, "11월 07일 경상북도", origin = Origin.List(key)))
+        assertEquals(listOf("proven", "1", instant, "5", "1", "name", "경상북도"), saved.drop(8))
+        val restored = restore(saved)!!
+        assertEquals(Origin.List(key), restored.origin)
+        assertEquals("11월 07일 경상북도",
+            (RegionalNavigation.warningView(restored, null, listOf(card), null, 0) as WarningView.Detail).selection.area)
+        // The same fields under the earlier name are the earlier build's, and a choice without a key holds none.
+        assertEquals(Origin.List(null), restore(saved.take(8) + "list" + saved.drop(9))!!.origin)
+        assertEquals(listOf("list"), save(WarningSelection(card, section, "11월 07일 경상북도", origin = Origin.List(null))).drop(8))
+        assertEquals(listOf("proven", "1", instant, "5", "1", ""), save(WarningSelection(card, section, null, origin = Origin.List(WarningKey(source)))).drop(8))
+        // A proven form that cannot be read whole restores no key.
+        for (tail in listOf(
+            listOf("proven"), listOf("proven", "x", instant, "5", "1", ""), listOf("proven", "1", instant, "5"),
+            listOf("proven", "1", instant, "5", "1"), listOf("proven", "1", instant, "5", "1", "name"),
+            listOf("proven", "1", instant, "5", "1", "name", "a", "b"), listOf("proven", "1", instant, "5", "1", "names"),
+            listOf("proven", "1", instant, "5", "1", "", "a"), listOf("proven", "1", instant, "5", "1", "place", "a"),
+            listOf("proven", "1", instant, "5.0", "1", ""), listOf("Proven", "1", instant, "5", "1", ""),
+        )) {
+            assertEquals(Origin.List(null), restore(before + tail)!!.origin, "$tail")
+        }
+    }
+
     /** N1: saved while the app was Korean, a delivered notification keeps its words; the labels around them are the app's. */
     @Test
     fun aRestoredNotificationReadsItsLabelsInTheAppsLanguageAndEndsAtItsEnd() {

@@ -217,6 +217,131 @@ struct RegionalNavigationTests {
         #expect(listed.at(.distantFuture) == listed)
     }
 
+    // MARK: What a tap selects (issue 2613, A1, correction 3)
+
+    /// Busan at `times` under one set of codes: twins when there are two of them.
+    private static func busan(_ times: [String], and others: [Row] = []) -> Part {
+        Part(weather: 1, level: 1, title: ("강풍", "주의보"), rows: times.map { Row(time: $0, location: "\"부산\"") } + others)
+    }
+
+    /// The key a tap on a section, or on its line `row`, carries. The selection itself is always what was tapped.
+    private static func carried(_ cards: [WarningCard], _ card: Int, _ section: Int, _ row: Int? = nil,
+                                sourceLocation: SourceLocation = #_sourceLocation) throws -> WarningKey? {
+        let tapped = try #require(RegionalNavigation.tappedWarning(cards, card: card, section: section, row: row),
+                                  sourceLocation: sourceLocation)
+        let situation = cards[card].situations[section]
+        #expect(tapped.card == cards[card] && tapped.section == situation, sourceLocation: sourceLocation)
+        #expect(tapped.area == row.map { situation.lines[$0] }, sourceLocation: sourceLocation)
+        #expect(tapped.status == .unverified && tapped.issuedAt == nil, sourceLocation: sourceLocation)
+        guard case .list(let key) = tapped.origin else {
+            Issue.record("a tap is a choice from the list", sourceLocation: sourceLocation)
+            return nil
+        }
+        return key
+    }
+
+    @Test func aTapCarriesAKeyOnlyWhenTheWholeAnswerProvesWhichNoticeItIs() throws {
+        // One of a kind: the key the section gives, for the section and for each of its lines.
+        let plain = try Self.cards([Self.first, Self.second])
+        let dry = plain[0].situations[0]
+        #expect(try Self.carried(plain, 0, 0) == RegionalNavigation.warningKey(dry))
+        #expect(try Self.carried(plain, 0, 0, 0) == RegionalNavigation.warningKey(dry, row: 0))
+        #expect(try Self.carried(plain, 0, 0, 1) == WarningKey(source: try #require(dry.source), location: .name("경상북도")))
+        #expect(try Self.carried(plain, 1, 0, 0)?.location == .names(["동해남부앞바다", "제주도앞바다"]))
+
+        // Two lines of one section with the same location: the section is one of a kind, and so is Ulsan; the twins
+        // are not, whichever of them is tapped.
+        var lines = Self.first
+        lines.parts = [Self.busan(["10:00", "11:00"], and: [Row(time: "12:00", location: "\"울산\"")])]
+        let twinLines = try Self.cards([lines, Self.second])
+        #expect(try Self.carried(twinLines, 0, 0)?.location == nil)
+        #expect(try Self.carried(twinLines, 0, 0) != nil)
+        #expect(try Self.carried(twinLines, 0, 0, 0) == nil)
+        #expect(try Self.carried(twinLines, 0, 0, 1) == nil)
+        #expect(try Self.carried(twinLines, 0, 0, 2)?.location == .name("울산"))
+        #expect(RegionalNavigation.warningKey(twinLines[0].situations[0], row: 0) != nil, "the section alone would have named it")
+
+        // Two sections with the same codes, in one bulletin and in two: neither they nor their lines, while the
+        // section beside them keeps its key.
+        var sections = Self.first
+        sections.parts = [Self.busan(["10:00"]), Self.dry, Self.busan(["11:00"])]
+        var early = Self.first, late = Self.first
+        early.parts = [Self.busan(["10:00"]), Self.dry]
+        late.parts = [Self.busan(["11:00"])]
+        late.comment = "later"
+        let inOne = try Self.cards([sections, Self.second]), inTwo = try Self.cards([early, Self.second, late])
+        for (cards, twins, other) in [(inOne, [(0, 0), (0, 2)], (0, 1)), (inTwo, [(0, 0), (2, 0)], (0, 1))] {
+            for (card, section) in twins {
+                #expect(try Self.carried(cards, card, section) == nil)
+                #expect(try Self.carried(cards, card, section, 0) == nil)
+                #expect(RegionalNavigation.warningKey(cards[card].situations[section]) != nil)
+            }
+            #expect(try Self.carried(cards, other.0, other.1) != nil)
+            #expect(try Self.carried(cards, other.0, other.1, 1)?.location == .name("경상북도"))
+        }
+
+        // An answer without codes proves nothing, and a line without a name has no key of its own.
+        let legacy = try Self.cards([Self.first, Self.second], coded: false)
+        #expect(try Self.carried(legacy, 0, 0) == nil)
+        #expect(try Self.carried(legacy, 0, 0, 1) == nil)
+        var blank = Self.first
+        blank.parts[0].rows[1].location = "\"  \""
+        let unnamed = try Self.cards([blank])
+        #expect(try Self.carried(unnamed, 0, 0) != nil)
+        #expect(try Self.carried(unnamed, 0, 0, 0) != nil)
+        #expect(try Self.carried(unnamed, 0, 0, 1) == nil)
+    }
+
+    @Test func aTapOutsideTheAnswerSelectsNothing() throws {
+        let cards = try Self.cards([Self.first, Self.second])
+        for (card, section, row) in [(-1, 0, nil), (2, 0, nil), (0, -1, nil), (0, 1, nil), (0, 0, -1), (0, 0, 2), (1, 0, 1)] as [(Int, Int, Int?)] {
+            #expect(RegionalNavigation.tappedWarning(cards, card: card, section: section, row: row) == nil, "\(card) \(section) \(String(describing: row))")
+        }
+        #expect(RegionalNavigation.tappedWarning([], card: 0, section: 0) == nil)
+    }
+
+    /// In every position of every answer: a tap carries a key exactly when the resolver, given the key of the tapped
+    /// section alone, returns the tapped section and line from the whole answer; and a carried key finds its own tap.
+    @Test func aCarriedKeyIsTheOneThatFindsItsOwnTap() throws {
+        var lines = Self.first
+        lines.parts = [Self.busan(["10:00", "11:00"], and: [Row(time: "12:00", location: "\"울산\"")])]
+        var sections = Self.first
+        sections.parts = [Self.busan(["10:00"]), Self.dry, Self.busan(["11:00"])]
+        var later = Self.first
+        later.parts = [Self.busan(["11:00"])]
+        var blank = Self.first
+        blank.parts[0].rows[1].location = "\"  \""
+        let answers = [
+            try Self.cards([Self.first, Self.second]), try Self.cards([lines, Self.second]), try Self.cards([sections, Self.second]),
+            try Self.cards([sections, later]), try Self.cards([Self.first, Self.first]), try Self.cards([blank, Self.second]),
+            try Self.cards([Self.first, Self.second], coded: false),
+        ]
+        var carried = 0, dropped = 0
+        for cards in answers {
+            for (c, card) in cards.enumerated() {
+                for (s, section) in card.situations.enumerated() {
+                    for row in [nil] + section.lines.indices.map(Optional.some) {
+                        let area = row.map { section.lines[$0] }
+                        let tapped = try #require(RegionalNavigation.tappedWarning(cards, card: c, section: s, row: row))
+                        let alone = RegionalNavigation.warningKey(section, row: row)
+                        let whole = alone.flatMap { RegionalNavigation.warningForKey($0, cards: cards) }
+                        let proven = whole?.card == card && whole?.section == section && whole?.area == area && whole != nil
+                        #expect(tapped.origin == .list(proven ? alone : nil), "\(c) \(s) \(String(describing: row))")
+                        if case .list(let key?) = tapped.origin {
+                            carried += 1
+                            #expect(RegionalNavigation.warningForKey(key, cards: cards) == tapped)
+                        } else {
+                            dropped += 1
+                        }
+                    }
+                }
+            }
+        }
+        // 5 + 4 + 5 + 3 + 0 + 4 + 0 carried; 0 + 2 + 4 + 6 + 6 + 1 + 5 dropped.
+        #expect(carried == 21)
+        #expect(dropped == 24)
+    }
+
     @Test func selectedMetricSurvivesPartialAirAndRecovery() {
         func record(_ pm25: JSONValue) -> JSONObject {
             JSONObject([("name", "대구"), ("airInfoList", .array([.object(JSONObject([

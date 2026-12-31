@@ -340,4 +340,49 @@ struct PushNavigationTests {
         fields["tmSeq"] = "8"
         #expect(try notice(fields).selection(now: .distantPast).origin == .notification(reference: "KR2/209911070900/8/2/0/1", end: end))
     }
+
+    /// Issue 2613, A1 correction 3 (S16, DR-15): the server sends the earlier of the event's two ends. Issued at
+    /// 09:29 KST and ending at 09:32, the notice is in force until 09:32:00 and over from that instant, whenever it
+    /// is read.
+    @Test func aDeliveredEndIsInForceFromItsOwnMinute() throws {
+        var fields = ["navVersion": "1", "placeKey": "0123456789abcdef0123456789abcdef", "navKind": "warning", "cityIndex": "2",
+                      "issuer": "KMA", "areaCode": "37", "tmFc": "202612310929", "endTime": "202612310932", "tmSeq": "20",
+                      "warnVar": "2", "warnStress": "1", "command": "1"]
+        func notice(_ data: [String: String]) -> PushEntry.Notice? {
+            guard case .warning(let notice) = PushEntry(data: data, title: "Fixture", body: "Busan", platformID: "message")?.kind
+            else { return nil }
+            return notice
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        func kst(_ hour: Int, _ minute: Int, _ second: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: hour, minute: minute, second: second)))
+        }
+        let timed = try #require(notice(fields))
+        let end = try kst(9, 32)
+        let opened = timed.selection(now: try kst(9, 31, 59))
+        #expect(opened.origin == .notification(reference: "37/202612310929/20/2/1/1", end: end))
+        #expect(opened.status == .unverified)
+        #expect(timed.selection(now: end).status == .ended, "opened at its end")
+        #expect(timed.selection(now: try kst(9, 34)).status == .ended, "opened after it")
+        // Read again later: at an answer or on return.
+        #expect(opened.at(try kst(9, 31, 59)).status == .unverified)
+        #expect(opened.at(end).status == .ended)
+        #expect(opened.at(end).at(try kst(9, 30)).status == .ended, "it does not come back")
+
+        // An end at the issue minute is an end; one before it is not a notice the app can read.
+        fields["endTime"] = "202612310929"
+        let issue = try kst(9, 29)
+        let brief = try #require(notice(fields))
+        #expect(brief.selection(now: issue.addingTimeInterval(-1)).origin == .notification(reference: "37/202612310929/20/2/1/1", end: issue))
+        #expect(brief.selection(now: issue.addingTimeInterval(-1)).status == .unverified)
+        #expect(brief.selection(now: issue).status == .ended)
+        fields["endTime"] = "202612310928"
+        #expect(notice(fields) == nil)
+        // Without an end nothing ends it.
+        fields["endTime"] = nil
+        let open = try #require(notice(fields))
+        #expect(open.selection(now: .distantFuture).origin == .notification(reference: "37/202612310929/20/2/1/1", end: nil))
+        #expect(open.selection(now: .distantFuture).at(.distantFuture).status == .unverified)
+    }
 }

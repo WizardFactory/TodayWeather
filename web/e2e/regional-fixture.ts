@@ -20,7 +20,7 @@ export async function regionalFixture(
   // Bulletin A is a row from before the raw codes: no type, hazard or level code. Bulletin B carries them, as the
   // server sends them in every language (#2613 DR-10); only its words follow the request language.
   type Bulletin = Record<string, unknown> & { announcement: string };
-  let editB: ((row: Bulletin) => Bulletin | null) | undefined;
+  let editB: ((row: Bulletin) => Bulletin | Bulletin[] | null) | undefined;
   let held: Promise<void> | undefined;
   let failing = false;
   const warningRequests: { language: string; query: string }[] = [];
@@ -60,7 +60,7 @@ export async function regionalFixture(
           },
         ],
       },
-      ...(edited ? [edited] : []),
+      ...(Array.isArray(edited) ? edited : edited ? [edited] : []),
     ];
   };
   await page.route(upstream + "/v000903/nation/**", (route) =>
@@ -144,8 +144,8 @@ export async function regionalFixture(
     reorderWarnings() {
       reversed = true;
     },
-    /** Later answers carry bulletin B as edited; null leaves it out. */
-    editWarning(edit: (row: Bulletin) => Bulletin | null) {
+    /** Later answers carry bulletin B as edited; null leaves it out and a list stands in its place. */
+    editWarning(edit: (row: Bulletin) => Bulletin | Bulletin[] | null) {
       editB = edit;
     },
     /** Later requests fail, or succeed again. */

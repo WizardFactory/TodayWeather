@@ -1107,6 +1107,24 @@ export function resolveWarning(
   );
   return rows.length === 1 ? { ...matches[0], row: rows[0] } : undefined;
 }
+/**
+ * What a tap in `items` may carry into a later answer: the tapped section's raw fields, with the line's raw
+ * location for a line, only when `resolveWarning` finds exactly that section and line in the whole answer the tap
+ * was made in. Two notices that share those fields cannot be told apart later, so neither carries a key; the tap
+ * still opens by its position in this answer.
+ */
+export function tappedWarning(
+  items: readonly WarningBulletin[],
+  bulletin: number,
+  section: number,
+  row?: number,
+): WarningSelection | undefined {
+  const tapped = items[bulletin]?.sections[section];
+  if (!tapped) return;
+  const key = warningSelection(items[bulletin], section, row);
+  const found = key && resolveWarning(items, key);
+  return found && found.section === tapped && found.row === row ? key : undefined;
+}
 export const PLACES: Place[] = [
   ["seoul", "서울", "서울특별시 중구", "KR", 37.567, 126.978],
   ["busan", "부산", "부산광역시 중구", "KR", 35.179, 129.076],
