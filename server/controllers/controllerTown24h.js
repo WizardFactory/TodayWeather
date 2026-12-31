@@ -1173,7 +1173,7 @@ function ControllerTown24h() {
         }
 
         try {
-            if (!req.current || _hasAirValue(req.current.arpltn)) {
+            if (req.airSelection || !req.current || _hasAirValue(req.current.arpltn)) {
                 return done();
             }
             var gCoord = req.gCoord || req.airGCoord;
@@ -1220,6 +1220,10 @@ function ControllerTown24h() {
      * @returns {ControllerTown24h}
      */
     this.makeAirInfoList = function (req, res, next) {
+        if (req.airSelection) {
+            next();
+            return this;
+        }
         var meta = {};
         meta.sID = req.sessionID;
         meta.method = 'makeAirInfoList';
@@ -1379,6 +1383,9 @@ function ControllerTown24h() {
     };
 
     this.AirForecastList = function (req, res, next) {
+        if (req.airSelection) {
+            return next();
+        }
         var meta = {};
         meta.sID = req.sessionID;
         meta.method = 'AirForecastList';
@@ -1736,6 +1743,11 @@ function ControllerTown24h() {
             }
 
             current.summaryWeather = self.makeSummaryWeather(current, current.yesterday, req.query, res);
+            if (req.airSelection) {
+                // the other summaries mix weather and air
+                next();
+                return this;
+            }
             current.summaryAir = self.makeSummaryAir(current, req.query, res);
             //앱 공유 문구가 hasOwnProperty('summaryAir')로 검사하므로 빈 값은 보내지 않음
             if (!current.summaryAir) {
@@ -1883,10 +1895,16 @@ function ControllerTown24h() {
         var regions = require('../lib/kmaForecastRegions');
         var office = req.result && req.result.source === 'KMA' && regions.forProvince(req.result.regionName);
         var narrative = require('../lib/kmaForecastNarrativeResponse');
-        narrative.attach(req.result, office && office.stationId, res, function () {
+        // An explicit air selection keeps the no-store its guard has set: no response to cap here (#3534).
+        narrative.attach(req.result, office && office.stationId, req.airSelection ? undefined : res, function () {
             if (req.version === 'v000903') {
                 // Direct domestic requests negotiate locale through i18n (including its cookie).
                 if (res.vary) { res.vary('Accept-Language'); res.vary('Cookie'); }
+            }
+            if (req.airSelection) {
+                return res.json(require('../lib/air/airSelection').respond(req, req.result));
+            }
+            if (req.version === 'v000903') {
                 var date = req.kmaSummaryDate;
                 var now = Date.now();
                 var ttl = rankedSummary.remainingSeconds(req.result && req.result.current, now);
@@ -1929,7 +1947,9 @@ function ControllerTown24h() {
         log.info(meta);
 
         try {
-            req.kmaRankedSummaryInput = rankedSummary.capture(req, res);
+            if (!req.airSelection) {
+                req.kmaRankedSummaryInput = rankedSummary.capture(req, res);
+            }
         } catch (err) {
             log.warn('Korean ranked summary inputs unavailable', err.message);
         }

@@ -68,6 +68,12 @@ Current air is rendered using the request's airUnit and response timezone, with 
 
 D23 response hint: when the overseas air deadline expires with work outstanding, both DSF and `/ww` add top-level `airStatus: {"state":"pending","retryAfterSeconds":3}`. It describes the cutoff state and suggests a delay; the client decides whether to request again. It guarantees neither success nor completion within three seconds. Early success and terminal no-air failures omit it. The hint is request-local, never cached, and late callbacks cannot alter it. No automatic retry or HTTP Retry-After is added.
 
+## Explicit source selection (#3534)
+
+`airProvider` on the v000903 weather routes ([contract](../architecture/mobile-api.md#one-explicit-air-source-airprovider-3534)) uses a separate allowlist, [`selectionPolicy.js`](../../server/lib/air/selectionPolicy.js). It is fixed in code and has no environment variable. Only AirKorea is enabled, from the local station records and for Korean places. OpenWeather and Visual Crossing are recognized but disabled; the variables above, including `AIR_PAID_PROVIDERS_ENABLED`, cannot enable them. Enabling one needs a reviewed code change and its own cost and licence decision.
+
+The single-source path for such a source exists and is tested with synthetic adapters only. It asks that source alone, in the free phase of the shared budgets, minute window and down markers, and never uses a paid call or another provider. Visual Crossing has no free phase here, so it would still be refused. Results use their own cache rows (`selected:<source>:<lat>,<lon>`) and in-flight joins, so automatic and explicit requests never exchange observations.
+
 ## Coordinate hourly forecast
 
 `AIR_COORDINATE_FORECAST_ENABLED` defaults to `false`. It enables the additive

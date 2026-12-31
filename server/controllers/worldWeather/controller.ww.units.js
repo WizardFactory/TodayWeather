@@ -43,9 +43,11 @@ function ControllerWWUnits() {
                 value.time = new Date(value.date).getHours();
                 value.weather = value.desc;
                 self._convertThisTimeWeather(value, req.query);
-                self._makeArpltn(value, req.query);
+                if (!req.airSelection) {
+                    self._makeArpltn(value, req.query);
+                }
             });
-            if (current.arpltn == undefined) {
+            if (!req.airSelection && current.arpltn == undefined) {
                 log.error('Invalid arpltn ',{geocode: req.geocode});
             }
 
@@ -93,6 +95,10 @@ function ControllerWWUnits() {
             var ctrlTown = new ControllerTown24();
             var current = req.result.thisTime[1];
             current.summaryWeather = ctrlTown.makeSummaryWeather(current, req.result.thisTime[0], req.query, res);
+            if (req.airSelection) {
+                // the other summaries mix weather and air (#3534)
+                return next();
+            }
             current.summaryAir = ctrlTown.makeSummaryAir(current, req.query, res);
             //앱 공유 문구가 hasOwnProperty('summaryAir')로 검사하므로 빈 값은 보내지 않음
             if (!current.summaryAir) {

@@ -2,13 +2,14 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
+    "output": "docs/architecture/diagrams/world-air-request.html",
     "title": "Overseas weather: shared air providers on every request",
     "locale": "en",
     "quality_profile": "showcase",
     "column_fit": "spread",
     "viewBox": [
       1080,
-      580
+      594
     ]
   },
   "participants": [
@@ -157,6 +158,14 @@
       "items": [
         "Air deadline: 4 s default, including Mongo. Return pending + retryAfterSeconds: 3; client decides whether to retry. Late work warms cache.",
         "Current row only: source + attribution for client display. Preserve concentrations, requested grades and local time; no late response changes."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Explicit airProvider (#3534)",
+      "items": [
+        "v000903 only: every explicit name currently skips the air branch overseas. Weather returns with source null, no-store and no pending hint.",
+        "OpenWeather and Visual Crossing selection is disabled in code; AirKorea has no overseas stations."
       ]
     }
   ]

@@ -19,6 +19,7 @@ var transport = require('../lib/geocoder/transport');
 var weatherUnavailable = require('../lib/weatherUnavailable');
 var rankedSummary = require('../lib/kmaRankedSummary');
 var airConfig = require('../config/air');
+var airSelection = require('../lib/air/airSelection');
 
 var DEFAULT_WEATHER_VERSION = 'v000901';
 var OWN_PATH = /^\/(?:weather|geocode)(?:\/|$)/;
@@ -342,6 +343,11 @@ function createGatewayRouter(deps) {
         return function (req, ctx) {
             var version = req.params.version || defaultVersion;
             ctx.info.version = version;
+            // One explicit air source (#3534), read before the lossy query rebuild and any geocoding.
+            var selected = version === 'v000903' ? airSelection.fromUrl(req.originalUrl).kind : 'auto';
+            if (selected === 'invalid') {
+                throw inputError('invalid air provider');
+            }
             var loc = parseLoc(req.params.loc);
             var lang = format.languageFromHeader(req.headers['accept-language']);
             var query = buildQuery(req.originalUrl);
@@ -360,14 +366,16 @@ function createGatewayRouter(deps) {
                         cacheForDate = require('../lib/history/policy').key(ctx.startedAt, true)
                             .replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
                     }
-                    if (airForecast && version === 'v000903' && geo.country !== 'KR') {
+                    if (airForecast && version === 'v000903' && geo.country !== 'KR' && selected === 'auto') {
                         merged.airForecastAvailable = true;
                     }
                     if (pollenForecast && version === 'v000903' &&
                         pollenForecast.supports(geo.country, {lat: loc[0], lon: loc[1]})) {
                         merged.pollenForecastAvailable = true;
                     }
-                    return {body: merged, maxAge: WEATHER_MAX_AGE, cacheForDate: cacheForDate};
+                    // Without maxAge the answer is no-store.
+                    return selected === 'explicit' ? {body: merged} :
+                        {body: merged, maxAge: WEATHER_MAX_AGE, cacheForDate: cacheForDate};
                 });
             });
         };

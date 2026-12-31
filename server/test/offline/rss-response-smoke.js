@@ -131,7 +131,7 @@ function createHarness(version, fixture, historyOptions = {}) {
       queries.push({forecastSource:'kaq',stationName:stn});
       cb(fixture.kaqForecastError ? new Error(fixture.kaqForecastError) : null,clone(fixture.kaqForecasts || []));
     };},
-    'kma.specialweather.controller':function(){this.getSpecialInfo=(town,stn,cb)=>cb(null,[]);}
+    'kma.specialweather.controller':function(){this.getSpecialInfo=(town,stn,cb)=>cb(null,[]);this.getCurrent=(res,cb)=>cb(null,[]);}
   };
   function load(filename) {
     if(cache.has(filename))return cache.get(filename).exports;
@@ -162,6 +162,8 @@ function createHarness(version, fixture, historyOptions = {}) {
         delete overrides.getCityHourlyList;
         return Object.assign(load(resolved),overrides);
       }
+      // Optional real AirKorea reader on the station models of the caller (#3534).
+      if(name==='kecoController' && historyOptions.realAirKorea) return load(resolved);
       if(Object.hasOwn(optional,name)) { if(['controllerKmaStnWeather','kecoController'].includes(name)) return Object.assign(load(resolved),optional[name]); return optional[name]; }
       if(name==='kecoRequester') return function(){};
       if(name==='convertGeocode')return ()=>{throw new Error('Unexpected geocode fallback');};
@@ -206,7 +208,7 @@ function createHarness(version, fixture, historyOptions = {}) {
     if (options.locale) res.getLocale = () => options.locale;
     router.handle(req,res,err=>reject(err||new Error('No JSON response')));
   }); }
-  return {request,methods,router,logs};
+  return {request,methods,router,logs,load};
 }
 async function main(){
   assert.equal(new RealDate(instant).getTimezoneOffset(),0,'RSS collector full-path smoke requires TZ=UTC; non-UTC calculateTime behavior is a pre-existing limitation');

@@ -5,6 +5,8 @@
  * workers through a Mongo cache; a request finishes only after its result is written, and one
  * worker makes at most one chain call per cell at a time. Provider failures never reach the
  * caller as errors.
+ * getSelected serves one explicitly requested source (#3534) with the same budgets and markers,
+ * but its own cache rows and joins, so it never gives or takes an automatic result.
  */
 
 "use strict";
@@ -16,6 +18,7 @@ var providers = require('../air/providers/index');
 var providerBudget = require('../air/providerBudget');
 var providerChain = require('../air/providerChain');
 var observation = require('../air/observation');
+var selection = require('../air/selectionPolicy');
 var AirObservationCache = require('../../models/air.observation.cache.model');
 
 var inFlight = {};
@@ -100,14 +103,16 @@ function _writeCache(row, callback) {
 /**
  * One chain call per cell in this process; later callers for the same cell wait for it, and
  * everybody is answered after the cache write.
+ * @param cell cache key: the cell, or a selected source and the cell
+ * @param source the selected source; undefined for the automatic chain
  */
-function _fetchShared(cell, gCoord, requestTime, callback) {
+function _fetchShared(cell, source, gCoord, requestTime, callback) {
     if (inFlight[cell]) {
         inFlight[cell].push(callback);
         return;
     }
     inFlight[cell] = [callback];
-    _chain().fetch(gCoord, requestTime, function (result) {
+    function store(result) {
         var now = Date.now();
         // an observation that exists but is unusable now (stale, far, no PM) is kept: its
         // evaluation is repeated per request, and refetching would return the same data
@@ -115,7 +120,7 @@ function _fetchShared(cell, gCoord, requestTime, callback) {
         var row = {
             _id: cell,
             outcome: ok ? 'ok' : 'failed',
-            provider: ok ? result.observation.provider : undefined,
+            provider: ok ? result.observation.provider : source,
             reason: result.outcome === 'ok' ? undefined : result.reason,
             observation: result.observation,
             fetchedAt: new Date(now),
@@ -133,7 +138,17 @@ function _fetchShared(cell, gCoord, requestTime, callback) {
                 cb(row, result);
             });
         });
-    });
+    }
+    if (source) {
+        _chain().fetchOnly(source, gCoord, requestTime, store);
+    }
+    else {
+        _chain().fetch(gCoord, requestTime, store);
+    }
+}
+
+function _isCoord(gCoord) {
+    return !!gCoord && isFinite(Number(gCoord.lat)) && isFinite(Number(gCoord.lon));
 }
 
 /**
@@ -144,7 +159,7 @@ function _fetchShared(cell, gCoord, requestTime, callback) {
  *   concentrations) for callers that render it themselves (overseas weather), else undefined
  */
 function getArpltn(gCoord, requestTime, callback) {
-    if (!gCoord || !isFinite(Number(gCoord.lat)) || !isFinite(Number(gCoord.lon))) {
+    if (!_isCoord(gCoord)) {
         return callback(null, undefined, 'no-coord');
     }
     if (!_chain().anyConfigured()) {
@@ -177,10 +192,45 @@ function getArpltn(gCoord, requestTime, callback) {
         if (row) {
             return finish(row);
         }
-        _fetchShared(cell, gCoord, requestTime, finish);
+        _fetchShared(cell, undefined, gCoord, requestTime, finish);
+    });
+}
+
+/**
+ * The observation of one external source (#3534), or none: no other source and no paid phase.
+ * A source the selection policy does not enable causes no cache, budget or provider access.
+ * AirKorea is not read here but from the local station records (kecoController).
+ * @param callback (err, observation|undefined, reason)
+ */
+function getSelected(source, gCoord, requestTime, callback) {
+    if (source === 'airkorea' || !selection.policy.allows(source, 'world')) {
+        return callback(null, undefined, 'disabled');
+    }
+    if (!_isCoord(gCoord)) {
+        return callback(null, undefined, 'no-coord');
+    }
+    if (!_chain().isConfigured(source)) {
+        return callback(null, undefined, 'no-provider');
+    }
+    var key = 'selected:' + source + ':' + _cellOf(gCoord);
+
+    function finish(row) {
+        if (row.outcome !== 'ok') {
+            return callback(null, undefined, row.reason || 'failed');
+        }
+        var result = observation.evaluate(row.observation, gCoord, requestTime);
+        callback(null, result.arpltn ? row.observation : undefined, result.reason);
+    }
+
+    _readCache(key, Date.now(), function (row) {
+        if (row && row.provider === source && (row.outcome !== 'ok' || (row.observation && row.observation.provider === source))) {
+            return finish(row);
+        }
+        _fetchShared(key, source, gCoord, requestTime, finish);
     });
 }
 
 module.exports = {
-    getArpltn: getArpltn
+    getArpltn: getArpltn,
+    getSelected: getSelected
 };

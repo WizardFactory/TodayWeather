@@ -144,6 +144,14 @@
         "After the Korea-area guard, _findTown normalizes new lat/lon before cache, async save and callback. Mongoose casting of a separate document does not update the cache.",
         "First use, hot reuse and lean reload share numeric coordinates; makeResult retains v000901+ three-decimal location rounding. Invalid/out-of-area paths remain uncached and unsaved."
       ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Repository gateway: airProvider (#3534)",
+      "items": [
+        "Optional on v000903: none, airkorea, or a disabled name. Read from the raw query before geocoding; an invalid selector gets 400.",
+        "Explicit answers carry airSelection and no automatic air, and are no-store. Omitted requests are unchanged; edge forwarding is unverified."
+      ]
     }
   ]
 }
