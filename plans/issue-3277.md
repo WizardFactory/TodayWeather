@@ -1,6 +1,65 @@
 # Plan: WebApp native ads with AdSense in-feed slots (#3277)
 
-Consumes [issue #3277](https://github.com/WizardFactory/TodayWeather/issues/3277), the [intent](../intent/issue-3277.md) and the [spec](../specs/issue-3277.md) (case IDs BC, EL, AD, RQ, LY, CS, CP). Planned against `master` at `b27b44dd4` on 2026-12-02. This plan owns the decomposition; the issue owns task status. Nothing is implemented yet. AK authorized the AdSense application (O1) and this contract's PR up to pre-merge on 2026-12-02; each later task and every production change needs its own authorization.
+Consumes [issue #3277](https://github.com/WizardFactory/TodayWeather/issues/3277), the [intent](../intent/issue-3277.md) and the [spec](../specs/issue-3277.md) (case IDs BC, EL, AD, RQ, LY, CS, CP). Planned against `master` at `b27b44dd4` on 2026-12-02. This plan owns the decomposition; the issue owns task status. WA-0 to WA-7 have since merged; the [integration plan](#integration-plan) covers what remains. For the original split, AK authorized the AdSense application (O1) and this contract's PR up to pre-merge on 2026-12-02; each later task and every production change needs its own authorization.
+
+## Integration plan
+
+**Owner decision (AK, 2026-12-31).** The rest of the work under [#3277](https://github.com/WizardFactory/TodayWeather/issues/3277) is executed on `integration/3277-web-ads`. Every unit is reviewed and merged there. One pull request then takes that branch to `master` and stops at [pre-merge](#final-pre-merge-checkpoint). The decision covers building the units, their integration merges and the tracker edits listed below. It does not cover the merge into `master`, a deployment, a console action, a provider agreement or turning ads on.
+
+### Baseline and scope
+
+The integration branch starts at `a20242170`. That commit already contains these merges:
+
+| Work | Pull requests | What this program must leave intact |
+| --- | --- | --- |
+| WA-0 to WA-3 | #3278, #3281, #3283, #3285 | The seller record, the document policy and the coordinate-free addresses |
+| WA-4 to WA-7 | #3296, #3300, #3301, #3302 | The in-feed slots with their tests, and `web/ads-release.json` at `false` |
+| #3452 contract, SC-5a | #3461, #3462 | The site manifest and its checks, which later units extend |
+| SC-7, SC-1 documentation | #3463, #3476 | The WebApp's link to the city index. The baseline figures are still to be read (SC-1) |
+
+[#3452](https://github.com/WizardFactory/TodayWeather/issues/3452) is a separate top-level issue: it owns the site content and is the parent of #3453 to #3460. AK approved the tracker edits, and they were made on 2026-12-31:
+
+- [#3534](https://github.com/WizardFactory/TodayWeather/issues/3534) (**SC-Air**, the server1 selector) was created as a child of #3452.
+- #3277, #3452, #3454, #3456, #3457, #3459 and #3460 now state the request, the order and the launch conditions of the amended contract.
+
+Outside this program: the automatic provider chain ([#2628](https://github.com/WizardFactory/TodayWeather/issues/2628)), the Spanish, Portuguese and French server text that 15 city pages wait for ([#2612](https://github.com/WizardFactory/TodayWeather/issues/2612)), server2, the native apps' defaults, and any change found on an unrelated branch.
+
+### Branch and review protocol
+
+1. **INT-0 first.** It merges this contract: the intent, specification and plan of #3277 together with the [intent](../intent/issue-3452.md), [specification](../specs/issue-3452.md) and [plan](issue-3452.md) of #3452. Its checks cover links and anchors, the unit graph, the tracker mapping and the coverage of every outcome. No unit starts from an unmerged contract. A provider permission that is still open does not hold a unit, because the site's selection is then `none`.
+2. **One coordinator, fresh branches.** The coordinator alone moves the integration branch and records its tip. A unit branch is cut from that tip after the unit's prerequisites have merged, never from another open unit. Unit IDs, dependencies, owned files and checks are in the [task map](issue-3452.md#tasks-and-pr-map).
+3. **One unit, one pull request**, with `integration/3277-web-ads` as its base; a unit never targets `master`. Before a builder is assigned, the unit has its issue, inputs, write boundary, a passing case and a failing case. The pull request records author, base, head, checks and the paired independent reviews. The merge is pinned to the reviewed head. No direct push to the integration branch, no rewritten history, no auto-merge and no merge queue. Issues are cited as "Refs", because their operations come later.
+4. **Moved base.** Before each merge, compare the unit with the current tip and try the merge. If the base moved, update the unit branch and renew the checks and reviews that the difference touches. After the merge, record its commit, confirm that it is an ancestor of the tip, and rerun the shared checks before dependent units start. A unit that breaks the branch is fixed or reverted through another reviewed pull request, and its dependants wait.
+5. **INT-F last.** It adds no feature. When all units are in, fetch `master` and bring any drift in through a reviewed sync pull request to the integration branch. Verify the combined tree. Then open the one pull request to `master`, citing #3277 and #3452, with baseline, unit map, checks, operations still to do, limits and rollback. Corrections go through a unit pull request and update the same final pull request.
+
+### Final pre-merge checkpoint
+
+The rows are the clauses of the [integration contract](../specs/issue-3277.md#integration-contract).
+
+| Clause | Shown on the combined candidate by | The candidate stops here on |
+| --- | --- | --- |
+| I1 | The offline server regression and the gateway, KMA and DSF tests in both database modes. Answers with and without a selector pass through core and the city renderer, with interleaved calls, invalid input, stale data and absent air. WebApp requests and the native and widget fixtures are compared with those of the baseline | Air from another source, a cache hit across selections, a changed default, an additional or paid provider call, a gateway that does not acknowledge the selection, a stored field without permission |
+| I2 | `npm run test:landing` in a source archive and again after a site build; `npm run test:site`; two builds with equal bytes; 62 cities, seven languages and 156 sitemap addresses; the size of the routing function, the protected paths, the role template and injected faults. Screenshots at both widths and themes, translations, diagrams and source links are looked at | A missing page or language, unexpected output, a wrong date, a write outside the job's keys, a failure without a way back |
+| I3 | Offline: a linked release attempted too early writes nothing; recovery without links works; the manual release no longer writes the sitemap; the schedule is created disabled; the job clones public `master`. Both WebApp upload paths are exercised, each with a case that passes and one that is refused | A manual release that can publish a dead link, an integration build that can be released, two writers of one key |
+| I4 | The web checks on the real combined diff (types, units, builds, browser tests with and without ad fixtures); the release metadata without ads; the policy and coordinate cases; no ad script on the landing; protected files unchanged; no private value in the diff | A live ad request in a test, a changed switch, an identifier in the repository, a weaker protection |
+| I5 | The record below, for one base, head and merge result | Evidence that is missing, failed, pending or older than the candidate |
+
+- **Record.** Target commit, head, merge base, resulting tree, file list and diff digest, with every unit traced to its merge. No unrelated import, conflict remainder or stale generated file. Whitespace, document links and the artifact policy are checked on the staged and on the outgoing content. Changed architecture diagrams have their source, HTML and visual checks renewed.
+- **CI.** The landing, web and server offline workflows start only for matching paths, and their push runs only on the default branches, so a workflow that did not start proves nothing. Run its commands in isolation and record that, and repair a path list that misses an input. All required checks of the final pull request pass. Exact release checks run again on the eventual release commit.
+- **Review.** Two fresh independent reviews read the full diff, whatever the unit reviews concluded, with reviewers chosen by the rules in force for the actual author. Every required finding is resolved and every thread closed. Findings, decisions and rechecks are recorded. A change after that renews what it touches.
+- **Hand-over.** AK receives the pull request with its base, head and merge result, the checks and reviews, the remaining risks, the operations still to do and the rollback. Auto-merge is off and the pull request is in no queue. **It is not merged into `master`.** #3277 and #3452 stay open.
+
+### After the checkpoint
+
+Nothing before this point needs a production build, and nothing after it follows automatically.
+
+1. **Merge and launch.** After AK's merge and the release checks of that exact commit, the [owner operations of the site plan](issue-3452.md#owner-operations-ak) run in their order: permissions, server1 and the real gateway, the baseline, routing, the first publication, the links, the public checks. Merging does not start the hourly job.
+2. **Dated evidence.** SC-8 adds observations, the manual and Google's answer when they exist, as later documentation changes. Until Google approves, ads stay off. The answer is recorded on both issues, and neither is closed for an answer that is pending or negative.
+3. **Ads.** Only an approval by Google opens [O2 to O4](#owner-operations-ak): recheck the policy text against the release, publish it, read the live header state and make only the transitions that are still needed. The switch and the ad values are a separate change, released from the exact artifact of a `master` push. This program contains neither.
+
+## Original WebApp delivery record
+
+From here on, the text is the plan of 2026-12-02 for WA-0 to WA-7 with its design decisions and constraints. New work follows the integration plan above.
 
 ## Repository facts that shape the split
 
