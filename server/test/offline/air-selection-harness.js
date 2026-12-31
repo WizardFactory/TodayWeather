@@ -75,7 +75,23 @@ function stationStore(stations, rows) {
     return store;
 }
 function narrativeModel(rows) {
-    return {find: () => { const q = {sort: () => q, limit: () => q, lean: () => q, maxTimeMS: () => q, exec: cb => setImmediate(() => cb(null, rows))}; return q; }};
+    const model = {reads: 0, find: () => { model.reads++; const q = {sort: () => q, limit: () => q, lean: () => q, maxTimeMS: () => q, exec: cb => setImmediate(() => cb(null, rows))}; return q; }};
+    return model;
+}
+/** Dust in every text the weather sources can carry: an observed yellow dust, a yellow dust warning above a heavy rain one, and mid-term prose. */
+function dusty(fixture) {
+    const zone = (areaCode, warnVar) => ({active: true, areaCode, warnVar, warnStress: 0});
+    fixture.stnWeather = {weather: '황사'};
+    fixture.zoneRows = [zone('L1100000', 9), zone('L1100000', 2)];
+    fixture.forecast.wfsv = 'Synthetic outlook: elevated particulate pollution expected.';
+}
+/** Rewrites the stored overseas observations of an app to a haze report, as an older stored row could hold. */
+function hazeRows(app) {
+    const haze = value => { Object.keys(value || {}).forEach(key => {
+        if (key === 'summary' && typeof value[key] === 'string') { value[key] = 'haze'; } else if (value[key] && typeof value[key] === 'object') { haze(value[key]); }
+    }); };
+    app.vcHarness.dsfRows.forEach(haze);
+    return app.vcHarness.dsfRows.size;
 }
 const cachedObservation = (provider, at) => ({provider, stationBased: false, observedAt: new Date(at).toISOString(),
     pollutants: {pm10: 44, pm25: 22, o3: 0.04, no2: 0.01, so2: 0.004, co: 0.3}, indexes: {}, attribution: 'Synthetic ' + provider});
@@ -124,9 +140,10 @@ async function start(options) {
     const fixture = kma.makeFixture(SEOUL, 'equal');
     fixture.country = options.country;
     if (options.fixture) { options.fixture(fixture); }
+    const narrative = narrativeModel(options.narrative || []);
     const kmaHarness = kma.createHarness(options.version, fixture, {realAirKorea: true, keyString: KEYS, modules,
         airModels: Object.assign({}, kmaStores, keco.models, {modelMinuDustFrcst: options.dustForecast || {find: () => { const q = {lean: () => q, exec: cb => setImmediate(() => cb(null, []))}; return q; }},
-            modelKmaForecastNarrative: narrativeModel(options.narrative || [])})});
+            modelKmaForecastNarrative: narrative})});
     const vcHarness = vc.createHarness(tokyoWeather, {keyString: KEYS, models: vcStores, packages: modules});
     function indexRouter(version) {
         const file = path.join(serverRoot, 'routes', version, 'index.js');
@@ -182,7 +199,7 @@ async function start(options) {
             req.end();
         });
     }
-    return {request, keco, kmaStores, vcStores, provider, hits, log, kmaHarness, vcHarness, fixture, port,
+    return {request, keco, narrative, kmaStores, vcStores, provider, hits, log, kmaHarness, vcHarness, fixture, port,
         close: () => new Promise(resolve => server.close(resolve))};
 }
 
@@ -200,7 +217,8 @@ const paths = {
 const omitted = {
     store: {
         fresh: {},
-        fallback: {rows: [row('synthetic-near', 9), row('synthetic-second', 12)], kma: true}
+        fallback: {rows: [row('synthetic-near', 9), row('synthetic-second', 12)], kma: true},
+        dust: {fixture: dusty, haze: true, narrative: '○ 전국 황사, 미세먼지 농도 나쁨'}
     },
     targets: {
         'kma-addr': paths.kmaAddr + '?' + UNITS,
@@ -228,9 +246,10 @@ async function omittedAnswers(version, store) {
     const answers = {};
     for (const name of Object.keys(omitted.targets)) {
         const config = omitted.store[store];
-        const app = await start({version, rows: config.rows, narrative: narrativeRows(),
+        const app = await start({version, rows: config.rows, fixture: config.fixture, narrative: narrativeRows(config.narrative),
             kmaStores: config.kma ? airStores('37.57,126.98', KMA_NOW - 10 * 60000) : undefined, airForecast: () => {}, pollenForecast: {supports: () => true, fetch: () => {}}});
         try {
+            if (config.haze) { await app.request(paths.dsf + '?' + UNITS); hazeRows(app); }
             const res = await app.request(omitted.targets[name], {'accept-language': 'ko-KR'});
             answers[name] = {status: res.status, cacheControl: res.headers['cache-control'] || null, vary: res.headers.vary || null,
                 body: res.status === 200 ? crypto.createHash('sha256').update(res.text).digest('hex') : null,
@@ -244,4 +263,4 @@ async function omittedAnswers(version, store) {
     return answers;
 }
 const narrativeRows = text => [{stationId: 109, announcement: '2026-09-23T20:00:00Z', text: text || '○ 합성 예보 개황: 대체로 맑음'}];
-module.exports = {omitted, omittedAnswers, narrativeRows, start, row, station, stationStore, airStores, cachedObservation, narrativeModel, kstTime, paths, UNITS, KEYS, KMA_NOW, VC_NOW, SEOUL, TOKYO, serverRoot};
+module.exports = {dusty, hazeRows, omitted, omittedAnswers, narrativeRows, start, row, station, stationStore, airStores, cachedObservation, narrativeModel, kstTime, paths, UNITS, KEYS, KMA_NOW, VC_NOW, SEOUL, TOKYO, serverRoot};

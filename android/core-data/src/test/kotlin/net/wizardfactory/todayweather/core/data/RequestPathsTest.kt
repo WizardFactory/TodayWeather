@@ -149,7 +149,7 @@ class RequestPathsTest {
         assertEquals(listOf("cors(…)"), routes.dispatch("GET", "/weather/v000903/coord/37.5,127")!!.passed.map { it.handler })
         assertEquals(
             listOf("cors(…)", "session(…)", "favicon(…)", "bodyParser.json(…)", "bodyParser.urlencoded(…)", "cookieParser(…)",
-                "express.static(…)", "i18n.init", "function timestamp(req, res, next)", "function timestamp(req, res, next)"),
+                "express.static(…)", "i18n.init", "selectionGuard", "function timestamp(req, res, next)", "function timestamp(req, res, next)"),
             routes.dispatch("GET", "/v000903/kma/special")!!.passed.map { it.handler },
         )
         // Other paths reach no route: the application's 404 handler answers them.
@@ -291,6 +291,8 @@ class RequestPathsTest {
             "server/app.js cookieParser(…)" to "parses the cookies",
             "server/app.js express.static(…)" to "answers the files under server/public (img, lib, stylesheets) only",
             "server/app.js i18n.init" to "sets the request's language",
+            "server/routes/v000903/index.js selectionGuard" to
+                "goes on without airProvider; on the weather paths checks it, sets no-store and answers an invalid one with 400",
             "server/routes/v000903/index.js function timestamp(req, res, next)" to "logs the request",
             "server/routes/v000903/route.kma.v000903.js function timestamp(req, res, next)" to "logs the request",
             "server/routes/v000803/route.nation.js function timestamp(req, res, next)" to "logs the request",

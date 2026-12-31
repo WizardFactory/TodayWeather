@@ -150,7 +150,7 @@
       "title": "Repository gateway: airProvider (#3534)",
       "items": [
         "Optional on v000903: none, airkorea, or a disabled name. Read from the raw query before geocoding; an invalid selector gets 400.",
-        "Explicit answers carry airSelection and no automatic air, and are no-store. Omitted requests are unchanged; edge forwarding is unverified."
+        "Explicit answers carry airSelection, no automatic air and no KMA free text, and are no-store. Omitted requests are unchanged; edge forwarding is unverified."
       ]
     }
   ]

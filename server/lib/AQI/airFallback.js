@@ -200,10 +200,11 @@ function getArpltn(gCoord, requestTime, callback) {
  * The observation of one external source (#3534), or none: no other source and no paid phase.
  * A source the selection policy does not enable causes no cache, budget or provider access.
  * AirKorea is not read here but from the local station records (kecoController).
+ * @param area 'KR' or 'world', as in selectionPolicy; any other value is refused
  * @param callback (err, observation|undefined, reason)
  */
-function getSelected(source, gCoord, requestTime, callback) {
-    if (source === 'airkorea' || !selection.policy.allows(source, 'world')) {
+function getSelected(source, area, gCoord, requestTime, callback) {
+    if (source === 'airkorea' || !selection.policy.allows(source, area)) {
         return callback(null, undefined, 'disabled');
     }
     if (!_isCoord(gCoord)) {

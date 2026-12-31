@@ -10,11 +10,13 @@
 
 var AREAS = {airkorea: ['KR'], openweather: ['KR', 'world'], visualcrossing: ['KR', 'world']};
 
-/** @param config exactly one boolean per known source; anything else is a programming error */
+/** @param config exactly one own boolean per known source; anything else is a programming error */
 function createPolicy(config) {
     var names = Object.keys(AREAS);
-    var valid = config && typeof config === 'object' && Object.keys(config).length === names.length &&
-        names.every(function (name) { return typeof config[name] === 'boolean'; });
+    var own = config && typeof config === 'object' ? Object.keys(config) : [];
+    var valid = own.length === names.length && names.every(function (name) {
+        return own.indexOf(name) !== -1 && typeof config[name] === 'boolean';
+    });
     if (!valid) {
         throw new Error('Invalid air selection policy: expected a boolean for each of ' + names.join(', '));
     }

@@ -26,11 +26,11 @@ async function omitted() {
         for (const name of Object.keys(base[key])) {
             const a = base[key][name], b = current[key][name];
             assert.deepEqual(b, a, key + ' ' + name);
-            if (key === '2.0/fallback') { say(String(b.status), (b.cacheControl || '-').padEnd(29), 'sha256', b.body ? b.body.slice(0, 12) : '(error)     ', '= base ', name); }
+            if (key === '2.0/fallback' || key === '2.0/dust') { say(String(b.status), (b.cacheControl || '-').padEnd(29), 'sha256', b.body ? b.body.slice(0, 12) : '(error)     ', '= base ', key.split('/')[1].padEnd(8), name); }
             compared++;
         }
     }
-    say(compared, 'answers without a selection equal the base revision (DB 1.0 and 2.0, fresh and stale stations): status, headers, body bytes, keys, air reads');
+    say(compared, 'answers without a selection equal the base revision (DB 1.0 and 2.0; fresh stations, stale stations, dust in every weather text): status, headers, body bytes, keys, air reads');
 }
 
 async function selected() {
@@ -70,7 +70,37 @@ async function selected() {
             assert.deepEqual([airWork(app), app.hits.geocoder, app.hits.loopback.length, app.vcHarness.providerCalls.length], before);
             say('    25 invalid requests on five entries: no geocoding, weather or air work');
         } finally { await app.close(); await stale.close(); }
+        await dust(version);
     }
+}
+
+/** Dust in the observation, the warnings and the prose: raw weather stays, the summary and the prose do not carry it. */
+async function dust(version) {
+    const app = await start({version, fixture: h.dusty, airForecast: () => {}, pollenForecast: {supports: () => true, fetch: () => {}}, narrative: h.narrativeRows('Elevated particulate pollution expected.')});
+    try {
+        await app.request(paths.dsf + '?' + UNITS);
+        assert.ok(h.hazeRows(app) > 0);
+        for (const target of ['kmaAddr', 'kmaCoord', 'gatewayKr', 'dsf', 'gatewayJp']) {
+            const reads = app.narrative.reads;
+            const res = await app.request(paths[target] + '?' + UNITS + '&airProvider=none');
+            const body = res.body, current = body.current || body.thisTime[1];
+            assert.equal(res.status, 200);
+            assert.equal(app.narrative.reads, reads, 'no prose read');
+            assert.equal(/particulate|forecastNarrative|wfsv/.test(res.text), false);
+            assert.ok(current.summaryWeather);
+            assert.equal(/황사|DUST|HAZE/.test(current.summaryWeather), false);
+            if (body.current) {
+                assert.equal(current.weather, '황사');
+                assert.deepEqual(current.specialInfo.map(w => w.weather), [11, 3]);
+                assert.match(current.summaryWeather, /^호우주의보/);
+            } else { assert.equal(current.weather, 'LOC_HAZE'); }
+            if (/gateway/.test(target)) { assert.equal(body.pollenForecastAvailable, true); }
+            say('    dust', target.padEnd(9), 'observed', current.weather, '| warnings', (current.specialInfo || []).map(w => w.weatherStr + w.levelStr).join(', ') || '-', '| summaryWeather', current.summaryWeather, '| prose: none');
+        }
+        const auto = (await app.request(paths.kmaAddr + '?' + UNITS)).body;
+        assert.ok(auto.forecastNarrative && /particulate/.test(auto.midData.forecast.wfsv) && /황사/.test(auto.current.summaryWeather));
+        say('    dust automatic: narrative and mid-term prose kept | summaryWeather', auto.current.summaryWeather);
+    } finally { await app.close(); }
 }
 
 async function parallel() {
@@ -106,7 +136,7 @@ async function parallel() {
     const scenario = process.argv[2];
     if (scenario === 'omitted-answers') {
         const out = {};
-        for (const version of ['1.0', '2.0']) { for (const store of ['fresh', 'fallback']) { out[version + '/' + store] = await h.omittedAnswers(version, store); } }
+        for (const version of ['1.0', '2.0']) { for (const store of ['fresh', 'fallback', 'dust']) { out[version + '/' + store] = await h.omittedAnswers(version, store); } }
         return say('ANSWERS ' + JSON.stringify(out));
     }
     const run = {'SC-Air-1': omitted, 'SC-Air-2': selected, 'SC-Air-3': parallel}[scenario];

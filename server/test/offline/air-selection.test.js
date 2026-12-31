@@ -18,8 +18,8 @@ class Clock extends Date {
     constructor(...args) { super(...(args.length ? args : [KMA_NOW])); }
     static now() { return KMA_NOW; }
 }
-function modules(overrides) {
-    return createLoader({log, globals: {Date: Clock}, allowNodeModules: ['async'], overrides: Object.assign({'config/config.js': {keyString: {}, vc: {}}}, overrides)});
+function modules(overrides, packages) {
+    return createLoader({log, globals: {Date: Clock}, allowNodeModules: packages || ['async'], overrides: Object.assign({'config/config.js': {keyString: {}, vc: {}}}, overrides)});
 }
 
 // ---- parameter ---------------------------------------------------------------------------------
@@ -80,6 +80,64 @@ test('an observation without a time, a known source or a measured PM is not show
     }
 });
 
+test('air fields, prose and summaries already in the assembled answer never survive; only this request\'s own are added', () => {
+    const {respond} = selection();
+    const stored = {currentAir: {source: 'google', pm10: {value: 1}}, airSelection: {requested: 'airkorea', source: 'google'}, forecastNarrative: {text: 'clear'}, summaryWeather: 'stored'};
+    const build = () => Object.assign({current: Object.assign({t1h: 20, weather: '황사', yesterday: Object.assign({t1h: 19}, stored)}, stored), pollenForecastAvailable: true,
+        midData: {forecast: {date: '20260924', wfsv: 'Synthetic clear weather'}, dailyData: [Object.assign({wfAm: '맑음'}, stored)]}}, stored);
+    const weather = {t1h: 20, weather: '황사', yesterday: {t1h: 19}};
+    const rest = {pollenForecastAvailable: true, midData: {forecast: {date: '20260924'}, dailyData: [{wfAm: '맑음'}]}};
+    const input = build();
+    assert.deepEqual(plain(respond({airSelection: {requested: 'none'}}, input)), Object.assign({current: weather, airSelection: {requested: 'none', source: null}}, rest));
+    assert.deepEqual(plain(input), plain(build()), 'the assembled and stored objects are not changed');
+    const observed = {provider: 'airkorea', observedAt: '2026-09-24T00:00:00.000Z', pollutants: {pm10: 31}};
+    const hit = plain(respond({airSelection: {requested: 'airkorea'}, selectedAir: observed, weatherSummary: 'LOC_CLEAR'}, build()));
+    assert.deepEqual([hit.currentAir.source, hit.currentAir.pm10.value, hit.airSelection.source], ['airkorea', 31, 'airkorea']);
+    assert.deepEqual(hit.current, Object.assign({summaryWeather: 'LOC_CLEAR'}, weather));
+    const world = plain(respond({airSelection: {requested: 'none'}, weatherSummary: 'LOC_FOG'}, {thisTime: [Object.assign({t1h: 1}, stored), Object.assign({t1h: 2}, stored)]}));
+    assert.deepEqual(world.thisTime, [{t1h: 1}, {t1h: 2, summaryWeather: 'LOC_FOG'}]);
+    assert.deepEqual(plain(respond({airSelection: {requested: 'none'}, weatherSummary: 'LOC_FOG'}, {})), {airSelection: {requested: 'none', source: null}}, 'no weather row, no summary');
+});
+
+test('the notices of one answer are its own copy', () => {
+    const {respond} = selection();
+    const answer = () => respond({airSelection: {requested: 'airkorea'}, selectedAir: {provider: 'airkorea', observedAt: '2026-09-24T00:00:00.000Z', pollutants: {pm10: 31}}}, {});
+    const first = answer(), before = plain(first.currentAir);
+    first.currentAir.notices.push('changed');
+    first.currentAir.credit = 'changed';
+    assert.deepEqual(plain(answer().currentAir), before);
+    assert.deepEqual(before.notices, ['Real-time measurements are unverified and may change.']);
+});
+
+// ---- weather terms of the summary --------------------------------------------------------------
+const termModules = overrides => modules(overrides, ['fs', 'path']);   // the zone table module names its data files
+test('every observed phenomenon but haze and yellow dust has its own label; an unreviewed code has none', () => {
+    const terms = termModules().load('lib/air/weatherTerms.js'), Desc = termModules().load('controllers/controller.weather.desc.js');
+    const ts = {__: key => key}, labels = [];
+    for (let type = 0; Desc.getWeatherStr(type, ts); type++) { labels.push(Desc.getWeatherStr(type, ts)); }
+    assert.equal(labels.length, 67, 'a new code needs a review of weatherTerms.js');
+    assert.deepEqual(labels.filter((label, type) => /HAZE|DUST/.test(label) || type === 5 || type === 12), ['LOC_HAZE', 'LOC_YELLOW_DUST']);
+    labels.forEach((label, type) => assert.equal(terms.phenomenon(type, ts), type === 5 || type === 12 ? '' : label, String(type)));
+    const longer = termModules({'controllers/controller.weather.desc.js': {getWeatherStr: () => 'LOC_NEW'}}).load('lib/air/weatherTerms.js');
+    for (const type of [67, -1, 1.5, '6', null, undefined, NaN]) { assert.equal(longer.phenomenon(type, ts), '', String(type)); }
+});
+
+test('the first warning about weather is named from its codes; yellow dust, unknown codes and stored text are passed over', () => {
+    const terms = termModules().load('lib/air/weatherTerms.js'), zones = termModules().load('lib/kmaWarningZones.js');
+    const known = {};
+    for (let warnVar = 0; warnVar < 100; warnVar++) { const w = zones.weatherOf(warnVar); if (w.weather) { known[w.weather] = w.weatherStr; } }
+    assert.deepEqual(Object.keys(known).map(Number), [1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13], 'a new code needs a review of weatherTerms.js');
+    for (const code of Object.keys(known).map(Number)) {
+        for (const [level, levelStr] of [[1, '주의보'], [2, '경보'], [4, '중대경보']]) {
+            const found = terms.warning([{weather: code, weatherStr: 'stored prose', level, levelStr: 'stored prose'}]);
+            assert.deepEqual(found && plain(found), code === 11 ? undefined : {weather: code, text: known[code] + levelStr}, code + '/' + level);
+        }
+    }
+    const list = [{weather: 99, level: 1}, {weather: 11, level: 2}, {weather: 3, level: 9}, null, {weather: 3, level: 2}, {weather: 1, level: 1}];
+    assert.deepEqual(plain(terms.warning(list)), {weather: 3, text: '호우경보'});
+    for (const none of [undefined, null, [], [{weather: 11, level: 1}], [{weather: 'constructor', level: 1}]]) { assert.equal(terms.warning(none), undefined); }
+});
+
 // ---- policy ------------------------------------------------------------------------------------
 test('the policy is frozen: only the local AirKorea reader, only in Korea', () => {
     const {policy, createPolicy} = modules().load('lib/air/selectionPolicy.js');
@@ -95,6 +153,13 @@ test('the policy is frozen: only the local AirKorea reader, only in Korea', () =
         {airkorea: true, openweather: false, visualcrossing: false, google: true}, {airkorea: true, openweather: false, visualcrossing: 1}]) {
         assert.throws(() => createPolicy(config), /air selection policy/, JSON.stringify(config));
     }
+    // Only own values count: an inherited name must not stand in for a missing one, alone or beside an unknown key.
+    const inherited = own => Object.assign(Object.create({visualcrossing: true}), {airkorea: true, openweather: false}, own);
+    for (const own of [{}, {google: true}, {google: true, visualcrossing: false}]) {
+        assert.throws(() => createPolicy(inherited(own)), /air selection policy/, JSON.stringify(own));
+    }
+    const nullProto = Object.assign(Object.create(null), {airkorea: true, openweather: false, visualcrossing: false});
+    assert.equal(createPolicy(nullProto).allows('airkorea', 'KR'), true);
 });
 
 test('automatic-chain settings cannot enable an external selection', () => {
@@ -219,7 +284,7 @@ function world(options) {
     const providers = {};
     ['google', 'openweather', 'visualcrossing', 'aqicn'].forEach(id => { providers[id] = adapter(id); });
     const {createPolicy} = modules().load('lib/air/selectionPolicy.js');
-    const policy = createPolicy(options.policy || {airkorea: true, openweather: true, visualcrossing: true});
+    const policy = options.allows ? {allows: options.allows} : createPolicy(options.policy || {airkorea: true, openweather: true, visualcrossing: true});
     const budget = modules({'config/config.js': {vc: {}}, 'models/air.provider.usage.model.js': usage, 'models/worldWeather/vc.usage.model.js': memoryModel(),
         'models/worldWeather/vc.fetch.lock.model.js': memoryModel()}).load('lib/air/providerBudget.js');
     // freeAlias counts a synthetic second free source as WAQI, because the real budget rightly refuses Visual Crossing a free phase.
@@ -231,7 +296,7 @@ function world(options) {
         'models/worldWeather/vc.usage.model.js': memoryModel(), 'models/worldWeather/vc.fetch.lock.model.js': memoryModel()});
     const service = loader.load('lib/AQI/airFallback.js');
     return {cache, usage, http, service, urls: () => http.calls.map(c => c.url.match(/\/\/(\w+)\./)[1]),
-        selected: source => new Promise((resolve, reject) => service.getSelected(source, SEOUL.gCoord, new Clock(), (err, value, reason) => err ? reject(err) : resolve({value: value && plain(value), reason}))),
+        selected: (source, area) => new Promise((resolve, reject) => service.getSelected(source, area || 'KR', SEOUL.gCoord, new Clock(), (err, value, reason) => err ? reject(err) : resolve({value: value && plain(value), reason}))),
         auto: () => new Promise((resolve, reject) => service.getArpltn(SEOUL.gCoord, new Clock(), (err, arpltn, reason, obs) => err ? reject(err) : resolve({arpltn, reason, obs}))) };
 }
 const ok = id => ({outcome: 'ok', cost: 1, observation: cachedObservation(id, OBSERVED)});
@@ -243,6 +308,19 @@ test('a disabled source touches neither cache nor budget nor provider', async ()
         assert.equal((await w.selected(source)).value, undefined, source);
     }
     assert.deepEqual([w.http.calls.length, w.cache.reads, w.cache.writes, w.usage.reads, w.usage.writes], [0, 0, 0, 0, 0]);
+});
+
+test('the policy is asked for the area of the request; without one nothing is read', async () => {
+    const w = world({respond: ok, allows: (name, area) => name === 'openweather' && area === 'KR'});
+    for (const area of ['world', 'constructor']) {
+        const refused = await w.selected('openweather', area);
+        assert.deepEqual([refused.value, refused.reason], [undefined, 'disabled'], area);
+    }
+    const missing = await new Promise((resolve, reject) => w.service.getSelected('openweather', undefined, SEOUL.gCoord, new Clock(), (e, value, reason) => e ? reject(e) : resolve([value, reason])));
+    assert.deepEqual(missing, [undefined, 'disabled']);
+    assert.deepEqual([w.http.calls.length, w.cache.reads, w.cache.writes, w.usage.reads, w.usage.writes], [0, 0, 0, 0, 0]);
+    assert.equal((await w.selected('openweather', 'KR')).value.provider, 'openweather');
+    assert.deepEqual(Object.keys(w.cache.rows), ['selected:openweather:' + CELL], 'the row belongs to the cell, not to the area');
 });
 
 test('an enabled source uses the free phase of the shared budget and its own cache key', async () => {

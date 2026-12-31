@@ -14,7 +14,7 @@ const baseline = require('./fixtures/air-selection/omitted-baseline.json').answe
 const VERSIONS = ['1.0', '2.0'];
 const fixtures = path.join(__dirname, 'fixtures/air-selection');
 
-const forbidden = /^(arpltn|airInfo|airInfoList|airStatus|airForecastAvailable|dustForecast|dailySummary|summary|summaryAir|summary1st|summary1stMeta|summary2nd|summary2ndMeta|summaryForDate|airSource|airAttribution|mTime|mCity|aqi|oz|(pm10|pm25|o3|no2|so2|co|aqi|khai)(Value|Grade|Str|Index|StationName|ActionGuide).*)$/;
+const forbidden = /^(arpltn|airInfo|airInfoList|airStatus|airForecastAvailable|dustForecast|dailySummary|summary|summaryAir|summary1st|summary1stMeta|summary2nd|summary2ndMeta|summaryForDate|airSource|airAttribution|mTime|mCity|aqi|oz|forecastNarrative|wfsv|(pm10|pm25|o3|no2|so2|co|aqi|khai)(Value|Grade|Str|Index|StationName|ActionGuide).*)$/;
 function airKeys(value, at) {
     if (!value || typeof value !== 'object') { return []; }
     return Object.keys(value).reduce((found, key) => found.concat(forbidden.test(key) ? [at + '.' + key] : [], airKeys(value[key], at + '.' + key)), []);
@@ -37,7 +37,7 @@ function assertSelected(res, requested, source, label) {
     delete weather.currentAir;
     assert.deepEqual(airKeys(weather, ''), [], label);
 }
-/** What must survive a selection: the automatic answer without its air and air-bearing text. */
+/** What must survive a selection: the automatic answer without its air and its free prose. */
 function weatherOf(body) {
     const strip = value => Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ?
         Object.keys(value).filter(k => !forbidden.test(k)).reduce((o, k) => { o[k] = strip(value[k]); return o; }, {}) : value;
@@ -113,11 +113,14 @@ for (const version of VERSIONS) {
                 assert.equal(airReads(app), 0, target + ': no station, cache, budget or provider access');
                 assert.deepEqual(errors(app), []);
                 assert.deepEqual(weatherOf(res.body), weatherOf(auto.body), target + ': same weather');
+                assert.equal(app.narrative.reads, 0, target + ': no prose is read');
                 if (/kma|Kr/.test(target)) {
-                    assert.equal(res.body.forecastNarrative.source, 'KMA');
-                    assert.ok(res.body.current.summaryWeather, 'weather-only summary');
+                    assert.equal(auto.body.forecastNarrative.source, 'KMA', 'automatic answers keep the prose');
+                    assert.ok(auto.body.midData.forecast.wfsv);
+                    assert.ok(res.body.midData.forecast.pubDate && res.body.midData.dailyData.length, 'the rest of the mid-term forecast stays');
+                    assert.ok(res.body.current.summaryWeather, 'summary of structured weather');
                 } else {
-                    assert.equal('forecastNarrative' in res.body, false);
+                    assert.ok(res.body.thisTime[1].summaryWeather);
                 }
                 if (/gateway/.test(target)) {
                     assert.equal(res.body.pollenForecastAvailable, true, 'unrelated flag kept');
@@ -212,16 +215,66 @@ for (const version of VERSIONS) {
         });
     });
 
-    test('DB ' + version + ': air already present in stored weather, or in the narrative, is left out and the stored rows are not touched', async () => {
-        const polluted = fixture => fixture.current.concat(fixture.short).forEach(r => { r.arpltn = {pm10Value: 5}; r.pm10Value = 5; r.summary = 'air text'; });
-        await withApp(Object.assign({version, fixture: polluted}, enabled, {narrative: h.narrativeRows('○ 전국 미세먼지 농도 나쁨')}), async app => {
+    test('DB ' + version + ': air already present in stored weather is left out and the stored rows are not touched', async () => {
+        const polluted = fixture => fixture.current.concat(fixture.short).forEach(r => { r.arpltn = {pm10Value: 5}; r.pm10Value = 5; r.summary = 'air text'; r.summaryWeather = 'air text'; r.currentAir = {source: 'google'}; r.airSelection = {source: 'google'}; });
+        await withApp(Object.assign({version, fixture: polluted}, enabled), async app => {
             const before = JSON.stringify([app.fixture.current, app.fixture.short, [...app.vcHarness.dsfRows]]);
             const res = await app.request(paths.kmaAddr + '?' + UNITS + '&airProvider=none');
             assertSelected(res, 'none', null, 'polluted rows');
-            assert.equal('forecastNarrative' in res.body, false, 'prose about air is not weather');
+            assert.equal(/air text|google/.test(res.text), false, 'no stored summary, currentAir or airSelection');
             assert.equal(JSON.stringify([app.fixture.current, app.fixture.short, [...app.vcHarness.dsfRows]]), before);
-            const auto = await app.request(paths.kmaAddr + '?' + UNITS);
-            assert.ok(auto.body.forecastNarrative, 'automatic answers keep it');
+        });
+    });
+
+    test('DB ' + version + ': KMA prose is left out whatever it says; dust observations and warnings stay raw and out of the summary', async () => {
+        const texts = ['Elevated particulate pollution expected.', '○ 전국 미세먼지 농도 나쁨', '○ 전국 대체로 맑음'];
+        for (const target of ['kmaAddr', 'kmaCoord', 'gatewayKr']) {
+            for (const text of texts) {
+                await withApp(Object.assign({version, fixture: h.dusty}, enabled, {narrative: h.narrativeRows(text)}), async app => {
+                    const res = await app.request(paths[target] + '?' + UNITS + '&airProvider=none');
+                    assertSelected(res, 'none', null, target);
+                    assert.equal(res.text.includes(text) || /particulate/.test(res.text), false, target + ': ' + text);
+                    assert.equal(app.narrative.reads, 0);
+                    const current = res.body.current;
+                    assert.deepEqual([current.weather, current.weatherType], ['황사', 12], 'the raw observation stays');
+                    assert.deepEqual(current.specialInfo.map(w => w.weatherStr + w.levelStr), ['황사주의보', '호우주의보'], 'the official warnings stay');
+                    assert.match(current.summaryWeather, /^호우주의보, /, 'the first weather warning');
+                    assert.equal(/황사|DUST/.test(current.summaryWeather), false);
+                    assert.deepEqual(errors(app), []);
+                    const auto = await app.request(paths[target] + '?' + UNITS);
+                    assert.equal(auto.body.forecastNarrative.text, text, 'automatic answers keep it');
+                    assert.match(auto.body.midData.forecast.wfsv, /particulate/);
+                    assert.match(auto.body.current.summaryWeather, /황사주의보/);
+                });
+            }
+        }
+    });
+
+    test('DB ' + version + ': an ordinary phenomenon stays in the summary, a dry or wet one, as the server\'s own label', async () => {
+        for (const [weather, label] of [['안개', 'LOC_FOG'], ['박무', 'LOC_MIST'], ['보통비계속', 'LOC_RAIN'], ['약한눈계속', 'LOC_LIGHT_SNOW'], ['연무', undefined], ['황사', undefined]]) {
+            await withApp(Object.assign({version, fixture: f => { f.stnWeather = {weather}; }}, enabled), async app => {
+                const {current} = (await app.request(paths.kmaAddr + '?' + UNITS + '&airProvider=none')).body;
+                assert.ok(current.weather, weather + ': raw observation');
+                assert.ok(current.summaryWeather, weather + ': the other weather items remain');
+                assert.equal(/HAZE|DUST|연무|황사/.test(current.summaryWeather), false, weather);
+                if (label) { assert.ok(current.summaryWeather.includes(label), weather + ' ' + current.summaryWeather); }
+            });
+        }
+    });
+
+    test('DB ' + version + ': a stored overseas haze stays raw and out of the summary, directly and at the gateway', async () => {
+        await withApp(Object.assign({version}, enabled), async app => {
+            await app.request(paths.dsf + '?' + UNITS);
+            assert.ok(h.hazeRows(app) > 0);
+            const auto = await app.request(paths.dsf + '?' + UNITS);
+            assert.match(auto.body.thisTime[1].summaryWeather, /LOC_HAZE/, 'automatic answers keep it');
+            for (const target of ['dsf', 'gatewayJp']) {
+                const res = await app.request(paths[target] + '?' + UNITS + '&airProvider=none');
+                assertSelected(res, 'none', null, target);
+                assert.equal(res.body.thisTime[1].weather, 'LOC_HAZE', 'the raw observation stays');
+                assert.ok(res.body.thisTime[1].summaryWeather);
+                assert.equal(/HAZE/.test(res.body.thisTime[1].summaryWeather), false, target);
+            }
         });
     });
 

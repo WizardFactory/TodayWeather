@@ -129,15 +129,22 @@ function currentAir(observation) {
             measured = true;
         }
     });
-    return measured ? Object.assign(air, SOURCES[source]) : undefined;
+    if (!measured) {
+        return undefined;
+    }
+    air.credit = SOURCES[source].credit;
+    air.sourceUrl = SOURCES[source].sourceUrl;
+    air.notices = SOURCES[source].notices.slice();
+    return air;
 }
 
-// Air data, and text that may be derived from it. summaryWeather is built from weather alone and stays.
+// Air data, text that may be derived from it, and the fields respond() adds itself.
 var AIR_KEYS = ['arpltn', 'airInfo', 'airInfoList', 'airStatus', 'airForecastAvailable', 'airSource', 'airAttribution', 'dustForecast',
     'dailySummary', 'summary', 'summaryAir', 'summary1st', 'summary1stMeta', 'summary2nd', 'summary2ndMeta', 'summaryForDate',
-    'mTime', 'mCity', 'aqi', 'oz'];
+    'mTime', 'mCity', 'aqi', 'oz', 'airSelection', 'currentAir', 'summaryWeather',
+    // KMA prose, short and mid term: no field or upstream rule says that it is about weather alone
+    'forecastNarrative', 'wfsv'];
 var AIR_VALUE_KEY = /^(?:pm10|pm25|o3|no2|so2|co|aqi|khai)(?:Value|Value24|Grade|Grade24|Grade1h|Str|Index|StationName|ActionGuide)$/;
-var AIR_TEXT = /먼지|대기\s*질|대기\s*오염|황사|오존|PM\s*(?:10|2\.?5)|air\s*quality|\bdust|ozone/i;
 
 /** Copy without air data. Plain objects and arrays are copied, never changed: they may be cached rows. */
 function weatherOnly(value) {
@@ -157,11 +164,15 @@ function weatherOnly(value) {
     return copy;
 }
 
-/** The complete explicit answer for an assembled weather result. */
+/**
+ * The complete explicit answer for an assembled weather result.
+ * req.weatherSummary is the summary this request made from weather codes and values; a stored one is not used.
+ */
 function respond(req, result) {
     var answer = weatherOnly(result);
-    if (answer.forecastNarrative && AIR_TEXT.test(JSON.stringify(answer.forecastNarrative))) {
-        delete answer.forecastNarrative;
+    var current = answer.current || (answer.thisTime && answer.thisTime[1]);
+    if (current && req.weatherSummary) {
+        current.summaryWeather = req.weatherSummary;
     }
     var air = currentAir(req.selectedAir);
     answer.airSelection = {requested: req.airSelection.requested, source: air ? air.source : null};

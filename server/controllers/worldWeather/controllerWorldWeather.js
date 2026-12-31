@@ -714,7 +714,7 @@ function controllerWorldWeather() {
     self._getSelectedAir = function(req, cDate, callback) {
         require('../../lib/air/airSelection').read(req, 'world', {
             external: function (done) {
-                airFallback.getSelected(req.airSelection.requested,
+                airFallback.getSelected(req.airSelection.requested, 'world',
                     req.geocode ? {lat: Number(req.geocode.lat), lon: Number(req.geocode.lon)} : undefined, cDate, done);
             }
         }, function (observation) {

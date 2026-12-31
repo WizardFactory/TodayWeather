@@ -2657,7 +2657,7 @@ function ControllerTown() {
             },
             external: function (done) {
                 atTown(done, function (gCoord) {
-                    require('../lib/AQI/airFallback').getSelected(req.airSelection.requested, gCoord, new Date(), done);
+                    require('../lib/AQI/airFallback').getSelected(req.airSelection.requested, 'KR', gCoord, new Date(), done);
                 });
             }
         }, function (observation) {
