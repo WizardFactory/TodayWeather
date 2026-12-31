@@ -178,6 +178,8 @@ a:focus-visible {
 }
 
 .site-main td {
+  /* Keeps a grade range such as "150.5–250.4" on one line on phones. */
+  min-width: 8.75rem;
   font-variant-numeric: tabular-nums;
 }
 
