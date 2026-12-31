@@ -10,6 +10,7 @@ import { answerFor, dataTimeOf, viewsOf } from "./cities/tests/fixtures.ts";
 import { contentSourcePaths } from "./content-pages.ts";
 import { languages, pageFile, type SiteManifest } from "./manifest.ts";
 import { contentProviders, pageProviders } from "./pages.ts";
+import { parseSitemap } from "./sitemap.ts";
 
 // How a reader and a crawler find the pages of the whole site: 62 synthetic cities and the real content pages.
 
@@ -133,6 +134,60 @@ describe("the sitemap", () => {
     const onlyCities = build(...pageProviders, withCities(cities));
     expect([...entriesOf(onlyCities).keys()].sort()).toEqual([...marketing, ...indexes, ...cityAddresses].sort());
     expect(inspect(onlyCities)).toEqual([]);
+  });
+});
+
+describe("the sitemap reader", () => {
+  const home = "<loc>https://todayweather.ai/</loc>";
+  const root = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
+  const prefix = 'xmlns:xhtml="http://www.w3.org/1999/xhtml"';
+  const link = '<xhtml:link rel="alternate" hreflang="en" href="https://todayweather.ai/en/help/"/>';
+  const sitemap = (entry: string, attributes = `${root} ${prefix}`) => `<urlset ${attributes}><url>${entry}</url></urlset>`;
+  const entry = (changed = {}) => [{ address: "/", lastmod: null, alternates: [], ...changed }];
+
+  it("reads the checked list of marketing pages and both built files", () => {
+    expect(parseSitemap(marketingSitemap)).toEqual(marketing.map((address) => ({ address, lastmod: null, alternates: [] })));
+    expect(parseSitemap(full.get("sitemap.xml")!.toString())).toHaveLength(156);
+    expect(parseSitemap(source.get("sitemap.xml")!.toString())).toHaveLength(94);
+  });
+
+  it("needs the link namespace only where a link uses it", () => {
+    expect(parseSitemap(sitemap(home, root))).toEqual(entry());
+    expect(parseSitemap(sitemap(home))).toEqual(entry());
+    expect(parseSitemap(sitemap(home + link))).toEqual(entry({ alternates: [{ language: "en", address: "/en/help/" }] }));
+    expect(() => parseSitemap(sitemap(home + link, root))).toThrow("without its namespace");
+    for (const other of ["http://www.w3.org/1999/xhtml/", "https://www.w3.org/1999/xhtml", ""]) {
+      expect(() => parseSitemap(sitemap(home, `${root} xmlns:xhtml="${other}"`)), other).toThrow("not a urlset");
+    }
+  });
+
+  it("decodes the five references of XML and refuses every other name", () => {
+    const lastmod = "&lt;&amp;&gt;&quot;&apos;";
+    expect(parseSitemap(sitemap(`${home}<lastmod>${lastmod}</lastmod>`))).toEqual(entry({ lastmod: "<&>\"'" }));
+    for (const name of ["constructor", "valueOf", "nbsp", "unknown"]) {
+      for (const changed of [`${home}<lastmod>&${name};</lastmod>`, home + link.replace('"en"', `"&${name};"`), home.replace("</loc>", `&${name};</loc>`)]) {
+        expect(() => parseSitemap(sitemap(changed)), changed).toThrow("Unknown character reference");
+      }
+    }
+  });
+
+  it("takes the four characters of XML as white space and no other", () => {
+    const lastmod = "2026-12-01T00:00:00Z";
+    const spaced = (space: string) => `<urlset${space}${root}${space}>${space}<url${space}>${space}<loc>${space}https://todayweather.ai/${space}</loc>${space}`
+      + `<lastmod>${space}${lastmod}${space}</lastmod>${space}</url>${space}</urlset>${space}`;
+    for (const space of [" ", "\t", "\n", "\r", "\r\n\t "]) expect(parseSitemap(spaced(space)), JSON.stringify(space)).toEqual(entry({ lastmod }));
+    const dated = `${home}<lastmod>${lastmod}</lastmod>`;
+    for (const space of ["\u00a0", "\f", "\v", "\ufeff", "\u2028", "\u3000"]) {
+      const clean = sitemap(dated, root);
+      const places = [
+        space + clean, clean + space, clean.replace("<url>", `${space}<url>`), clean.replace("<loc>", `${space}<loc>`),
+        clean.replace("<loc>", `<loc>${space}`), clean.replace("</loc>", `${space}</loc>`), clean.replace("<urlset ", `<urlset${space}`),
+        clean.replace("<url>", `<url${space}>`),
+      ];
+      for (const place of places) expect(() => parseSitemap(place), JSON.stringify(place)).toThrow();
+      // A date is compared with the manifest, so the reader has to keep what is not white space.
+      expect(parseSitemap(clean.replace("</lastmod>", `${space}</lastmod>`))).toEqual(entry({ lastmod: lastmod + space }));
+    }
   });
 });
 

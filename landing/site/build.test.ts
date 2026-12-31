@@ -178,7 +178,8 @@ describe("what the build refuses", () => {
     ["no list", "", /root element/],
     ["an empty list", listed(), /empty/],
     ["a dated page", listed(`${home}<lastmod>${lastmod}</lastmod>`), /address only: \//],
-    ["a translated page", listed(`${home}<xhtml:link rel="alternate" hreflang="en" href="https://todayweather.ai/en/"/>`), /address only: \//],
+    ["a translated page", listed(`${home}<xhtml:link rel="alternate" hreflang="en" href="https://todayweather.ai/en/"/>`)
+      .replace("<urlset ", '<urlset xmlns:xhtml="http://www.w3.org/1999/xhtml" '), /address only: \//],
     ["a repeated page", listed(home, home), /Repeated \//],
     ["a page of another host", listed("<loc>https://example.invalid/</loc>"), /Not an address of the site/],
     ["a host that only starts like the site", listed("<loc>https://todayweather.ai.example.invalid/</loc>"), /Not an address of the site/],

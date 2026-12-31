@@ -187,14 +187,15 @@ function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** Differences in layout white space don't count. */
-const layout = (text: string) => text.replace(/[\t\n\f\r ]+/g, " ").trim();
+/** Differences in layout white space don't count. A no-break space is a character of the text. */
+const layout = (text: string) => text.replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
 
-function normalized(value: unknown): unknown {
+/** A block with the layout of its names and answers evened out. Every other value, such as a type or an address, stays exact. */
+function normalized(value: unknown, key = ""): unknown {
   // A blank line separates the paragraphs of an answer.
-  if (typeof value === "string") return value.split("\n\n").map(layout).join("\n\n");
-  if (Array.isArray(value)) return value.map(normalized);
-  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, normalized(entry)])) : value;
+  if (typeof value === "string") return key === "name" || key === "text" ? value.split("\n\n").map(layout).join("\n\n") : value;
+  if (Array.isArray(value)) return value.map((entry) => normalized(entry));
+  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, normalized(entry, name)])) : value;
 }
 
 /** The place of a page as its header and main heading show it. */
@@ -220,7 +221,7 @@ function visibleQuestions(tags: readonly Tag[]): unknown {
   for (const tag of tags) {
     if (tag.region !== "main") continue;
     if (tag.name === "h2") questions.push({ name: layout(tag.content), paragraphs: [] });
-    else if (tag.name === "p" && layout(tag.prose)) questions.at(-1)?.paragraphs.push(layout(tag.prose));
+    else if (tag.name === "p" && nonempty(tag.prose)) questions.at(-1)?.paragraphs.push(layout(tag.prose));
   }
   return {
     "@context": "https://schema.org", "@type": "FAQPage",

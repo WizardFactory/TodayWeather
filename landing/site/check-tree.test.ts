@@ -13,6 +13,8 @@ const guideAddress = "/en/guide/uv-index/";
 const helpAddress = "/en/help/";
 const marketingSitemap = readFileSync(new URL("../root/sitemap.xml", import.meta.url), "utf8");
 const jsonLd = (value: unknown) => `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
+/** The same for text with markup in it, which must neither end the script nor break the JSON. */
+const safeJsonLd = (value: unknown) => `<script type="application/ld+json">${JSON.stringify(value).replaceAll("<", "\\u003c")}</script>`;
 // The second question has everything that could end a script, a comment or a string too early.
 const faq = [
   { name: "What is the UV index?", paragraphs: ["It tracks UV intensity."] },
@@ -222,7 +224,27 @@ describe("the structured data check", () => {
     expect(inspect(tree)).toEqual([]);
   });
 
+  it("ignores layout white space in names and answers, also around the blank line between paragraphs", () => {
+    expect(inspect(withBlock(guideAddress, "BreadcrumbList", (list) => {
+      list.itemListElement[1].name = " UV \t\n  index\r\n";
+      return jsonLd(list);
+    }))).toEqual([]);
+    for (const boundary of [" \n\n ", "\n\n\n"]) {
+      expect(inspect(withBlock(helpAddress, "FAQPage", (page) => {
+        page.mainEntity[0].name = "\nWhat  is the\n UV index? ";
+        page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs.join(boundary);
+        return safeJsonLd(page);
+      })), JSON.stringify(boundary)).toEqual([]);
+    }
+  });
+
   it.each<[string, (list: Record<string, any>) => unknown]>([
+    ["a space after the context", (list) => { list["@context"] += " "; }],
+    ["a space after an entry type", (list) => { list.itemListElement[0]["@type"] += " "; }],
+    ["a space after an address", (list) => { list.itemListElement[1].item += " "; }],
+    ["a line break before an address", (list) => { list.itemListElement[0].item = `\n${list.itemListElement[0].item}`; }],
+    ["a no-break space after a name", (list) => { list.itemListElement[1].name += "\u00a0"; }],
+    ["a no-break space in a name", (list) => { list.itemListElement[1].name = "UV\u00a0index"; }],
     ["a wrong name", (list) => { list.itemListElement[0].name = "Home"; }],
     ["the name of the document title", (list) => { list.itemListElement[1].name = "UV index - TodayWeather"; }],
     ["a wrong address", (list) => { list.itemListElement[0].item = "https://todayweather.ai/"; }],
@@ -250,6 +272,16 @@ describe("the structured data check", () => {
   });
 
   it.each<[string, (page: Record<string, any>) => unknown]>([
+    ["a space before the context", (page) => { page["@context"] = ` ${page["@context"]}`; }],
+    ["a space after a question type", (page) => { page.mainEntity[0]["@type"] += " "; }],
+    ["a line break after an answer type", (page) => { page.mainEntity[1].acceptedAnswer["@type"] += "\n"; }],
+    ["a no-break space before a question", (page) => { page.mainEntity[0].name = `\u00a0${page.mainEntity[0].name}`; }],
+    ["a no-break space after an answer", (page) => { page.mainEntity[0].acceptedAnswer.text += "\u00a0"; }],
+    ["a no-break space at the end of a paragraph", (page) => { page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs.join("\u00a0\n\n"); }],
+    ["one line break between paragraphs", (page) => { page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs.join("\n"); }],
+    ["an empty paragraph", (page) => { page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs.join("\n\n\n\n"); }],
+    ["a paragraph cut in two", (page) => { page.mainEntity[0].acceptedAnswer.text = "It tracks\n\nUV intensity."; }],
+    ["a blank line after an answer", (page) => { page.mainEntity[0].acceptedAnswer.text += "\n\n"; }],
     ["a false answer", (page) => { page.mainEntity[0].acceptedAnswer.text = "It tracks rain."; }],
     ["a shortened answer", (page) => { page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs[0]; }],
     ["paragraphs run together", (page) => { page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs.join(" "); }],
@@ -264,9 +296,9 @@ describe("the structured data check", () => {
   ])("reports questions with %s", (_defect, change) => {
     const tree = withBlock(helpAddress, "FAQPage", (page) => {
       change(page);
-      return jsonLd(page).replaceAll("</script>", (end, index, all) => (index === all.length - end.length ? end : "\\u003c/script>")).replaceAll("<!--", "\\u003c!--");
+      return safeJsonLd(page);
     });
-    expect(new Set(inspect(tree).map(({ address, rule }) => `${rule} ${address}`))).toEqual(new Set([`structured-data ${helpAddress}`]));
+    expect(inspect(tree)).toEqual([{ address: helpAddress, rule: "structured-data", detail: "FAQPage differs from the page" }]);
   });
 
   it("reports a changed heading or answer whose data stayed behind", () => {
