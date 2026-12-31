@@ -26,7 +26,6 @@ describe("the air of a published page", () => {
     ["no air on a page of a city that left the list", plain, undefined, releasePolicy, runAt],
     ["air that is selected and permitted", withAir, seoul, syntheticPolicy, runAt],
     ["air one millisecond before its permission ends", withAir, seoul, syntheticPolicy, until - 1],
-    ["air under a permission with another credit", withAir, seoul, grant({ credit: "Another credit" }), runAt],
   ])("may stay: %s", (_name, html, city, policy, now) => {
     expect(airRefusal(facts(html), city, policy, now)).toBeUndefined();
   });
@@ -48,6 +47,13 @@ describe("the air of a published page", () => {
     ["a value in the text under none", plain.replace("<h1>", "<p>PM10 31</p><h1>"), seoul, releasePolicy, runAt],
     ["a named source without its section", plain.replace('data-air-source="none"', 'data-air-source="airkorea"'), seoul, syntheticPolicy, runAt],
     ["a section of another source", withAir.replace('data-air-section="airkorea"', 'data-air-section="openweather"'), seoul, syntheticPolicy, runAt],
+    ["a permission with another credit", withAir, seoul, grant({ credit: "Another credit" }), runAt],
+    ["a permission with another link", withAir, seoul, grant({ sourceUrl: "https://www.airkorea.or.kr/other" }), runAt],
+    ["a permission with another notice", withAir, seoul, grant({ notices: ["Another notice"] }), runAt],
+    ["a permission with one more notice", withAir, seoul, grant({ notices: [...syntheticPolicy.air.KR.notices, "Another notice"] }), runAt],
+    ["another credit on the page", withAir.replace(/(<a data-air-credit [^>]*>)[^<]*/, "$1Another credit"), seoul, syntheticPolicy, runAt],
+    ["another link on the page", withAir.replace(/(<a data-air-credit href=")[^"]*/, "$1https://example.invalid/"), seoul, syntheticPolicy, runAt],
+    ["no notice on the page", withAir.replace(/ *<p data-air-notice>[^<]*<\/p>\n/g, ""), seoul, syntheticPolicy, runAt],
     ["another document", "<Error><Code>AccessDenied</Code></Error>", seoul, releasePolicy, runAt],
     ["no bytes", "", seoul, releasePolicy, runAt],
   ])("stops the run: %s", (_name, html, city, policy, now) => {
@@ -114,6 +120,8 @@ describe("the proof on a published page", () => {
     ["the digest is in capitals", plain, { stored: sha(plain).toUpperCase() }],
     ["the time is missing", plain.replace(mark, "<time>")],
     ["the time is given twice", plain.replace("<h1>", `${mark}</time><h1>`)],
+    ["the mark is repeated on its element", plain.replace(mark, mark.replace("data-weather", "data-weather data-weather"))],
+    ["its element has two times", plain.replace(mark, mark.replace(">", ' datetime="2026-09-24T07:50:00+09:00">'))],
     ["the time has no offset", plain.replace(mark, '<time data-weather datetime="2026-09-24T08:50:00">')],
     ["the time is not a time", plain.replace(mark, '<time data-weather datetime="now">')],
     ["the date does not exist", plain.replace(mark, '<time data-weather datetime="2026-02-30T08:50:00+09:00">')],

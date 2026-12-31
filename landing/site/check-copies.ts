@@ -143,17 +143,20 @@ export function checkStorage(evidence: unknown, policy: SitePolicy, now: number)
     for (const [id, copy] of allCopies([...inventory.copies, ...removals, ...confirmation.copies])) {
       const deadline = deadlineOf(copy, policy);
       const removed = removedAt.get(id);
+      // The confirmation is made after the removals, so it cannot confirm this one, whatever it lists.
+      const unconfirmed = removed !== undefined && removed > confirmation.at;
+      if (unconfirmed) problems.push(`The removal of ${nameOf(copy)} is after the confirmation`);
       if (deadline === undefined) {
         problems.push(`${nameOf(copy)} may not be kept: its source has no permission with a known limit`);
       } else if (left.has(id)) {
-        if (removed !== undefined && removed <= confirmation.at) problems.push(`${nameOf(copy)} is still listed after its removal`);
+        if (removed !== undefined && !unconfirmed) problems.push(`${nameOf(copy)} is still listed after its removal`);
         if (now >= deadline) problems.push(`${nameOf(copy)} is overdue since ${iso(deadline)}`);
         else pending.push(`${nameOf(copy)} has to be gone by ${iso(deadline)}`);
       } else {
         // The private bucket keeps no versions, so a later answer under the same key takes the place of the earlier one.
         const replaced = copy.place === "current" && confirmation.copies.some((other) =>
           other.place === "current" && other.key === copy.key && Date.parse(other.fetchedAt) > Date.parse(copy.fetchedAt));
-        if (!replaced && (removed === undefined || removed > confirmation.at)) {
+        if (!replaced && removed === undefined) {
           problems.push(`${nameOf(copy)} has no record of a removal before the confirmation`);
         } else if (confirmation.at > deadline) {
           problems.push(`${nameOf(copy)} missed its deadline ${iso(deadline)}: no listing up to then shows that it was gone`);

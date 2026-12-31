@@ -151,7 +151,8 @@ async function changedFiles(tree: SiteTree, { pages, others }: Published, { site
     const object = pages.get(file) ?? others.get(file);
     if (file.startsWith("site-assets/") && object) {
       // Browsers keep this address for a year, so it can never get other bytes.
-      if (sha256((await site.read(file)).bytes) !== digest) throw new RunError(`The published stylesheet has other bytes: ${file}`);
+      const published = await step(`Read ${file}`, () => site.read(file));
+      if (sha256(published.bytes) !== digest) throw new RunError(`The published stylesheet has other bytes: ${file}`);
     } else if (object?.sha256 !== digest) {
       changed.push(file);
       continue;

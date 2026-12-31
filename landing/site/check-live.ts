@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSite } from "./build.ts";
-import { readCityMarks, readPageMarks } from "./check-tree.ts";
+import { readCityMarks, readPageMarks, type PageMarks } from "./check-tree.ts";
 import type { Transport } from "./cities/fetch.ts";
 import { cityAddress, cityTitle } from "./cities/page.ts";
 import { cities as cityList, releasePolicy, type City, type SitePolicy } from "./cities/policy.ts";
@@ -26,7 +26,7 @@ export interface LiveOptions {
   policy: SitePolicy;
   transport: Transport;
   now(): number;
-  /** Slugs of the cities that an approved trial may miss. */
+  /** Slugs of the cities whose page an approved trial may miss or have old. */
   exceptions?: readonly string[];
   /** Tests shorten it. */
   timeoutMs?: number;
@@ -36,7 +36,7 @@ export interface LiveReport {
   /** `trial`: only the named exceptions keep the check from passing, or none was needed. It is not a pass. */
   result: "passed" | "trial" | "failed";
   failures: string[];
-  /** What failed for the named exceptions. */
+  /** Pages of the named exceptions that are missing or old. */
   excepted: string[];
   /** City pages over 90 minutes old. Only those over six hours are also failures. */
   late: string[];
@@ -49,6 +49,8 @@ export interface ExpectedPage {
   /** Undefined for a marketing page: its public version is released by hand, so only the presence of a heading counts. */
   heading?: string;
   city?: City;
+  /** The marks of the page in the local build. Undefined for a marketing page, and for a city, whose page needs weather. */
+  local?: PageMarks;
 }
 
 const maxRequests = 4;
@@ -65,19 +67,22 @@ const adScript = /adsbygoogle|googlesyndication|doubleclick\.net|googletagservic
 export function expectedPages(sources: SiteSources, cities: readonly City[]): ExpectedPage[] {
   const tree = buildSite({ ...sources, providers: [...pageProviders, cityProvider(cities, new Map()), ...contentProviders] });
   const manifest = JSON.parse(tree.get("manifest.json")!.toString("utf8")) as SiteManifest;
-  const headingOf = (address: string) => {
+  const localOf = (address: string) => {
     const file = tree.get(pageFile(address));
-    return file && readPageMarks(file.toString("utf8")).headings[0];
+    const local = file && readPageMarks(file.toString("utf8"));
+    return { heading: local?.headings[0], local };
   };
   return [
-    ...sitemapEntries(manifest, sources.marketingSitemap).map(({ address }) => ({ address, listed: true, heading: headingOf(address) })),
+    ...sitemapEntries(manifest, sources.marketingSitemap).map(({ address }) => ({ address, listed: true, ...localOf(address) })),
     ...cities.map((city) => ({ address: cityAddress(city), listed: true, heading: cityTitle(city), city })),
-    ...manifest.pages.filter(({ kind }) => kind === "not-found").map(({ address }) => ({ address, listed: false, heading: headingOf(address) })),
+    ...manifest.pages.filter(({ kind }) => kind === "not-found").map(({ address }) => ({ address, listed: false, ...localOf(address) })),
   ];
 }
 
 /** An error whose text was chosen for the report. */
 class CheckError extends Error {}
+/** The answer of a page that is not there: 403 before the error responses of the distribution are added, 404 after. */
+class MissingPage extends CheckError {}
 
 async function readBody(address: string, type: keyof typeof types, transport: Transport, signal: AbortSignal): Promise<string> {
   // Joined and not resolved, so a path that starts with two slashes stays on the site.
@@ -87,7 +92,10 @@ async function readBody(address: string, type: keyof typeof types, transport: Tr
   });
   const reader = response.body?.getReader();
   try {
-    if (response.status !== 200) throw new CheckError(`answered ${response.status}`);
+    if (response.status !== 200) {
+      const problem = `answered ${response.status}`;
+      throw [403, 404].includes(response.status) ? new MissingPage(problem) : new CheckError(problem);
+    }
     if (!types[type].test(response.headers.get("Content-Type") ?? "")) throw new CheckError(`is not ${type} in UTF-8`);
     const chunks: Uint8Array[] = [];
     let length = 0;
@@ -126,27 +134,64 @@ async function readPage(address: string, type: keyof typeof types, { transport, 
   }
 }
 
-/** `strict` problems have no exception: a page of an excepted city may be missing or old, but it may show neither air nor ads. */
+/** An approved trial may miss a page or have an old one. That is all it covers, so every other problem is a failure. */
 interface Finding {
   problems: string[];
-  strict: string[];
+  missingOrOld: string[];
   late: boolean;
 }
 
-function judge(html: string, { address, heading, city, listed }: ExpectedPage, options: LiveOptions): Finding {
-  const { headings, noindex } = readPageMarks(html);
-  const found: Finding = { problems: [], strict: [], late: false };
-  if (headings.length !== 1 || !headings[0] || (heading !== undefined && headings[0] !== heading)) found.problems.push("does not have its expected heading");
+/**
+ * What a generated page lacks. Its prose, the values of its weather and its request are not compared, because an
+ * earlier page or one without forecasts is complete too. `linked` are the cities that the index of their language has to name.
+ */
+function incompleteParts(marks: PageMarks, { address, city, local }: ExpectedPage, linked: readonly City[]): string[] {
+  const language = city?.language ?? local?.language;
+  const incomplete = [
+    ...marks.incomplete,
+    ...(marks.language === language ? [] : ["language"]),
+    ...(marks.canonical === siteOrigin + address ? [] : ["own address"]),
+  ];
+  if (city) {
+    const present = ["city-now", "city-sources"].every((name) => marks.sectionClasses.filter((value) => value === name).length === 1);
+    if (!present || marks.parts.some(({ heading, filled }) => heading && !filled)) incomplete.push("sections");
+    if (!marks.hasRequest) incomplete.push("request");
+    return incomplete;
+  }
+  const parts = local?.parts ?? [];
+  if (marks.parts.length !== parts.length || parts.some(({ heading, filled }, index) =>
+    marks.parts[index].heading !== heading || (filled && !marks.parts[index].filled))) incomplete.push("sections");
+  // The other links stand in prose. An index page and the not-found page consist of theirs.
+  const isIndex = parts.every(({ heading }) => !heading);
+  const links = [
+    ...(isIndex ? local?.links ?? [] : []),
+    ...linked.map(cityAddress).filter((target) => target.startsWith(address)),
+  ];
+  if (links.some((target) => !marks.links.includes(target))) incomplete.push("links");
+  return incomplete;
+}
+
+function judge(html: string, page: ExpectedPage, linked: readonly City[], options: LiveOptions): Finding {
+  const { address, heading, city, listed, local } = page;
+  const marks = readPageMarks(html);
+  const { headings, noindex } = marks;
+  const found: Finding = { problems: [], missingOrOld: [], late: false };
+  if (headings.length !== 1 || !headings[0] || (heading !== undefined && headings[0] !== heading)) {
+    found.problems.push("does not have its expected heading");
+  } else if (city || local) {
+    const incomplete = incompleteParts(marks, page, linked);
+    if (incomplete.length) found.problems.push(`is not a complete page: ${incomplete.join(", ")}`);
+  }
   if (address === "/404.html" && !noindex) found.problems.push("does not say noindex");
   if (listed && noindex) found.problems.push("says noindex");
-  if (adScript.test(html)) found.strict.push("has an ad script");
+  if (adScript.test(html)) found.problems.push("has an ad script");
   if (!weatherPrefixes.some((prefix) => address.startsWith(`/${prefix}`) && address !== `/${prefix}`)) return found;
 
-  const marks = readCityMarks(html);
+  const cityMarks = readCityMarks(html);
   const now = options.now();
-  const air = airRefusal(marks, city, options.policy, now);
-  if (air) found.strict.push(`may not stay public: ${air}`);
-  const instant = marks.weatherTimes.length === 1 ? isoInstant(marks.weatherTimes[0]) : undefined;
+  const air = airRefusal(cityMarks, city, options.policy, now);
+  if (air) found.problems.push(`may not stay public: ${air}`);
+  const instant = cityMarks.weatherTimes.length === 1 ? isoInstant(cityMarks.weatherTimes[0]) : undefined;
   if (instant === undefined) {
     found.problems.push("has no single valid weather time");
     return found;
@@ -157,7 +202,7 @@ function judge(html: string, { address, heading, city, listed }: ExpectedPage, o
     found.problems.push("has a weather time ahead of the clock");
   }
   found.late = now - instant > lateMs;
-  if (now - instant > failedMs) found.problems.push("is older than six hours");
+  if (now - instant > failedMs) found.missingOrOld.push("is older than six hours");
   return found;
 }
 
@@ -180,27 +225,30 @@ export async function checkLive(options: LiveOptions): Promise<LiveReport> {
   const known = new Set(expected.map(({ address }) => address));
   const surplus = [...listed ?? []].filter((address) => !known.has(address)).map((address): ExpectedPage => ({ address, listed: true }));
 
+  const linked = cities.filter(({ slug }) => !exceptions.includes(slug));
   const pages = [...expected, ...surplus];
   const findings: Finding[] = [];
   const queue = pages.entries();
   await Promise.all(Array.from({ length: maxRequests }, async () => {
     for (const [index, page] of queue) {
       try {
-        findings[index] = judge(await readPage(page.address, "HTML", options), page, options);
+        findings[index] = judge(await readPage(page.address, "HTML", options), page, linked, options);
       } catch (error) {
-        findings[index] = { problems: [(error as Error).message], strict: [], late: false };
+        const { message } = error as Error;
+        const missing = error instanceof MissingPage;
+        findings[index] = { problems: missing ? [] : [message], missingOrOld: missing ? [message] : [], late: false };
       }
     }
   }));
 
   pages.forEach((page, index) => {
     const { address, city } = page;
-    const { problems, strict, late } = findings[index];
+    const { problems, missingOrOld, late } = findings[index];
     if (surplus.includes(page) || (!page.listed && listed?.has(address))) problems.unshift("unexpected in the sitemap");
-    if (page.listed && listed && !listed.has(address)) problems.unshift("missing in the sitemap");
+    if (page.listed && listed && !listed.has(address)) missingOrOld.unshift("missing in the sitemap");
     if (late) report.late.push(address);
-    (city && exceptions.includes(city.slug) ? report.excepted : report.failures).push(...problems.map((problem) => line(address, problem)));
-    report.failures.push(...strict.map((problem) => line(address, problem)));
+    report.failures.push(...problems.map((problem) => line(address, problem)));
+    (city && exceptions.includes(city.slug) ? report.excepted : report.failures).push(...missingOrOld.map((problem) => line(address, problem)));
   });
   if (report.failures.length) report.result = "failed";
   else if (exceptions.length) report.result = "trial";

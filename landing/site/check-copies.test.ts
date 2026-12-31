@@ -147,6 +147,27 @@ describe("the storage limit of private weather", () => {
       }
     });
 
+    it.each([
+      ["replaced", { current: [copy("seoul", 4)] }],
+      ["gone", {}],
+      ["still listed", { current: [one] }],
+    ])("is a removal after the confirmation, also of a copy that is %s", (_name, places) => {
+      const later: SitePolicy = { ...storing, storage: { KMA: { until: at(23), maxHours: 20 } } };
+      const removedLate = example({ removals: [gone({ removedAt: at(5, 31) })], confirmation: listing(at(5, 30), places) });
+      for (const policy of [storing, later]) {
+        const { ok, problems } = check(removedLate, undefined, policy);
+        expect(ok).toBe(false);
+        expect(problems.join("\n")).toMatch(/removal .*after the confirmation/);
+      }
+    });
+
+    it("is not a replacement with a removal up to the confirmation, or without one", () => {
+      const replaced = listing(at(5, 30), { current: [copy("seoul", 4)] });
+      for (const removals of [[], [gone()], [gone({ removedAt: at(5, 30) })]]) {
+        expect(check(example({ removals, confirmation: replaced }))).toMatchObject({ ok: true, problems: [] });
+      }
+    });
+
     it("is one version with two fetch times, which would move its deadline", () => {
       const version = (hour: number) => copy("seoul", hour, { versionId: "v1" });
       const moved = check({
@@ -198,6 +219,10 @@ describe("a restore", () => {
     expect(restore(bytes, { policy: syntheticPolicy })).toBeUndefined();
     expect(restore(bytes, { policy: syntheticPolicy, now: Date.parse(syntheticPolicy.air.KR.until) })).toContain("no valid permission");
     expect(restore(bytes, { policy: syntheticPolicy, cities: [] })).toContain("not selected");
+    for (const change of [{ credit: "Another credit" }, { sourceUrl: "https://www.airkorea.or.kr/other" }, { notices: ["Another notice"] }]) {
+      const policy = { ...syntheticPolicy, air: { KR: { ...syntheticPolicy.air.KR, ...change } } };
+      expect(restore(bytes, { policy }), JSON.stringify(change)).toContain("differs from its permission");
+    }
   });
 
   it("is refused for other bytes, a missing digest, a foreign key and a page without a marker", async () => {

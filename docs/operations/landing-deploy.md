@@ -319,13 +319,23 @@ The job of [#3456](https://github.com/WizardFactory/TodayWeather/issues/3456) bu
 
 ### 10.1 Before the first build
 
-Stop at the first item that isn't met.
+Stop at the first item that isn't met. The [plan](../../plans/issue-3452.md#owner-operations-ak) has the order of the operations; the private release log has their records.
 
-1. **Permission to publish weather (OP-API).** The private release log has the permission to show the weather of KMA and of Visual Crossing on public pages. The job doesn't check this and would publish without it, so don't start a publishing build before the record exists.
-2. **Policy.** `releasePolicy` in the approved commit has `air: {}` and `storage: {}`. Then no page shows air quality and no answer is kept. A storage permission also needs a known limit and a way to enforce it on every copy (10.8).
-3. **Commit.** AK names the full SHA. It is on the first-parent history of `master` and its landing CI passed.
-4. **Distribution (OP-4).** §6 and [§6.1](#61-cache-policy-check-before-generated-pages-are-published) are done.
-5. **Build image.** Read the published contents of `aws/codebuild/standard:7.0`. It needs Git, Node.js 22 and AWS CLI version 2. The template names the image, but nobody has inspected it. If one is missing, change the template in a reviewed pull request. Don't install tools by hand in a build.
+1. **INT-F.** AK merged it into `master`, and the release checks of that commit passed.
+2. **OP-API.** All of these are recorded. The job doesn't read the records and would publish without them:
+   - the permission to show the weather of each source, KMA and Visual Crossing, on public pages. Without it, the pages that need the source are held. The activation needs all 62 cities, so it waits too
+   - the decision on storing the weather of each source. "Not stored" is a complete decision: this release stores nothing, so no permission to store is needed. Weather may be stored only with a permission, a known expiry and a way to enforce it on every copy (10.8), and only after a later reviewed change of the policy
+   - the policy `none` for air in every city
+   - the deployed server version that knows the selector `airProvider`
+   - the gateway that is really in use, and the selector proven through it on the public edge, for Korea and overseas, as [item 6 of the contract](../../specs/issue-3452.md#air-selection-and-publication-rights) says. Every explicit answer repeats the request in `airSelection`, has `no-store` and never comes from a shared cache, also when it is repeated. No cached answer without the parameter has `airSelection`
+   - the recorded runs for three cities and for all 62 cities, and one WebApp link opened in a browser
+
+   **OP-API stops the sequence** when the gateway does not acknowledge the selection, accepts a malformed or repeated selector or caches an explicit answer, or when a permission to show the weather is missing. If the server version fails, stop the site's requests, return to the earlier release and routing, confirm the answers without the parameter, and start OP-API again.
+3. **Baseline (SC-1).** The [baseline](../../specs/issue-3452.md#measurement-and-the-re-review-sc-1-sc-8) of 28 days for both hosts is collected and stored. A source without data is recorded as such. If the date of the activation moves, the period moves with it.
+4. **Policy.** `releasePolicy` in the approved commit has `air: {}` and `storage: {}`. This release needs both empty: no page shows air quality and no answer is kept. Don't start a build with anything else.
+5. **Commit.** AK names the full SHA. It is on the first-parent history of `master` and its landing CI passed.
+6. **Distribution (OP-4).** §6 and [§6.1](#61-cache-policy-check-before-generated-pages-are-published) are done.
+7. **Build image.** Read the published contents of `aws/codebuild/standard:7.0`. It needs Git, Node.js 22 and AWS CLI version 2. The template names the image, but nobody has inspected it. If one is missing, change the template in a reviewed pull request. Don't install tools by hand in a build.
 
 ### 10.2 Handover check of `sitemap.xml`
 
@@ -370,7 +380,7 @@ export SITE_OWNER_EMAIL="<alarm receiver>"
 
 6. **Do the handover check** (10.2) and record the hashes of the protected files (§3, step 3).
 7. **Start the first publishing build** with `aws codebuild start-build --project-name "$SITE_STACK"` and no override. Read the log and the newest `runs/` summary in the state bucket.
-8. **Run the live check** from a clean checkout of the approved commit with its full history and tags (`npm ci --ignore-scripts`, then `npm run check:site-live`). It expects 156 sitemap addresses, all 62 cities, and `/404.html`:
+8. **Run the live check** from a clean checkout of the commit that the build used, because it compares the public pages with a local build. That is the approved commit here, and in rolling mode the commit in the newest summary. Have its full history and tags, then run `npm ci --ignore-scripts` and `npm run check:site-live`. It expects 156 sitemap addresses, all 62 cities, and `/404.html`:
 
    | Last line | Exit code | Meaning |
    | --- | --- | --- |
@@ -379,19 +389,25 @@ export SITE_OWNER_EMAIL="<alarm receiver>"
    | `TRIAL ONLY` | 2 | Only with `-- --trial-without <city>,<city>`. Not a pass (10.5) |
 
 9. **Add the two error responses** ([§6.2](#62-error-responses-for-missing-pages)). The check above has just read `/404.html`.
-10. **Enable the schedule**: repeat step 1 with `ScheduleState=ENABLED`.
+10. **Enable the schedule**: repeat step 1 with `ScheduleState=ENABLED`. The template uses the [templated CodeBuild target](https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-templated.html) of EventBridge Scheduler, `StartBuild`: its ARN is that of the project and it needs no input. The first build that the schedule starts is the proof that it works.
 11. **Read the first build that the schedule started.** Its initiator is the schedule's role, not a person. Compare the hashes of step 6 again, and once more after 24 runs.
+
+If the approved commit proves unsuitable, disable the schedule and start again at step 1 with a newly approved commit. Don't change the commit under an enabled schedule.
 
 ### 10.4 Activation record and rolling mode
 
-1. Write the record from the first successful scheduled build to the private release log, with exactly these fields:
+1. Find one build that meets all of these. Until then there is no record, no rolling mode and no promoted link:
+   - It was started by the schedule and its status is `SUCCEEDED`.
+   - Its log shows mode `activation` and the approved SHA. Its summary has the same commit and names all 62 cities, none of them `failed` or `absent`.
+   - A live check from that commit, made after that build, ends with `PASSED`, exit code 0 and no exception. A trial never counts.
+2. Write its record to the private release log, with exactly these fields. `runId` and `sourceCommit` are those of that build:
 
    ```json
    {"version": 1, "host": "todayweather.ai", "runId": "<UUID of the build>", "sourceCommit": "<approved full SHA>", "completedAt": "<UTC time>", "result": "SUCCEEDED"}
    ```
 
-2. When the record is accepted, review the commits merged since the approved one. They become public with the next run.
-3. Repeat step 1 of 10.3 with `Mode=rolling ScheduleState=ENABLED`. Confirm in the next build's log that it used the current `master`.
+3. When the record is accepted, review the commits merged since the approved one. They become public with the next run.
+4. Repeat step 1 of 10.3 with `Mode=rolling ScheduleState=ENABLED`. Confirm in the next build's log that it used the current `master`.
 
 From then on, merging a change of the site sources publishes it within about an hour.
 
@@ -399,7 +415,7 @@ From then on, merging a change of the site sources publishes it within about an 
 
 If a city stays missing, AK can approve named exceptions. Then the schedule may run in mode `activation` under the same commit. Runs with a missing city still fail and send the alarm. There is no activation record, no rolling mode and no promoted link until all 62 cities are public. If the city stays missing, disable the schedule and start again with a newly approved commit.
 
-An exception covers a missing or old page. It never covers air quality without permission or an ad script.
+An exception covers a missing or old page of the named city and nothing else: the address is not in the sitemap, the page answers `403` or `404`, or its data time is over six hours old. The index of its language may leave it out. Everything else stays a failure, for that city too: a redirect or another status, another type, an incomplete page or the page of another city, a missing or future data time, air quality without permission, an ad script.
 
 ### 10.6 When a run fails
 
@@ -413,6 +429,7 @@ Read the build log first, then the summary. The summary names the outcome of eac
 | `The published stylesheet has other bytes` | Nothing was written. Find out who wrote that key. Never overwrite it: change `site.css`, which gives a new address |
 | `is unchanged but has a wrong type or cache header` | Not a failure. The job doesn't upload equal bytes again. Copy the object onto itself with the right headers and its `content-sha256`, with the schedule disabled |
 | `The run summary was not written` | The pages may be public. Look at the state bucket and its permissions |
+| `Read <key>: <error code>` for a stylesheet | Nothing was written. The job couldn't read the published stylesheet to compare it. Look at the bucket and the role's permissions |
 | `Write <key>` | The upload may have reached S3 all the same. Later keys and the sitemap weren't written |
 
 Repeat a run by starting a new build. Don't use "retry build": it repeats the old one.
@@ -453,16 +470,18 @@ This applies as soon as `releasePolicy.storage` has an entry. The bucket's own e
    }
    ```
 
-   `PENDING` names copies that are still permitted. A removal without a complete listing by the deadline counts as missed. Records that contradict each other fail too, such as two sources for one copy or a removal before the inventory that lists it. Correct them from the original listings, never to fit. Keep the file in the private log; it has no weather in it.
+   `PENDING` names copies that are still permitted. A removal without a complete listing by the deadline counts as missed. Records that contradict each other fail too, such as two sources for one copy, a removal before the inventory that lists it or one after the confirmation. If a copy was removed after the confirmation, list all four places again. Correct them from the original listings, never to fit. Keep the file in the private log; it has no weather in it.
 5. If the evidence can't be given in time, stop the job, store nothing more from that source and keep the case open until every copy is gone.
 
 ### 10.9 Withdrawing air
 
-No page shows air quality today. Follow this before a source is changed, before a permission ends, and at once after an unexpected withdrawal. A run that finds air it may not show stops before its first request.
+No page shows air quality today. Follow this before a source is changed, before the credit, link or notices of its permission change, before the permission ends, and at once after an unexpected withdrawal. A run that finds air it may not show, or air with an earlier credit, link or notice, stops before its first request.
+
+Weather that loses its permission follows the same steps. Replace a page only with weather that is still permitted, and withdraw it when there is none. Private answers follow 10.8.
 
 1. **Stop the writer.** Disable the schedule, let a running build end, and confirm that no build, manual release or restore is open. Leave the no-success alarm on.
 2. **List what is affected**: every published city address in all seven languages, also of cities that left the list, with kept versions, caches and recovery copies. An object whose source can't be verified counts.
 3. **Make the direct addresses safe.** Replace each page with a checked one without air, or withdraw the object. The job's role can't delete.
-4. **Repair discovery.** Take withdrawn addresses out of the city index and the sitemap, invalidate them, and remove kept versions as far as the permission requires. Mark the rest as not restorable.
-5. **Verify on the public edge.** Open every affected address. It shows weather without air or answers like a missing page.
+4. **Repair discovery.** Take withdrawn addresses out of the city index and the sitemap, invalidate them, and remove kept versions and recovery copies as far as the permission requires. Mark any that remain as not restorable.
+5. **Verify on the public edge.** Open every affected address. It shows weather without air or answers like a missing page. The index and the sitemap name no withdrawn address, and no version that may be restored has the withdrawn content.
 6. **Resume** only when the changed policy is on `master` and step 5 passed for every address. Otherwise the schedule stays off.

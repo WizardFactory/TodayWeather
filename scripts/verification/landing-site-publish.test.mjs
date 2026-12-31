@@ -319,6 +319,33 @@ test("a failed clone or install stops the build", () => {
   assert.equal(failed.calls.length, 2);
 });
 
+// The runbook of the job asks for the evidence of the plan before each step.
+
+test("the runbook names the evidence before a build, a record and a withdrawal", () => {
+  const runbook = readFileSync(join(root, "docs/operations/landing-deploy.md"), "utf8");
+  const part = (number) => {
+    const start = runbook.indexOf(`\n### ${number} `);
+    assert.notEqual(start, -1, number);
+    const end = runbook.indexOf("\n##", start + 1);
+    return end < 0 ? runbook.slice(start) : runbook.slice(start, end);
+  };
+  const expected = {
+    10.1: [/plans\/issue-3452\.md/, /INT-F/, /OP-API/, /public edge/, /Korea and overseas/, /all 62 cities/, /malformed or repeated selector/, /caches an explicit answer/,
+      /without the parameter/, /28 days/, /both hosts/, /plans\/issue-3452\.md#owner-operations-ak\)/,
+      // Only the permission to show weather is a condition. This release stores none, so it needs no permission to store.
+      /decision on storing/, /no permission to store is needed/, /pages .* are held/, /permission to show the weather is missing/, /`airSelection`/, /`no-store`/,
+      /shared cache/, /`air: \{\}` and `storage: \{\}`/, /OP-4/],
+    10.3: [/managing-targets-templated\.html/, /newly approved/],
+    10.4: [/started by the schedule/, /`SUCCEEDED`/, /mode `activation`/, /all 62 cities/, /after that build/, /`PASSED`/, /A trial never/],
+    10.5: [/redirect/, /another city/, /`403` or `404`/],
+    10.6: [/`Read <key>/],
+    10.8: [/after the confirmation/],
+    10.9: [/credit, link or notice/, /remove kept versions and recovery copies/, /not restorable/, /[Ww]eather that loses its permission/, /no-success alarm on/],
+  };
+  const missing = Object.entries(expected).flatMap(([number, patterns]) => patterns.filter((pattern) => !pattern.test(part(number))).map((pattern) => `${number} ${pattern}`));
+  assert.deepEqual(missing, []);
+});
+
 // The manual release after the handover of the sitemap.
 
 test("the manual release neither saves, packages, uploads, invalidates nor restores the sitemap", () => {

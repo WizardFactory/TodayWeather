@@ -26,19 +26,21 @@ export function selectionRefusal(policy: SitePolicy, now: number): string | unde
 }
 
 /**
- * Why a published page may not stay public because of its air, or nothing.
+ * Why a published page may not stay public because of its air, or nothing. A page with air has to print what the
+ * permission asks for now, so a changed credit, link or notice needs a withdrawal like a changed source.
  * `city` is the city of the list that has its page at this address. A page
  * without one may stay only if it has no air, because nothing selects a source for it.
  */
 export function airRefusal(page: PublishedPage, city: City | undefined, policy: SitePolicy, now: number): string | undefined {
-  const { airSource, airAgrees } = page;
+  const { airSource } = page;
   if (!airSource) return "it names no readable air source";
-  if (!airAgrees) return "its content differs from its air source";
-  if (airSource === "none") return undefined;
+  if (airSource === "none") return page.airProblems().length ? "its content differs from its air source" : undefined;
   const grant = city && policy.air[city.country];
   if (!grant || grant.source !== airSource) return "its air source is not selected";
   const problem = airGrantProblem(grant, now);
-  return problem && `its air source has ${problem}`;
+  if (problem) return `its air source has ${problem}`;
+  const differences = page.airProblems(grant);
+  return differences.length ? `its content differs from its permission: ${differences.join(", ")}` : undefined;
 }
 
 /** `floor`: the time that a new page of the city has to reach. A verified page of another request sets none. */

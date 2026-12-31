@@ -89,6 +89,8 @@ describe("the air of published pages (rights)", () => {
   it.each([
     ["an ended permission", { ...airOnly, air: { KR: { ...airOnly.air.KR, until: new Date(runAt).toISOString() } } }],
     ["an unreadable permission", { ...airOnly, air: { KR: { ...airOnly.air.KR, until: "later" } } }],
+    ["a permission with another credit", { ...airOnly, air: { KR: { ...airOnly.air.KR, credit: "Another credit" } } }],
+    ["a permission with another notice", { ...airOnly, air: { KR: { ...airOnly.air.KR, notices: ["Another notice"] } } }],
     ["a permission of another source", { ...airOnly, air: { KR: { ...airOnly.air.KR, source: "openweather" as const } } }],
   ])("stops the run for %s", async (_name, policy) => {
     stopped(await (await withAir()).run({ cities: some, now: runAt, policy }));
@@ -529,6 +531,17 @@ describe("a failure", () => {
     const result = await world.run({ cities: some, now: runAt, policy: storing });
     nothingButSummary(result);
     expect(result.requests).toEqual([]);
+  });
+
+  it("to read the published stylesheet names the step and its key", async () => {
+    const world = publication();
+    await world.run({ cities: some, now: runAt });
+    const key = [...world.site.objects.keys()].find((name) => name.startsWith("site-assets/"))!;
+    world.site.broken.add(`read ${key}`);
+    const result = await world.run({ cities: some, now: runAt, policy: storing });
+    nothingButSummary(result);
+    expect(result.log.join("\n")).toContain(`Read ${key}: `);
+    expect(result.log.join("\n")).not.toContain("Unexpected");
   });
 
   it("to read a listed object is not a missing object", async () => {

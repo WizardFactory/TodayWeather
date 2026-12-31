@@ -169,6 +169,53 @@ describe("the live check", () => {
     expect(report.text).not.toContain("secret");
   });
 
+  describe("of a generated page", () => {
+    const help = htmlOf("/en/help/");
+    const city = htmlOf(seoul);
+    const index = "/ko/weather/";
+    it.each([
+      ["/en/help/", "a bare heading", help.match(/<h1>.*<\/h1>/)![0]],
+      ["/en/help/", "a bare document", `<!doctype html><html lang="en"><head><title>Help</title></head><body>${help.match(/<h1>.*<\/h1>/)![0]}</body></html>`],
+      ["/en/help/", "no main element", help.replace("<main", "<div").replace("</main>", "</div>")],
+      ["/en/help/", "no header", help.replace(/<header[\s\S]*?<\/header>/, "")],
+      ["/en/help/", "no footer", help.replace(/<footer[\s\S]*?<\/footer>/, "")],
+      ["/en/help/", "two main elements", help.replace("</main>", "</main><main></main>")],
+      ["/en/help/", "a cut end", help.slice(0, help.indexOf("</footer>"))],
+      ["/en/help/", "no title", help.replace(/<title>[\s\S]*?<\/title>/, "")],
+      ["/en/help/", "an empty title", help.replace(/<title>[\s\S]*?<\/title>/, "<title> </title>")],
+      ["/en/help/", "another language", help.replace('<html lang="en">', '<html lang="ko">')],
+      ["/en/help/", "the address of another page", help.replace('rel="canonical" href="https://todayweather.ai/en/help/"', 'rel="canonical" href="https://todayweather.ai/en/about/"')],
+      ["/en/help/", "one section less", help.replace(/<h2[\s\S]*?(?=<h2)/, "")],
+      ["/en/help/", "a section without text", help.replace(/(<h2[^>]*>[^<]*<\/h2>)[\s\S]*?(?=<h2)/, "$1")],
+      ["/en/guide/", "nothing under its heading", htmlOf("/en/guide/").replace(/(<\/h1>)[\s\S]*(<\/main>)/, "$1$2")],
+      ["/en/guide/", "one guide less", htmlOf("/en/guide/").replace(/ *<li><a href="\/en\/guide\/uv-index\/">.*<\/li>\n/, "")],
+      [index, "one city less", htmlOf(index).replace(/ *<li><a href="\/ko\/weather\/busan\/">.*<\/li>\n/, "")],
+      ["/404.html", "nothing under its heading", htmlOf("/404.html").replace(/(<\/h1>)[\s\S]*(<\/main>)/, "$1$2")],
+      [seoul, "no present weather", city.replace(/ *<section class="city-now">[\s\S]*?<\/section>\n/, "")],
+      [seoul, "no sources", city.replace(/ *<section class="city-sources">[\s\S]*?<\/section>\n/, "")],
+      [seoul, "an empty section", city.replace(/(<section class="city-now">\s*<h2>[^<]*<\/h2>)[\s\S]*?(<\/section>)/, "$1$2")],
+      [seoul, "an empty section and no forecast", city.replace(/(<section class="city-now">\s*<h2>[^<]*<\/h2>)[\s\S]*?(<\/section>)/, "$1$2").replace(/ *<section class="city-(?:hourly|daily)">[\s\S]*?<\/section>\n/g, "")],
+      [seoul, "no digest of its request", city.replace(/ data-request="[^"]*"/, "")],
+      [seoul, "a malformed digest of its request", city.replace(/ data-request="[^"]*"/, ' data-request="x"')],
+    ])("fails for %s with %s, also in a trial", async (path, _name, html) => {
+      expect(html).not.toBe(htmlOf(path));
+      for (const exceptions of [[], ["seoul"]]) {
+        const report = await check({ [path]: reply(html) }, { exceptions });
+        expect([report.result, report.excepted]).toEqual(["failed", []]);
+        expect(report.failures).toHaveLength(1);
+        expect(report.failures[0]).toContain(`${path}: is not a complete page: `);
+      }
+    });
+
+    it("takes other prose, an earlier request and a page without forecasts as complete", async () => {
+      const prose = help.replace(/(<main[\s\S]*?<p[^>]*>)[^<]*/, "$1Other words.");
+      const partial = city.replace(/ *<section class="city-(?:hourly|daily)">[\s\S]*?<\/section>\n/g, "").replace(/ data-request="[^"]*"/, ` data-request="${"0".repeat(64)}"`);
+      expect(prose).not.toBe(help);
+      expect(partial.match(/<h2/g)).toHaveLength(2);
+      expect(await check({ "/en/help/": reply(prose), [seoul]: reply(partial) })).toMatchObject({ result: "passed", failures: [] });
+    });
+  });
+
   it("gives up on an answer that does not come or does not end", async () => {
     for (const answer of [() => new Promise<Response>(() => undefined), () => new Response(new ReadableStream({ start: (stream) => stream.enqueue(new Uint8Array(1)) }), { headers: { "Content-Type": "text/html; charset=utf-8" } })]) {
       const report = await check({ "/en/help/": answer }, { timeoutMs: 20 });
@@ -205,6 +252,59 @@ describe("a named exception", () => {
     expect(report).toMatchObject({ result: "trial", failures: [] });
     expect(report.excepted).toEqual([`${seoul}: missing in the sitemap`, `${seoul}: answered 403`]);
     expect((await check({}, { exceptions: ["seoul"] })).result).toBe("trial");
+  });
+
+  /** The index of a run that left Seoul out. */
+  const unlinked = { "/ko/weather/": reply(htmlOf("/ko/weather/").replace(/ *<li><a href="\/ko\/weather\/seoul\/">.*<\/li>\n/, "")) };
+
+  it.each([403, 404])("covers a page that answers %i, is out of the sitemap and is not in the index", async (status) => {
+    const report = await check({ ...down, ...unlinked, [seoul]: reply("", { status }) }, { exceptions: ["seoul"] });
+    expect(report).toMatchObject({ result: "trial", failures: [], excepted: [`${seoul}: missing in the sitemap`, `${seoul}: answered ${status}`] });
+    expect((await check({ ...down, ...unlinked }, { exceptions: ["busan"] })).failures).toHaveLength(3);
+  });
+
+  const old = { now: () => observed + 6 * 3_600_000 + 1, exceptions: cities.map(({ slug }) => slug) };
+  it("covers an old page", async () => {
+    const report = await check({ ...listing(withoutSeoul), ...unlinked }, old);
+    expect(report).toMatchObject({ result: "trial", failures: [] });
+    expect(report.excepted).toHaveLength(63);
+  });
+
+  const page = htmlOf(seoul);
+  it.each<[string, Reply, string]>([
+    ["a redirect", reply("", { status: 301, headers: { Location: "/" } }), "answered 301"],
+    ["a server error", reply("", { status: 500 }), "answered 500"],
+    ["another status of a missing page", reply("", { status: 410 }), "answered 410"],
+    ["another type", reply(page, { type: "application/octet-stream" }), "is not HTML"],
+    ["broken text", reply(Buffer.from([0xff, 0xfe])), "UTF-8"],
+    ["too many bytes", reply("x".repeat(2_000_001)), "too large"],
+    ["no answer", () => Promise.reject(new Error("x")), "no answer"],
+    ["the page of another city", reply(htmlOf("/ko/weather/busan/")), "heading"],
+    ["the page of another city under its heading", reply(htmlOf("/ko/weather/busan/").replace(/<h1>[^<]*/, "<h1>서울 날씨")), "complete page"],
+    ["a bare heading", reply("<h1>서울 날씨</h1>"), "complete page"],
+    ["no time", reply(page.replace("data-weather", "data-x")), "weather time"],
+    ["a repeated time mark", reply(page.replace("data-weather", "data-weather data-weather")), "weather time"],
+    ["a time ahead", reply(page.replace(/data-weather datetime="[^"]*"/, 'data-weather datetime="2026-12-24T09:00:00+09:00"')), "ahead"],
+    ["a noindex directive", reply(page.replace("<head>", '<head><meta name="robots" content="noindex">')), "says noindex"],
+    ["air", reply(page.replace("<h1>", "<p>PM10 31</p><h1>")), "may not stay public"],
+    ["an ad script", reply(page.replace("<h1>", "<script>adsbygoogle</script><h1>")), "ad script"],
+  ])("does not cover %s, whether the page is current, unlisted or old", async (_name, answer, reason) => {
+    for (const [changes, options] of [[{}, { exceptions: ["seoul"] }], [{ ...listing(withoutSeoul), ...unlinked }, { exceptions: ["seoul"] }], [listing(withoutSeoul), old]] as const) {
+      const report = await check({ ...changes, [seoul]: answer }, options);
+      expect(report.result).toBe("failed");
+      expect(report.failures.length).toBeGreaterThan(0);
+      for (const failure of report.failures) expect(failure).toContain(`${seoul}: `);
+      expect(report.text).toContain(reason);
+    }
+  });
+
+  it("does not cover air whose credit differs from the permission", async () => {
+    const withAir = buildSite({ ...testSources(), providers: [cityProvider([cityOf("seoul")], viewsOf([[cityOf("seoul"), answerFor(cityOf("seoul"), "airkorea")]], syntheticPolicy), syntheticPolicy)] })
+      .get("ko/weather/seoul/index.html")!;
+    const policy = { ...syntheticPolicy, air: { KR: { ...syntheticPolicy.air.KR, credit: "Another credit" } } };
+    const report = await check({ [seoul]: reply(withAir) }, { policy, exceptions: ["seoul"] });
+    expect(report.result).toBe("failed");
+    expect(report.text).toContain("may not stay public: its content differs from its permission");
   });
 
   it("covers neither another city, air nor an ad script", async () => {
