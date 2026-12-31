@@ -24,7 +24,7 @@ export default {
         {
           list: [
             "The label tells you whether a number covers one hour or three.",
-            "In a three-hour column, the amounts of the hours are added together. Don't compare it directly with a one-hour value.",
+            "A three-hour column usually adds up the amounts of its hours. Don't compare it directly with a one-hour value.",
           ],
         },
       ],
@@ -35,11 +35,14 @@ export default {
         "How the number for a day is made depends on the place and on how far ahead you look.",
         {
           list: [
-            "Korea, days covered by the short-term forecast: the chance is the highest chance of any three-hour period in that day, and the amount is the total of the periods that have data. If a period is missing, more may fall than the number says. Today's chance also counts periods that have already passed.",
-            "Korea, later days: the apps show no daily chance or amount. This does not mean that it will stay dry.",
+            "Korea, chance: the highest chance of any three-hour period in that day, as far ahead as the short-term forecast goes. Today's chance also counts periods that have already passed.",
+            "Korea, amount for today, tomorrow and the day after: the total of the periods that have data. If a period is missing, more may fall than the number says.",
+            "Korea, today, once it has rained: the mobile apps show the amount observed so far. The web app shows the forecast total for the whole day.",
+            "Korea, later days: the apps show no daily amount, even when they show a chance. Further ahead they show neither. This does not mean that it will stay dry.",
             "Outside Korea: the chance and the amount are Visual Crossing's own values for the whole day. The chance can be higher than in any single period, and the amount can differ from the periods added together.",
           ],
         },
+        "Sometimes the Korean forecast gives amounts for six hours at a time. These periods overlap, so adding them would count the same rain twice. The apps then show no forecast amount for that day.",
         "Example for a day in Korea: the periods have chances of 10%, 20%, 60% and 30%, so the day shows 60%. That is not the chance that it will rain all day. If you only need to be out for a short time, the periods with 10% and 20% are the better choice.",
       ],
     },

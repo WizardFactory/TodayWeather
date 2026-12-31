@@ -181,23 +181,35 @@ const noAir: Record<Language, string> = {
 describe("precipitation guides", () => {
   const facts: Record<(typeof ready)[number], string[]> = {
     en: [
-      "Korea, days covered by the short-term forecast: the chance is the highest chance of any three-hour period in that day, and the amount is the total of the periods that have data.",
-      "Today's chance also counts periods that have already passed.",
-      "Korea, later days: the apps show no daily chance or amount.",
+      "A three-hour column usually adds up the amounts of its hours.",
+      "Korea, chance: the highest chance of any three-hour period in that day, as far ahead as the short-term forecast goes. Today's chance also counts periods that have already passed.",
+      "Korea, amount for today, tomorrow and the day after: the total of the periods that have data.",
+      "Korea, today, once it has rained: the mobile apps show the amount observed so far. The web app shows the forecast total for the whole day.",
+      "Korea, later days: the apps show no daily amount, even when they show a chance. Further ahead they show neither. This does not mean that it will stay dry.",
       "Outside Korea: the chance and the amount are Visual Crossing's own values for the whole day.",
-      "Example for a day in Korea:",
+      "Sometimes the Korean forecast gives amounts for six hours at a time. These periods overlap, so adding them would count the same rain twice. The apps then show no forecast amount for that day.",
+      "Example for a day in Korea: the periods have chances of 10%, 20%, 60% and 30%, so the day shows 60%.",
     ],
     ko: [
-      "국내 지역의 단기예보 기간: 하루 강수확률은 그날 3시간 단위 확률 중 가장 높은 값이고, 하루 강수량은 자료가 있는 시간대의 강수량을 더한 값입니다.",
-      "오늘 확률에는 이미 지난 시간대도 들어갑니다.",
-      "국내 지역의 그 이후 날짜: 앱에 하루 강수확률과 강수량이 나오지 않습니다.",
+      "3시간 칸은 보통 각 시간의 강수량을 더한 값입니다.",
+      "국내 지역의 강수확률: 단기예보가 나오는 날까지는 그날 3시간 단위 확률 중 가장 높은 값입니다. 오늘 확률에는 이미 지난 시간대도 들어갑니다.",
+      "국내 지역의 오늘·내일·모레 강수량: 자료가 있는 시간대의 강수량을 더한 값입니다.",
+      "국내 지역에 오늘 이미 비가 왔을 때: 모바일 앱에는 지금까지 관측된 강수량이, 웹 앱에는 하루 전체의 예보 합계가 나옵니다.",
+      "국내 지역의 그 이후 날짜: 강수확률이 나오더라도 하루 강수량은 나오지 않습니다. 더 먼 날짜에는 둘 다 나오지 않습니다. 비가 오지 않는다는 뜻은 아닙니다.",
       "해외 지역: 하루 강수확률과 강수량은 Visual Crossing이 하루 단위로 제공하는 값입니다.",
-      "국내 지역을 예로 들어",
+      "국내 예보의 강수량이 6시간 단위로 나올 때도 있습니다. 이 시간대는 서로 겹치므로 더하면 같은 비를 두 번 세게 됩니다. 그래서 이때는 그날의 예상 강수량을 표시하지 않습니다.",
+      "국내 지역을 예로 들어 하루의 시간대별 확률이 10%, 20%, 60%, 30%라면 그날은 60%로 나옵니다.",
     ],
   };
-  it.each(ready)("limits the daily rules to the forecasts that follow them in %s", (language) => {
+  // Each of these promised a daily total, or no chance, where the apps show something else.
+  const tooBroad: Record<(typeof ready)[number], string[]> = {
+    en: ["the amounts of the hours are added together", "days covered by the short-term forecast", "no daily chance or amount"],
+    ko: ["3시간 칸은 각 시간의", "국내 지역의 단기예보 기간", "하루 강수확률과 강수량이 나오지 않습니다"],
+  };
+  it.each(ready)("limits each daily rule to the days and apps that follow it in %s", (language) => {
     const page = text(main(`/${language}/guide/precipitation/`));
-    for (const fact of facts[language]) expect(page).toContain(fact);
+    for (const fact of facts[language]) expect.soft(page).toContain(fact);
+    for (const claim of tooBroad[language]) expect.soft(page).not.toContain(claim);
   });
 });
 
