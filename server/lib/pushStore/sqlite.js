@@ -31,8 +31,9 @@ var SCHEMA_SQL = 'CREATE TABLE alarms' + TABLE_SQL + '; ' +
     'CREATE INDEX alerts_fcm_token ON alerts (fcm_token); ' +
     'CREATE INDEX alerts_registration_id ON alerts (registration_id);';
 
+var navigation = require('../pushNavigation');
 var COMMON_FIELDS = ['type', 'registrationId', 'fcmToken', 'cityIndex', 'id', 'enable', 'town', 'geo', 'lang', 'region', 'name',
-    'source', 'units', 'updatedAt', 'updatedBy', 'timezoneOffset', 'dayOfWeek', 'package', 'uuid', 'appVersion'];
+    'source', 'units', 'updatedAt', 'updatedBy', 'timezoneOffset', 'dayOfWeek', 'package', 'uuid', 'appVersion'].concat(navigation.fields);
 var TABLES = {
     alarms: {fields: COMMON_FIELDS.concat(['pushTime']), defaults: {}},
     alerts: {
@@ -125,10 +126,11 @@ function findByKey(db, table, key) {
 }
 
 function upsert(db, table, info) {
-    var incoming = pick(table, info);
+    var incoming = navigation.cleanRegistration(pick(table, info));
     var existing = findByKey(db, table, recKey(incoming));
     if (existing) {
-        write(db, table, existing.id, Object.assign(revive(existing), incoming));
+        var updated = Object.assign(revive(existing), incoming);
+        write(db, table, existing.id, navigation.replaceRegistration(updated, incoming));
         return {n: 1, nModified: 1, ok: 1};
     }
     if (incoming.units === undefined) incoming.units = UnitConverter.initUnits();

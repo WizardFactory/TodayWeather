@@ -1,4 +1,5 @@
 'use strict';
+var navigation = require('../pushNavigation');
 function call(target, method, args) {
     return new Promise(function (resolve, reject) {
         target[method].apply(
@@ -69,10 +70,9 @@ function create(options) {
                 info = worker._parseWeatherAirData(settings, body);
             var send = worker._compareWithLastInfo(settings, info);
             worker._updateAlertPush(settings, info, send);
-            return {
-                state: { airAlerts: settings.airAlerts, precipAlerts: settings.precipAlerts },
-                notification: send === 'none' ? null : worker._convertToNotification(settings, info)
-            };
+            var notification = send === 'none' ? null : worker._convertToNotification(settings, info);
+            if (notification) notification.navigation = navigation.alert(send, info);
+            return {state: {airAlerts: settings.airAlerts, precipAlerts: settings.precipAlerts}, notification: notification};
         },
         authorize: function (product) {
             var old = auth.get(product);

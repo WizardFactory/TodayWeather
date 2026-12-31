@@ -16,7 +16,9 @@ function method(text, name, context, prototype = false) {
     assert(start >= marker.length);
     return vm.runInNewContext('(' + text.slice(start, end) + ')', context);
 }
-const globals = {observations, log: {info(){}, warn(){}, error(){}}, sprintf: (s,n)=>s.replace('%s',n), setTimeout, clearTimeout};
+const globals = {observations, kmaWeatherText: require('../../lib/kmaWeatherText'),
+    rankedObservation: require('../../lib/kmaObservedWeather'),
+    log: {info(){}, warn(){}, error(){}}, sprintf: (s,n)=>s.replace('%s',n), setTimeout, clearTimeout};
 const ts = {__: key=>key === 'LOC_THAN_YESTERDAY' ? 'yesterday %s' : key};
 const diff = method(source, '_diffTodayYesterday', globals, true);
 let passed = 0;
@@ -91,7 +93,8 @@ async function check(name, run) {await run(); passed++; console.log('PASS ' + na
         const stations={getStnHourlyAndMinRns:(town,time,row,cb)=>cb(null,{stnId:108,t1h:21,vec:180,wsd:2,stnDateTime:'2026.09.30.19:27'}),updateWeather(){}};
         const ctx=Object.assign({},globals,{self,controllerKmaStnWeather:stations,kmaTimeLib:require('../../lib/kmaTimeLib'),
             log:{info(){},warn(){},debug(){},error:err=>logs.push(err)},_convertCloud2SKy:()=>1,_convertStnWeather2Pty:()=>0,_convertStnWeather2Lgt:()=>0,ControllerWeatherDesc:{getWeatherStr:()=>''}});
-        await new Promise(resolve=>method(source,'getKmaStnMinuteWeather',ctx)({current,currentList:[],params:{}},{},resolve));
+        await new Promise(resolve=>method(source,'getKmaStnMinuteWeather',ctx)(
+            {current,currentList:[],params:{},version:'v000903'},{getLocale:()=> 'ko'},resolve));
         assert.equal(current.fieldObservations.t1h.key,'202609301927');
         assert.equal(current.fieldObservations.t1h.source,'KMA_STATION_LIVE');
         assert.equal(logs.length,0);

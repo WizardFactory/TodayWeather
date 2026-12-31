@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.data.WeatherEntry
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.cityRecord
+import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
 import net.wizardfactory.todayweather.core.domain.air.AirPage
 import net.wizardfactory.todayweather.core.domain.air.AirScope
 import net.wizardfactory.todayweather.core.domain.forecast.PageAction
@@ -63,18 +64,19 @@ import net.wizardfactory.todayweather.ui.shell.line
 internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme, host: WeatherTabHost,
                    code: String?, applies: Int, onWeather: () -> Unit, onUnits: () -> Unit = {}, locating: Boolean = false,
                    /** The pollutant shown ([AirScope.aqiCode]) after each apply or tap: what a share from S05 sends. */
-                   onShown: (String?) -> Unit = {}, regional: RegionalForecast? = null): TabContent {
+                   onShown: (String?) -> Unit = {}, regional: RegionalForecast? = null, regionalAir: RegionalEntry.Air? = null,
+                   retainMetric: Boolean = false): TabContent {
     val metrics = rememberScreenMetrics()
     val texts = host.texts
     val airUnit = state.units.airUnit
-    val visit = remember(metrics) { AirScope(metrics, airUnit) }
+    val visit = remember(metrics, regionalAir) { AirScope(metrics, airUnit) }
     visit.airUnit = airUnit
     val index = state.placeIndex
     val place = state.places.getOrNull(index)
     LaunchedEffect(place) { place?.let { host.readCache(it) } }
     val entry = place?.let { entries[WeatherRepository.key(it)] }
     val record = remember(place, entry) { place?.let { cityRecord(it, entry) } }
-    val hasPush = remember(state.push, index) { hasPushInfo(state, index) }
+    val hasPush = remember(state.push, state.pushPlaces, index) { hasPushInfo(state, index) }
     val enabled = PlaceIndex.enabledCount(state.places.map { it.disable })
     // The `applyEvent` count the visit has seen; null until it opened.
     val seen = remember(visit) { arrayOfNulls<Int>(1) }
@@ -83,7 +85,7 @@ internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>,
         val last = seen[0]
         seen[0] = applies
         when {
-            last == null -> visit.open(record, code, enabled, hasPush)
+            last == null -> visit.open(record, code, enabled, hasPush, retainMetric = regionalAir != null || retainMetric)
             last != applies -> visit.applyEvent(record, enabled, hasPush)
             else -> visit.apply(record, enabled, hasPush)
         }
@@ -93,7 +95,7 @@ internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>,
     val shown = visit.aqiCode
     SideEffect { onShown(shown) }
     val page = remember(applied, taps, texts, airUnit) { AirPage(visit, texts) }
-    val content = remember(page, metrics) { AirContent(page, metrics, visit.airChart, visit.standard, texts["LOC_HOUR"]) }
+    val content = remember(page, metrics, regionalAir) { AirContent(page, metrics, visit.airChart, visit.standard, texts["LOC_HOUR"], regionalAir?.reading) }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var source by remember(visit) { mutableStateOf<String?>(null) }

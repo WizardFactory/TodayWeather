@@ -15,6 +15,7 @@ var KmaStnMinute2 = require('../models/modelKmaStnMinute2');
 var KmaStnInfo = require('../models/modelKmaStnInfo');
 var kmaTimeLib = require('../lib/kmaTimeLib');
 var ControllerWeatherDesc = require('./controller.weather.desc');
+var rankedObservation = require('../lib/kmaObservedWeather');
 
 function controllerKmaStnWeather() {
 
@@ -316,15 +317,22 @@ controllerKmaStnWeather._mergeStnWeatherList = function (stnWeatherList, opt) {
  * @param callback
  * @private
  */
-controllerKmaStnWeather._getStnMinute2 = function (stnInfo, dateTime, callback) {
+controllerKmaStnWeather._getStnMinute2 = function (stnInfo, dateTime, callback, ranked) {
     //20min - data자체가 3분정도 딜레이가 있음.
-    var limitTime = new Date(dateTime);
-    limitTime.setMinutes(limitTime.getMinutes()-20);
+    var rankedNow = ranked && rankedObservation.minuteTime(dateTime);
+    var rankedWallClock = Number.isFinite(rankedNow) ? rankedNow + 9 * 3600000 : NaN;
+    var limitTime = Number.isFinite(rankedWallClock) ? new Date(rankedWallClock - 20 * 60000) : new Date(dateTime);
+    if (!Number.isFinite(rankedWallClock)) limitTime.setMinutes(limitTime.getMinutes() - 20);
+    var wide = ranked && rankedObservation.fresh(ranked.cityAt, rankedNow);
+    var dateQuery = wide ? {$gt: new Date(rankedWallClock - rankedObservation.FRESHNESS),
+        $lte: new Date(rankedWallClock)} : {$gt: limitTime};
 
-    KmaStnMinute2.find({stnId: parseInt(stnInfo.stnId), date: {$gt:limitTime}}, {_id: 0}).sort({date: 1}).lean().exec(function (err, stnWeatherList) {
+    KmaStnMinute2.find({stnId: parseInt(stnInfo.stnId), date: dateQuery}, {_id: 0}).sort({date: 1}).lean().exec(function (err, stnWeatherList) {
         if (err) {
             return callback(err);
         }
+        if (ranked) rankedObservation.rememberMinutes(stnInfo, stnWeatherList);
+        if (wide) stnWeatherList = stnWeatherList.filter(function (row) { return row.date > limitTime; });
         if (stnWeatherList.length == 0) {
             err = new Error('Fail to find stn Weather info of stnId='+ stnInfo.stnId);
             return callback(err);
@@ -1105,7 +1113,7 @@ controllerKmaStnWeather.getStnMinute = function (townInfo, dateTime, t1h, callba
  * @param callback
  * @returns {controllerKmaStnWeather}
  */
-controllerKmaStnWeather.getStnHourlyAndMinRns = function (townInfo, dateTime, current, callback) {
+controllerKmaStnWeather.getStnHourlyAndMinRns = function (townInfo, dateTime, current, callback, collectRanked) {
     var self = this;
     var coords = [townInfo.gCoord.lon, townInfo.gCoord.lat];
     var stnDateTime = kmaTimeLib.convertYYYYMMDDHHMMtoYYYYoMMoDDoHHoMM(dateTime);
@@ -1167,7 +1175,7 @@ controllerKmaStnWeather.getStnHourlyAndMinRns = function (townInfo, dateTime, cu
                     }
                     stnWeather.cityMinAws = minuteWeather;
                     return pCallback(err);
-                });
+                }, collectRanked ? {cityAt: rankedObservation.cityTime(stnWeather.cityHourAws)} : undefined);
             },
             function (pCallback) {
                 self.getStnList(coords, 0.2, undefined, 5, function (err, kmaStnList) {

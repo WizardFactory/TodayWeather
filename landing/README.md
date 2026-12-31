@@ -106,3 +106,24 @@ The first rollout and its verification are tracked in [#3288](https://github.com
   3. Regenerate `assets/landing-sans.woff2` (`python3 scripts/landing-font-subset.py`), then run `npm run generate:tokens && npm run test:landing` (`0` failures) before packaging via `landing/src/analytics/render.mjs`.
 - For the full step-by-step operator deployment, CloudFront `viewer-request` / CSP behavior, live verification, and rollback procedure, follow the [landing deployment runbook](../docs/operations/landing-deploy.md).
 - Before production S3/CloudFront deployment, render each HTML document through `landing/src/analytics/render.mjs` with `LANDING_GA_ID`, hash-publish `landing.css` and `landing-analytics.js` alongside static assets under `/landing-assets/<release>/`, record prior mutable S3 `VersionId`s and CloudFront `DistributionConfig` for rollback, and invalidate changed mutable routes.
+
+## Static site build
+
+From the repository root, `npm run build:site` generates the design tokens and
+rebuilds `site-dist/`. The source build currently produces the English
+`404.html`, its stylesheet and `manifest.json`. `npm run test:site` type-checks
+the build, runs its unit tests and checks the generated tree and landing
+workflow. The marketing pages still use `npm run test:landing`.
+
+Register page providers in [`site/pages.ts`](site/pages.ts). Providers supply
+page data and a body renderer. The build supplies the shared shell, navigation
+and language links from the manifest. Run
+[`checkTree`](site/check-tree.ts) on the exact tree intended for publication.
+If validation fails, SC-4 withholds stored answers and public site files and
+records the run summary.
+
+For SC-2 and SC-4, register a city index for every language in the configured
+city list. Each index links to its language's city pages rendered in that run,
+and it can be empty. SC-2 starts with a Korean index. SC-3 adds the remaining
+six languages, including English. The source of a city index's `lastmod`
+remains open for SC-2.

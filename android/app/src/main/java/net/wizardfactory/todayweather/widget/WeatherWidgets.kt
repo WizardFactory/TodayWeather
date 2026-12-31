@@ -72,6 +72,7 @@ import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.TodayWeatherApp
+import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 import net.wizardfactory.todayweather.core.domain.chart.ChartFormats
 
@@ -124,17 +125,26 @@ internal data class Display(
 /** The widget's yesterday comparison: the translated labels, and [formats] for the difference's decimal separator. */
 internal fun widgetYesterdayText(context: Context, formats: ChartFormats): YesterdayText =
     YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY), formats)
+/** A place without a cached reading yet: its tap still opens the forecast the widget is set to (#3487). */
+internal fun waitingDisplay(options: WidgetOptions, key: String, title: String) = Display(key, title, daily = options.daily,
+    style = options.style, message = R.string.widget_display_no_weather, manualRefresh = options.manualRefresh)
+
+/**
+ * A widget whose place the app no longer has (#3487): it keeps the configured key, so its tap offers the saved places
+ * instead of only opening the app; a widget following the selection has none.
+ */
+internal fun missingDisplay(options: WidgetOptions) =
+    Display(options.placeKey, style = options.style, message = R.string.widget_display_no_place)
 
 private suspend fun loadDisplay(context: Context, id: Int): Display {
     val options = WidgetOptions.read(context, id)
     if (!WidgetAccess.allowed(context)) return Display(options.placeKey, style = options.style, message = R.string.widget_display_expired)
     val app = context.applicationContext as TodayWeatherApp
     val state = app.appState.state.filterNotNull().first()
-    val place = WidgetOptions.resolve(state, options.placeKey) ?: return Display(style = options.style, message = R.string.widget_display_no_place)
+    val place = WidgetOptions.resolve(state, options.placeKey) ?: return missingDisplay(options)
     val entry = app.weather.cachedForWidget(place)
     val title = place.name?.takeIf(String::isNotBlank) ?: place.address ?: context.getString(R.string.app_name)
-    if (entry == null) return Display(WidgetOptions.key(place), title, style = options.style, message = R.string.widget_display_no_weather,
-        manualRefresh = options.manualRefresh)
+    if (entry == null) return waitingDisplay(options, WidgetOptions.key(place), title)
     val loaded = Date(entry.loadedAt)
     val formats = DeviceWeatherFormats()
     val labels = widgetYesterdayText(context, formats)
@@ -206,7 +216,19 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
         roomy -> 12.dp
         else -> 6.dp
     }
-    val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey))
+    // The tab a tap on the widget opens (#3487): a forecast widget's configured mode, also before its weather is cached; a
+    // clock's only where its first forecast row shows; Air's overview. Setup, expired and loading keep the plain open.
+    val panelView = if (data?.placeKey == null || (data.message != null && data.message != R.string.widget_display_no_weather)) {
+        null
+    } else when (kind) {
+        Kind.FORECAST -> forecastView(data.daily)
+        Kind.CLOCK -> if (wide && !strip && data.readings?.forecastCells(data.daily, data.yesterday)?.isNotEmpty() == true) {
+            forecastView(data.daily)
+        } else null
+        Kind.AIR -> WeatherView.AIR
+        Kind.CURRENT -> null
+    }
+    val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey, kind, panelView))
     val horizontalPadding = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp }
     val contentWidth = size.width - drawnPadding(context, horizontalPadding) * 2
     fun frame(verticalPadding: Dp) = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp)
@@ -270,7 +292,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     }
     // The air card: the number row (with the grade word) and the summary share what the place, heading and pollutant rows leave.
     val airCodes = if (wide) listOf("pm25" to "PM2.5", "pm10" to "PM10", "o3" to "O₃") else listOf("pm10" to "PM10", "pm25" to "PM2.5")
-    val airValues = airCodes.mapNotNull { (code, title) -> weather.pollutant(code)?.let { title to it } }
+    val airValues = airCodes.mapNotNull { (code, title) -> weather.pollutant(code)?.let { Triple(code, title, it) } }
     val airHeading = context.getString(R.string.widget_display_air) + " · AQI"
     val face = when (weather.airLevel) {
         1 -> R.drawable.widget_ic_sentiment_satisfied_white_48dp
@@ -285,9 +307,9 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     val gradeGap = textWidth(context, "  ", if (roomy) 14 else 12)
     fun airAt(verticalPadding: Dp): AirPlan {
         val numberRow = maxOf(lineHeight(context, indexSize, bold = true, text = index), faceSize)
-        val pollutantRows = if (!wide && roomy) airValues.fold(0.dp) { sum, (title, value) ->
+        val pollutantRows = if (!wide && roomy) airValues.fold(0.dp) { sum, (_, title, value) ->
             sum + maxOf(lineHeight(context, 13, text = title), lineHeight(context, 14, bold = true, text = value)) }
-            else if (airValues.isEmpty()) 0.dp else airValues.maxOf { (title, value) ->
+            else if (airValues.isEmpty()) 0.dp else airValues.maxOf { (_, title, value) ->
                 lineHeight(context, 12, text = title) + lineHeight(context, if (wide) 15 else 13, bold = true, text = value) }
         val rest = size.height - drawnPadding(context, verticalPadding) * 2 - headerHeight(context, data, if (roomy) 15 else 13) -
             (if (roomy) lineHeight(context, 12, text = airHeading) else 0.dp) - pollutantRows
@@ -382,7 +404,9 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                             if (style != WidgetStyle.BLUE) WeatherBlock(context, weather, roomy, wide, condition?.first, condition?.second)
                         }
                         Cells(context, weather, data.daily, data.yesterday, true, inlineIcon = size.height < 180.dp, dense = true)
-                        if (size.height >= 270.dp) Cells(context, weather, !data.daily, data.yesterday, true, dense = true)
+                        if (size.height >= 270.dp) Cells(context, weather, !data.daily, data.yesterday, true, dense = true,
+                            modifier = GlanceModifier.clickable(actionStartActivity(
+                                WidgetOptions.openIntent(context, data.placeKey, kind, forecastView(!data.daily)))))
                     } else {
                         Clock(context, data.timeZoneId, if (roomy) 25 else 18)
                         Row(verticalAlignment = Alignment.CenterVertically) { Reading(weather, if (roomy) 20 else 15, 28) }
@@ -416,16 +440,16 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                         }
                     }
                     if (!wide && roomy) {
-                        for ((title, value) in values) {
-                            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        for ((code, title, value) in values) {
+                            Row(GlanceModifier.fillMaxWidth().openAirMetric(context, data, code), verticalAlignment = Alignment.CenterVertically) {
                                 Column(GlanceModifier.defaultWeight()) { Label(title, 13, secondary) }
                                 Label(value, 14, bold = true)
                             }
                         }
                     } else {
                         Row(GlanceModifier.fillMaxWidth()) {
-                            for ((title, value) in values) {
-                                Column(GlanceModifier.defaultWeight()) {
+                            for ((code, title, value) in values) {
+                                Column(GlanceModifier.defaultWeight().openAirMetric(context, data, code)) {
                                     Label(title, 12, secondary)
                                     Label(value, if (wide) 15 else 13, bold = true)
                                 }
@@ -598,12 +622,21 @@ private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetRe
     }
 }
 
+private fun forecastView(daily: Boolean): WeatherView = if (daily) WeatherView.DAILY else WeatherView.HOURLY
+
+private fun WidgetReadings.forecastCells(daily: Boolean, yesterday: Boolean) =
+    if (daily) days.filter { yesterday || it.offset != -1 } else hours
+
+private fun GlanceModifier.openAirMetric(context: Context, data: Display, code: String): GlanceModifier =
+    if (data.placeKey == null) this else clickable(actionStartActivity(
+        WidgetOptions.openIntent(context, data.placeKey, Kind.AIR, WeatherView.AIR, code)))
+
 @Composable
 private fun Cells(
     context: Context, weather: WidgetReadings, daily: Boolean, yesterday: Boolean, wide: Boolean,
-    inlineIcon: Boolean = false, dense: Boolean = false, fitWidth: Dp? = null,
+    inlineIcon: Boolean = false, dense: Boolean = false, fitWidth: Dp? = null, modifier: GlanceModifier = GlanceModifier,
 ) {
-    val cells = if (daily) weather.days.filter { yesterday || it.offset != -1 } else weather.hours
+    val cells = weather.forecastCells(daily, yesterday)
     if (cells.isEmpty()) {
         Label("–", 13)
         return
@@ -645,7 +678,7 @@ private fun Cells(
     val (count, headingSize) = if (!daily && fitWidth != null) {
         fitHourHeadings(context, headings, fitWidth, labelSize)
     } else dailyCount to labelSize
-    Row(band) {
+    Row(band.then(modifier)) {
         cells.take(count).forEachIndexed { index, cell ->
             Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                 // Narrow strips reserve the label's whole line for text; cards can use the second line.

@@ -1,0 +1,258 @@
+package net.wizardfactory.todayweather.core.data
+
+import androidx.datastore.core.DataStore
+import java.util.TimeZone
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import net.wizardfactory.todayweather.core.domain.nation.WarningSelection
+import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.Location
+import net.wizardfactory.todayweather.core.storage.Place
+import net.wizardfactory.todayweather.core.storage.PushRegistration
+import net.wizardfactory.todayweather.core.storage.PushRequest
+import net.wizardfactory.todayweather.core.storage.PushState
+import net.wizardfactory.todayweather.core.storage.bindPushSlot
+import net.wizardfactory.todayweather.core.storage.followPushPlaces
+import net.wizardfactory.todayweather.core.storage.pushSlot
+import net.wizardfactory.todayweather.core.storage.restorePushPlaces
+
+class PushNavigationTest {
+    private val daegu = Place(false, false, "Daegu", "Daegu KR", location = Location(35.871, 128.601))
+    private val busan = Place(false, false, "Busan", "Busan KR", location = Location(35.179, 129.075))
+
+    private fun row(slot: Int, place: Place, category: String = "alarm") = JsonObject(mapOf(
+        "cityIndex" to JsonPrimitive(slot), "id" to JsonPrimitive(1), "category" to JsonPrimitive(category),
+        "enable" to JsonPrimitive(true), "name" to JsonPrimitive(place.name),
+        "location" to JsonObject(mapOf("lat" to JsonPrimitive(place.location!!.lat), "long" to JsonPrimitive(requireNotNull(place.location).long))),
+    ))
+
+    private fun context(state: AppState) = PushRegistration.Context("fixture", "ko-KR", "1", state.units, 0,
+        TimeZone.getTimeZone("Asia/Seoul"), navigation = state)
+
+    @Test fun legacyAgreementBeforeRepairReservesSurvivingSlots() {
+        val indexOnly = JsonObject(mapOf("cityIndex" to JsonPrimitive(2), "category" to JsonPrimitive("alarm")))
+        val conflict = JsonObject(row(4, daegu) + ("name" to JsonPrimitive("Busan")))
+        val state = AppState(places = listOf(Place.currentPositionPlaceholder(), busan, daegu),
+            push = PushState(fcmToken = "fixture", records = listOf(row(1, daegu), row(1, daegu, "alert"), indexOnly, conflict)))
+            .restorePushPlaces()
+        assertEquals(1, state.pushSlot(2))
+        assertNull(state.pushSlot(1))
+        assertEquals(3, state.bindPushSlot(1)?.second)
+        val post = PushRegistration.onStart(state.push, state.places, null, context(state)).requests.single().body.jsonArray
+        assertEquals(post[0].jsonObject["placeKey"], post[1].jsonObject["placeKey"])
+        assertEquals(state.pushPlaces?.get(2)?.key, post[0].jsonObject["placeKey"]?.jsonPrimitive?.content)
+        assertNull(post[2].jsonObject["placeKey"])
+        assertNull(post[3].jsonObject["placeKey"])
+        assertEquals("Busan", post[3].jsonObject["name"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun movingIdentitySurvivesTokenChangesAndRejectsOldPoint() {
+        val moving = daegu.copy(currentPosition = true)
+        val state = AppState(places = listOf(moving, busan), push = PushState(fcmToken = "old", records = listOf(row(0, moving))))
+            .restorePushPlaces()
+        val identity = state.pushPlaces!!.first()
+        val fields = mapOf("navVersion" to "1", "placeKey" to identity.key, "navKind" to "weather", "cityIndex" to "0",
+            "currentLocationVersion" to identity.movingVersion!!)
+        val tap = assertNotNull(PushEntry.parse(fields, null, null, "move"))
+        assertEquals(0, tap.index(state))
+        val rotated = state.copy(push = state.push.copy(fcmToken = "new")).followPushPlaces(state)
+        assertEquals(identity, rotated.pushPlaces!!.first())
+        val moved = rotated.copy(places = listOf(moving.copy(location = busan.location), busan)).followPushPlaces(rotated)
+        assertNotEquals(identity.movingVersion, moved.pushPlaces!!.first().movingVersion)
+        assertNull(tap.index(moved))
+        assertNull(PushEntry.parse(fields - "currentLocationVersion", null, null, "bad")?.index(moved))
+        assertEquals(0, PushEntry.parse(fields + ("currentLocationVersion" to requireNotNull(moved.pushPlaces).first().movingVersion!!),
+            null, null, "new")?.index(moved))
+    }
+
+    @Test fun pendingDeleteRetriesThenReleasesSlotZero() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val before = AppState(places = listOf(moving), push = PushState(fcmToken = "fixture", records = listOf(JsonObject(row(0, moving) + ("enable" to JsonPrimitive(false))))))
+            .restorePushPlaces()
+        val disabled = before.copy(places = listOf(moving.copy(disable = true))).followPushPlaces(before)
+        val store = MemoryData(disabled)
+        var status: Int? = null
+        val calls = mutableListOf<PushRequest>()
+        val transport = PushTransport { calls += it; status }
+        val sync = PushSync(store, transport, ::context)
+        assertEquals(listOf("DELETE"), sync.removeCity(0)?.requests?.map { it.method })
+        assertEquals(setOf(0), store.data.value.pendingPushDeletes)
+        assertNull(store.data.value.bindPushSlot(0))
+        status = 200
+        val reopened = PushSync(MemoryData(store.data.value), transport, ::context)
+        assertEquals(listOf("DELETE"), reopened.onStart { null }?.requests?.map { it.method })
+        // The original store retries the same pending operation independently, then can safely bind again.
+        sync.onStart { null }
+        assertTrue(store.data.value.pendingPushDeletes.isEmpty())
+        store.updateData {
+            val enabled = it.copy(places = listOf(moving)).followPushPlaces(it)
+            assertNotNull(enabled.bindPushSlot(0)).first
+        }
+        assertEquals(0, store.data.value.pushSlot(0))
+        sync.removeCity(0)
+        assertEquals(3, calls.count { it.method == "DELETE" })
+    }
+
+    @Test fun bothSavedCredentialsMustAcknowledgeTheSlotRemoval() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val initial = AppState(places = listOf(moving), push = PushState(fcmToken = "fcm", registrationId = "legacy",
+            records = listOf(row(0, moving)))).restorePushPlaces()
+        val store = MemoryData(initial.copy(places = listOf(moving.copy(disable = true))).followPushPlaces(initial))
+        var legacyStatus = 503
+        val calls = mutableListOf<PushRequest>()
+        val sync = PushSync(store, PushTransport { request ->
+            calls += request
+            if (request.body.jsonObject["registrationId"] != null) legacyStatus else 200
+        }, ::context)
+        sync.removeCity(0)
+        assertEquals(setOf(0), store.data.value.pendingPushDeletes)
+        legacyStatus = 204
+        sync.removeCity(0)
+        assertTrue(store.data.value.pendingPushDeletes.isEmpty())
+        sync.removeCity(0)
+        assertEquals(listOf("fcm", "legacy", "fcm", "legacy"), calls.map {
+            (it.body.jsonObject["fcmToken"] ?: it.body.jsonObject.getValue("registrationId")).jsonPrimitive.content
+        })
+    }
+
+    @Test fun alarmEditorKeepsEditsAndRequiresExplicitRepairOrRetry() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val legacy = row(0, busan)
+        var model = AppState(places = listOf(moving, busan), push = PushState(fcmToken = "fixture", records = listOf(legacy)))
+            .restorePushPlaces()
+        val state = object : StateAccess {
+            override fun current() = model
+            override fun change(update: (AppState) -> AppState) { model = update(model).followPushPlaces(model) }
+        }
+        val notifications = object : NotificationAccess {
+            override val available = false
+            override suspend fun request() = false
+            override fun enabled() = false
+        }
+        val posts = mutableListOf<Int>()
+        val retries = mutableListOf<Int>()
+        val page = AlarmPage(state, notifications, posts::add, {}, backgroundScope, retryRemoval = { retries += it })
+        page.open(0)
+        page.setAlert(false)
+        page.save()
+        assertEquals(AlarmPopup.RepairCurrentRegistration, page.popup.value)
+        page.answerRegistrationBlock(false)
+        assertEquals(listOf(legacy), model.push.records)
+        assertTrue(model.pendingPushDeletes.isEmpty())
+        page.save()
+        page.answerRegistrationBlock(true)
+        assertTrue(model.push.records.isEmpty())
+        assertEquals(setOf(0), model.pendingPushDeletes)
+        page.save()
+        assertEquals(AlarmPopup.RegistrationPending, page.popup.value)
+        page.answerRegistrationBlock(true)
+        assertEquals(listOf(0), retries)
+        assertEquals(false, page.closed.value)
+        assertTrue(posts.isEmpty())
+    }
+
+    @Test fun firstPostAlreadyHasCredentialWhenThePlaceIsRetired() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val store = MemoryData(AppState(places = listOf(moving), push = PushState(records = listOf(row(0, moving))))
+            .restorePushPlaces())
+        val posting = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
+        val sync = PushSync(store, PushTransport {
+            calls += it.method
+            if (it.method == "POST") { posting.complete(Unit); finish.await() }
+            200
+        }, ::context)
+        val starting = async { sync.onStart { "first-fixture-token" } }
+        posting.await()
+        assertEquals("first-fixture-token", store.data.value.push.fcmToken)
+        store.updateData { state ->
+            state.copy(places = listOf(moving.copy(disable = true)), expandShortChart = true).followPushPlaces(state)
+        }
+        assertEquals(setOf(0), store.data.value.pendingPushDeletes)
+        finish.complete(Unit)
+        starting.await()
+        sync.removeCity(0)
+        sync.removeCity(0)
+        assertEquals(listOf("PUT", "POST", "POST", "DELETE"), calls)
+        assertTrue(store.data.value.expandShortChart)
+        assertTrue(store.data.value.pendingPushDeletes.isEmpty())
+    }
+
+    @Test fun retirementBeforeTheFirstCredentialOmitsTheStaleList() = runTest {
+        val moving = daegu.copy(currentPosition = true)
+        val store = MemoryData(AppState(places = listOf(moving), push = PushState(records = listOf(row(0, moving))))
+            .restorePushPlaces())
+        val calls = mutableListOf<String>()
+        val sync = PushSync(store, PushTransport { calls += it.method; 200 }, ::context)
+        sync.onStart {
+            store.updateData { state -> state.copy(places = listOf(moving.copy(disable = true))).followPushPlaces(state) }
+            "first-fixture-token"
+        }
+        sync.removeCity(0)
+        assertEquals(listOf("PUT"), calls)
+        assertTrue(store.data.value.pendingPushDeletes.isEmpty())
+    }
+
+    @Test fun upgradeOnlyReleasesRetiredSlotsWithoutCredentials() {
+        for (credential in listOf(false, true)) {
+            val state = AppState(places = listOf(daegu.copy(currentPosition = true)),
+                push = PushState(fcmToken = if (credential) "fixture" else null), pendingPushDeletes = setOf(0))
+                .restorePushPlaces()
+            assertEquals(if (credential) null else 0, state.bindPushSlot(0)?.second)
+        }
+    }
+
+    @Test fun editorDoesNotSaveToAReplacementOrRemovedLastRow() = runTest {
+        var model = AppState(places = listOf(Place.currentPositionPlaceholder(), daegu, busan), placeIndex = 2)
+            .restorePushPlaces()
+        val state = object : StateAccess {
+            override fun current() = model
+            override fun change(update: (AppState) -> AppState) { model = update(model).followPushPlaces(model) }
+        }
+        val notifications = object : NotificationAccess {
+            override val available = false
+            override suspend fun request() = false
+            override fun enabled() = false
+        }
+        val posts = mutableListOf<Int>()
+        val page = AlarmPage(state, notifications, posts::add, {}, backgroundScope)
+        page.open(2)
+        model = model.copy(places = model.places.dropLast(1)).followPushPlaces(model)
+        page.setAlert(false)
+        page.save()
+        assertTrue(model.push.records.isEmpty())
+        assertTrue(posts.isEmpty())
+    }
+
+    @Test fun exactWarningCancellationDoesNotMatchAnotherBulletin() {
+        val key = "0123456789abcdef0123456789abcdef"
+        val fields = mapOf("navVersion" to "1", "placeKey" to key, "navKind" to "warning", "cityIndex" to "2", "issuer" to "KMA",
+            "areaCode" to "KR2", "tmFc" to "209911070900", "tmSeq" to "7", "warnVar" to "2", "warnStress" to "0", "command" to "1")
+        val notice = PushEntry.parse(fields, "Fixture", "Daegu", "message")?.kind as PushEntry.Kind.Notice
+        val other = PushEntry.parse(fields + ("tmSeq" to "8"), null, null, "other")?.kind as PushEntry.Kind.Notice
+        assertEquals(WarningSelection.Status.UNVERIFIED, notice.selection(0, other.reference).status)
+        assertEquals(WarningSelection.Status.ENDED, notice.selection(0, notice.reference).status)
+        assertEquals("2099-11-07 09:00 KST", notice.selection(0).issuedAt)
+        assertNull(PushEntry.parse(fields + ("tmFc" to "209902300900"), null, null, "bad")?.kind)
+    }
+
+    private class MemoryData(initial: AppState) : DataStore<AppState> {
+        override val data = MutableStateFlow(initial)
+        override suspend fun updateData(transform: suspend (AppState) -> AppState): AppState =
+            transform(data.value).also { data.value = it }
+    }
+}

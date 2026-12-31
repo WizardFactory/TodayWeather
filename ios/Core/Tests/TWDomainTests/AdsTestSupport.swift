@@ -167,16 +167,22 @@ final class FakeAdsPlatform: AdsPlatform {
 @MainActor
 final class FakeBanner: BannerAdapter {
     var events: [String] = []
-    private(set) var pending: [(loaded: @MainActor () -> Void, failed: @MainActor () -> Void)] = []
+    private(set) var pending: [(loaded: @MainActor () -> Void, failed: @MainActor (BannerLoadFailure) -> Void)] = []
     var creates = 0
     var destroys = 0
+    var recoveryFailsSynchronously = false
     /// The widths of the requests, in order.
     var widths: [Int] = []
 
-    func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+    func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                    onFailed: @escaping @MainActor (BannerLoadFailure) -> Void) {
         creates += 1
         widths.append(width)
         events.append("create")
+        if recoveryFailsSynchronously && creates == 2 {
+            onFailed(.network)
+            return
+        }
         pending.append((onLoaded, onFailed))
     }
 
@@ -187,7 +193,7 @@ final class FakeBanner: BannerAdapter {
 
     /// The oldest waiting load answers; nothing happens when none waits (the tests' counts show that).
     func load() { if !pending.isEmpty { pending.removeFirst().loaded() } }
-    func fail() { if !pending.isEmpty { pending.removeFirst().failed() } }
+    func fail(_ failure: BannerLoadFailure = .noFill) { if !pending.isEmpty { pending.removeFirst().failed(failure) } }
     /// The oldest waiting load never answers, as the SDK drops a destroyed banner's callbacks.
     func drop() { if !pending.isEmpty { pending.removeFirst() } }
 }

@@ -17,8 +17,8 @@ function transport(responder) {
     state.get = (url, options, cb) => {
         state.calls.push(String(url)); state.keys.push(keyOf(url));
         const request = new EventEmitter(); request.destroy = () => {};
-        setImmediate(() => {
-            const answer = responder(String(url), state.calls.length);
+        setImmediate(async () => {
+            const answer = await responder(String(url), state.calls.length);
             if (answer.hang) return;
             const response = new EventEmitter(); response.statusCode = answer.status || 200; response.destroy = () => {};
             cb(response);
@@ -299,6 +299,61 @@ const QUOTA = {body: {response: {header: {resultCode: '22', resultMsg: 'LIMITED_
 const EVENING = Date.parse('2026-10-14T13:00:00Z');
 function clock(ms) { const c = () => c.ms; c.ms = ms; return c; }
 
+for (const first of [Api.STATION, Api.SIDO]) {
+    test('#3448 opposite service quotas allow both feeds, starting with ' + first, async () => {
+        const keys = KEYS.slice(0, 2);
+        const t = transport(url => {
+            const station = new URL(url).pathname.endsWith(Api.STATION);
+            if (station && keyOf(url) === keys[1]) return {status: 429};
+            if (!station && keyOf(url) === keys[0]) return QUOTA;
+            return {body: fixture(station ? 'stations' : 'sido')};
+        });
+        const api = Api.create({transport: t, now: clock(EVENING)});
+        const second = first === Api.STATION ? Api.SIDO : Api.STATION;
+        for (const op of [first, second, first, second]) {
+            const result = await invoke(api, 'fetchWithKeys', keys, '서울', op);
+            assert.ok(result.list.length);
+        }
+        const attempts = op => t.calls.filter(url => new URL(url).pathname.endsWith(op)).map(keyOf);
+        assert.deepEqual(attempts(Api.STATION), [keys[1], keys[0], keys[0]]);
+        assert.deepEqual(attempts(Api.SIDO), [keys[1], keys[1]]);
+    });
+}
+
+test('#3448 preferences are service-local even when all keys become usable', async () => {
+    const t = transport((url, call) => call === 1 ? EXPIRED :
+        {body: fixture(url.includes(Api.SIDO) ? 'sido' : 'stations')});
+    const api = Api.create({transport: t});
+    for (const op of [Api.STATION, Api.SIDO, Api.STATION]) {
+        await invoke(api, 'fetchWithKeys', KEYS, '서울', op);
+    }
+    assert.deepEqual(t.keys, [KEYS[2], KEYS[1], KEYS[2], KEYS[1]]);
+});
+
+test('#3448 invalid keyed operations fail without dispatch', async () => {
+    const api = Api.create({transport: transport(() => assert.fail('network forbidden'))});
+    await assert.rejects(invoke(api, 'queryWithKeys', [], 'unknown', {}), /NO_KEY/);
+    await assert.rejects(invoke(api, 'queryWithKeys', KEYS, '__proto__', {}), /INVALID_OPERATION/);
+});
+
+test('#3448 quota expires at KST midnight for both rejection forms', async () => {
+    const midnight = Date.parse('2026-12-12T15:00:00Z');
+    for (const answer of [{status: 429}, QUOTA]) {
+        const now = clock(midnight - 1);
+        const t = transport(url => url.includes(Api.SIDO) ? {body: fixture('sido')} :
+            now.ms < midnight ? answer : {body: fixture('stations')});
+        const api = Api.create({transport: t, now});
+        const fetch = op => invoke(api, 'fetchWithKeys', [KEYS[0]], '서울', op);
+        await assert.rejects(fetch(Api.STATION), /QUOTA_EXHAUSTED/);
+        await fetch(Api.SIDO);
+        await assert.rejects(invoke(api, 'queryWithKeys', [KEYS[0]], Api.FORECAST, {}), /QUOTA_EXHAUSTED/);
+        assert.equal(t.calls.length, 2);
+        now.ms = midnight;
+        await fetch(Api.STATION);
+        assert.equal(t.calls.length, 3);
+    }
+});
+
 test('#2745 quota on the last key continues with the previous key, which is remembered', async () => {
     const exhausted = [], rejected = [];
     const t = transport(url => keyOf(url) === 'synthetic-k2' ? QUOTA : {body: fixture('stations')});
@@ -338,7 +393,7 @@ test('#2745 every key exhausted fails as quota, costs no HTTP for the rest of th
     assert.equal(err.code, 'QUOTA_EXHAUSTED');
     assert.deepEqual(t.keys, ['synthetic-k2', 'synthetic-k1', 'synthetic-k0'], 'one call per key');
     assert(!JSON.stringify({m: err.message, s: err.stack, e: err}).includes('synthetic'));
-    // Every operation shares the exhaustion: 23:59:59 KST still costs nothing.
+    // Station and forecast share a service: 23:59:59 KST still costs nothing.
     now.ms = Date.parse('2026-10-14T14:59:59Z');
     await assert.rejects(invoke(api, 'queryWithKeys', KEYS, Api.FORECAST, {searchDate: '2026-10-14'}), /QUOTA_EXHAUSTED/);
     assert.equal(t.calls.length, 3);
@@ -383,30 +438,31 @@ test('#2745 quota on a later page restarts the operation with the next key; no k
     assert.deepEqual(calls, ['synthetic-k2@1', 'synthetic-k2@2', 'synthetic-k1@1', 'synthetic-k1@2']);
 });
 
-// Review R-1: a request that is paging with a key stops using it once a parallel request marks it exhausted.
-test('#2745 a key exhausted by a parallel request is not used for later pages', async () => {
-    const t = transport(url => {
-        const u = new URL(url), page = Number(u.searchParams.get('pageNo')), key = keyOf(url);
-        if (u.pathname.endsWith('getMinuDustFrcstDspth')) {
-            if (key === 'synthetic-k2') return QUOTA;
-            const frcst = fixture('frcst');
-            Object.assign(frcst.response.body, {items: frcst.response.body.items.slice(0, 2), totalCount: 2, numOfRows: 2, pageNo: 1});
-            return {body: frcst};
-        }
-        const data = fixture('msrstn'); data.response.body.numOfRows = 2; data.response.body.pageNo = page;
-        data.response.body.items = data.response.body.items.slice((page - 1) * 2, page * 2);
-        // The first station page with the last key arrives after the parallel forecast saw quota.
-        return {body: data, delay: key === 'synthetic-k2' && page === 1 ? 50 : 0};
+for (const parallel of [Api.NEARBY, Api.FORECAST]) {
+    test('#3448 station list paging respects the service of a parallel rejection from ' + parallel, async () => {
+        let rejection;
+        const t = transport(async url => {
+            const u = new URL(url), page = Number(u.searchParams.get('pageNo'));
+            if (u.pathname.endsWith(parallel)) return QUOTA;
+            // Finish page one only after the concurrent request has recorded quota.
+            await rejection;
+            const data = fixture('msrstn');
+            const items = data.response.body.items.slice((page - 1) * 2, page * 2);
+            Object.assign(data.response.body, {items, numOfRows: 2, pageNo: page});
+            return {body: data};
+        });
+        const api = Api.create({transport: t, pageSize: 2, now: clock(EVENING)});
+        const pending = invoke(api, 'queryWithKeys', KEYS, Api.STATION_LIST, {});
+        rejection = assert.rejects(invoke(api, 'queryWithKeys', [KEYS[2]], parallel, {}), /QUOTA_EXHAUSTED/);
+        const stations = await pending;
+        assert.equal(stations.list.length, 3);
+        const list = t.calls.filter(url => url.includes(Api.STATION_LIST))
+            .map(url => keyOf(url) + '@' + new URL(url).searchParams.get('pageNo'));
+        assert.deepEqual(list, parallel === Api.NEARBY
+            ? ['synthetic-k2@1', 'synthetic-k1@1', 'synthetic-k1@2']
+            : ['synthetic-k2@1', 'synthetic-k2@2']);
     });
-    const api = Api.create({transport: t, pageSize: 2, now: clock(EVENING)});
-    const [stations] = await Promise.all([
-        invoke(api, 'queryWithKeys', KEYS, Api.STATION_LIST, {}),
-        invoke(api, 'queryWithKeys', KEYS, Api.FORECAST, {searchDate: '2026-10-14'})
-    ]);
-    assert.equal(stations.list.length, 3);
-    const list = t.calls.filter(url => url.includes('getMsrstnList')).map(url => keyOf(url) + '@' + new URL(url).searchParams.get('pageNo'));
-    assert.deepEqual(list, ['synthetic-k2@1', 'synthetic-k1@1', 'synthetic-k1@2']);
-});
+}
 
 test('#2745 quota on the remembered first key wraps to the last key; code 23 does not rotate', async () => {
     let quotaK0 = false;
@@ -431,22 +487,25 @@ test('#2745 quota failover shares one budget across keys', async () => {
     assert(new Set(t.keys).size <= 2, 'keys ' + new Set(t.keys).size);
 });
 
-// Review round 3 C-1: the transient retry is not sent with a key a parallel request exhausted meanwhile.
-test('#2745 a transient retry does not reuse a key exhausted by a parallel request', async () => {
-    const t = transport(url => {
-        const forecast = new URL(url).pathname.endsWith('getMinuDustFrcstDspth'), key = keyOf(url);
-        if (forecast) return key === 'synthetic-k2' ? QUOTA : {body: fixture('frcst')};
-        return key === 'synthetic-k2' ? {hang: true} : {body: fixture('stations')};
+for (const parallel of [Api.FORECAST, Api.SIDO]) {
+    test('#3448 transient retry respects the service of a parallel rejection from ' + parallel, async () => {
+        let rejection, first = true;
+        const t = transport(async url => {
+            if (new URL(url).pathname.endsWith(parallel)) return QUOTA;
+            if (!first) return {body: fixture('stations')};
+            first = false;
+            await rejection;
+            return {status: 503};
+        });
+        const api = Api.create({transport: t, now: clock(EVENING)});
+        const pending = invoke(api, 'fetchWithKeys', KEYS, '서울', Api.STATION);
+        rejection = assert.rejects(invoke(api, 'queryWithKeys', [KEYS[2]], parallel, {}), /QUOTA_EXHAUSTED/);
+        const stations = await pending;
+        assert.equal(stations.list.length, 4);
+        const station = t.calls.filter(url => url.includes(Api.STATION)).map(keyOf);
+        assert.deepEqual(station, [KEYS[2], parallel === Api.FORECAST ? KEYS[1] : KEYS[2]]);
     });
-    const api = Api.create({transport: t, timeoutMs: 50, now: clock(EVENING)});
-    const [stations] = await Promise.all([
-        invoke(api, 'fetchWithKeys', KEYS, '서울', Api.STATION),
-        invoke(api, 'queryWithKeys', KEYS, Api.FORECAST, {searchDate: '2026-10-14'}).catch(() => {})
-    ]);
-    assert.equal(stations.list.length, 4);
-    const station = t.calls.filter(url => url.includes('getCtprvnRltmMesureDnsty')).map(keyOf);
-    assert.deepEqual(station, ['synthetic-k2', 'synthetic-k1'], 'the timed-out key is not retried');
-});
+}
 
 test('#2745 keco logs quota rotation by key position only', async () => {
     const h = harness();

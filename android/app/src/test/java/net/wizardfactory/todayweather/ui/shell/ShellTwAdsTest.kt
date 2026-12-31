@@ -38,6 +38,7 @@ import net.wizardfactory.todayweather.ads.AppOpenEvents
 import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenService
 import net.wizardfactory.todayweather.ads.BannerAdapter
+import net.wizardfactory.todayweather.ads.BannerLoadFailure
 import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
 import net.wizardfactory.todayweather.ads.TwAds
 import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
@@ -87,11 +88,11 @@ class ShellTwAdsTest {
     private class Adapter(val noFill: Set<Int> = emptySet()) : BannerAdapter {
         val widths = mutableListOf<Int>()
         val visibleStates = mutableListOf<Boolean>()
-        private var failed: (() -> Unit)? = null
+        private var failed: ((BannerLoadFailure) -> Unit)? = null
         private var loaded: (() -> Unit)? = null
-        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
             widths += widthDp
-            if (widthDp in noFill) onFailed() else {
+            if (widthDp in noFill) onFailed(BannerLoadFailure.NO_FILL) else {
                 failed = onFailed
                 loaded = onLoaded
             }
@@ -100,7 +101,7 @@ class ShellTwAdsTest {
         override fun setVisible(visible: Boolean) {
             visibleStates += visible
         }
-        fun fail() = failed!!.invoke()
+        fun fail(failure: BannerLoadFailure = BannerLoadFailure.NO_FILL) = failed!!.invoke(failure)
         fun load() = loaded!!.invoke()
     }
 
@@ -164,8 +165,11 @@ class ShellTwAdsTest {
     private var height by mutableStateOf<Dp?>(null)
     /** A page over the tabs shows (a menu row opens it). */
     private var over by mutableStateOf(false)
+    private var bannerClockOffset = 0L
     /** Activity A's banner and presenter; the shell's by default. */
-    private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
+    private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) {
+        rule.mainClock.currentTime + bannerClockOffset
+    }
     private val presenter = Presenter(ads)
 
     /** Another main activity, B, with its own view model: its banner and presenter (CODEX-3348-21). */
@@ -264,6 +268,36 @@ class ShellTwAdsTest {
     }
 
     private fun advanceExactly(ms: Long) = rule.mainClock.advanceTimeBy(ms, ignoreFrameDuration = true)
+
+    @Test
+    fun aNetworkFailureReleasesTheStripAndResumeReservesItBeforeLoadingAgain() {
+        val adapter = Adapter()
+        show(adapter)
+        val width = adapter.widths.single()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+
+        rule.runOnIdle { adapter.fail(BannerLoadFailure.NETWORK) }
+        settle()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        assertFalse(ads.wanted.value)
+        assertFalse(ads.shown.value)
+
+        rule.runOnIdle {
+            presenter.pause()
+            bannerClockOffset += 120_000
+        }
+        assertEquals(listOf(width), adapter.widths)
+        rule.runOnIdle {
+            presenter.resume()
+            assertTrue("resume offers the strip to the shell", ads.wanted.value)
+            assertEquals("the shell has not laid out the strip yet", listOf(width), adapter.widths)
+        }
+        settle()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals(listOf(width, width), adapter.widths)
+        rule.runOnIdle { adapter.load() }
+        assertTrue(ads.shown.value)
+    }
 
     /**
      * CODEX-3396-7 (#3395, BA-7): a 54 dp strip in a window as high as leaves the viewport 362 dp with it while the bar

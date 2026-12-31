@@ -17,6 +17,7 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
 
 /**
  * The AdMob banner of an activity (the emi plugin's banner with `size: 'adaptive'`, `autoShow: false`): the anchored
@@ -35,7 +36,7 @@ class AdMobBanner(
     var view: AdView? by mutableStateOf(null)
         private set
 
-    override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+    override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
         destroy()
         var settled = false
         val banner = AdView(activity)
@@ -43,6 +44,7 @@ class AdMobBanner(
         banner.setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp))
         banner.adListener = object : AdListener() {
             override fun onAdLoaded() {
+                if (view !== banner) return
                 lifecycle("loaded")
                 if (!settled) {
                     settled = true
@@ -51,13 +53,14 @@ class AdMobBanner(
             }
 
             override fun onAdFailedToLoad(error: LoadAdError) {
+                if (view !== banner) return
                 lifecycle("failed")
                 val code = error.code.takeIf { it in 0..999 }
                 Log.i(TAG, "banner_load load_failed error_code=${code ?: "unavailable"}")
                 if (code != null) track("ad_load_error", mapOf("ad_format" to "banner", "error_code" to code))
                 if (!settled) {
                     settled = true
-                    onFailed()
+                    onFailed(classifyBannerLoadFailure(error))
                 }
             }
 
@@ -74,8 +77,9 @@ class AdMobBanner(
     }
 
     override fun destroy() {
-        view?.destroy()
+        val banner = view
         view = null
+        banner?.destroy()
     }
 
     override fun setVisible(visible: Boolean) {
@@ -99,6 +103,17 @@ class AdMobBanner(
      * orientation (spec BA-3: the strip is reserved at this height before the request).
      */
     fun heightDp(widthDp: Int): Int = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp).height
+}
+
+private fun classifyBannerLoadFailure(error: LoadAdError): BannerLoadFailure {
+    if (error.domain != MobileAds.ERROR_DOMAIN) return BannerLoadFailure.OTHER
+    return when (error.code) {
+        AdRequest.ERROR_CODE_NETWORK_ERROR -> BannerLoadFailure.NETWORK
+        AdRequest.ERROR_CODE_NO_FILL -> BannerLoadFailure.NO_FILL
+        // The SDK's internal error does not establish a retryable network failure.
+        AdRequest.ERROR_CODE_INTERNAL_ERROR -> BannerLoadFailure.OTHER
+        else -> BannerLoadFailure.OTHER
+    }
 }
 
 /** The banner view in its reserved strip, centered, the strip's size (the shell gives it the strip's width and height). */

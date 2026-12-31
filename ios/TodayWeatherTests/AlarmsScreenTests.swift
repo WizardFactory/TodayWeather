@@ -216,8 +216,7 @@ struct AlarmsScreenTests {
     }
 
     /// O06 over the tabs for alarms converted from `pushData` (once per process); OK turns the alerts on and posts the list.
-    /// O07 for a message while the app shows.
-    @Test func theIntroductionAndAMessage() async throws {
+    @Test func theIntroductionShowsOnce() async throws {
         let converted: [JSONObject] = [
             JSONObject([("cityIndex", 1), ("id", 1), ("startTime", "2026-11-06T22:00:00.000Z"), ("endTime", "2026-11-07T13:00:00.000Z"),
                         ("enable", false), ("category", "alert")]),
@@ -236,14 +235,7 @@ struct AlarmsScreenTests {
         #expect(f.recorded.lists == 1)
         f.alarms.showIntroIfDue()
         #expect(f.places.shell.popups.isEmpty, "once")
-        f.alarms.showMessage(JSONObject([("aps", .object(JSONObject([("alert", .object(JSONObject([("title", "서울 맑음"), ("body", "7:40")])))]))),
-                                         ("cityIndex", "1")]))
-        try await app.settle()
-        #expect(f.places.shell.popups.first?.title == "날씨")
-        #expect(f.places.shell.popups.first?.lines == ["서울 맑음", "7:40"])
-        try app.tap("popup-button-0")
-        try await app.settle()
-        #expect(f.places.shell.popups.isEmpty)
+
     }
 
     /// S01 closing as IN-10's flow does it: a place added and selected, `startVersion` stored, the shell on its tabs, then
@@ -255,29 +247,7 @@ struct AlarmsScreenTests {
             s.cordovaExtras["startVersion"] = 1
         }
         f.places.shell.closeStart()
-        f.alarms.startClosed(session: f.places.session)
-    }
-
-    /// A tap that comes while S01 shows waits until S01 has closed, then selects its place and loads it (CODEX-IN14-1:
-    /// the Android app holds the delivery while the start page shows; S01's add would otherwise select its own place
-    /// over the notification's).
-    @Test func aTapWhileTheStartPageShowsWaitsForItsEnd() async throws {
-        let f = try AlarmsFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.london], started: false)
-        #expect(f.places.shell.screen == .start)
-        f.alarms.notificationTapped("2", session: f.places.session)
-        // Later taps are kept too and delivered in order (CODEX-IN14-3): one without a number and one outside the places
-        // do not undo the earlier one's selection.
-        f.alarms.notificationTapped("abc", session: f.places.session)
-        f.alarms.notificationTapped("7", session: f.places.session)
-        #expect(f.state.placeIndex == 1, "held while S01 shows")
-        let before = f.places.server.requests.count
-        Self.closeStart(f, adding: PlacesFixture.busan)
-        #expect(f.state.placeIndex == 2, "the notification's place, after S01 selected its own")
-        #expect(await HostedShellTests.AirLiveTests.wait(5) { f.places.server.requests.count > before }, "and it loads")
-        let after = f.places.server.requests.count
-        f.alarms.startClosed(session: f.places.session)
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(f.state.placeIndex == 2 && f.places.server.requests.count == after, "delivered once")
+        f.alarms.scheduleIntro()
     }
 
     /// O06 is due 500 ms after the tabs show: a first start that opens on S01 shows it 500 ms after S01 closed
@@ -293,31 +263,6 @@ struct AlarmsScreenTests {
         #expect(f.places.shell.popups.count == 1)
     }
 
-    /// A tap selects `parseInt(cityIndex)` within range and reloads at once (`reloadEvent 'push'`); the tab stays.
-    @Test func aNotificationTapOpensItsPlace() async throws {
-        let f = try AlarmsFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.london])
-        let app = try await f.hosted(.dailyforecast)
-        defer { app.close() }
-        let session = f.places.session
-        func londonRequests() -> Int {
-            f.places.server.requests.filter { $0.0.path.contains("/coord/51.51,-0.13") }.count
-        }
-        let before = londonRequests()
-        f.alarms.notificationTapped("2", session: session)
-        // Wait for this separate tap's reload to finish before sending the next notification.
-        try #require(await HostedShellTests.AirLiveTests.wait(5) { londonRequests() == before + 1 && !session.loadingSelected })
-        #expect(f.state.placeIndex == 2)
-        #expect(f.places.shell.selected == .dailyforecast)
-        let reloaded = londonRequests()
-        f.alarms.notificationTapped("7", session: session)
-        #expect(f.state.placeIndex == 2, "an index outside the places is refused")
-        // `reloadEvent 'push'` still follows (Cordova broadcasts after the refused `setCityIndex`).
-        try #require(await HostedShellTests.AirLiveTests.wait(5) { londonRequests() == reloaded + 1 && !session.loadingSelected })
-        try await app.settle()
-        let count = f.places.server.requests.count
-        f.alarms.notificationTapped("abc", session: session)
-        try await app.settle()
-        #expect(f.places.server.requests.count == count, "no number: nothing")
-    }
+
 }
 }

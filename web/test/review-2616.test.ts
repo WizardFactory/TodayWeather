@@ -1,7 +1,7 @@
 // PR #2616 review (2026-09-29): language race, device-locale formats and the
 // newest snapshot of another language.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_UNITS, formatValue, normalizeWeather, PLACES } from "@todayweather/core";
+import { DEFAULT_UNITS, formatValue, normalizeWeather, PLACES, type Weather } from "@todayweather/core";
 import fixture from "../../docs/rewrite/examples/screenshot-weather.json";
 import { language, setLanguage, t } from "../src/i18n";
 import {
@@ -10,6 +10,7 @@ import {
   hourText,
   instantText,
 } from "../src/locale";
+import { readAnySnapshot } from "../src/api";
 import { latestSnapshotVariant, weatherKey } from "../src/state";
 
 // German loads slowly, so a later choice finishes first.
@@ -80,5 +81,43 @@ describe("stored weather of another locale", () => {
       .toBe(legacy.value.weather.fetchedAt);
     expect(latestSnapshotVariant([legacy, differentlyFormatted, newest, invalid], differentlyFormatted.key, now)?.fetchedAt)
       .toBe(newest.value.weather.fetchedAt);
+  });
+
+  it("drops the summaries of another language and prefers the request's own snapshot", async () => {
+    const place = PLACES[0];
+    const now = Date.parse("2026-09-29T12:00:00Z");
+    const meta = {
+      version: 1, id: "air-current", kind: "air", validFrom: now - 60_000, expiresAt: now + 3_600_000,
+    } as const;
+    const snap = (fetchedAt: string) => ({
+      ...normalizeWeather(fixture, { fetchedAt, location: place }),
+      daySummary: { date: "2026-09-29", text: "localized summary" },
+      rankedSummary: { first: { text: "localized ranked row", meta } },
+    });
+    const stored = new Map<string, Weather>([
+      [weatherKey(place, DEFAULT_UNITS, "en-KR"), snap("2026-09-28T16:00:00Z")],
+      [weatherKey(place, DEFAULT_UNITS, "ko-KR"), snap("2026-09-29T11:59:00Z")],
+      [weatherKey(place, DEFAULT_UNITS, "de"), snap("not a time")],
+    ]);
+    const read = async (key: string) => stored.get(key);
+    const variant = async (key: string) =>
+      latestSnapshotVariant([...stored].map(([k, weather]) => ({ key: k, value: { savedAt: now, weather } })), key, now);
+    const found = await readAnySnapshot(
+      weatherKey(place, DEFAULT_UNITS, "fr-KR"),
+      read,
+      variant,
+    );
+    expect(found?.fetchedAt).toBe("2026-09-29T11:59:00Z");
+    expect(found?.daySummary).toBeUndefined();
+    expect(found?.rankedSummary).toBeUndefined();
+    // The current language's own snapshot still wins.
+    stored.set(
+      weatherKey(place, DEFAULT_UNITS, "fr-KR"),
+      snap("2026-09-01T00:00:00Z"),
+    );
+    expect(
+      (await readAnySnapshot(weatherKey(place, DEFAULT_UNITS, "fr-KR"), read, variant))
+        ?.fetchedAt,
+    ).toBe("2026-09-01T00:00:00Z");
   });
 });

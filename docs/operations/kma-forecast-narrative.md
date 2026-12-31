@@ -114,7 +114,6 @@ provider bulletins or live provider access.
 ```sh
 NODE_PATH=/tmp/issue2798-deps/node_modules node server/test/offline/kma-narrative.test.js
 TZ=America/Los_Angeles NODE_PATH=/tmp/issue2798-deps/node_modules node server/test/offline/kma-narrative.test.js
-NODE_PATH=/tmp/issue2798-deps/node_modules node server/test/offline/kma-warning-node10-check.js
 TW_MONGOD=<local-compatible-mongod> NODE_PATH=/tmp/issue2798-deps/node_modules node server/test/offline/kma-narrative-smoke.js
 ```
 
@@ -123,9 +122,7 @@ Dependencies: async 2.6.4, request 2.88.2, Express 4.13.4,
 uses real loopback HTTP and Mongo 7.0.14, with unrelated weather/geocoder/air
 collaborators isolated. It exercises actual collection, storage, shared weather
 assembly/sending and mounted national/regional/special routes. Fake-ODM/schema
-checks do not establish production Mongoose 5.1.2 casting or persistence. Local
-Node 24 execution of the Node-10-compatible script is not an actual Node 10 run;
-CI records the actual versions. See [verification](../evidence/tasks/issue-2798/verification.md)
+checks do not establish production Mongoose 5.1.2 casting or persistence. See [verification](../evidence/tasks/issue-2798/verification.md)
 and the [editable API manual](kma-forecast-narrative-manual.html) / PDF.
 
 ## Operator deployment/readback and rollback

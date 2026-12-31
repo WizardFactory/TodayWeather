@@ -6,9 +6,9 @@ Maintained feature map for `.agents/skills/verify-mobile-device/`. Read [mobile-
 
 - Run `discover` → `doctor` → `build-inputs` → `launch` via `mobile_smoke.py` before driving interactive UI steps.
 - Visually inspect every captured PNG before marking a UI scenario `PASS`.
-- Drive Android UI with `adb -s "$ANDROID_SERIAL"` (`screencap`-guided coordinates if OEM `uiautomator dump` stalls); execute interactive iOS UI journeys as **guided manual** steps (`MANUAL_REQUIRED` when not executed by the operator).
+- Drive Android UI with `adb -s "$ANDROID_SERIAL"` (`screencap`-guided coordinates if OEM `uiautomator dump` stalls); for iOS follow [WebDriverAgent control](../../../../docs/operations/mobile-device-smoke.md#iphone-xr-control-with-webdriveragent) first. The guided steps in each feature recipe describe the same UI journey. Reserve manual handoff for steps that still need the operator.
 - Never click ads; never run destructive uninstall/clear/reset commands without explicit per-action approval; restore every temporary setting in `SMK-09`.
-- Out of scope: Apple Watch (`TodayWeatherWatch`, `TodayWeatherWatchWidget`), automated physical-device XCUITest driving, and historical Cordova/TodayAir clients.
+- Out of scope: Apple Watch (`TodayWeatherWatch`, `TodayWeatherWatchWidget`), unattended physical-device XCUITest suites, and historical Cordova/TodayAir clients.
 
 ## Features
 

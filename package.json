@@ -28,6 +28,8 @@
     "test:design": "node --test packages/design-tokens/test/*.test.mjs scripts/verification/design-chart-model.test.mjs",
     "pretest:landing": "node packages/design-tokens/generate.mjs",
     "test:landing": "node --test scripts/verification/landing-page.test.mjs scripts/verification/landing-edge.test.mjs",
+    "build:site": "npm run generate:tokens && tsx landing/site/build.ts",
+    "test:site": "npm run generate:tokens && tsc -p landing/site/tsconfig.json && vitest run --config landing/site/vitest.config.ts && tsx landing/site/build.ts && tsx --test scripts/verification/landing-site.test.mjs",
     "gallery": "node scripts/design-gallery.mjs",
     "predev": "node packages/design-tokens/generate.mjs",
     "pretypecheck": "node packages/design-tokens/generate.mjs",

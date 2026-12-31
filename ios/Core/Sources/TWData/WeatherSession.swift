@@ -71,6 +71,8 @@ public final class WeatherSession {
     public private(set) var locating = false
     /// Lookups started so far; a lookup ends the turn only while it is the latest (CODEX-IN10-2).
     @ObservationIgnored private var lookups = 0
+    /// Widget entries so far (#3487): a load or lookup that started before the newest one opens no confirmation.
+    @ObservationIgnored private var widgetVisits = 0
     /// The lookup started last (running or finished); awaiting it waits for that lookup's end.
     @ObservationIgnored public private(set) var lookup: Task<Void, Never>?
 
@@ -105,6 +107,8 @@ public final class WeatherSession {
         guard let s = holder.state, s.places.indices.contains(s.placeIndex) else { return nil }
         return s.places[s.placeIndex]
     }
+
+    public var now: Date { clock.now }
 
     /// The record the pages apply for `place`: its weather (this process or the cache) with its own fields.
     public func record(_ place: Place) -> JSONObject {
@@ -176,6 +180,15 @@ public final class WeatherSession {
 
     /// The retry confirmation's Close.
     public func closeRetry() { retry = false }
+
+    /// A widget's place or prompt owns the screen (#3487): the retry confirmations and O02 close, and a weather load or a
+    /// current position lookup that started before does not open its confirmation over it.
+    public func beginWidgetEntry() {
+        widgetVisits += 1
+        retry = false
+        positionRetry = nil
+        startPopup = false
+    }
 
     /// O03 `forecast`'s Close, or its Settings: the confirmation closes.
     public func closePositionRetry() { positionRetry = nil }
@@ -276,6 +289,7 @@ public final class WeatherSession {
         guard let place = selected, repository.canLoad(place) else { return nil }
         let units = s.units
         let language = acceptLanguage()
+        let visit = widgetVisits
         let weather = Task { @MainActor [weak self] in
             guard let self else { return }
             let started = clock.now
@@ -295,6 +309,7 @@ public final class WeatherSession {
             // `showRetryConfirm(strError, strFailToGetWeatherInfo, 'weather')`; one at a time: a new one closes the open
             // one.
             case .failed:
+                guard visit == widgetVisits else { break }
                 positionRetry = nil
                 retry = true
             case .skipped, .superseded: break
@@ -315,6 +330,7 @@ public final class WeatherSession {
         locating = true
         lookups += 1
         let lookup = lookups
+        let visit = widgetVisits
         self.lookup = Task { @MainActor [weak self] in
             guard let self else { return }
             let step = TabLocation.decide(record: location.recorded, hasSaved: place.address != nil || place.location != nil)
@@ -341,7 +357,7 @@ public final class WeatherSession {
                 location.requestServices()
             }
             locating = false
-            if let message {
+            if let message, visit == widgetVisits {
                 retry = false
                 positionRetry = TabLocation.retry(message, recorded: recorded, enabled: location.recorded?.granted ?? false)
             }

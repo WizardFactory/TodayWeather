@@ -135,8 +135,10 @@ All provider fixtures are synthetic. These tests load real exported functions wi
 
 Use an isolated harness instead of installing the whole legacy application:
 
+xml2js accepts any newer sax, but sax 2 needs Node 22; 1.2.1 is the server lockfile version.
+
 ```sh
-npm install --prefix /tmp/issue-2555-harness --ignore-scripts --no-audit --no-fund --package-lock=false mocha@2.5.3 xml2js@0.4.23 async@2.6.4 mongoose@5.1.2 express@4.13.4 sprintf@0.1.5 dotenv@10.0.0
+npm install --prefix /tmp/issue-2555-harness --ignore-scripts --no-audit --no-fund --package-lock=false mocha@2.5.3 xml2js@0.4.23 sax@1.2.1 async@2.6.4 mongoose@5.1.2 express@4.13.4 sprintf@0.1.5 dotenv@10.0.0
 NODE_PATH=/tmp/issue-2555-harness/node_modules npm --prefix server run test:offline
 ```
 
@@ -161,10 +163,10 @@ TZ=America/Los_Angeles node server/test/offline/rss-wind.test.js
 
 The regression suite loads complete production modules in an isolated context. It runs the RSS parser, both actual DB read/projection implementations and the merge middleware. Query results and unused collaborators are substituted; there is no server startup, database connection, provider request or collection timer. It reads production projection lists from `app.js` without executing startup.
 
-The response smoke requires only four dependencies in an isolated temporary directory:
+The response smoke requires only five dependencies in an isolated temporary directory:
 
 ```sh
-npm install --prefix /tmp/tw-rss-smoke --ignore-scripts --no-audit --no-fund async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23
+npm install --prefix /tmp/tw-rss-smoke --ignore-scripts --no-audit --no-fund async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 sax@1.2.1
 TZ=UTC NODE_PATH=/tmp/tw-rss-smoke/node_modules TW_SMOKE_OUTPUT_DIR=/tmp/tw-rss-smoke node server/test/offline/rss-response-smoke.js
 ```
 
@@ -202,7 +204,7 @@ with in-memory persistence adapters and a fixed clock; no Mongo connection.
 Install an isolated test environment (no repository dependency changes):
 
 ```sh
-npm install --prefix /tmp/issue-2560-offline --ignore-scripts --no-audit --no-fund async@2.6.4 xml2js@0.4.23 mocha@2.5.3 express@4.13.4 sprintf@0.1.5 mongoose@5.1.2 dotenv@10.0.0
+npm install --prefix /tmp/issue-2560-offline --ignore-scripts --no-audit --no-fund async@2.6.4 xml2js@0.4.23 sax@1.2.1 mocha@2.5.3 express@4.13.4 sprintf@0.1.5 mongoose@5.1.2 dotenv@10.0.0
 NODE_PATH=/tmp/issue-2560-offline/node_modules npm --prefix server run test:offline
 TZ=UTC NODE_PATH=/tmp/issue-2560-offline/node_modules node server/test/offline/daily-response-smoke.js
 ```
@@ -305,15 +307,13 @@ request, a hanging provider bounded by the timeout, every provider failing (cach
 on, address = coordinate, and the Jeju WAQI name. `air-budget-mongo-smoke.js` runs worker processes against
 one mongod (mongodb-memory-server, mongoose 5.13 as in `vc-lock-mongo-smoke.js`): the OpenWeather minute cap and the
 Google month cap are shared across processes, a down marker is seen by another process and expires, a cached
-observation serves the next process, both collections have TTL indexes, and concurrent workers compete for a limited paid allowance (D20). `air-chain-node10-check.js` repeats the
-adapter, chain, fallback and middleware checks on the host's Node 10.15.3.
+observation serves the next process, both collections have TTL indexes, and concurrent workers compete for a limited paid allowance (D20).
 
 ```sh
-npm install --prefix /tmp/tw-air --ignore-scripts --no-audit --no-fund async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 mongoose@5.1.2 i18n@0.8.3 axios@0.18.1
+npm install --prefix /tmp/tw-air --ignore-scripts --no-audit --no-fund async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 sax@1.2.1 mongoose@5.1.2 i18n@0.8.3 axios@0.18.1
 TZ=UTC NODE_PATH=/tmp/tw-air/node_modules node server/test/offline/air-chain.test.js
 TZ=UTC NODE_PATH=/tmp/tw-air/node_modules node server/test/offline/air-fallback.test.js
 TZ=UTC NODE_PATH=/tmp/tw-air/node_modules node server/test/offline/air-chain-smoke.js
-TZ=UTC NODE_PATH=/tmp/tw-air/node_modules node server/test/offline/air-chain-node10-check.js
 npm install --prefix /tmp/tw-air-mongo --ignore-scripts --no-audit --no-fund mongoose@5.13.22 async@2.5.0 mongodb-memory-server-core@10.1.4 axios@0.18.1
 TZ=UTC NODE_PATH=/tmp/tw-air-mongo/node_modules node server/test/offline/air-budget-mongo-smoke.js
 ```
@@ -393,7 +393,7 @@ These are synthetic checks, not live AirKorea, Mongo or mobile tests. AirKorea
 `riseset-uv-smoke.js` runs the v000903 coordinate route through the RSS smoke harness with the real KASI and life index controllers on synthetic store rows (DB 1.0 and 2.0; stores present, empty and failing):
 
 ```sh
-npm install --prefix /tmp/tw-2587 --ignore-scripts --no-audit --no-fund async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 mongoose@5.1.2 mocha@2.5.3 cheerio@^0.20.0
+npm install --prefix /tmp/tw-2587 --ignore-scripts --no-audit --no-fund async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 sax@1.2.1 mongoose@5.1.2 mocha@2.5.3 cheerio@^0.20.0
 TZ=UTC NODE_PATH=/tmp/tw-2587/node_modules node server/test/offline/riseset-uv.test.js
 TZ=UTC NODE_PATH=/tmp/tw-2587/node_modules node server/test/offline/riseset-uv-smoke.js
 ```
@@ -405,12 +405,11 @@ Both run in the RSS offline workflow. Deployment to the gather host and the depl
 | File | What it covers |
 | --- | --- |
 | `vc-weather.test.js` | Unit tests; also run by `test:offline`. The real requester, converter and `DsfController` are loaded in a VM with a fake `https` and in-memory models. Covers: request shape and gzip; timeout budget; 429 handling (concurrency vs daily limit); key scrubbing; the conversion to Dark Sky format; the summary vocabulary; DST and half-hour zones; single-flight lock, takeover, backoff and failed flag; stale fallback; provider-down marker; daily budget; usage counter; push paths; retired Dark Sky; app and template checks. |
-| `vc-weather-smoke.js` | Runs the real v000903/v000901 and `/ww` routers with full middleware. **Fixture mode (default):** recorded responses for Tokyo, London and New York at a fixed clock, 2026-09-26 07:04:30 UTC. The fixtures cover about 04:05–14:49 UTC that day; other `TW_SMOKE_NOW` values fail. It also runs synthetic `vc-synthetic.js` scenarios with stored-record sequences: London, Auckland and New York DST changes; +5:30, +5:45, +14, −11 and −2:30 zones; calm and clear days; missing fields; polar days; no `currentConditions`; precipitation types. It checks exact unit conversions, the three apps' parsers and the push/alert consumers. **Live mode** (`TW_VC_LIVE=1`) uses the real requester and `VC_SECRET_KEY` from the environment or `server/.env`. It costs about 76 records per run. Synthetic scenarios also cover a stale fallback through the routers. CI's `vc-node10` job also runs this smoke on Node 10.15.3. |
+| `vc-weather-smoke.js` | Runs the real v000903/v000901 and `/ww` routers with full middleware. **Fixture mode (default):** recorded responses for Tokyo, London and New York at a fixed clock, 2026-09-26 07:04:30 UTC. The fixtures cover about 04:05–14:49 UTC that day; other `TW_SMOKE_NOW` values fail. It also runs synthetic `vc-synthetic.js` scenarios with stored-record sequences: London, Auckland and New York DST changes; +5:30, +5:45, +14, −11 and −2:30 zones; calm and clear days; missing fields; polar days; no `currentConditions`; precipitation types. It checks exact unit conversions, the three apps' parsers and the push/alert consumers. **Live mode** (`TW_VC_LIVE=1`) uses the real requester and `VC_SECRET_KEY` from the environment or `server/.env`. It costs about 76 records per run. Synthetic scenarios also cover a stale fallback through the routers. |
 | `vc-lock-mongo-smoke.js` | Real models and controller on a real mongod (mongodb-memory-server, or `TW_MONGO_URL`). Covers the TTL index, single flight, geo casting, bounded reads, takeover, the failed flag, owner-token release, backoff, the provider marker, stale fallback and the usage counter. It uses mongoose 5.13, because the service's 5.1.2 driver cannot connect to mongod ≥ 5.1. |
-| `vc-node10-check.js` | Plain Node 10.15.3 script (the service host's runtime): requester with gzip, converter, and the controller flow including `Intl` zone offsets, with stale (`Asia/Almaty`), renamed (`Europe/Kyiv`) and unknown zones falling back to the stored offset. The world merge and route middleware are covered on Node 16/22 by the smoke, not here. It fails on exit unless every step ran; the smoke also has a 10-second per-request timeout and the same completion guard. |
 
 ```sh
-npm install --prefix /tmp/tw-2585 --ignore-scripts --no-audit --no-fund --package-lock=false async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 mongoose@5.1.2 i18n@0.8.3
+npm install --prefix /tmp/tw-2585 --ignore-scripts --no-audit --no-fund --package-lock=false async@2.5.0 express@4.13.4 sprintf@0.1.5 xml2js@0.4.23 sax@1.2.1 mongoose@5.1.2 i18n@0.8.3
 TZ=UTC NODE_PATH=/tmp/tw-2585/node_modules node server/test/offline/vc-weather.test.js
 TZ=UTC NODE_PATH=/tmp/tw-2585/node_modules node server/test/offline/vc-weather-smoke.js
 TZ=UTC NODE_PATH=/tmp/tw-2585/node_modules TW_VC_LIVE=1 node server/test/offline/vc-weather-smoke.js   # live, costs records
@@ -423,14 +422,14 @@ TZ=UTC NODE_PATH=/tmp/tw-2585-mongo/node_modules node server/test/offline/vc-loc
 - Check that the key string does not appear in the files.
 - Update `CAPTURED` in `vc-weather.test.js`, the smoke's default instant, and the "valid window" note above.
 
-All four run in the RSS offline workflow. The workflow runs on Node 16 and 22 under UTC and Asia/Seoul, plus separate Node 10.15.3 and mongod jobs.
+All three run in the RSS offline workflow. The workflow runs on Node 16 and 22 under UTC and Asia/Seoul, plus a separate mongod job.
 
 ## Gateway routes (#2606)
 
 `gateway-geocoder.test.js`, `gateway-route.test.js` and `gateway-callers.test.js` cover the public `/weather` and `/geocode` routes that replace the tw-backend-functions Lambdas (scenarios U, RT and IC in [the test scenarios](../../../specs/issue-2606-test-scenarios.md)). All three are part of `test:offline`. Besides the gather dependencies above, the route test needs `cors` and `express-session`:
 
 ```sh
-npm install --prefix /tmp/issue-2606-harness --ignore-scripts --no-audit --no-fund --package-lock=false mocha@2.5.3 cheerio@0.20.0 xml2js@0.4.23 async@2.6.4 mongoose@5.1.2 sprintf@0.1.5 express@4.13.4 iconv-lite@0.4.24 dotenv@10.0.0 cors@2.8.5 express-session@1.15.6
+npm install --prefix /tmp/issue-2606-harness --ignore-scripts --no-audit --no-fund --package-lock=false mocha@2.5.3 cheerio@0.20.0 xml2js@0.4.23 sax@1.2.1 async@2.6.4 mongoose@5.1.2 sprintf@0.1.5 express@4.13.4 iconv-lite@0.4.24 dotenv@10.0.0 cors@2.8.5 express-session@1.15.6
 NODE_PATH=/tmp/issue-2606-harness/node_modules npm --prefix server run test:offline
 ```
 
@@ -445,8 +444,6 @@ The route test composes the app in `app.js` order (`cors()` → gateway → `exp
 ```sh
 TZ=UTC NODE_PATH=/tmp/tw-rss-smoke/node_modules node server/test/offline/kma-warning.test.js
 ```
-
-`kma-warning-node10-check.js` runs one collection cycle and both readers with the real modules on the service host's Node 10.15.3 (CI job `vc-node10`).
 
 `kma-warning-smoke.js` needs a disposable local MongoDB (its database is dropped). It runs the real requester over HTTP against a local provider stub, the real collector and models, the real `/v000903/kma` router with i18n, and the v000903 town response from the rss-response-smoke harness with the real special weather controller reading the stored zone state. Beyond the RSS smoke dependencies it needs `mongoose@5.1.2 request i18n@0.8.3` and the route's `axios get-pixels aws-sdk dnscache`:
 
@@ -469,7 +466,7 @@ jQuery (`lib/jquery/dist`) is not in `bower.json`; copy it from the `jquery@3.3.
 
 ## Push store (#2626)
 
-`push-store.test.js` (in `test:offline`) runs the real push routers and controllers with `PUSH_STORE=sqlite` on a temporary file. It covers push-list upserts, token changes on every record (including collisions), `DELETE` of city 0, 403 for an unknown category, alarm and alert selection, the 6-hour alert guard, a corrupt file, another `user_version`, and the Mongo store's query shapes with fake models. `push-store-concurrency.js` starts 10 writer processes (200 records), checks that a waiting writer keeps its event loop free, recovers a dead owner's lock and two waiters on it, and opens the file with Python `sqlite3` when available. Both need `sql.js@1.8.0 body-parser@1.13.3` besides the RSS smoke dependencies and run on Node 10.15.3, 16.20.2 and 22.
+`push-store.test.js` (in `test:offline`) runs the real push routers and controllers with `PUSH_STORE=sqlite` on a temporary file. It covers push-list upserts, token changes on every record (including collisions), `DELETE` of city 0, 403 for an unknown category, alarm and alert selection, the 6-hour alert guard, a corrupt file, another `user_version`, and the Mongo store's query shapes with fake models. `push-store-concurrency.js` starts 10 writer processes (200 records), checks that a waiting writer keeps its event loop free, recovers a dead owner's lock and two waiters on it, and opens the file with Python `sqlite3` when available. Both need `sql.js@1.8.0 body-parser@1.13.3` besides the RSS smoke dependencies and run on Node 16.20.2 and 22.
 
 `push-worker-smoke.js` needs the locked service dependencies (`npm ci` of `server/package-lock.json`). It sends alarms and alerts through the real controllers from the SQLite store, with weather from a loopback stub serving `fixtures/push-kma-weather.json` (the RSS response smoke's v000903 KMA response with rain in `current`) and FCM replaced. It then starts `bin/push-worker` and fails on any listener, MongoDB connection or non-loopback socket.
 
@@ -514,7 +511,7 @@ This is client-code integration coverage, not a native-app/UI or device receipt 
 
 `world-air.test.js` (registered in `run.js`) exercises the real shared-service callback and world query/merge/unit/summary code with injected dependencies: concentration-based grading, provider source, regional observation time, no copied yesterday air and nonfatal air failure. It preserves a legacy WAQI merge regression. Run it under UTC, Asia/Seoul and America/St_Johns to catch host-timezone assumptions.
 
-`world-air-smoke.js` drives the real DSF v000901/v000902/v000903 and widget middleware through the Visual Crossing weather fixture harness, with actual axios HTTP to a loopback server for all four air providers. It checks requested airUnit/source/time/concentrations and client-visible summaries, shared cache reuse, free-cap fallback, the paid Visual Crossing path (reservation and shared weather record usage), weather-cache hits with an expired air failure cache, no-key/all-failure/timeout behavior and current-only air. Synthetic keys only; no live provider calls. Servers are closed after the run; `TW_SMOKE_OUTPUT_DIR` selects evidence output. This smoke also runs on Node 10.15.3.
+`world-air-smoke.js` drives the real DSF v000901/v000902/v000903 and widget middleware through the Visual Crossing weather fixture harness, with actual axios HTTP to a loopback server for all four air providers. It checks requested airUnit/source/time/concentrations and client-visible summaries, shared cache reuse, free-cap fallback, the paid Visual Crossing path (reservation and shared weather record usage), weather-cache hits with an expired air failure cache, no-key/all-failure/timeout behavior and current-only air. Synthetic keys only; no live provider calls. Servers are closed after the run; `TW_SMOKE_OUTPUT_DIR` selects evidence output.
 
 ```sh
 NODE_PATH=/tmp/tw-2622/node_modules node server/test/offline/world-air.test.js
@@ -563,12 +560,12 @@ the run deadline and verifies their late callbacks cannot admit a new save/updat
 `current-cancellation-smoke.js` uses the real request transport/collector/Manager
 with a synthetic loopback server and fixture storage: one stalled socket is aborted,
 the next publication stores two grids and a repeated successful poll makes no HTTP.
-Run it with Node16/22 and isolated `request`, `async` and `xml2js` dependencies.
+Run it with Node16/22 and isolated `request`, `async`, `xml2js` and `sax@1.2.1` dependencies.
 It does not replace the separate temporary-Mongo storage smoke below.
 
 Use an isolated dependency prefix; do not start app.js or query production.
 Pinned-query tests fail on a mongoose version other than 5.1.2. Install
-mongoose@5.1.2, async@2.6.4, request@2.88.2, xml2js@0.4.23, express@4.13.4,
+mongoose@5.1.2, async@2.6.4, request@2.88.2, xml2js@0.4.23, sax@1.2.1, express@4.13.4,
 mongoose-smoke@npm:mongoose@5.13.23 and mongodb-memory-server-core@10.1.4
 in that prefix. NODE_PATH points at its node_modules. CI covers Node16.20.2/22.22.2.
 
@@ -786,7 +783,7 @@ NODE_PATH=<isolated-dependencies>/node_modules TZ=Asia/Seoul node server/test/of
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/air-forecast-fallback-smoke.js
 ```
 
-Use `async@2.5.0 express@4.13.4 xml2js@0.4.23 sprintf@0.1.5` in an isolated
+Use `async@2.5.0 express@4.13.4 xml2js@0.4.23 sax@1.2.1 sprintf@0.1.5` in an isolated
 dependency directory; no server startup, Mongo, collectors or live provider calls.
 See [verification](../../../docs/evidence/tasks/issue-2770/verification.md).
 
@@ -839,8 +836,7 @@ Mongo7/Mongoose5.13.23. It verifies a scheduled batch, all17province responses, 
 root selection, coordinate selection, v000901/v000902/v000903 mounted paths, repeat/new
 concurrent publications, expiry/read failure and unchanged weather/special fields.
 Unrelated weather acquisition/geocoder/air collaborators are isolated; no app startup,
-production config, provider key or live regional access is used. The Node10-compatible
-warning script also replays the new collection/response contract.
+production config, provider key or live regional access is used.
 
 See [operations](../../../docs/operations/kma-forecast-narrative.md) and the
 [verification record](../../../docs/evidence/tasks/issue-2798/verification.md).

@@ -30,20 +30,19 @@ function updatePushInfoList(selected, pushList, callback) {
                     pushInfo.geo = [pushInfo.location.long, pushInfo.location.lat];
                 }
                 if (pushInfo.source == undefined) {
-                    log.warn(`pushInfo source is undefined fcmToken:${pushInfo.fcmToken}, regId:${pushInfo.registrationId}`);
+                    log.warn('Push registration source missing');
                 }
                 if (pushInfo.category == undefined) {
-                    log.warn(`pushInfo category is undefined fcmToken:${pushInfo.fcmToken}, regId:${pushInfo.registrationId}`);
+                    log.warn('Push registration category defaulted');
                     pushInfo.category = 'alarm';
                 }
                 if (pushInfo.package == undefined) {
-                    log.warn(`pushInfo package is undefined fcmToken:${pushInfo.fcmToken}, regId:${pushInfo.registrationId}`);
+                    log.warn('Push registration package defaulted');
                     pushInfo.package = 'todayWeather';
                 }
 
                 if (pushInfo.units !== undefined) pushInfo.units = UnitConverter.initUnits(pushInfo.units);
 
-                log.info('pushInfo : '+ JSON.stringify(pushInfo));
             }
             catch (err) {
                 return callback (err);
@@ -52,8 +51,7 @@ function updatePushInfoList(selected, pushList, callback) {
                 var co = new ControllerPush();
                 co.updatePushInfo(pushInfo, function (err, result) {
                     if (err) {
-                        log.error(err.message);
-                        log.error(err);
+                        log.error('Push request failed');
                     }
                     callback(undefined, result);
                 });
@@ -62,8 +60,7 @@ function updatePushInfoList(selected, pushList, callback) {
                 var ca = new AlertPushController();
                 ca.updateAlertPush(pushInfo, function (err, result) {
                     if (err) {
-                        log.error(err.message);
-                        log.error(err);
+                        log.error('Push request failed');
                     }
                    callback(undefined, result) ;
                 })
@@ -79,8 +76,6 @@ function updatePushInfoList(selected, pushList, callback) {
 }
 
 router.post('/', function(req, res) {
-    log.info('post : '+ JSON.stringify(req.body));
-    log.info('accept-language:'+req.headers['accept-language']);
 
     var selected = locale.fromRequest(req);
 
@@ -110,20 +105,18 @@ router.post('/', function(req, res) {
         });
     }
     catch (err) {
-        log.error(err.message);
-        log.error(err);
-        return res.status(403).send(err.message);
+        log.error('Push request failed');
+        return res.status(403).send(err.message.startsWith("invalid push info ") ? err.message : "Invalid push registration");
     }
 
     updatePushInfoList(selected, pushList, function (err, result) {
         if (err) {
-            log.error(err.message);
-            log.error(err);
+            log.error('Push request failed');
             if (err.statusCode) {
-                return res.status(err.statusCode).send(err.message);
+                return res.status(err.statusCode).send("Push registration failed");
             }
             else {
-                return res.status(501).send(err.message);
+                return res.status(501).send('Push registration failed');
             }
         }
         return res.send(result);

@@ -6,6 +6,7 @@ var mapLimit = require('./storage').mapLimit;
 var safeReason = require('./errors').safeReason;
 var feedPolicy = require('./warningFeed');
 var fromPush = require('../i18n/locale').fromPush;
+var navigation = require('../pushNavigation');
 function campaignWarningDeadline(event, observed) {
     var latest = Object.values(event.zoneEvents || {}).reduce(function (time, zone) {
         return Number.isFinite(zone.observedAt) ? Math.max(time, zone.observedAt) : time;
@@ -96,6 +97,9 @@ class Engine {
             if (!c || c.schemaVersion !== 1) throw new Error('Invalid push campaign');
             var savedDeadline = c.deadline;
             if (c.kind === 'warning') {
+                // server1 0.10.x checkpoints name the same per-zone events `zoneSnapshots`.
+                if (!c.event.zoneEvents && c.event.zoneSnapshots) c.event.zoneEvents = c.event.zoneSnapshots;
+                delete c.event.zoneSnapshots;
                 // Grouped manifests from before zone-specific expiry could carry
                 // the first zone's end as the campaign deadline.
                 c.deadline = c.event.zoneEvents && Number.isFinite(c.createdAt)
@@ -123,7 +127,7 @@ class Engine {
             var existing = this.campaigns.get(id);
             if (kind === 'warning') {
                 existing.event.zones = Array.from(new Set(existing.event.zones.concat(event.zones)));
-                existing.event.zoneEvents = Object.assign(existing.event.zoneEvents || {}, event.zoneEvents);
+                existing.event.zoneEvents = Object.assign(Object.create(null), existing.event.zoneEvents, event.zoneEvents);
                 existing.deadline = campaignWarningDeadline(existing.event, existing.createdAt);
                 existing.dirty = true;
                 this.changed = true;
@@ -244,11 +248,15 @@ class Engine {
         return this.flushing;
     }
     zoneContext(event, zone) {
-        var selected = (event.zoneEvents && event.zoneEvents[zone]) || (event.areaCode === zone
-            ? event : Object.assign({}, event, {areaCode: zone}));
+        var stored = event.zoneEvents && event.zoneEvents[zone];
+        var selected = stored || (event.areaCode === zone ? event : Object.assign({}, event, {areaCode: zone}));
         var context = this.warningContexts.get(selected);
         if (!context) {
-            context = {event: selected, id: feedPolicy.eventId(selected), deadline: zoneWarningDeadline(selected)};
+            // Without its own event a zone cannot claim the first zone's end in the tap target.
+            var target = stored || event.areaCode === zone ? selected
+                : Object.assign({}, selected, {endTime: undefined, allEndTime: undefined});
+            context = {event: selected, id: feedPolicy.eventId(selected), deadline: zoneWarningDeadline(selected),
+                navigation: navigation.warning(target, zone)};
             this.warningContexts.set(selected, context);
         }
         return context;
@@ -269,7 +277,8 @@ class Engine {
             if (!this.warningMatches(event, record, zone)) continue;
             var selected = this.zoneContext(event, zone);
             var notification = this.runtime.warning(selected.event, record, selected.id);
-            if (notification) return {zone: zone, id: selected.id, notification: notification, deadline: selected.deadline};
+            if (notification) return {zone: zone, id: selected.id, deadline: selected.deadline,
+                notification: Object.assign({}, notification, {navigation: selected.navigation})};
         }
         return null;
     }
@@ -446,11 +455,19 @@ class Engine {
                         },
                         ref: record.ref,
                         generation: record.generation,
-                        guard: function () {
+                        guard: function (payload) {
                             var fresh = self.registry.get(job.ref);
-                            return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh) &&
-                                (!selected || (self.warningMatches(c.event, fresh, selected.zone) &&
-                                    self.zoneContext(c.event, selected.zone).id === selected.id));
+                            if (!fresh || fresh.deviceRevision !== revision || !self.eligible(c, fresh)) return false;
+                            if (!selected) return true;
+                            if (!self.warningMatches(c.event, fresh, selected.zone) ||
+                                self.zoneContext(c.event, selected.zone).id !== selected.id) {
+                                // The first zone was released while waiting: send another ready zone of this group instead.
+                                var next = self.readyWarning(c.event, fresh);
+                                if (!next) return false;
+                                selected = next;
+                            }
+                            if (payload) payload.notification = selected.notification;
+                            return true;
                         },
                         prepare: async function () {
                             var payload = await self.prepare(c, job, record, selected && selected.notification);
@@ -540,7 +557,7 @@ class Engine {
                     if (!groups.has(key))
                         groups.set(key, {
                             id: key,
-                            event: Object.assign({}, e, {zones: [], zoneEvents: {}}),
+                            event: Object.assign({}, e, {zones: [], zoneEvents: Object.create(null)}),
                             at: item.observedAt,
                             ids: []
                         });

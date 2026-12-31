@@ -143,8 +143,9 @@ async function run() {
     var providers = h.load('lib/pushProviders.js', {'firebase-admin': {
         initializeApp: function () { throw new Error('Unexpected Firebase initialization'); }
     }});
+    var navigation = h.load('lib/pushNavigation.js', {'./kmaWarningZones': {}});
     var Push = h.load('controllers/controllerPush.js', {
-        '../lib/pushProviders': providers, 'node-gcm': {Sender: function () {}},
+        '../lib/pushNavigation': navigation, '../lib/pushProviders': providers, 'node-gcm': {Sender: function () {}},
         '../config/config': config, '../lib/pushStore': {}, async: async, request: {},
         './controllerTown24h': function () {}, '../lib/unitConverter': {}, '../lib/aqi.converter': {},
         '../lib/kmaTimeLib': {}, dnscache: function () {}, i18n: {}

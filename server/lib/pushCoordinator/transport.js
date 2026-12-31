@@ -1,5 +1,6 @@
 'use strict';
 // One HTTP v1 attempt per admission: no hidden SDK messaging retries or unbounded sockets.
+var navigation = require('../pushNavigation');
 var https = require('https'),
     http = require('http');
 function create(options) {
@@ -20,14 +21,21 @@ function create(options) {
                             title: String(payload.notification.title || ''),
                             body: String(payload.notification.text || payload.notification.body || '')
                         },
-                        data: { cityIndex: String(r.cityIndex), eventId: payload.eventId },
+                        data: null,
                         token: r.fcmToken,
                         android: { ttl: '300s', priority: payload.urgent ? 'HIGH' : 'NORMAL' },
                         apns: { headers: { 'apns-expiration': String(Math.floor(Date.now() / 1000) + 300) } }
                     };
+                message.data = navigation.data(r, payload.notification.navigation,
+                    message.notification, payload.eventId);
                 if (payload.urgent) {
-                    var visible = {notification: message.notification, data: message.data, android: message.android, apns: message.apns};
-                    if (Buffer.byteLength(JSON.stringify(visible), 'utf8') > 3584) {
+                    var visibleBytes = function () {
+                        return Buffer.byteLength(JSON.stringify({notification: message.notification, data: message.data,
+                            android: message.android, apns: message.apns}), 'utf8');
+                    };
+                    // The tap extension gives way before the warning itself does.
+                    if (visibleBytes() > 3584) message.data = navigation.data(r, null, message.notification, payload.eventId);
+                    if (visibleBytes() > 3584) {
                         var oversize = new Error('Warning payload exceeds byte budget');
                         oversize.statusCode = 400;
                         reject(oversize);

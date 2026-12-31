@@ -13,7 +13,7 @@ import UIKit
 /// and opens the startup page (`goPage()`: `reloadEvent 'search'`), the bell opens the place's alarms (IN-14 connects
 /// `onBell`), O03 `search` shows through the shell's popups, and `$ionicLoading` covers the shell. Port of the Android
 /// `PlacesTab` (AN-11) with the Cordova iOS branches (no input focus on an empty list: `setInputFocus` does not work on
-/// iOS). #3180, #3097: a chosen result is not saved; it opens as the unsaved place (`onOpenPlace`) on the tab the search
+/// iOS). Favorites saves a chosen result. Header search opens it (`onOpenPlace`) on the tab the search
 /// came from. The weather header's search button opens the visit in search mode with the input focused
 /// (`openSearch(from:)`), and 취소 returns to that tab.
 @MainActor
@@ -76,6 +76,8 @@ final class PlacesScreens {
         withObservationTracking {
             _ = shell.selected
             _ = shell.screen
+            _ = shell.menuOpen
+            _ = shell.popups.isEmpty
             _ = page.found
             _ = page.finds
         } onChange: { [weak self] in
@@ -100,6 +102,7 @@ final class PlacesScreens {
             page.close()
         }
         visitOpen = shown
+        if shell.menuOpen || !shell.popups.isEmpty { dismissKeyboard() }
         // `OnSearchCurrentPosition`: each found position replaces the results with the found row, named in the input
         // (`search.word`), also when the word already is its name.
         if page.finds != shownFinds {
@@ -127,6 +130,7 @@ final class PlacesScreens {
             guard let self, let visit, self.page === visit, case .tab = self.shell.screen else { return false }
             return self.shell.selected == .search
         }
+        page.isCurrentVisit = current
         page.onPopup = { [weak self] in if current() { self?.show($0) } }
         page.onOpen = { [weak self] in if current() { self?.onOpenPlace($0) } }
         page.onOpened = { [weak self] in if current() { self?.opened() } }
@@ -160,7 +164,7 @@ final class PlacesScreens {
     /// True once after `openSearch`: the header gives the input the focus.
     func takeFocusRequest() -> Bool {
         defer { focusPending = false }
-        return focusPending
+        return focusPending && !shell.menuOpen && shell.popups.isEmpty
     }
 
     /// The rows of the list: each place with its stored weather and the visit's bell.
@@ -177,6 +181,14 @@ final class PlacesScreens {
     }
 
     // MARK: The header
+
+    /// Clears both active focus and a forecast search request the header has yet to consume.
+    func dismissKeyboard() {
+        guard inputFocused || focusPending else { return }
+        inputFocused = false
+        focusPending = false
+        focusRequest += 1
+    }
 
     /// `OnFocusInput`.
     func focusChanged(_ focused: Bool) {
@@ -240,21 +252,21 @@ final class PlacesScreens {
         page.findByLocation()
     }
 
-    /// `OnSelectResult` of a town: opened unsaved (#3180).
+    /// `OnSelectResult` of a town: saved in Favorites or opened from the weather header.
     func addTown(_ town: BundledTown) {
         if keyboardOnly() { return }
-        page.openTown(town)
+        page.openTown(town, save: searchFrom == nil)
     }
 
     /// `OnSelectResult` of the n-th Google row: the found position, or a prediction named from the word typed for it;
-    /// opened unsaved (#3180).
+    /// saved in Favorites or opened from the weather header.
     func addPlace(_ n: Int) {
         if keyboardOnly() { return }
         if page.found != nil {
-            page.openFound()
+            page.openFound(save: searchFrom == nil)
         } else if let predictions = query.predictions, predictions.list.indices.contains(n) {
             let p = predictions.list[n]
-            page.openPrediction(fullText: p.fullText, firstMatch: p.firstMatch, word: predictions.word)
+            page.openPrediction(fullText: p.fullText, firstMatch: p.firstMatch, word: predictions.word, save: searchFrom == nil)
         }
     }
 
@@ -264,8 +276,7 @@ final class PlacesScreens {
         return true
     }
 
-    /// A result was opened (selected, unsaved or the saved place near it): the search closes and the tab it came from, or
-    /// else the startup page's tab, opens.
+    /// Close search after saving in Favorites or return to the originating weather tab.
     private func opened() {
         query.clear()
         page.clearFound()
@@ -273,7 +284,7 @@ final class PlacesScreens {
         inputFocused = false
         focusPending = false
         focusRequest += 1
-        goPage(nil)
+        if searchFrom != nil { goPage(nil) }
     }
 
     /// `goPage()`: the tab the header's search came from, else the startup page's tab, then `reloadEvent 'search'`.

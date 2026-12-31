@@ -30,8 +30,8 @@ being upgraded across the service in this change.
 
 Read-only inspection on 2026-09-28 found Node 16.20.2, x86_64, glibc 2.17 on tw-svc.
 This supersedes historical Node 10 observations for this rollout, but is not permission
-to change the runtime. New coordinator CI runs on Node 16.20.2. Existing historical
-Node 10 SQLite smoke remains a regression check only.
+to change the runtime. Coordinator CI runs on Node 16.20.2
+and 22.22.2; no CI check uses Node 10.
 
 ## Storage and least privilege
 

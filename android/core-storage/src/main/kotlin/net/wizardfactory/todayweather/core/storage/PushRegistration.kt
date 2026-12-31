@@ -34,6 +34,7 @@ object PushRegistration {
         val zone: TimeZone,
         val versionPath: String = "/v000903",
         val packageName: String = "todayWeather",
+        val navigation: AppState? = null,
     )
 
     data class Result(val requests: List<PushRequest>, val state: PushState)
@@ -46,7 +47,7 @@ object PushRegistration {
         onStart(push, places, token, ctx, repost = false)
 
     fun onStart(push: PushState, places: List<Place>, token: String?, ctx: Context, repost: Boolean = true): Result {
-        val records = push.records.map { repair(it, places) }
+        val records = push.records.map { repair(it, places, ctx.navigation) }
         var state = push.copy(records = records)
         val requests = mutableListOf<PushRequest>()
         if (token != null && token.isNotBlank() && token != state.fcmToken) {
@@ -68,7 +69,7 @@ object PushRegistration {
      * with the new units of [ctx]; nothing without records or a token (`_postPushList` stops without one).
      */
     fun onUnitsChanged(push: PushState, places: List<Place>, ctx: Context): Result {
-        val state = push.copy(records = push.records.map { repair(it, places) })
+        val state = push.copy(records = push.records.map { repair(it, places, ctx.navigation) })
         if (state.records.isEmpty() || state.fcmToken.isNullOrEmpty()) return Result(emptyList(), state)
         return Result(listOf(postList(state, ctx)), state)
     }
@@ -102,8 +103,8 @@ object PushRegistration {
      * is posted (`POST /push-list`; nothing without a token, `_postPushList`). Without a [ctx] (no server) the records are
      * replaced and nothing is sent.
      */
-    fun onPlaceSaved(push: PushState, places: List<Place>, list: List<JsonObject>, index: Int, ctx: Context?): Result {
-        val records = push.records.map { repair(it, places) }.filter { (it["cityIndex"] as? JsonPrimitive)?.intOrNull != index } + list
+    fun onPlaceSaved(push: PushState, places: List<Place>, list: List<JsonObject>, index: Int, ctx: Context?, navigation: AppState? = null): Result {
+        val records = push.records.map { repair(it, places, navigation) }.filter { (it["cityIndex"] as? JsonPrimitive)?.intOrNull != index } + list
         val state = push.copy(records = records)
         if (ctx == null || state.fcmToken.isNullOrEmpty()) return Result(emptyList(), state)
         return Result(listOf(PushRequest("POST", "${ctx.versionPath}/push-list", jsonHeaders(ctx, language = true),
@@ -131,8 +132,8 @@ object PushRegistration {
      * whole list (with a token); Close changes nothing. Either answer saves the list, which ends the introduction
      * ([PushState.needsAlertIntro]); Android back answers nothing.
      */
-    fun onAlertIntro(push: PushState, places: List<Place>, enable: Boolean, ctx: Context?): Result {
-        var state = push.copy(records = push.records.map { repair(it, places) }, needsAlertIntro = false)
+    fun onAlertIntro(push: PushState, places: List<Place>, enable: Boolean, ctx: Context?, navigation: AppState? = null): Result {
+        var state = push.copy(records = push.records.map { repair(it, places, navigation) }, needsAlertIntro = false)
         if (!enable) return Result(emptyList(), state)
         state = state.copy(records = state.records.map {
             if ((it["category"] as? JsonPrimitive)?.content == "alert") JsonObject(it + ("enable" to JsonPrimitive(true))) else it
@@ -143,6 +144,12 @@ object PushRegistration {
 
     fun onCityChanged(push: PushState, places: List<Place>, index: Int, ctx: Context): Result {
         val unchanged = Result(emptyList(), push)
+        val navigation = ctx.navigation
+        if (navigation?.pushPlaces != null) {
+            val slot = navigation.pushSlot(index) ?: return unchanged
+            val state = push.copy(records = push.records.map { repair(it, places, navigation) })
+            return if (state == push) unchanged else Result(placePost(state, slot, ctx), state)
+        }
         val info = places.getOrNull(index)?.let(CityInfo::simple) ?: return unchanged
         var changed = false
         val records = push.records.map { record ->
@@ -183,7 +190,12 @@ object PushRegistration {
     }
 
     /** `loadPushInfo`: the current-position record and records with a broken location take fresh city info. */
-    fun repair(record: JsonObject, places: List<Place>): JsonObject {
+    fun repair(record: JsonObject, places: List<Place>, navigation: AppState? = null): JsonObject {
+        navigation?.pushPlaces?.let { rows ->
+            val slot = PushRecords.cityIndex(record) ?: return record
+            val index = rows.indexOfFirst { it.slot == slot }
+            return applyInfo(record, places.getOrNull(index) ?: return record, replaceLocation = true)
+        }
         val index = (record["cityIndex"] as? JsonPrimitive)?.intOrNull
         val location = record["location"] as? JsonObject
         var r = record
@@ -194,19 +206,32 @@ object PushRegistration {
 
     private fun applyInfo(record: JsonObject, places: List<Place>): JsonObject {
         val index = (record["cityIndex"] as JsonPrimitive).intOrNull ?: return record
-        val info = CityInfo.simple(places.getOrNull(index) ?: return record) ?: return record
+        return applyInfo(record, places.getOrNull(index) ?: return record)
+    }
+
+    private fun applyInfo(record: JsonObject, place: Place, replaceLocation: Boolean = false): JsonObject {
+        val info = CityInfo.simple(place) ?: return record
         val out = record.toMutableMap()
         // `{name: city.name, source: city.source}`: an undefined value removes the key.
         for (key in listOf("name", "source")) info[key]?.let { out[key] = it } ?: out.remove(key)
-        info["location"]?.let { out["location"] = it }
-        info["town"]?.let { out["town"] = it }
+        for (key in listOf("location", "town")) {
+            val value = info[key]
+            if (value != null) out[key] = value else if (replaceLocation) out.remove(key)
+        }
         return JsonObject(out)
     }
 
     /** `_makePostObj`. */
-    fun postObject(r: JsonObject, state: PushState, ctx: Context): JsonObject = buildJsonObject {
+    fun postObject(record: JsonObject, state: PushState, ctx: Context): JsonObject = buildJsonObject {
+        val r = repair(record, ctx.navigation?.places.orEmpty(), ctx.navigation)
         put("type", JsonPrimitive(state.type))
         for (key in listOf("cityIndex", "id", "category", "enable", "name", "location", "town", "source")) r[key]?.let { put(key, it) }
+        val slot = PushRecords.cityIndex(r)
+        if (slot != null) ctx.navigation?.pushPlaces?.firstOrNull { it.slot == slot }?.let { identity ->
+            put("navVersion", JsonPrimitive("1"))
+            put("placeKey", JsonPrimitive(identity.key))
+            identity.movingVersion?.let { put("currentLocationVersion", JsonPrimitive(it)) }
+        }
         put("units", JsonObject(UnitSettings.KEYS.associateWith { JsonPrimitive(ctx.units.value(it)) } + ("airForecastSource" to JsonPrimitive("kaq"))))
         put("timezoneOffset", JsonPrimitive(ctx.zone.getOffset(ctx.nowMillis) / 60_000))
         put("package", JsonPrimitive(ctx.packageName))

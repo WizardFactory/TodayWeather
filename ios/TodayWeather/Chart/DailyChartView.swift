@@ -69,11 +69,26 @@ struct DailyChartView: View {
     var applyCount = 0
     var colors: ChartColors = .light
 
+    var regional = false
+    var regionalColumn: Int?
+
     var body: some View {
         let layout = DailyChartLayout(chart)
         OpeningScrollView(width: chart.width, height: layout.contentHeight, opening: chart.openingOffset,
-                          applyCount: applyCount) {
+                          applyCount: applyCount, regional: regional,
+                          regionalOpening: regionalColumn.map { Double($0) * chart.columnWidth }) {
             DailyChartContent(chart: chart, colors: colors)
+                .overlay(alignment: .topLeading) {
+                    if let column = regionalColumn {
+                        Rectangle().fill(Color.accentColor)
+                            .frame(width: chart.columnWidth, height: 3)
+                            .offset(x: Double(column) * chart.columnWidth)
+                            .accessibilityElement()
+                            .accessibilityLabel("Selected forecast column")
+                            .accessibilityAddTraits(.isSelected)
+                            .accessibilityIdentifier("regional-chart-column")
+                    }
+                }
         }
         .frame(height: layout.contentHeight)
         .background(colors.background.color)

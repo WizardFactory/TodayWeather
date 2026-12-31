@@ -131,6 +131,7 @@ export async function directApi(
   settings: TransportSettings,
   signal: AbortSignal,
   init?: RequestInit,
+  requestLanguage = requestLocale(),
 ): Promise<unknown> {
   if ((init?.method ?? "GET") !== "GET")
     throw new Error(t("error.notificationsUnavailable"));
@@ -143,7 +144,6 @@ export async function directApi(
     mode = settings.mode;
   const warning = route === "/weather/warnings" || route === "/warnings/KR";
   const units = warning ? DEFAULT_UNITS : parseUnits(Object.fromEntries(url.searchParams));
-  const acceptLanguage = requestLocale();
   const upstream = async (p: string, options: { noStore?: boolean; singleAttempt?: boolean } = {}) => {
     // One delayed retry for gateway (502) or network failures; a CloudFront
     // 502 without CORS headers surfaces as a network failure.
@@ -156,7 +156,7 @@ export async function directApi(
           redirect: "error",
           headers: {
             Accept: "application/json",
-            "Accept-Language": acceptLanguage,
+            "Accept-Language": requestLanguage,
           },
           // Geocode results can contain the user's position; keep them out of the HTTP cache.
           ...(options.noStore ? { cache: "no-store" as const } : {}),
@@ -283,12 +283,14 @@ export async function directApi(
             location: { lat: c.lat, long: c.lon },
           }
         : await upstream(`/weather/v000903/coord/${c.lat},${c.lon}?${query}`);
-    const weather = normalizeWeather(raw, { units, mode, location: p });
+    const options = { mode, location: { ...p, ...c }, language: requestLanguage };
+    const weather = normalizeWeather(raw, { ...options, units });
     const canonical = units.temperatureUnit === "C" && units.windSpeedUnit === "m/s"
       ? weather
       : normalizeWeather(raw, {
+          ...options,
           units: { ...units, temperatureUnit: "C", windSpeedUnit: "m/s" },
-          mode, location: p, fetchedAt: weather.fetchedAt,
+          fetchedAt: weather.fetchedAt,
         });
     rememberRegionalSource(weather, canonical, raw);
     return weather;

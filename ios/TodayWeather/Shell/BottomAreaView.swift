@@ -174,18 +174,19 @@ struct ShellWindowProbe: UIViewRepresentable {
     let decision: StripDecision
     let inputs: StripDecision.Inputs
     let banner: ShellBanner?
+    let tabCovered: Bool
     let keyboard: (CGFloat) -> Void
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.isUserInteractionEnabled = false
-        view.update(reservation: reservation, keyboard: keyboard)
+        view.update(reservation: reservation, tabCovered: tabCovered, keyboard: keyboard)
         view.deliver(inputs, banner: banner, to: decision)
         return view
     }
 
     func updateUIView(_ view: ProbeView, context: Context) {
-        view.update(reservation: reservation, keyboard: keyboard)
+        view.update(reservation: reservation, tabCovered: tabCovered, keyboard: keyboard)
         view.deliver(inputs, banner: banner, to: decision)
     }
 
@@ -195,6 +196,7 @@ struct ShellWindowProbe: UIViewRepresentable {
 
     final class ProbeView: UIView {
         private var reservation: StripReservation?
+        private var tabCovered = false
         private var keyboard: (CGFloat) -> Void = { _ in }
         private lazy var watcher = TouchWatcher(target: nil, action: nil)
         private(set) lazy var scrollWatcher = ScrollWatcher()
@@ -219,7 +221,8 @@ struct ShellWindowProbe: UIViewRepresentable {
             for observer in observers { observer.center.removeObserver(observer.token) }
         }
 
-        func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
+        func update(reservation: StripReservation, tabCovered: Bool = false, keyboard: @escaping (CGFloat) -> Void) {
+            self.tabCovered = tabCovered
             self.keyboard = keyboard
             guard self.reservation !== reservation else { return }
             self.reservation?.scrolling = { false }
@@ -265,6 +268,8 @@ struct ShellWindowProbe: UIViewRepresentable {
         /// restores the withdrawn report even when SwiftUI produces no new body of its own (#3394).
         override func layoutSubviews() {
             super.layoutSubviews()
+            // UIKit delivers keyboard notifications when editing ends. Wait until SwiftUI has applied the cover.
+            if tabCovered { window?.endEditing(true) }
             guard window != nil, sceneActive, let latest, let reservation else { return }
             latest.decision.settle(latest.inputs, banner: latest.banner, reservation: reservation)
         }

@@ -701,13 +701,15 @@ test('controller getCurrent: announcement instant, bulletin, missing comment (AC
 
 test('controller keeps hazard, level and zone order for long lists (independent verification F3)', () => {
     const Controller = loadController(memoryModel(situationStatics()), memoryModel());
-    const list = [];
-    for (let i = 0; i < 24; i++) { list.push({weather: 3, weatherStr: '호우', level: i % 3 === 0 ? 2 : 1, levelStr: '', locationName: 'Z' + String(100 - i)}); }
-    const sorted = plain(new Controller()._sort(list));
-    assert.equal(sorted[0].level, 2, 'a 경보 leads the summary');
-    for (let i = 1; i < sorted.length; i++) {
-        const a = sorted[i - 1], b = sorted[i];
-        assert.ok(a.weather > b.weather || (a.weather === b.weather && (a.level > b.level || (a.level === b.level && a.locationName <= b.locationName))), 'order at ' + i);
+    for (const [count, step] of [[24, 3], [40, 5]]) {
+        const list = [];
+        for (let i = 0; i < count; i++) { list.push({weather: 3, weatherStr: '호우', level: i % step === 0 ? 2 : 1, levelStr: '', locationName: 'Z' + String(100 - i)}); }
+        const sorted = plain(new Controller()._sort(list));
+        assert.equal(sorted[0].level, 2, 'a 경보 leads the summary');
+        for (let i = 1; i < sorted.length; i++) {
+            const a = sorted[i - 1], b = sorted[i];
+            assert.ok(a.weather > b.weather || (a.weather === b.weather && (a.level > b.level || (a.level === b.level && a.locationName <= b.locationName))), 'order at ' + i);
+        }
     }
 });
 

@@ -7,8 +7,7 @@ import net.wizardfactory.todayweather.notify.PushMessage
 
 /**
  * FCM entry point. Token changes are registered as the Cordova app's token callback does. A message FCM hands over (one
- * that arrived while the app was in the foreground, or a data message) goes to the open page as O07, else it is posted
- * as firebasex did ([TodayWeatherApp.receive], AN-14); FCM itself posts the notification messages of an app in the
+ * that arrived while the app was in the foreground, or a data message) is posted to the system ([TodayWeatherApp.receive], AN-14); FCM itself posts the notification messages of an app in the
  * background, on the channel the manifest names.
  */
 class MessagingService : FirebaseMessagingService() {

@@ -8,11 +8,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.messaging.RemoteMessage
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import net.wizardfactory.todayweather.MainActivity
 import net.wizardfactory.todayweather.TodayWeatherApp
 import org.apache.cordova.firebasex.OnNotificationOpenReceiver
@@ -29,7 +24,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Notifications of AN-14 (#2893): the Cordova channel, messages read as firebasex read them, O07 or a posted notification,
+ * Notifications of AN-14 (#2893): the Cordova channel, messages read as firebasex read them, OS notification delivery,
  * taps from FCM's and the app's own notifications and from the Cordova build's (its trampolines), and the permission.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -62,11 +57,11 @@ class NotificationsTest {
         assertEquals("내일 아침 -1˚", n.body)
         assertEquals("0:123", n.id)
         assertEquals("2", n.data["cityIndex"])
-        assertFalse(n.foreground)
         // A data message: notification_title and notification_body, its own id, the foreground flag.
         val d = PushMessage.of(remote("notification_title" to "T", "notification_body" to "B", "notification_android_id" to "7",
             "notification_foreground" to "true", "cityIndex" to "1"))
-        assertEquals(PushMessage("T", "B", d.data, "7", true), d)
+        assertEquals(listOf("T", "B", "7"), listOf(d.title, d.body, d.id))
+        assertEquals("true", d.data["notification_foreground"])
         // Without text nothing is posted; the id is a number up to 50.
         val bare = PushMessage.of(remote("cityIndex" to "1"))
         assertFalse(bare.hasText)
@@ -74,40 +69,45 @@ class NotificationsTest {
     }
 
     @Test
-    fun theOpenTabsTakeAMessageElseItIsPosted() = runBlocking {
+    fun ordinaryAndFlaggedVisibleMessagesEachPostOnce() {
+        // NotificationNavigationDeviceTest.foregroundSystemNotificationDismissAndOpen covers the live foreground UI.
         shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val message = PushMessage("서울 맑음 3˚", "내일 아침 -1˚", mapOf("cityIndex" to "2"), "0:9", false)
-        // Resumed, with the tabs listening: O07, nothing posted.
-        app.foreground.resumed = true
-        val taken = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch(start = CoroutineStart.UNDISPATCHED) {
-            assertEquals(message, app.foreground.messages.first())
-        }
+        val message = PushMessage("서울", "맑음", mapOf("cityIndex" to "2"), "ordinary")
         app.receive(message)
-        assertTrue(taken.isCompleted)
-        assertEquals(0, shadowOf(manager).allNotifications.size)
-        // In the background: posted on the Cordova channel, its tap opening the app with the data.
-        app.foreground.resumed = false
-        app.receive(message)
+        assertEquals(1, shadowOf(manager).allNotifications.size)
         val posted = shadowOf(manager).allNotifications.single()
         assertEquals("fcm_default_channel", posted.channelId)
         val tap = shadowOf(posted.contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name, tap.component?.className)
         assertEquals("2", tap.getStringExtra("cityIndex"))
+        assertEquals(message.deliveryId, tap.getStringExtra(NotificationTaps.RECEIPT))
         assertTrue(tap.getBooleanExtra(NotificationTaps.MARKER, false))
-        // A message asking for the foreground shows as O07 and is posted too.
-        app.foreground.resumed = true
-        val second = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch(start = CoroutineStart.UNDISPATCHED) { app.foreground.messages.first() }
-        app.receive(message.copy(id = "0:10", foreground = true))
-        assertTrue(second.isCompleted)
+
+        app.receive(PushMessage.of(remote("notification_title" to "Explicit data alert",
+            "notification_android_id" to "flagged", "notification_foreground" to "true")))
         assertEquals(2, shadowOf(manager).allNotifications.size)
-        app.foreground.resumed = false
+    }
+
+    @Test
+    fun silentAndBlankMessagesDoNotPost() {
+        shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        app.receive(PushMessage.of(remote("cityIndex" to "1", "notification_foreground" to "true")))
+        app.receive(PushMessage(" ", "", emptyMap(), "blank"))
+        assertEquals(0, shadowOf(manager).allNotifications.size)
+    }
+
+    @Test
+    @Config(sdk = [24])
+    fun disabledNotificationsDoNotPostBeforeTheRuntimePermission() {
+        shadowOf(manager).setNotificationsEnabled(false)
+        app.receive(PushMessage("t", "b", emptyMap(), "disabled"))
+        assertEquals(0, shadowOf(manager).allNotifications.size)
     }
 
     @Test
     fun withoutThePermissionNothingIsPosted() {
         shadowOf(app as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        app.foreground.resumed = false
-        app.receive(PushMessage("t", "b", emptyMap(), "1", false))
+        app.receive(PushMessage("t", "b", emptyMap(), "1"))
         assertEquals(0, shadowOf(manager).allNotifications.size)
         assertFalse(app.notifications.enabled())
         shadowOf(app as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -118,21 +118,23 @@ class NotificationsTest {
 
     @Test
     fun tapsComeFromFcmsAndTheAppsNotifications() {
-        val taps = NotificationTaps()
+        val entries = mutableListOf<net.wizardfactory.todayweather.core.data.PushEntry>()
+        val taps = NotificationTaps(entries::add)
         fun intent(vararg pairs: Pair<String, Any>) = Intent(Intent.ACTION_MAIN).apply {
             pairs.forEach { (k, v) -> if (v is Boolean) putExtra(k, v) else putExtra(k, v.toString()) }
         }
         assertTrue(taps.accept(intent("google.message_id" to "0:1", "cityIndex" to "2")))
-        assertEquals(2.0, taps.indexes.tryReceive().getOrNull())
+        assertEquals("platform:0:1", entries.single().receipt)
+        assertNull(entries.single().kind)
         assertTrue(taps.accept(intent(NotificationTaps.MARKER to true, "cityIndex" to "0x1")))
-        assertEquals(1.0, taps.indexes.tryReceive().getOrNull())
+        assertEquals(1, entries.size)
         // No number, or no cityIndex: taken, nothing selected.
         assertTrue(taps.accept(intent("google.message_id" to "0:2", "cityIndex" to "abc")))
         assertTrue(taps.accept(intent("google.message_id" to "0:3")))
-        assertNull(taps.indexes.tryReceive().getOrNull())
+        assertEquals(1, entries.size)
         // Reopened from Recents: the tap that started the task selects nothing again.
         assertTrue(taps.accept(intent("google.message_id" to "0:4", "cityIndex" to "1").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
-        assertNull(taps.indexes.tryReceive().getOrNull())
+        assertEquals(1, entries.size)
         // A launcher intent is no tap.
         assertFalse(taps.accept(Intent(Intent.ACTION_MAIN)))
         assertFalse(taps.accept(intent("cityIndex" to "1")))

@@ -1,6 +1,17 @@
 import SwiftUI
 import WidgetKit
 
+/// The widget's view with its tap's link, which depends on the family it shows in.
+private struct WeatherWidgetLinkedView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: WeatherWidgetEntry
+    let design: WeatherDesign
+
+    var body: some View {
+        WeatherWidgetView(entry: entry, design: design).widgetURL(entry.link(family: family).url)
+    }
+}
+
 struct WeatherProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> WeatherWidgetEntry {
         WeatherWidgetEntry(date: .now, placeID: nil, content: .openApp)
@@ -9,28 +20,30 @@ struct WeatherProvider: AppIntentTimelineProvider {
     func snapshot(for configuration: WeatherConfiguration, in context: Context) async -> WeatherWidgetEntry {
         let now = Date.now
         let place = selectedPlace(configuration)
+        let id = linkedID(place, configuration)
         guard WidgetStore.expiry(at: now) != nil else {
-            return .init(date: now, placeID: place?.id, content: .openApp)
+            return .init(date: now, placeID: id, content: .openApp)
         }
-        return entry(for: place, weather: place.flatMap { WidgetStore.weather(for: $0.id) },
+        return entry(for: place, id: id, weather: place.flatMap { WidgetStore.weather(for: $0.id) },
                      mode: configuration.forecast, date: now)
     }
 
     func timeline(for configuration: WeatherConfiguration, in context: Context) async -> Timeline<WeatherWidgetEntry> {
         let place = selectedPlace(configuration)
+        let id = linkedID(place, configuration)
         let start = Date.now
-        guard WidgetStore.expiry(at: start) != nil else { return expired(at: start, place: place) }
+        guard WidgetStore.expiry(at: start) != nil else { return expired(at: start, id: id) }
 
         var weather: WidgetWeather?
         if let place {
             weather = await WidgetRefresh.weather(for: place, at: start) ?? WidgetStore.weather(for: place.id)
         }
         let now = Date.now
-        guard let deadline = WidgetStore.expiry(at: now) else { return expired(at: now, place: place) }
+        guard let deadline = WidgetStore.expiry(at: now) else { return expired(at: now, id: id) }
 
         // Schedule the app reminder even when WidgetKit defers the next provider reload.
-        let current = entry(for: place, weather: weather, mode: configuration.forecast, date: now)
-        let reminder = WeatherWidgetEntry(date: deadline, placeID: place?.id, content: .openApp)
+        let current = entry(for: place, id: id, weather: weather, mode: configuration.forecast, date: now)
+        let reminder = WeatherWidgetEntry(date: deadline, placeID: id, content: .openApp)
         return Timeline(entries: [current, reminder], policy: .after(min(deadline, now.addingTimeInterval(3600))))
     }
 
@@ -43,16 +56,21 @@ struct WeatherProvider: AppIntentTimelineProvider {
         return places.first { $0.id == selectedID } ?? places.first
     }
 
-    private func expired(at date: Date, place: WidgetPlace?) -> Timeline<WeatherWidgetEntry> {
-        Timeline(entries: [.init(date: date, placeID: place?.id, content: .openApp)], policy: .never)
+    /// The place id the widget's tap names (#3487, `WidgetLink.placeID`).
+    private func linkedID(_ place: WidgetPlace?, _ configuration: WeatherConfiguration) -> String? {
+        WidgetLink.placeID(shown: place?.id, configured: configuration.cityID)
     }
 
-    private func entry(for place: WidgetPlace?, weather: WidgetWeather?, mode: WidgetForecastMode,
+    private func expired(at date: Date, id: String?) -> Timeline<WeatherWidgetEntry> {
+        Timeline(entries: [.init(date: date, placeID: id, content: .openApp)], policy: .never)
+    }
+
+    private func entry(for place: WidgetPlace?, id: String?, weather: WidgetWeather?, mode: WidgetForecastMode,
                        date: Date) -> WeatherWidgetEntry {
         guard let place, let weather else {
-            return .init(date: date, placeID: place?.id, content: .unavailable)
+            return .init(date: date, placeID: id, content: .unavailable, mode: mode)
         }
-        return .init(date: date, placeID: place.id, content: .weather(place.name, weather, mode))
+        return .init(date: date, placeID: place.id, content: .weather(place.name, weather, mode), mode: mode)
     }
 }
 
@@ -79,7 +97,7 @@ private struct CurveWeatherWidget: Widget {
 
 @MainActor private func weatherConfiguration(_ design: WeatherDesign) -> some WidgetConfiguration {
     AppIntentConfiguration(kind: design.kind, intent: WeatherConfiguration.self, provider: WeatherProvider()) { entry in
-        WeatherWidgetView(entry: entry, design: design).widgetURL(entry.url)
+        WeatherWidgetLinkedView(entry: entry, design: design)
     }
     .configurationDisplayName(design.title)
     .description("Current conditions and forecasts for your place.")

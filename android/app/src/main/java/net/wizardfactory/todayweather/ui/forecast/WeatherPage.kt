@@ -1,5 +1,17 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.flow.first
+import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -29,11 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -49,8 +57,8 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -115,6 +123,7 @@ object ForecastTags {
     const val NEXT = "forecast-next"
     const val SUMMARY_AIR = "forecast-summary-air"
     const val ATTRIBUTION = "forecast-attribution"
+    const val DATED_ROWS = "forecast-dated-rows"
     /** The photo theme's photo box (`[photo-url]`), when it has a picture. */
     const val PHOTO = "forecast-photo"
     const val POLLEN = "forecast-pollen"
@@ -131,6 +140,9 @@ class WeatherPageContent(
     val daily: DailyChart?,
     /** The visit's complete applies ([ForecastScope.scrolls]): each brings the charts back to today's position. */
     val scrolls: Int = 0,
+    val regionalDate: String? = null,
+    val regionalColumn: Int? = null,
+    val regionalLoaded: Boolean = false,
 )
 
 /**
@@ -167,15 +179,22 @@ fun WeatherPage(
             HeaderBlock(page, content.metrics, theme, colors, photo, photoGradient, onPrevious, onNext, onAction)
             Spacer(Modifier.height(5.dp))
             beforeChart()
+            if (content.regionalDate != null && content.regionalLoaded && content.regionalColumn == null) {
+                Text(stringResource(R.string.regional_date_unavailable, content.regionalDate),
+                    color = colors.text, modifier = Modifier.padding(8.dp).testTag("regional-date-unavailable"))
+            }
             Box(Modifier.testTag(ForecastTags.block(1))) {
                 if (hourlyOverride != null) hourlyOverride() else Zoomed {
                     if (!daily && page.showChart && content.hourly != null) {
                         HourlyChartView(content.hourly, expanded, onToggleExpanded, colors = colors.chart,
-                            scrollState = rememberOpeningScroll(content.hourly, content.hourly.openingOffset, content.scrolls))
+                            scrollState = if (content.regionalDate == null) rememberOpeningScroll(content.hourly, content.hourly.openingOffset, content.scrolls)
+                            else rememberRegionalScroll(content.regionalDate, content.regionalColumn?.times(content.hourly.columnWidth)))
                     }
                     if (daily && content.daily != null) {
                         DailyChartView(content.daily, colors = colors.chart,
-                            scrollState = rememberOpeningScroll(content.daily, content.daily.openingOffset, content.scrolls))
+                            scrollState = if (content.regionalDate == null) rememberOpeningScroll(content.daily, content.daily.openingOffset, content.scrolls)
+                            else rememberRegionalScroll(content.regionalDate, content.regionalColumn?.times(content.daily.columnWidth)),
+                            regionalColumn = content.regionalColumn)
                     }
                 }
             }
@@ -197,7 +216,7 @@ fun WeatherPage(
                 aqi.legacyRows?.let { rows -> DustRows(rows, colors, onAction) }
             }
         }
-        page.dayDetails?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors) } }
+        page.dayDetails?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors, content.regionalDate) } }
         page.attribution?.let { Box(Modifier.testTag(ForecastTags.block(block++))) { Attribution(it, colors, onAction) } }
         footer()
     }
@@ -246,7 +265,18 @@ private fun MainBox(page: ForecastPage, metrics: ChartMetrics, theme: Theme, col
             Temperature(hero.temperature, metrics.bigFontSize, colors.headerText, colors.headerOutline)
             ThemeImage(hero.sky, theme, metrics.bigImageSize.dp)
         }
-        if (hero.rankedSummary) {
+        if (hero.rankedRows.isNotEmpty()) {
+            hero.rankedRows.forEachIndexed { index, row ->
+                val action = row.action
+                val tagged = Modifier.fillMaxWidth().testTag("forecast-ranked-row-${index + 1}")
+                val control = if (action == null) tagged else tagged.heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) { onAction(action) }
+                Box(control, contentAlignment = Alignment.Center) {
+                    OutlinedText(row.text, line(21.sp, 24.sp, colors.headerText).copy(textAlign = TextAlign.Center),
+                        colors.headerOutline, maxLines = Int.MAX_VALUE)
+                }
+            }
+        } else if (hero.datedSummary) {
             OutlinedText(hero.summary, line(21.sp, 24.sp, colors.headerText).copy(textAlign = TextAlign.Center),
                 colors.headerOutline, Modifier.clearAndSetSemantics { contentDescription = hero.summary }, maxLines = 2, fill = true)
         } else {
@@ -523,26 +553,48 @@ private fun DustRows(rows: List<DustRow>, colors: ForecastColors, onAction: (Pag
     }
 }
 
+@Composable
+private fun rememberRegionalScroll(date: String, offset: Double?): ScrollState {
+    val scroll = remember(date) { ScrollState(0) }
+    var focused by remember(date) { mutableStateOf(false) }
+    val density = LocalDensity.current.density
+    LaunchedEffect(date, offset) {
+        if (!focused && offset != null) {
+            val maximum = snapshotFlow { scroll.maxValue }.first { it < Int.MAX_VALUE }
+            scroll.scrollTo((offset * density).roundToInt().coerceIn(0, maximum))
+            focused = true
+        }
+    }
+    return scroll
+}
+
 /**
  * `.card-scroll` with `.rowgroup-vspacing-box`: a day per cell, at least 132 dp wide with 5 dp padding and wider for
  * longer texts, which do not wrap (`white-space: nowrap`), scrolling when wider than the page; each cell has the
  * calendar title and rows of a 24 dp image, a value and its label.
  */
 @Composable
-internal fun DayCells(days: List<DayCell>, theme: Theme, colors: ForecastColors) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+internal fun DayCells(days: List<DayCell>, theme: Theme, colors: ForecastColors, targetDate: String? = null) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag(ForecastTags.DATED_ROWS)) {
         // `min-width: 100%`: a wide page stretches the cells.
         val cellWidth = if (days.isEmpty()) 132.dp else maxOf(132.dp, maxWidth / days.size)
-        DayRow(days, cellWidth, theme, colors)
+        DayRow(days, cellWidth, theme, colors, targetDate)
     }
 }
 
 @Composable
-private fun DayRow(days: List<DayCell>, cellWidth: Dp, theme: Theme, colors: ForecastColors) {
+private fun DayRow(days: List<DayCell>, cellWidth: Dp, theme: Theme, colors: ForecastColors, targetDate: String?) {
     val images = rememberForecastChartImages()
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+    val scroll = if (targetDate == null) rememberScrollState() else {
+        val column = days.indexOfFirst { it.date == targetDate }.takeIf { it >= 0 }
+        rememberRegionalScroll(targetDate, column?.times(cellWidth.value.toDouble()))
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
         for (day in days) {
-            Column(Modifier.widthIn(min = cellWidth).padding(horizontal = 5.dp)) {
+            val selectedDate = day.date != null && day.date == targetDate
+            val marker = if (selectedDate) Modifier.background(colors.text.copy(alpha = 0.13f))
+                .semantics { selected = true }.testTag("regional-day-${day.date}") else Modifier
+            Column(Modifier.widthIn(min = cellWidth).then(marker).padding(horizontal = 5.dp)) {
                 Row(Modifier.padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                     CssText(buildAnnotatedString {
                         withStyle(SpanStyle(fontFamily = Glyphs.ionicons)) { append(Glyphs.CALENDAR) }

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * The time picker O14, a notification tap's place and the foreground popup O07 (AN-14, #2893) against the Cordova code
+ * The time picker O14, and a notification tap's place (AN-14, #2893) against the Cordova code
  * run in Node (corpus/alarms.json, tools/corpus/generate.mjs): ionic-timepicker with the app's configuration and the
  * notification callback of `Push.init`.
  */
@@ -68,21 +68,6 @@ class AlarmsDomainTest {
             assertEquals(expected, actual?.toInt(), payload.toString())
             // A parsed index always reloads ('push'), also out of range; no number does nothing.
             assertEquals(if (expected == null) 0 else 1, events.count { it[0].jsonPrimitive.content == "reloadEvent" }, payload.toString())
-        }
-    }
-
-    @Test
-    fun theForegroundPopupJoinsTheTitleAndBodyWithABreak() {
-        val cases = corpus["taps"]!!.jsonArray.map { it.jsonObject }.filter { it["payload"]!!.jsonObject["tap"] == null }
-        assertEquals(4, cases.size)
-        for (c in cases) {
-            val payload = c["payload"]!!.jsonObject
-            val event = c["events"]!!.jsonArray.single().jsonArray[1].jsonObject
-            // TabCtrl's template: the title, a break only when both are there, then the message (the body on Android).
-            val expected = listOfNotNull(event["title"]?.jsonPrimitive?.content?.takeIf { it.isNotEmpty() },
-                event["message"]?.jsonPrimitive?.content?.takeIf { it.isNotEmpty() }).joinToString("<br>")
-            assertEquals(expected, ForegroundMessage.template(payload["title"]?.jsonPrimitive?.content, payload["body"]?.jsonPrimitive?.content),
-                payload.toString())
         }
     }
 

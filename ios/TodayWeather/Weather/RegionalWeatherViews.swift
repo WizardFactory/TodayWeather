@@ -443,6 +443,11 @@ struct RegionalWeatherSheet: ViewModifier {
                         case .warnings:
                             WarningDetails(forecast: forecast, catalog: catalog, openURL: screens.openURL)
                         case .air:
+                            // Without an Air tab the reading a region was opened with stands here (#2613, #3486).
+                            if let reading = screens.regionalReading {
+                                RegionalReadingText(reading: reading, texts: .of(screens.shell.locale.catalog))
+                                    .padding([.horizontal, .top], 12)
+                            }
                             RegionalAirDetails(forecast: forecast, catalog: catalog, pollutant: state.preferredPollutant)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("regional-air-sheet")

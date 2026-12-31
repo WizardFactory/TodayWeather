@@ -9,7 +9,7 @@ Overseas weather (`/v00090x/dsf/coord`, the widgets' `/ww/...`) comes from Visua
 3. **Environment** (`server/.env` or the PM2 environment):
    - `VC_SECRET_KEY`: required. With it unset, no provider call is made. dotenv strips surrounding quotes.
    - `VC_DAILY_RECORD_LIMIT`: optional daily record budget per UTC day (owner decision: `5000`). Unset or `0` means no budget.
-4. **Runtime.** The host runs Node 10.15.3 and mongoose 5.1.2; the Visual Crossing path is checked on Node 10.15.3 in CI (`vc-node10`).
+4. **Runtime.** The inspected host ran Node 10.15.3 and mongoose 5.1.2 (2026-09-20 observation); verify the current host runtime before deploying, as offline CI checks target Node 16.20.2 and 22.22.2.
 
 ## After deploying
 

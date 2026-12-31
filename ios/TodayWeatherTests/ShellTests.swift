@@ -166,7 +166,7 @@ struct LaunchContinuityTests {
     @Test func anEntryEventDuringTheMigrationIsHandledAfterIt() throws {
         let launch = AppLaunch(store: MemoryStore(), environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil, version: "1.1.2"))
         // The migration is still running: the shell is not there and the events wait.
-        launch.entries.submit(.notification(cityIndex: "1"))
+        launch.entries.submit(.resume)
         launch.entries.submit(.link(URL(string: "todayweather://1")!))
         #expect(launch.shell == nil)
         #expect(launch.holder.state == nil)
@@ -181,7 +181,7 @@ struct LaunchContinuityTests {
             }
         }
         launch.migrationFinished(ShellFixture.state())
-        #expect(handled == [.launch, .notification(cityIndex: "1"), .link(URL(string: "todayweather://1")!)])
+        #expect(handled == [.launch, .resume, .link(URL(string: "todayweather://1")!)])
         #expect(stateWhenHandled.allSatisfy { $0?.placeIndex == 1 }, "handled with the migrated state")
         launch.entries.submit(.resume)
         #expect(handled.last == .resume, "after the migration: at once")

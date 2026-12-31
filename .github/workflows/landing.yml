@@ -1,10 +1,10 @@
 name: Landing page
 on:
   pull_request:
-    paths: ['landing/**', 'infra/landing/**', 'packages/design-tokens/**', 'web/public/icon.svg', 'web/src/assets/Pretendard-OFL.txt', 'scripts/pwa-theme-generate.mjs', 'web/src/AppQrCode.tsx', 'web/src/deeplink.ts', 'specs/deeplink.golden.json', 'specs/deeplink.md', 'scripts/verification/landing-page.test.mjs', 'scripts/verification/landing-edge.test.mjs', 'scripts/landing-font-subset.py', 'package.json', 'package-lock.json', '.github/workflows/landing.yml']
+    paths: ['landing/**', 'infra/landing/**', 'packages/design-tokens/**', 'packages/weather-core/**', 'web/public/icon.svg', 'web/public/theme.js', 'web/src/i18n/**', 'web/src/locale.ts', 'web/src/assets/Pretendard-OFL.txt', 'scripts/pwa-theme-generate.mjs', 'web/src/AppQrCode.tsx', 'web/src/deeplink.ts', 'specs/deeplink.golden.json', 'specs/deeplink.md', 'scripts/verification/landing-page.test.mjs', 'scripts/verification/landing-edge.test.mjs', 'scripts/verification/landing-site.test.mjs', 'scripts/landing-font-subset.py', 'package.json', 'package-lock.json', '.github/workflows/landing.yml']
   push:
     branches: [master, main]
-    paths: ['landing/**', 'infra/landing/**', 'packages/design-tokens/**', 'web/public/icon.svg', 'web/src/assets/Pretendard-OFL.txt', 'scripts/pwa-theme-generate.mjs', 'web/src/AppQrCode.tsx', 'web/src/deeplink.ts', 'specs/deeplink.golden.json', 'specs/deeplink.md', 'scripts/verification/landing-page.test.mjs', 'scripts/verification/landing-edge.test.mjs', 'scripts/landing-font-subset.py', 'package.json', 'package-lock.json', '.github/workflows/landing.yml']
+    paths: ['landing/**', 'infra/landing/**', 'packages/design-tokens/**', 'packages/weather-core/**', 'web/public/icon.svg', 'web/public/theme.js', 'web/src/i18n/**', 'web/src/locale.ts', 'web/src/assets/Pretendard-OFL.txt', 'scripts/pwa-theme-generate.mjs', 'web/src/AppQrCode.tsx', 'web/src/deeplink.ts', 'specs/deeplink.golden.json', 'specs/deeplink.md', 'scripts/verification/landing-page.test.mjs', 'scripts/verification/landing-edge.test.mjs', 'scripts/verification/landing-site.test.mjs', 'scripts/landing-font-subset.py', 'package.json', 'package-lock.json', '.github/workflows/landing.yml']
 permissions:
   contents: read
 jobs:
@@ -13,11 +13,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm run test:landing
       - run: npm ci --ignore-scripts
+      - run: npm run test:site
+      - run: npm run test:landing
       - run: node --test landing/tests/analytics.test.mjs
         env:
           PLAYWRIGHT_EXECUTABLE_PATH: /usr/bin/google-chrome

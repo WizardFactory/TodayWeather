@@ -595,6 +595,32 @@ test('D20: zero paid cap reserves nothing; a slot reserved before month end stay
     assert.equal(s.usage.rows['openweather:paid:m:2026-10'].calls, 1);
 });
 
+// Ported from the retired Node 10 check of this chain.
+test('budget: a free cap holds to the end of its UTC month and resets across the month and the year', async () => {
+    for (const [now, month, allowed] of [
+        ['2026-09-30T23:59:59Z', '2026-09', false], ['2026-10-01T00:00:00Z', '2026-09', true], ['2026-10-01T00:00:00Z', '2026-10', false],
+        ['2026-12-31T23:59:59Z', '2026-12', false], ['2027-01-01T00:00:00Z', '2026-12', true], ['2027-01-01T00:00:00Z', '2027-01', false]]) {
+        const s = budgetSetup({}, undefined, clock(now));
+        s.usage.rows['google:m:' + month] = {_id: 'google:m:' + month, calls: 9500};
+        const state = await check(s.budget, 'google', 'free');
+        assert.equal(state.allowed, allowed, now + ' with the cap of ' + month);
+        if (!allowed) { assert.equal(state.reason, 'free-cap'); }
+    }
+});
+
+test('shared air models keep their collections and expire documents at expireAt', () => {
+    const models = [];
+    const mongoose = {
+        Schema: function (definition) { this.definition = definition; },
+        model(name, schema, collection) { models.push([collection, schema.definition.expireAt.expires]); return {}; }
+    };
+    mongoose.Schema.Types = {Mixed: 'Mixed'};
+    const l = createLoader({log: logger([]), overrides: {mongoose}});
+    l.load('models/air.observation.cache.model.js');
+    l.load('models/air.provider.usage.model.js');
+    eq(models, [['air.observation.caches', 0], ['air.provider.usage', 0]]);
+});
+
 test('D20: only an acknowledged single-row reservation admits a paid call', async () => {
     const answers = [
         [undefined, false], [null, false], [{}, false], [{acknowledged: false}, false], [{acknowledged: false, n: 1}, false],

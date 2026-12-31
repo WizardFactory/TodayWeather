@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   HANDOVER_MAX_AGE,
   acceptHandover,
@@ -99,6 +99,29 @@ describe("hand-over (CODEX-3285-16)", () => {
     expect(acceptHandover(JSON.stringify({ to: href }), href, 1_500)).toBeUndefined();
     expect(acceptHandover("{bad", href, 1_500)).toBeUndefined();
     expect(acceptHandover(null, href, 1_500)).toBeUndefined();
+  });
+
+  it("a move to a new document keeps the air detail and the nationwide reading together, once", async () => {
+    vi.resetModules();
+    const { arrived, startDocument, takeRegionalArrival } = await import("../src/navigation");
+    const regionalVisit = {
+      kind: "air",
+      reading: { region: "충남", metric: "pm25", value: 41, at: "2026-09-23 23:00", scope: "province-average" },
+    };
+    const url = new URL("https://app.todayweather.ai/weather/seoul/hourly");
+    const store = new Map([[
+      "tw.web.v1.navigation",
+      JSON.stringify({ to: url.href, at: Date.now(), airDetail: "pm25", regionalVisit }),
+    ]]);
+    startDocument({
+      location: url,
+      sessionStorage: { getItem: (k: string) => store.get(k) ?? null, removeItem: (k: string) => store.delete(k) },
+    } as unknown as Window);
+    expect(arrived()).toMatchObject({ airDetail: "pm25", regionalVisit });
+    expect(takeRegionalArrival()).toEqual(regionalVisit);
+    expect(arrived().regionalVisit).toBeUndefined();
+    expect(arrived().airDetail).toBe("pm25");
+    expect(store.size).toBe(0);
   });
 });
 

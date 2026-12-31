@@ -88,9 +88,12 @@ public struct AirScope: Sendable {
         standard = AirQuality.standard(airUnit)
     }
 
+    private var retainsMetric = false
+
     /// `init`: the pollutant of the link (`?code=`), else the overall index; false when no place is enabled.
     @discardableResult
-    public mutating func open(_ city: JSONObject?, code: String?, enabledCount: Int, hasPush: Bool) -> Bool {
+    public mutating func open(_ city: JSONObject?, code: String?, enabledCount: Int, hasPush: Bool, retainMetric: Bool = false) -> Bool {
+        retainsMetric = retainMetric
         setMainAqiCode(code.map { $0.isEmpty ? "aqi" : $0 } ?? "aqi")
         place = Place(city: city, enabledCount: enabledCount, hasPush: hasPush)
         if enabledCount == 0 { return false }
@@ -112,6 +115,11 @@ public struct AirScope: Sendable {
             copy.dayForecast = newMetrics.bodyWidth < 360 ? Array(daily.prefix(4)) : daily
         }
         return copy
+    }
+
+    /// Moving to another place restores the ordinary pollutant fallback on its next apply.
+    public mutating func endRegionalVisit() {
+        retainsMetric = false
     }
 
     /// `applyEvent`: back to the first station, then the apply.
@@ -164,7 +172,7 @@ public struct AirScope: Sendable {
         let stationLast = try Self.prop(station, "last")
         let latest = Js.truthy(stationLast) ? stationLast : try Self.prop(try Self.prop(cityValue, "currentWeather"), "arpltn")
         let code = aqiCode
-        if try Self.hasOwn(latest, Self.key(code, "Value")), !Js.present(try Self.prop(latest, Self.key(code, "Value"))),
+        if !retainsMetric, try Self.hasOwn(latest, Self.key(code, "Value")), !Js.present(try Self.prop(latest, Self.key(code, "Value"))),
            try Self.hasOwn(station, "pollutants"),
            !Js.present(try Self.prop(try Self.prop(station, "pollutants"), code ?? "undefined")) {
             // Skips a pollutant without a value: the first with one, the overall index last.
@@ -184,18 +192,27 @@ public struct AirScope: Sendable {
         currentWeather = cityData["currentWeather"]
         self.hasPush = hasPush
         currentPosition = cityData["currentPosition"]
-        airInfo = latest
-        airCodeGrade = try Self.prop(latest, Self.key(selected, "Grade"))
         let value = try Self.prop(latest, Self.key(selected, "Value"))
-        airCodeValue = Js.present(value) ? value : .string("-")
-        airCodeStr = try Self.prop(latest, Self.key(selected, "Str"))
+        let hasValue = Js.present(value)
+        // A stale grade or guide must not describe a missing regional measurement.
+        let display: JSONValue?
+        if retainsMetric, !hasValue, var last = latest?.objectValue {
+            for suffix in ["Grade", "Str", "ActionGuide"] { last[Self.key(selected, suffix)] = nil }
+            display = .object(last)
+        } else {
+            display = latest
+        }
+        airInfo = display
+        airCodeGrade = try Self.prop(display, Self.key(selected, "Grade"))
+        airCodeValue = hasValue ? value : .string("-")
+        airCodeStr = try Self.prop(display, Self.key(selected, "Str"))
         if Self.isAqi(selected) {
             mainInfo = Js.truthy(airCodeStr) ? airCodeStr : .string("-")
             airCodeStr = .string("")
         } else {
             mainInfo = airCodeValue
         }
-        airCodeActionGuide = try Self.prop(latest, Self.key(selected, "ActionGuide"))
+        airCodeActionGuide = try Self.prop(display, Self.key(selected, "ActionGuide"))
         cityCount = enabledCount
 
         stnList = nil
@@ -206,7 +223,7 @@ public struct AirScope: Sendable {
         if cityData.contains("airInfo") || cityData.contains("airInfoList") {
             forecastPubdate = try Self.prop(station, "forecastPubDate")
             forecastSource = try Self.prop(station, "forecastSource")
-            aqiList = AirQuality.pollutantList(latest?.objectValue ?? JSONObject(), try Self.prop(station, "pollutants")?.objectValue)
+            aqiList = AirQuality.pollutantList(display?.objectValue ?? JSONObject(), try Self.prop(station, "pollutants")?.objectValue)
             if try Self.hasOwn(station, "pollutants") {
                 let pollutant = try Self.prop(try Self.prop(station, "pollutants"), selected ?? "undefined")
                 if Js.truthy(pollutant), let pollutant { try series(pollutant, latest: latest, code: selected) }
@@ -225,7 +242,7 @@ public struct AirScope: Sendable {
                 }
             }
         } else {
-            aqiList = AirQuality.pollutantList(latest?.objectValue ?? JSONObject(), nil)
+            aqiList = AirQuality.pollutantList(display?.objectValue ?? JSONObject(), nil)
         }
         chartAirHeight = 100
     }

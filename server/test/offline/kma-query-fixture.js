@@ -29,6 +29,7 @@ exports.create = function (rows = {}, error) {
     }
     function controller() {
         const deps = {async: require('async'), '../lib/kmaTimeLib': require('../../lib/kmaTimeLib'),
+            '../lib/kmaObservedWeather': require('../../lib/kmaObservedWeather'),
             './controller.weather.desc': require('../../controllers/controller.weather.desc')};
         for (const name of ['modelKmaStnDaily', 'modelKmaStnHourly', 'modelKmaStnHourly2',
             'modelKmaStnMinute', 'modelKmaStnMinute2', 'modelKmaStnInfo']) {

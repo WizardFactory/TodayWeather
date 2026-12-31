@@ -3,4 +3,21 @@
     <string name="link_add_favorite">Ajouter aux favoris</string>
     <string name="link_added_favorite">Ajouté aux favoris</string>
     <string name="header_search">Rechercher des lieux</string>
+    <string name="widget_entry_title">Ouvrir un autre lieu</string>
+    <string name="widget_entry_place_gone">Le lieu de ce widget ne figure plus dans vos lieux enregistrés. Choisissez un lieu à ouvrir.</string>
+    <string name="widget_entry_no_place">Ajoutez un lieu ou activez-en un dans %1$s pour l’ouvrir depuis un widget.</string>
+    <string name="push_entry_place_gone">Le lieu de la notification n’est pas disponible. Choisissez un lieu enregistré.</string>
+    <string name="push_entry_no_place">Ajoutez ou activez un lieu dans la liste des lieux.</string>
+    <string name="push_delete_pending">Les alertes précédentes sont encore en cours de suppression. Relancez la suppression, puis enregistrez à nouveau.</string>
+    <string name="push_repair_current">Supprimer les anciennes alertes de la position actuelle avant d’enregistrer les nouvelles ?</string>
+    <string name="push_place_unavailable">Ce lieu n’est plus disponible. Rouvrez ses réglages d’alerte pour les modifier.</string>
+    <string name="nation_map_current">La carte affiche les observations actuelles.</string>
+    <string name="regional_date_unavailable">Prévisions indisponibles pour le %1$s.</string>
+    <string name="regional_province_average">Moyenne provinciale</string>
+    <string name="regional_representative">Mesure représentative · %1$s</string>
+    <string name="regional_observation">Observation régionale</string>
+    <string name="warning_status_unverified">État actuel non vérifié</string>
+    <string name="warning_status_ended">Alerte terminée</string>
+    <string name="warning_status_unavailable">Alerte actuelle indisponible</string>
+    <string name="warning_affected_area">Zone concernée : %1$s</string>
 </resources>

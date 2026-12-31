@@ -122,7 +122,8 @@ test.describe("air slot", () => {
     // Pollutant by pointer and by keyboard: the address keeps an allowed `pollutant`.
     await page.getByRole("radio", { name: /^초미세먼지/ }).click();
     await expect(page).toHaveURL(/\/air\/seoul\?pollutant=pm25$/);
-    await page.getByRole("radio", { name: /^초미세먼지/ }).press("ArrowRight");
+    // The address changes a moment before the selection; the arrow moves from the selected pollutant.
+    await page.getByRole("radio", { name: /^초미세먼지/, checked: true }).press("ArrowRight");
     await expect(page).toHaveURL(/\/air\/seoul\?pollutant=pm10$/);
     // Station.
     await page.getByLabel("관측소").selectOption({ index: 1 });

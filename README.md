@@ -9,7 +9,7 @@ For server/client replacement planning, see the [rewrite reference package](docs
 
 For maintained clients, see the [WebApp (PWA and desktop)](docs/webapp/README.md), [native iOS](ios/README.md) and [native Android](android/README.md) guides. The [product lifecycle](docs/architecture/service-overview.md#product-lifecycle) records backend ownership and retired clients.
 
-For Korean solar terms, see the [daily summary and annual API contract](docs/architecture/mobile-api.md#korean-daily-summary-and-annual-solar-terms) and [calendar operations](docs/operations/solar-terms.md).
+For Korean solar terms, see the [ranked rows and annual API contract](docs/architecture/mobile-api.md#korean-ranked-forecast-rows-and-annual-solar-terms) and [calendar operations](docs/operations/solar-terms.md).
 
 ## Running Locally
 You have to run server before start mobile application.

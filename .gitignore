@@ -68,6 +68,7 @@ visual-check.*
 
 # Web workspaces and local browser verification
 /web/dist/
+/site-dist/
 # Test builds of #3277 (scripts/web-build.mjs)
 /web/dist-ads-fixture/
 /web/dist-adfree/

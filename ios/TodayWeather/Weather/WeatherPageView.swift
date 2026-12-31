@@ -40,6 +40,22 @@ struct WeatherPageContent {
         self.photo = scope.photoTheme ? photo : nil
     }
 
+    var targetDate: String?
+    var regionalForecastVisit: Int?
+    var regionalTexts = RegionalNavigationTexts.of("en")
+
+    func targetColumn(_ scope: ForecastScope) -> Int? {
+        guard let targetDate else { return nil }
+        let rows = type == .short ? scope.chartPlace?["timeTable"]?.arrayValue :
+            scope.chartPlace?["dayChart"]?.arrayValue?.first?["values"]?.arrayValue
+        return rows?.firstIndex { row in
+            row.objectValue.flatMap(RegionalNavigation.forecastDate) == targetDate
+        }
+    }
+
+    var regionalColumn: Int?
+    var regionalLoaded = false
+
     /// The blocks as the references number them: 0 the header block, 1 the chart, then each card and the attribution.
     var blocks: [WeatherBlock] {
         var list: [WeatherBlock] = [.header, .chart]
@@ -216,7 +232,9 @@ struct WeatherBlockView: View {
             }
         case .dayDetails:
             Card(title: page.detailWeatherTitle, colors: colors, s: s) {
-                DayCells(days: page.dayDetails ?? [], theme: theme, colors: colors, s: s, scrolls: chartOffset == nil)
+                DayCells(days: page.dayDetails ?? [], theme: theme, colors: colors, s: s, scrolls: chartOffset == nil,
+                         targetDate: content.targetDate)
+                    .id(content.regionalForecastVisit)
             }
         case .attribution:
             if let attribution = page.attribution {
@@ -231,12 +249,18 @@ struct WeatherBlockView: View {
     /// (at most 60 pt); hourly columns become whole columns of that visible width, widened where the locale's hour labels
     /// need it (`HourlyChart.fittedColumnWidth`), so the chart may scroll further. Text size, pattern and data stay.
     @ViewBuilder private func chart(_ colors: WeatherColors) -> some View {
+        if let date = content.targetDate, content.regionalLoaded, content.regionalColumn == nil {
+            Text(content.regionalTexts.dateUnavailable(date))
+                .font(.footnote).padding(8)
+                .accessibilityIdentifier("regional-date-unavailable")
+        }
         if content.type == .short, let hourly = content.hourly {
             if let offset = chartOffset {
                 HourlyChartFrame(chart: hourly, expanded: content.expanded, offset: offset, colors: colors.chart)
             } else {
                 HourlyChartView(chart: hourly, expanded: content.expanded, applyCount: content.scrolls, colors: colors.chart,
-                                toggleLabel: content.chartToggleLabel, onToggleExpanded: actions.toggleExpanded)
+                                toggleLabel: content.chartToggleLabel, onToggleExpanded: actions.toggleExpanded,
+                                regional: content.targetDate != nil, regionalColumn: content.regionalColumn)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     // IN-11's UI test drags it sideways.
                     .accessibilityElement(children: .contain)
@@ -246,7 +270,8 @@ struct WeatherBlockView: View {
             if let offset = chartOffset {
                 DailyChartFrame(chart: daily, offset: offset, colors: colors.chart)
             } else {
-                DailyChartView(chart: daily, applyCount: content.scrolls, colors: colors.chart)
+                DailyChartView(chart: daily, applyCount: content.scrolls, colors: colors.chart,
+                               regional: content.targetDate != nil, regionalColumn: content.regionalColumn)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("forecast-chart")
@@ -392,10 +417,20 @@ struct MainBox: View {
         guard let hero = page.hero else { return 0 }
         let big = metrics.bigFontSize
         let temp = CssLine.metrics([CssRun(text: hero.temperature, size: big)])
-        let summaryLines = SummaryLines.lines(hero.summary, size: s(21), width: width).count
-        let lines = (hero.rankedSummary ? min(2, summaryLines) : summaryLines)
-            + (hero.summaryAir.map { SummaryLines.lines($0, size: s(21), width: width).count } ?? 0)
-        return temp.ascent + temp.descent + CGFloat(lines) * s(24)
+        let summaryHeight: CGFloat
+        if hero.rankedRows.isEmpty {
+            let summaryLines = SummaryLines.lines(hero.summary, size: s(21), width: width).count
+            let lines = (hero.datedSummary ? min(2, summaryLines) : summaryLines)
+                + (hero.summaryAir.map { SummaryLines.lines($0, size: s(21), width: width).count } ?? 0)
+            summaryHeight = CGFloat(lines) * s(24)
+        } else {
+            let spacing = rankedRowSpacing(hero.rankedRows, scale: s) * CGFloat(hero.rankedRows.count - 1)
+            summaryHeight = hero.rankedRows.reduce(spacing) { height, row in
+                let lines = SummaryLines.lines(row.text, size: s(21), width: width).count
+                return height + max(row.action == nil ? 0 : 44, CGFloat(lines) * s(24))
+            }
+        }
+        return temp.ascent + temp.descent + summaryHeight
     }
 
     var body: some View {
@@ -412,7 +447,13 @@ struct MainBox: View {
                         .accessibilityHidden(hero.temperature.isEmpty)
                     ThemeImage(image: hero.sky, theme: theme, height: metrics.bigImageSize)
                 }
-                if hero.rankedSummary {
+                if !hero.rankedRows.isEmpty {
+                    VStack(spacing: Self.rankedRowSpacing(hero.rankedRows, scale: s)) {
+                        ForEach(Array(hero.rankedRows.enumerated()), id: \.offset) { index, row in
+                            rankedRow(row, index: index)
+                        }
+                    }
+                } else if hero.datedSummary {
                     Text(verbatim: hero.summary)
                         .font(.system(size: s(21)))
                         .foregroundStyle(colors.headerText.color)
@@ -433,6 +474,30 @@ struct MainBox: View {
             }
         }
     }
+
+    private static func rankedRowSpacing(_ rows: [RankedForecastRow], scale: TextScale) -> CGFloat {
+        // SwiftUI's text accessibility frame can extend beyond the 24-point line box.
+        rows.allSatisfy { $0.action == nil } ? scale(4) : 0
+    }
+
+    private func rankedRow(_ row: RankedForecastRow, index: Int) -> some View {
+        let label = SummaryLines(text: row.text, colors: colors, s: s, width: width)
+        return Group {
+            if let action = row.action {
+                Button { perform(action) } label: {
+                    label.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: row.text))
+            } else {
+                label.accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: row.text))
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .accessibilityIdentifier("forecast-ranked-row-\(index + 1)")
+    }
+
 }
 
 /// `.main-box-summary`: centered lines of 21 pt text on 24 pt lines, broken where CoreText's typesetter breaks them
@@ -917,6 +982,10 @@ private struct DayCells: View {
     let colors: WeatherColors
     let s: TextScale
     let scrolls: Bool
+    var targetDate: String?
+    @State private var revealedDate: String?
+    private var selectedDate: String? { days.first { targetDate != nil && $0.date == targetDate }?.date }
+
 
     var body: some View {
         GeometryReader { g in
@@ -927,10 +996,22 @@ private struct DayCells: View {
                     // next cell.
                     cell(day).frame(minWidth: cellWidth(g.size.width), alignment: .topLeading)
                         .fixedSize(horizontal: true, vertical: false)
+                        .background(selectedDate != nil && day.date == selectedDate ? Color.accentColor.opacity(0.18) : Color.clear)
+                        .accessibilityAddTraits(selectedDate != nil && day.date == selectedDate ? [.isSelected] : [])
+                        .accessibilityIdentifier("forecast-day-\(day.date ?? "")")
+                        .id(day.date)
                 }
             }
             if scrolls {
-                ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
+                        .onChange(of: selectedDate, initial: true) { _, date in
+                            if let date, revealedDate != date {
+                                proxy.scrollTo(Optional(date), anchor: .leading)
+                                revealedDate = date
+                            }
+                        }
+                }
             } else {
                 row
             }

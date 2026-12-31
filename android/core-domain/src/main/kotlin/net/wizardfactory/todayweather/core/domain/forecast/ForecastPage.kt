@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.core.domain.forecast
 
+import net.wizardfactory.todayweather.core.domain.nation.RegionalNavigation
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -33,6 +34,9 @@ sealed interface PageAction {
     /** S05 for a pollutant (`goAirInfoPage(code)`). */
     data class AirInfo(val code: String) : PageAction
 
+    /** The existing national KMA warnings list. */
+    data object Warnings : PageAction
+
     /** The units page (`goUnitsPage()`). */
     data object Units : PageAction
 
@@ -50,7 +54,10 @@ sealed interface PageAction {
 data class PollenRow(val labelKey: String, val gradeLabel: String, val infoKey: String, val adviceKey: String)
 
 /** The header block's weather (`.main-box`): temperature, sky image and the summary lines. */
-data class Hero(val temperature: String, val sky: PageImage, val summary: String, val summaryAir: String?, val rankedSummary: Boolean = false)
+data class Hero(
+    val temperature: String, val sky: PageImage, val summary: String, val summaryAir: String?,
+    val rankedRows: List<RankedForecastRow> = emptyList(), val datedSummary: Boolean = false,
+)
 
 /** A cell of an AQI table: heading, the sentiment glyph in the grade color, the grade text and a value under it. */
 data class AqiCell(
@@ -65,7 +72,7 @@ data class WeatherRow(val image: PageImage, val text: List<TextRun>, val pollen:
 data class AirRow(val label: String, val glyph: String, val color: String?, val text: List<TextRun>, val action: PageAction? = null)
 
 /** A day of the daily detail card (S04): the calendar title and the rows under it. */
-data class DayCell(val title: String, val rows: List<DayRow>)
+data class DayCell(val title: String, val rows: List<DayRow>, val date: String? = null)
 
 /** A row of a day: image, value and the label under the value. */
 data class DayRow(val image: PageImage, val value: List<TextRun>, val label: String)
@@ -108,7 +115,8 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
     val hero: Hero? = if (!Js.truthy(scope.currentWeather)) null else Hero(
         temperature = collapse(texts.decimal(scope.temp(cw?.get("t1h")))),
         sky = PageImage(true, Js.display(cw?.get("skyIcon")) + ".png"),
-        rankedSummary = scope.summaryExpiresAt != null,
+        rankedRows = scope.rankedRows,
+        datedSummary = scope.rankedRows.isEmpty() && scope.summaryExpiresAt != null,
         summary = if (scope.summaryExpiresAt != null) Js.display(scope.summary) else collapse(Js.display(scope.summary)),
         summaryAir = scope.summaryAir?.takeIf { Js.truthy(it) }?.let { collapse(Js.display(it)) },
     )
@@ -324,7 +332,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
                     TextRun(units.precipitation.orEmpty(), RunStyle.SMALL)), texts[label])
             }
             val date = texts.formats?.monthDay(Js.display(d["date"])) ?: Js.display(ForecastFormat.mmdd(d["dateObj"]))
-            DayCell(collapse(date + " " + dayLabel(d)), rows)
+            DayCell(collapse(date + " " + dayLabel(d)), rows, RegionalNavigation.forecastDate(d))
         }
     }
 

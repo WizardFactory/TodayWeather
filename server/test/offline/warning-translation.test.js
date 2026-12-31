@@ -232,6 +232,12 @@ runner.test('line validator: newline, empty, length, Hangul, thousands, dot-date
     assert.strictEqual(v('- 15시 이후', '- After 15:00'), null, 'bullet hyphen stays positive');
     assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2-5 mm'), null, 'hyphen range stays positive');
     assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2 to 5 mm'), null, 'hyphen range rewritten with "to"');
+    // Literal pairs from the retired Node 10 check: leading dot, spaced sign, non-ASCII digits, squared and per-day units.
+    [
+        ['강수량 5 mm', 'Rain .5 mm'], ['기온 5°C', 'Temperature − 5°C'],
+        ['강풍 10m/s', 'Wind 10m/s, gust ９０ m/s'], ['강풍 10m/s', 'Wind 10m/s, gust ٩٠ m/s'],
+        ['비 5mm', 'Rain 5 mm²'], ['강풍 10m/s', 'Wind 10m/s²'], ['강풍 10m/s', 'Wind 10m/s/day']
+    ].forEach(function (pair) { assert(v(pair[0], pair[1]), pair[0] + ' must reject ' + pair[1]); });
     assert.strictEqual(v('호우', 'Heavy\nrain'), 'line-break');
     assert.strictEqual(v('호우', 'Heavy\rrain'), 'line-break');
     assert.strictEqual(v('호우', '   '), 'empty');
@@ -988,6 +994,23 @@ runner.test('request path: regional tags, English fallback and partial misses ke
     assert.strictEqual(parts[3], FORMATTED.split('\n')[3], 'a missing line stays Korean');
     assert.strictEqual(parts[1], h.fakeTranslation('de', '호우경보가 발표되었습니다.'));
     assert.strictEqual(stub.requests.length, outbound);
+});
+
+runner.test('request path: an empty warning list keeps the cache time and varies by language', async function () {
+    reset();
+    var Controller = require('../../controllers/kma.specialweather.controller');
+    var real = Controller.prototype.getCurrent;
+    Controller.prototype.getCurrent = function (res, callback) { callback(null, []); };
+    try {
+        for (var language of ['ko', 'fr']) {
+            var empty = await special(language);
+            assert.strictEqual(empty.status, 200);
+            assert.deepStrictEqual(JSON.parse(empty.body), []);
+            assert.strictEqual(empty.headers['cache-control'], 'max-age=300');
+            assert(/Accept-Language/.test(empty.headers.vary));
+        }
+    }
+    finally { Controller.prototype.getCurrent = real; }
 });
 
 runner.test('request path: cache miss, 300 ms DB timeout, closed connection and no key return Korean normally', async function () {

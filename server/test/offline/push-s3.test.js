@@ -525,6 +525,9 @@ runner.test('warning readiness admits source and matching saved bundles, expires
     });
     var event = {areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281701, tmSeq: 1};
     var source = content.source(event);
+    // Every language gets the tap target of the zone that its text describes.
+    var tap = {navKind: 'warning', issuer: 'KMA', areaCode: '37', tmFc: '202609281701', tmSeq: '1',
+        warnVar: '2', warnStress: '1', command: '1'};
     try {
         await r.upsert([
             record({uuid: 'ko', fcmToken: 'ko', lang: 'ko-KR'}),
@@ -541,7 +544,7 @@ runner.test('warning readiness admits source and matching saved bundles, expires
         await dispatcher.idle();
         var campaign = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning');
         assert.equal(campaign.jobs.filter(j => j.reason === 'waiting-translation').length, 3);
-        assert.deepEqual(sent, [['ko-KR', {title: source.title, text: source.text}, true]]);
+        assert.deepEqual(sent, [['ko-KR', {title: source.title, text: source.text, navigation: tap}, true]]);
         assert.equal(source.title, '호우 경보');
 
         // Incorrect source, wrong-language and partial records cannot unblock the send.
@@ -558,7 +561,7 @@ runner.test('warning readiness admits source and matching saved bundles, expires
         bundle.body = source.text || 'Zona afectada';
         await engine.tick();
         await dispatcher.idle();
-        assert.deepEqual(sent[1], ['es', {title: bundle.title, text: bundle.body}, true]);
+        assert.deepEqual(sent[1], ['es', {title: bundle.title, text: bundle.body, navigation: tap}, true]);
         assert.equal(sent.length, 2, 'the Spanish bundle did not authorize French or English');
         var expiresAt = campaign.deadline;
         now = expiresAt;
@@ -928,6 +931,7 @@ async function preparedZoneRecovery(options) {
         await storage.put('warning-feed/translations/head.json', {schemaVersion: 1, entries: entries});
     }
     await ready('38', 'en');
+    var targets = [];
     var sent = [];
     var entered;
     var release;
@@ -942,6 +946,7 @@ async function preparedZoneRecovery(options) {
         };
         d = new (feature('dispatcher').Dispatcher)({now: () => now, send: async function (payload) {
             sent.push([payload.record.fcmToken, payload.record.cityIndex, payload.notification.title, payload.notification.text]);
+            targets.push(payload.notification.navigation && payload.notification.navigation.areaCode);
         }});
         var engine = new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: d,
             warnings: true, feed: new (feature('warningFeed').Feed)({storage: storage, now: () => now}),
@@ -969,6 +974,13 @@ async function preparedZoneRecovery(options) {
                 assert.strictEqual(legacy.manifest.path, campaign(engine).path);
                 await storage.put(legacy.manifest.path + '/manifest.json', legacy.manifest);
                 await storage.put(partPath, legacy.part);
+            }
+            if (options.snapshots) {
+                // server1 0.10.x wrote the same per-zone events as `zoneSnapshots`.
+                var saved = await storage.get(campaign(engine).path + '/manifest.json');
+                saved.event.zoneSnapshots = saved.event.zoneEvents;
+                delete saved.event.zoneEvents;
+                await storage.put(saved.path + '/manifest.json', saved);
             }
             d.close();
             release();
@@ -999,6 +1011,8 @@ async function preparedZoneRecovery(options) {
             await d.idle();
             assert.deepStrictEqual(sent.slice().sort(), expected, JSON.stringify(options));
             assert.strictEqual(job(engine).status, sendsEnglish ? 'accepted' : 'pending');
+            assert(targets.length > 0 && targets.every(code => code === '37'), 'each tap opens the zone whose text was sent');
+            assert.strictEqual(campaign(engine).event.zoneSnapshots, undefined);
             await engine.flush();
             if (restart === 0) d.close();
         }
@@ -1025,6 +1039,7 @@ runner.test('in-flight warning checkpoints preserve the selected catalog through
                 await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, legacy: legacy});
             }
             await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, removePreferred: true});
+            await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, snapshots: true});
         }
     }
 });

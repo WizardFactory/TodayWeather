@@ -42,6 +42,7 @@ import net.wizardfactory.todayweather.ads.AppOpenEvents
 import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenService
 import net.wizardfactory.todayweather.ads.BannerAdapter
+import net.wizardfactory.todayweather.ads.BannerLoadFailure
 import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
 import net.wizardfactory.todayweather.ads.TwAds
 import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
@@ -98,7 +99,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
 
     /** An event the shell reacts to. */
     enum class Event {
-        /** O07's message (a shell popup) shows. */
+        /** A shell popup shows. */
         SHELL_POPUP_ARRIVES,
         /** A shell popup that showed is answered. */
         SHELL_POPUP_CLOSES,
@@ -183,7 +184,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         AD_OVER_THE_PAGE_RECREATED(Window.NARROW, Window.WIDE),
 
         /**
-         * CODEX-3386-12: a shell popup (O07's message) shows, a link opens the page over it, another closes the page a
+         * CODEX-3386-12: a shell popup shows, a link opens the page over it, another closes the page a
          * minute later and the popup stays; it is answered later.
          */
         SHELL_POPUP_OUTLIVES_THE_PAGE(Window.NARROW, Window.NARROW, pageFirst = false),
@@ -279,7 +280,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         /** The activity exists; false between a recreated activity's destruction and its successor's creation. */
         var alive by mutableStateOf(true)
         var over by mutableStateOf(false)
-        /** A popup of the shell's (O07), S02's editing, a popup inside the page and Android back for the exit question. */
+        /** A shell popup, S02's editing, a popup inside the page and Android back for the exit question. */
         var shellPopup by mutableStateOf(false)
         var editing by mutableStateOf(false)
         var pagePopup by mutableStateOf(false)
@@ -337,7 +338,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         val requests = mutableListOf<Request>()
         private var loaded: (() -> Unit)? = null
         val adapter = object : BannerAdapter {
-            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
                 requests += Request(widthDp, window, pageComposed, coversNow(), rule.mainClock.currentTime - startedAt)
                 loaded = onLoaded
             }

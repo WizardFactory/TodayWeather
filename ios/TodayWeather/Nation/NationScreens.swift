@@ -47,6 +47,29 @@ final class NationScreens {
     /// S11's pollutant (`changeAirType`).
     private(set) var airType = Nationwide.airTypes[0]
 
+    var tomorrow = false
+    @ObservationIgnored var now: () -> Date = Date.init
+    private(set) var warningSelection: WarningSelection?
+    /// The area whose warning the page opened on; a new language or unit loads it again.
+    @ObservationIgnored private var warningArea: String?
+    @ObservationIgnored var onRegionalEntry: (RegionalEntry) -> Void = { _ in }
+
+    func selectRegion(_ region: String) {
+        switch page {
+        case .nation:
+            onRegionalEntry(.forecast(region: region, date: tomorrow ? RegionalNavigation.tomorrow(at: now()) : nil))
+        case .nationAir:
+            onRegionalEntry(.air(region: region, metric: airType,
+                                 reading: RegionalNavigation.reading(region: region, code: airType, nation: response)))
+        default: break
+        }
+    }
+
+    func showWarning(_ notice: WarningSelection) {
+        if page != .warnings { open(.warnings) }
+        warningSelection = notice
+    }
+
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let source: NationSource
     var warningUnits: UnitSettings { shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion) }
@@ -93,13 +116,16 @@ final class NationScreens {
     }
 
     /// Opens `page` (`$location.path('/' + menu)`): a new controller, which requests its answer.
-    func open(_ page: NationPage, refresh: Bool = false) {
+    func open(_ page: NationPage, warningArea: String? = nil, refresh: Bool = false) {
         request?.cancel()
         visit += 1
         let visit = self.visit
         self.page = page
         response = nil
         cards = []
+        warningSelection = nil
+        self.warningArea = warningArea
+        tomorrow = false
         mode = .skyTemperature
         airType = Nationwide.airTypes[0]
         loading = page != .warnings
@@ -123,6 +149,9 @@ final class NationScreens {
                 if case .loaded(let list) = load {
                     cards = WarningCards.cards(Warnings.parse(list, languageTag: preferences.language,
                                                               timeZoneId: "Asia/Seoul", localization: preferences.formattingLocale))
+                    if let warningArea, warningSelection == nil {
+                        warningSelection = RegionalNavigation.warningForSummary(warningArea, cards: cards)
+                    }
                 }
             }
         }
@@ -142,13 +171,18 @@ final class NationScreens {
     /// A locale update can arrive here through both the shell and the mounted page's unit observer.
     func warningPreferencesChanged() {
         guard page == .warnings, requestedWarningPreferences != warningPreferences else { return }
-        open(.warnings, refresh: true)
+        open(.warnings, warningArea: warningArea, refresh: true)
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is
     /// cancelled. Nothing while `$ionicLoading` covers the page.
     func back() {
         guard !loading else { return }
+        if warningSelection != nil {
+            warningSelection = nil
+            warningArea = nil
+            return
+        }
         closePage()
     }
 
