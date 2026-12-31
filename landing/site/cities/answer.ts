@@ -63,6 +63,19 @@ function readAir(offered: Json, found: unknown, { city, airProvider }: SiteReque
   return { source, observedAt: inTimeZone(observed, city.timeZone), ...values, credit, sourceUrl, notices };
 }
 
+// The gateway rounds the point of a request to three decimals and repeats it in the answer.
+const gatewayPoint = (value: number) => Number(value.toFixed(3));
+
+/** Whether an answer names the requested point. Only an answer without any location is taken as it comes. */
+function namesPlace(raw: Json, { lat, lon }: SiteRequest["city"]): boolean {
+  if (raw.location === undefined) return true;
+  const place = record(raw.location);
+  const longitudes = [place.long, place.lon].filter((value) => value !== undefined);
+  const same = (value: unknown, requested: number) =>
+    typeof value === "number" && Number.isFinite(value) && gatewayPoint(value) === gatewayPoint(requested);
+  return same(place.lat, lat) && longitudes.length > 0 && longitudes.every((value) => same(value, lon));
+}
+
 /** Holds an answer against its request and the permissions. Every reason to refuse it is a CityError. */
 export function projectCity(input: unknown, request: SiteRequest, policy: SitePolicy, now: number): { view: CityView; fault?: string } {
   const { city, units, airProvider } = request;
@@ -70,6 +83,8 @@ export function projectCity(input: unknown, request: SiteRequest, policy: SitePo
   if (!Object.keys(raw).length) throw new CityError("answer", "Answer is not an object");
   const selection = record(raw.airSelection);
   if (selection.requested !== airProvider) throw new CityError("air-selection", "Answer does not repeat the requested air source");
+  // Before normalizeWeather, which fills a missing coordinate from the request.
+  if (!namesPlace(raw, city)) throw new CityError("location", "Answer is not for the requested point");
   let normalized: Weather;
   try {
     normalized = normalizeWeather(raw, {
@@ -95,7 +110,8 @@ export function projectCity(input: unknown, request: SiteRequest, policy: SitePo
 
 function mayStore(source: PublicWeather["source"], fetchedAt: number, policy: SitePolicy, now: number): boolean {
   const grant = policy.storage[source];
-  return grant !== undefined && lasts(grant.until, now) && now < fetchedAt + grant.maxHours * 3_600_000;
+  return grant !== undefined && lasts(grant.until, now) && Number.isFinite(grant.maxHours) && grant.maxHours > 0
+    && now < fetchedAt + grant.maxHours * 3_600_000;
 }
 
 /** The copy to keep of an accepted answer, or nothing when its weather may not be stored. */

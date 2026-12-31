@@ -53,7 +53,7 @@ describe("an accepted answer", () => {
     expect(air).toBeUndefined();
     expect(weather).toMatchObject({
       source: "KMA", observedAt: dataTime, yesterday: 20.1, units: siteRequest(seoul, releasePolicy).units,
-      current: { temperature: 23.4, feelsLike: 20, humidity: 55, wind: 3, windDirection: "NW", label: "맑음", sky: "sun", rain: { value: 0, hours: 1, basis: "exact" } },
+      current: { temperature: 23.4, feelsLike: 20, humidity: 55, wind: 3, windDirection: "NW", sky: "sun", rain: { value: 0, hours: 1, basis: "exact" } },
     });
   });
 
@@ -107,11 +107,144 @@ describe("an accepted answer", () => {
     expect(hourly.find(({ at }) => at.startsWith("2026-09-24T18"))).not.toHaveProperty("sky");
   });
 
-  it("never passes on server text that is not a plain label", () => {
-    for (const text of ["LOC_CLEAR", "미세먼지 31", "<b>맑음</b>", "{sky}", "가".repeat(41)])
-      expect(view(run(damaged((raw) => { raw.current.weather = text; }))).weather.current, text).not.toHaveProperty("label");
+  it("never passes on server text, not even a valid sky word", () => {
+    const expected = view(run(answerFor(seoul)));
+    for (const text of ["맑음", "미세먼지 나쁨", "좋음", "Unhealthy", "LOC_CLEAR", "<b>맑음</b>", ""]) {
+      const outcome = run(damaged((raw) => { raw.current.weather = text; }));
+      expect(view(outcome), text).toEqual(expected);
+      const kept = storedWeather(view(outcome), siteRequest(seoul, releasePolicy), syntheticPolicy, runAt);
+      expect(kept?.weather, text).toEqual(expected.weather);
+    }
     const narrative = damaged((raw) => { raw.current.summaryWeather = "PRIVATE_TEXT"; raw.forecastNarrative = "PRIVATE_TEXT"; });
     expect(JSON.stringify(run(narrative))).not.toContain("PRIVATE_TEXT");
+  });
+});
+
+describe("the sky", () => {
+  const skiesOf = (change: (answer: Answer) => void) => {
+    const { current, hourly, daily } = view(run(damaged(change))).weather;
+    return [current.sky, hourly.find(({ at }) => at.startsWith("2026-09-24T18"))!.sky, daily[1].sky];
+  };
+  const named = (icon: unknown) => skiesOf((raw) => {
+    raw.current.skyIcon = icon;
+    raw.short.find(({ date, time }: Answer) => date === "20260924" && time === 18).skyIcon = icon;
+    // A day without its own icon has the one of its morning, as in the WebApp.
+    Object.assign(raw.midData.dailyData.find(({ date }: Answer) => date === "20260925"), { skyIcon: icon, skyAm: icon });
+  });
+  const coded = (weatherType: unknown, skyIcon: unknown = "cloud") =>
+    skiesOf((raw) => { Object.assign(raw.current, { weatherType, skyIcon }); })[0];
+
+  // Every name that the domestic and overseas icon functions of the server can put together.
+  it("reads each icon name of the server", () => {
+    const dry = {
+      sun: "sun", sun_smallcloud: "cloud-sun", sun_bigcloud: "mostly-cloudy",
+      moon: "moon", moon_smallcloud: "cloud-moon", moon_bigcloud: "cloud-moon", cloud: "cloud",
+    };
+    const names = Object.entries(dry).flatMap(([name, sky]) =>
+      Object.entries({ "": sky, _rain: "rain", _rainsnow: "rainsnow", _snow: "snow" }).flatMap(([ending, word]) =>
+        [[name + ending, word], [`${name}${ending}_lightning`, "lightning"]]));
+    expect(names).toHaveLength(56);
+    // One answer with a day for each name.
+    const { daily } = view(run(damaged((raw) => {
+      raw.midData.dailyData = names.map(([skyIcon], index) =>
+        ({ date: new Date(Date.UTC(2026, 8, 24 + index)).toISOString().slice(0, 10).replaceAll("-", ""), skyIcon }));
+    }))).weather;
+    expect(daily.map(({ sky }, index) => [names[index][0], sky])).toEqual(names);
+  });
+
+  it("reads them alike for now, an hour and a day", () => {
+    for (const [icon, sky] of [["sun", "sun"], ["sun_smallcloud", "cloud-sun"], ["sun_bigcloud", "mostly-cloudy"], ["moon_bigcloud", "cloud-moon"], ["cloud_rainsnow", "rainsnow"], ["sun_smallcloud_snow_lightning", "lightning"]]) {
+      expect(named(icon), icon).toEqual([sky, sky, sky]);
+    }
+  });
+
+  it("is absent for a name that the server does not have", () => {
+    for (const icon of ["", "unknown", "Sun", "sun_cloud", "cloud_smallcloud", "sun_", "sun_rain_snow", "sun_dust", "haze", "미세먼지 나쁨", " sun", "sun\n", 1, null, {}]) {
+      const absent = JSON.stringify(icon);
+      expect(coded(undefined, icon), absent).toBeUndefined();
+      expect(named(icon), absent).toEqual([undefined, undefined, undefined]);
+    }
+  });
+
+  it("takes from the weather code what an icon cannot say", () => {
+    for (const code of [4, 6, 7, 8, 10, 11]) expect(coded(code), `${code}`).toBe("fog");
+    expect(coded(12)).toBe("dust");
+    for (const code of [50, 51, 52, 55, 56]) expect(coded(code, "cloud_rain"), `${code}`).toBe("lightning");
+    expect(coded(61)).toBe("wind");
+    expect(coded(4, null)).toBe("fog");
+    expect(coded(12, "unknown")).toBe("dust");
+  });
+
+  it("keeps precipitation and lightning over fog, dust and wind", () => {
+    for (const code of [4, 12, 61]) {
+      expect(coded(code, "cloud_rain")).toBe("rain");
+      expect(coded(code, "sun_snow")).toBe("snow");
+      expect(coded(code, "moon_rainsnow")).toBe("rainsnow");
+      expect(coded(code, "cloud_lightning")).toBe("lightning");
+    }
+  });
+
+  it("keeps the icon's sky for haze, an ended phenomenon and an unreadable code", () => {
+    for (const code of [0, 5, 9, 13, 53, 54, 57, 99, -1, 4.5, "4", "12", null, [12], NaN]) {
+      expect(coded(code, "sun_smallcloud"), JSON.stringify(code)).toBe("cloud-sun");
+      expect(coded(code, null), JSON.stringify(code)).toBeUndefined();
+    }
+  });
+
+  it("lets fog, dust and lightning, but not haze, take the place of a mostly cloudy sky", () => {
+    expect([4, 12, 50, 61, 5, 2].map((code) => coded(code, "sun_bigcloud"))).toEqual(["fog", "dust", "lightning", "wind", "mostly-cloudy", "mostly-cloudy"]);
+  });
+
+  it("reads the code of an overseas answer from its current hour", () => {
+    const place = { ...seoul, country: "JP" };
+    const at = (weatherType: number, skyIcon?: string) => ({
+      source: "VC", location: { lat: seoul.lat, long: seoul.lon }, airSelection: { requested: "none", source: null },
+      units: siteRequest(place, releasePolicy).units,
+      thisTime: [{ date: "20260923", time: "0850", t1h: 20 }, { date: "20260924", time: "0850", t1h: 21, weatherType, skyIcon }], hourly: [], daily: [],
+    });
+    const sky = (answer: Answer) => view(run(answer, {}, releasePolicy, place)).weather.current.sky;
+    expect(sky(at(6, "cloud"))).toBe("fog");
+    expect(sky(at(50, "cloud_rain"))).toBe("lightning");
+    expect(sky(at(0, "sun"))).toBe("sun");
+    expect(sky(at(2, "sun_bigcloud"))).toBe("mostly-cloudy");
+    expect(sky(at(1, "sun_smallcloud"))).toBe("cloud-sun");
+    expect(sky(at(0))).toBeUndefined();
+  });
+});
+
+describe("the place of an answer", () => {
+  const placed = (location: unknown, city = seoul) => run(damaged((raw) => { raw.location = location; }, city), {}, releasePolicy, city);
+
+  it("refuses another city's answer and leaves the neighbours alone", () => {
+    const outcomes = [run(answerFor(busan)), run(answerFor(busan), {}, releasePolicy, busan), run(answerFor(daegu), {}, releasePolicy, daegu)];
+    expect(outcomes.map(({ status }) => status)).toEqual(["failed", "accepted", "accepted"]);
+    expect(failure(outcomes[0])).toBe("location");
+  });
+
+  it.each<[string, unknown]>([
+    ["null", null], ["a list", [37.567, 126.978]], ["text", "37.567,126.978"], ["no coordinates", {}],
+    ["a latitude only", { lat: 37.567 }], ["a longitude only", { long: 126.978 }],
+    ["coordinates as text", { lat: "37.567", long: "126.978" }], ["a latitude that is not a number", { lat: NaN, long: 126.978 }],
+    ["an endless longitude", { lat: 37.567, long: Infinity }], ["an impossible latitude", { lat: 97.567, long: 126.978 }],
+    ["an impossible longitude", { lat: 37.567, long: 486.978 }], ["two longitudes that differ", { lat: 37.567, long: 126.978, lon: 129.076 }],
+    ["a longitude beside an unreadable one", { lat: 37.567, long: 126.978, lon: null }],
+    ["the next latitude", { lat: 37.568, long: 126.978 }], ["the next longitude", { lat: 37.567, long: 126.977 }],
+    ["swapped coordinates", { lat: 126.978, long: 37.567 }],
+  ])("refuses %s", (_name, location) => {
+    expect(failure(placed(location))).toBe("location");
+  });
+
+  it.each<[string, unknown]>([
+    ["the point of the request", { lat: 37.567, long: 126.978 }], ["the other name of the longitude", { lat: 37.567, lon: 126.978 }],
+    ["both names with one value", { lat: 37.567, long: 126.978, lon: 126.978 }], ["digits beyond the precision of the gateway", { lat: 37.56712, long: 126.97849 }],
+  ])("accepts %s", (_name, location) => {
+    expect(placed(location).status).toBe("accepted");
+  });
+
+  it("accepts zero with either sign, and an answer that has no location at all", () => {
+    const origin = { ...seoul, lat: 0, lon: -0.0001 };
+    expect(placed({ lat: -0, long: 0 }, origin).status).toBe("accepted");
+    expect(run(damaged((raw) => { delete raw.location; })).status).toBe("accepted");
   });
 });
 
@@ -236,6 +369,10 @@ describe("stored answers", () => {
   const stored = (value: unknown, change: Partial<CityRun> = failed, policy = syntheticPolicy) =>
     run(answerFor(seoul), { stored: value, ...change }, policy);
 
+  const limits = [0, NaN, Infinity, -1, "6" as never].map((maxHours) => ({ maxHours }));
+  const limited = (change: object): SitePolicy =>
+    ({ ...syntheticPolicy, storage: { KMA: { ...syntheticPolicy.storage.KMA!, ...change } } });
+
   it("holds listed weather fields and what identifies the request, never air", () => {
     const value = store();
     expect(Object.keys(value)).toEqual(["format", "request", "fetchedAt", "weather"]);
@@ -244,7 +381,7 @@ describe("stored answers", () => {
       airProvider: "airkorea", policyVersion: 1,
     });
     const allowed = [
-      "source", "units", "observedAt", "current", "yesterday", "hourly", "daily", "at", "sky", "label", "temperature", "low", "high",
+      "source", "units", "observedAt", "current", "yesterday", "hourly", "daily", "at", "sky", "temperature", "low", "high",
       "feelsLike", "humidity", "wind", "windDirection", "rainProbability", "rain", "snow", "value", "hours", "basis",
       ...Object.keys(request.units),
     ];
@@ -267,10 +404,30 @@ describe("stored answers", () => {
   it("is not made without a permission that lasts and a limit", () => {
     const current = view(run(answerFor(seoul)));
     expect(storedWeather(current, request, releasePolicy, runAt)).toBeUndefined();
-    for (const change of [{ until: "2026-09-24T00:00:00Z" }, { until: "later" }, { maxHours: 0 }, { maxHours: NaN }]) {
-      const policy = { ...syntheticPolicy, storage: { KMA: { ...syntheticPolicy.storage.KMA!, ...change } } };
-      expect(storedWeather(current, request, policy, runAt)).toBeUndefined();
+    for (const change of [{ until: "2026-09-24T00:00:00Z" }, { until: "later" }, ...limits]) {
+      expect(storedWeather(current, request, limited(change), runAt)).toBeUndefined();
     }
+  });
+
+  it("is not used under a later permission without a limit", () => {
+    expect(stored(store(), failed, limited({ maxHours: 1 })).status).toBe("stored");
+    for (const change of limits) expect(stored(store(), failed, limited(change)).status, `${change.maxHours}`).toBe("failed");
+  });
+
+  it("keeps a mostly cloudy sky apart from a partly cloudy one", () => {
+    const raw = answerFor(seoul, "airkorea");
+    raw.current.skyIcon = "sun_bigcloud";
+    raw.midData.dailyData.find(({ date }: Answer) => date === "20260925").skyIcon = "sun_smallcloud";
+    const kept = JSON.parse(JSON.stringify(storedWeather(view(run(raw, {}, syntheticPolicy)), request, syntheticPolicy, runAt)));
+    const { current, hourly, daily } = view(stored(kept)).weather;
+    expect([current.sky, hourly[1].sky, daily[1].sky]).toEqual(["mostly-cloudy", "mostly-cloudy", "cloud-sun"]);
+  });
+
+  it("stands in for an answer of another city", () => {
+    const outcome = stored(store(), { fetched: { answer: answerFor(busan, "airkorea") } });
+    expect(outcome.status).toBe("stored");
+    expect(failure(outcome)).toBe("location");
+    expect(view(outcome).weather.current.temperature).toBe(23.4);
   });
 
   it("gives a failed city its page with its own data time and without air", () => {
@@ -296,7 +453,9 @@ describe("stored answers", () => {
     ["an air field inside an amount", (value) => { value.weather.current.rain.pm25 = 14; }],
     ["a value as text", (value) => { value.weather.current.temperature = "23.4"; }],
     ["a missing temperature", (value) => { delete value.weather.current.temperature; }],
-    ["markup in its label", (value) => { value.weather.current.label = "<b>"; }],
+    ["a sky in the server's words", (value) => { value.weather.current.label = "맑음"; }],
+    ["a sky outside the list", (value) => { value.weather.current.sky = "미세먼지 나쁨"; }],
+    ["a sky outside the list in a row", (value) => { value.weather.hourly[0].sky = "haze"; }],
     ["other units in its weather", (value) => { value.weather.units.temperatureUnit = "F"; }],
     ["an unreadable data time", (value) => { value.weather.observedAt = "2026-09-24 08:50"; }],
     ["a data time ahead of the run", (value) => { value.weather.observedAt = "2026-09-24T10:00:00+09:00"; }],

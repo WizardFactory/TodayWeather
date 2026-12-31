@@ -29,6 +29,7 @@ export interface AirGrant {
 /** A recorded permission to keep the weather of one source, and the limit the operator enforces on every copy. */
 export interface StorageGrant {
   until: string;
+  /** A finite number above zero. Any other value permits no copy. */
   maxHours: number;
 }
 
@@ -74,7 +75,7 @@ export function lasts(until: string, now: number): boolean {
 export type FailureReason =
   | "network" | "timeout" | "aborted" | "rate-limited" | "unavailable" | "redirect" | "status"
   | "content-type" | "too-large" | "unreadable"
-  | "answer" | "air-selection" | "temperature" | "data-time" | "unexpected";
+  | "answer" | "location" | "air-selection" | "temperature" | "data-time" | "unexpected";
 
 /** A failure of one city. Its message names no value of the answer. */
 export class CityError extends Error {

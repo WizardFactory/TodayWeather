@@ -8,7 +8,7 @@ import type { PageEntry } from "../manifest.ts";
 import { escapeHtml as escape } from "../templates/escape.ts";
 import { amountText, fill, formatsFor, type Formats } from "./format.ts";
 import type { City } from "./policy.ts";
-import type { CityView, CurrentAir, Current, PublicWeather, Row, Values } from "./weather.ts";
+import type { CityView, CurrentAir, Current, PublicWeather, Row, Sky, Values } from "./weather.ts";
 
 interface Texts {
   catalog: Catalog;
@@ -30,6 +30,9 @@ export function appLink({ slug, name, lat, lon }: Pick<City, "slug" | "name" | "
   const point = [lat, lon].map((value) => Math.round(value * 1000) / 1000);
   return `https://link.todayweather.ai/loc?lat=${point[0]}&lon=${point[1]}&name=${encodeURIComponent(name)}`;
 }
+
+const skyText = (sky: Sky, { catalog, web }: Texts): string =>
+  sky === "mostly-cloudy" ? catalog.cityMostlyCloudy : web[`condition.${sky}`];
 
 /** The sentence and rounding of the WebApp's hero card. */
 function comparison({ current, yesterday, units }: PublicWeather, { web, formats }: Texts): string | undefined {
@@ -62,7 +65,7 @@ function currentValues(current: Current, { units, source }: PublicWeather, texts
 function nowSection(weather: PublicWeather, texts: Texts): string {
   const { web } = texts;
   const { current, units } = weather;
-  const sky = current.label ?? (current.sky && web[`condition.${current.sky}`]);
+  const sky = current.sky && skyText(current.sky, texts);
   const sentence = comparison(weather, texts);
   const values = currentValues(current, weather, texts).map(([name, value]) =>
     `        <div><dt>${escape(name)}</dt><dd>${escape(value)}</dd></div>`);
@@ -107,7 +110,7 @@ function forecasts({ hourly, daily, units, source }: PublicWeather, texts: Texts
     name,
     cell: ({ [key]: value }) => value === undefined ? [] : [temperature(value, units.temperatureUnit, texts)],
   });
-  const sky: Column = { name: web["nav.weather"], cell: (row) => row.sky ? [web[`condition.${row.sky}`]] : [] };
+  const sky: Column = { name: web["nav.weather"], cell: (row) => row.sky ? [skyText(row.sky, texts)] : [] };
   const precipitation: Column = {
     name: catalog.cityPrecipitation,
     cell: ({ rainProbability, rain, snow }) => [

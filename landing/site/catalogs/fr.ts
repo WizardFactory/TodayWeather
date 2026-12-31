@@ -27,6 +27,7 @@ export default {
   cityLow: "Min.",
   cityHigh: "Max.",
   cityPrecipitation: "Précipitations",
+  cityMostlyCloudy: "Plutôt nuageux",
   cityAppLink: "Voir la météo détaillée à {name} dans TodayWeather",
   cityNotice: "TodayWeather n’est pas un service de l’État. Les observations et les prévisions peuvent arriver en retard ou s’écarter de la météo observée.",
   notFoundTitle: "Page introuvable",

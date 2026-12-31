@@ -3,9 +3,9 @@ import { isInstant } from "../manifest.ts";
 import type { AirGrant } from "./policy.ts";
 import { localInstant } from "./time.ts";
 
-/** Sky words the WebApp has a name for (`condition.*`). */
+/** The WebApp has a word for each (`condition.*`), except for `mostly-cloudy`: that one is the site's own. */
 export const skies = [
-  "lightning", "rainsnow", "rain", "snow", "cloud-moon", "cloud-sun", "moon", "sun", "wind", "cloud", "fog", "dust",
+  "lightning", "rainsnow", "rain", "snow", "cloud-moon", "cloud-sun", "mostly-cloudy", "moon", "sun", "wind", "cloud", "fog", "dust",
 ] as const;
 export type Sky = (typeof skies)[number];
 
@@ -35,8 +35,6 @@ export interface Values {
 
 export interface Current extends Values {
   temperature: number;
-  /** The sky in the server's words. */
-  label?: string;
 }
 
 export interface Row extends Values {
@@ -44,7 +42,7 @@ export interface Row extends Values {
   at: string;
 }
 
-/** Everything a page prints about the weather. It has no field for air or free text. */
+/** Everything a page prints about the weather. It has no field for air or for text of the answer. */
 export interface PublicWeather {
   source: Weather["source"];
   units: Units;
@@ -73,29 +71,46 @@ export const record = (value: unknown): Json =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Json : {};
 
 const windowMs = 24 * 60 * 60_000;
-// Words only. An internal key has an underscore, and a measured value has a digit.
-const plainLabel = /^[\p{L}\p{M}][\p{L}\p{M} ·,/()-]{0,39}$/u;
 
-/** Same rules as `iconKind` in web/src/format.ts. */
-function skyOf(icon: string): Sky {
-  if (/fog|mist|haze/.test(icon)) return "fog";
-  if (/dust|sand|smoke/.test(icon)) return "dust";
-  if (/lightning|thunder/.test(icon)) return "lightning";
-  if (/rainsnow|sleet/.test(icon)) return "rainsnow";
-  if (/rain|shower/.test(icon)) return "rain";
-  if (/snow/.test(icon)) return "snow";
-  if (/moon.*cloud/.test(icon)) return "cloud-moon";
-  if (/sun.*cloud|cloud.*sun/.test(icon)) return "cloud-sun";
-  if (/moon/.test(icon)) return "moon";
-  if (/sun|clear/.test(icon)) return "sun";
-  return /wind/.test(icon) ? "wind" : "cloud";
+// The names that the server's icon functions put together, domestic and overseas.
+const iconName = /^(?:(sun|moon)(_(?:small|big)cloud)?|cloud)(?:_(rain|rainsnow|snow))?(_lightning)?$/;
+
+/**
+ * The sky of an icon, as `iconKind` in web/src/format.ts groups them. Only `sun_bigcloud` differs: the server means a
+ * mostly cloudy sky by it (KMA sky 3, overseas cover above 50 up to 80%), not a partly cloudy one.
+ * An unknown name gives none.
+ */
+function skyOf(icon: unknown): Sky | undefined {
+  const match = typeof icon === "string" ? iconName.exec(icon) : null;
+  if (!match) return undefined;
+  const [, light, clouds, wet, lightning] = match;
+  if (icon === "sun_bigcloud") return "mostly-cloudy";
+  return (lightning ? "lightning" : wet || (clouds ? `cloud-${light}` : light || "cloud")) as Sky;
+}
+
+// Codes of the current weather (`weatherType`) for what an icon does not say. Haze (5) is not here: the WebApp has no
+// word for it, and it is neither fog nor dust. 12 is yellow dust as a weather phenomenon, not a measured value or a grade.
+const codeSkies = new Map<unknown, Sky>([
+  ...[4, 6, 7, 8, 10, 11].map((code) => [code, "fog"] as const),
+  [12, "dust"],
+  ...[50, 51, 52, 55, 56].map((code) => [code, "lightning"] as const),
+  [61, "wind"],
+]);
+
+const wetSkies = new Set<Sky | undefined>(["lightning", "rainsnow", "rain", "snow"]);
+
+/** Lightning comes first. Fog, dust and wind take the place of a dry sky only. */
+function currentSky(row: Json): Sky | undefined {
+  const named = skyOf(icon(row));
+  const coded = codeSkies.get(row.weatherType);
+  return coded === "lightning" || !wetSkies.has(named) ? coded ?? named : named;
 }
 
 function amount(value: number | null, hours: number | null, basis: Amount["basis"]): Amount | undefined {
   return value === null ? undefined : { value, ...(hours ? { hours } : {}), basis };
 }
 
-function valuesOf(point: Point, hasIcon: boolean): Values {
+function valuesOf(point: Point, sky: Sky | undefined): Values {
   const values: Record<keyof Values, unknown> = {
     temperature: point.temperature,
     low: point.low,
@@ -108,24 +123,23 @@ function valuesOf(point: Point, hasIcon: boolean): Values {
     rain: amount(point.precipitation, point.precipitationHours,
       point.precipitationBasis === "approx" ? "category" : point.precipitationApprox ? "about" : "exact"),
     snow: amount(point.snowfall, point.snowfallHours, point.snowfallApprox ? "about" : "exact"),
-    // normalizeWeather calls a missing icon "cloud".
-    sky: hasIcon ? skyOf(point.icon) : null,
+    sky,
   };
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value != null));
 }
 
 const rows = (value: unknown) => Array.isArray(value) ? value.map(record) : [];
 const icon = (row: Json) => row.skyIcon ?? row.skyAm;
-const namedSkies = (...lists: unknown[]) => new Set(lists.flatMap(rows).filter(icon).map(rowTime));
+// normalizeWeather calls a missing or unreadable icon "cloud", so the raw rows tell which times have a known one.
+const namedSkies = (...lists: unknown[]) => new Set(lists.flatMap(rows).filter((row) => skyOf(icon(row))).map(rowTime));
 
-/** Projects a normalized answer on the values a page may print. `raw` only tells whether it named a sky. */
+/** Projects a normalized answer on the values a page may print. `raw` tells what it says about the sky. */
 export function publicWeather(raw: Json, weather: Weather, temperature: number, timeZone: string): PublicWeather {
   const { ms: start, text: observedAt } = localInstant(weather.observedAt, timeZone);
   const kma = weather.source === "KMA";
   const current = kma ? record(raw.current) : rows(raw.thisTime)[1] ?? {};
   const hourSkies = kma ? namedSkies(raw.short, raw.shortest) : namedSkies(raw.hourly);
   const daySkies = namedSkies(kma ? record(raw.midData).dailyData : raw.daily);
-  const label = weather.current.description.trim();
   const hourly = weather.hourly.flatMap((point): Row[] => {
     let time;
     try {
@@ -134,17 +148,17 @@ export function publicWeather(raw: Json, weather: Weather, temperature: number, 
       return []; // An hour that daylight saving skips.
     }
     if (time.ms < start || time.ms > start + windowMs) return [];
-    return [{ at: time.text, ...valuesOf(point, hourSkies.has(point.at)) }];
+    return [{ at: time.text, ...valuesOf(point, hourSkies.has(point.at) ? skyOf(point.icon) : undefined) }];
   });
   const today = observedAt.slice(0, 10);
   const daily = weather.daily.filter(({ at }) => at.slice(0, 10) >= today)
-    .map((point): Row => ({ at: point.at.slice(0, 10), ...valuesOf(point, daySkies.has(point.at)) }));
+    .map((point): Row => ({ at: point.at.slice(0, 10), ...valuesOf(point, daySkies.has(point.at) ? skyOf(point.icon) : undefined) }));
   const hasValue = (row: Row) => Object.keys(row).length > 1;
   return {
     source: weather.source,
     units: weather.units,
     observedAt,
-    current: { ...valuesOf(weather.current, Boolean(icon(current))), temperature, ...(plainLabel.test(label) ? { label } : {}) },
+    current: { ...valuesOf(weather.current, currentSky(current)), temperature },
     ...(weather.yesterday?.temperature == null ? {} : { yesterday: weather.yesterday.temperature }),
     hourly: hourly.filter(hasValue),
     daily: daily.filter(hasValue),
@@ -175,7 +189,6 @@ function object<T extends object>(fields: Fields<T>, required: readonly (keyof T
 const list = <T>(copy: Copy<T>): Copy<T[]> => (value) => check<unknown[]>(Array.isArray)(value).map(copy);
 const number = check<number>(Number.isFinite);
 const oneOf = <T extends string>(options: readonly T[]) => check<T>((value) => options.includes(value as T));
-const matching = (pattern: RegExp) => check<string>((value) => typeof value === "string" && pattern.test(value));
 const instant = check<string>((value) => typeof value === "string" && isInstant(value));
 const day = check<string>((value) => typeof value === "string" && isInstant(`${value}T00:00:00Z`));
 
@@ -193,7 +206,7 @@ export const copyWeather = object<PublicWeather>({
   source: oneOf(["KMA", "VC"]),
   units,
   observedAt: instant,
-  current: object<Current>({ ...valueFields, temperature: number, label: matching(plainLabel) }, ["temperature"]),
+  current: object<Current>({ ...valueFields, temperature: number }, ["temperature"]),
   yesterday: number,
   hourly: list(object<Row>({ at: instant, ...valueFields }, ["at"])),
   daily: list(object<Row>({ at: day, ...valueFields }, ["at"])),

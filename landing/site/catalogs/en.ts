@@ -27,6 +27,7 @@ export default {
   cityLow: "Low",
   cityHigh: "High",
   cityPrecipitation: "Precipitation",
+  cityMostlyCloudy: "Mostly cloudy",
   cityAppLink: "See more {name} weather in TodayWeather",
   cityNotice: "TodayWeather is not a government service. Observations and forecasts can be late or differ from actual conditions.",
   notFoundTitle: "Page not found",

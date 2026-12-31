@@ -33,9 +33,9 @@ answer is older than the published page, and nothing newer is stored) or
 `failed`. What to do with the published page then is up to the publisher.
 
 `checkTree` holds each city page against its manifest entry and permission: one
-weather time equal to `lastmod`, a declared air source, no air under `none`, and
-the exact credit, link and notices under a permitted source. Pass the
-permissions as `airGrants`.
+valid weather time equal to `lastmod`, a declared air source, no air under
+`none`, and the exact credit, link and notices under a permitted source. Pass
+the permissions as `airGrants`.
 
 ## Rules for the data
 
@@ -44,8 +44,16 @@ permissions as `airGrants`.
 - The hourly table covers 24 hours from that time, both ends included. The
   daily table starts on the date of that time.
 - A missing value is left out. No dash, zero or guess stands in for it.
-- Only the values listed in `weather.ts` leave an answer. Free text is not
-  printed, except a short sky word without digits or markup.
+- An answer that names a location must name the requested point, rounded to
+  three decimals like the gateway does. Any other point, or an incomplete one,
+  is refused (`location`). An answer without a location cannot be checked this
+  way and is accepted.
+- Only the values listed in `weather.ts` leave an answer. Its text is never
+  printed or stored. The sky word is the WebApp's (`condition.*`), chosen by the
+  icon name and, for now, the weather code. One word is the site's own: the WebApp
+  calls `sun_bigcloud` partly cloudy, but the server means mostly cloudy, so the
+  page prints `cityMostlyCloudy`. Haze has no word, so the page shows the sky of
+  the icon. With neither known, the word is left out.
 
 ## Permissions
 
@@ -55,12 +63,15 @@ source's owner. Add it to the policy with its credit, link, notices and end, and
 raise `version`.
 
 - **Air:** a page shows PM10 and PM2.5 only when the answer names the permitted
-  source and carries exactly the permitted credit, link and notices. Otherwise
-  the page is weather only, and the outcome has a `fault`. The server gives no
-  grade for a named source, so the page prints none.
+  source for its selection, its observation and each value, with a valid time
+  and valid values. The credit, link and notices always come from a valid
+  permission, never from the answer. Otherwise the page is weather only, and the
+  outcome has a `fault`. The server gives no grade for a named source, so the
+  page prints none.
 - **Storage:** `storedWeather` gives a copy of the weather, never of the air, and
   only under a permission for the weather source. The copy is used until the
-  permission ends or `maxHours` pass, for the same request only.
+  permission ends or `maxHours` pass, for the same request only. `maxHours` must
+  be a finite number above zero.
 
 ## Checks
 

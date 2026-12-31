@@ -27,6 +27,7 @@ export default {
   cityLow: "最低",
   cityHigh: "最高",
   cityPrecipitation: "降水",
+  cityMostlyCloudy: "雲が多い",
   cityAppLink: "TodayWeatherで{name}の天気を詳しく見る",
   cityNotice: "TodayWeatherは政府機関のサービスではありません。観測や予報は遅れたり、実際と異なったりすることがあります。",
   notFoundTitle: "ページが見つかりません",

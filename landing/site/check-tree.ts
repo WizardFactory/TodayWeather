@@ -2,7 +2,7 @@ import { AIR_PROVIDERS } from "@todayweather/core/weather-request";
 import type { SiteTree } from "./build.ts";
 import type { AirGrant } from "./cities/policy.ts";
 import {
-  hreflangVersions, isInstant, languages, pageFile, siteOrigin,
+  hreflangVersions, isInstant, languages, pageFile, siteOrigin, validLastmod,
   type ManifestPage, type PageVersion, type SiteManifest,
 } from "./manifest.ts";
 
@@ -427,6 +427,9 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
     }
     for (const heading of emptyHeadings) report("text", `Empty <${heading}> heading`);
 
+    if (!validLastmod(page)) {
+      report(page.kind === "not-found" ? "not-found" : page.kind === "city" || page.kind === "city-index" ? "city" : "file", "Invalid lastmod");
+    }
     if (page.kind === "city") {
       for (const problem of cityProblems(page, document, options.airGrants ?? [])) report("city", problem);
       const index = html.get(`/${language}/weather/`);

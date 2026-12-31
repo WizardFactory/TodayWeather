@@ -27,6 +27,7 @@ export default {
   cityLow: "Tiefstwert",
   cityHigh: "Höchstwert",
   cityPrecipitation: "Niederschlag",
+  cityMostlyCloudy: "Meist bewölkt",
   cityAppLink: "Mehr Wetter für {name} in TodayWeather",
   cityNotice: "TodayWeather ist kein staatlicher Dienst. Messwerte und Vorhersagen können verspätet eintreffen oder vom tatsächlichen Wetter abweichen.",
   notFoundTitle: "Seite nicht gefunden",

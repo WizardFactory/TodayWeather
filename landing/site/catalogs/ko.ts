@@ -26,6 +26,7 @@ const ko = {
   cityLow: "최저",
   cityHigh: "최고",
   cityPrecipitation: "강수",
+  cityMostlyCloudy: "구름 많음",
   cityAppLink: "오늘날씨에서 {name} 날씨 자세히 보기",
   cityNotice: "오늘날씨는 정부기관의 서비스가 아닙니다. 관측과 예보는 늦게 올라오거나 실제와 다를 수 있습니다.",
   notFoundTitle: "페이지를 찾을 수 없어요",

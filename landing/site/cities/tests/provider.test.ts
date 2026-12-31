@@ -9,9 +9,10 @@ import { catalogKeys, webCatalogKeys } from "../../catalogs/index.ts";
 import { checkTree } from "../../check-tree.ts";
 import { pageFile, type SiteManifest } from "../../manifest.ts";
 import { pageProviders } from "../../pages.ts";
-import { cities, releasePolicy, type SitePolicy } from "../policy.ts";
+import { decideCity } from "../answer.ts";
+import { cities, releasePolicy, siteRequest, type SitePolicy } from "../policy.ts";
 import { cityProvider, cityProviders } from "../provider.ts";
-import { answerFor, dataTime, syntheticPolicy, viewsOf } from "./fixtures.ts";
+import { answerFor, dataTime, runAt, syntheticPolicy, viewsOf } from "./fixtures.ts";
 
 const styles = { tokenStylesheet: "", siteStylesheet: "main { margin: 0; }" };
 const site = (names: readonly string[], policy: SitePolicy = releasePolicy) => {
@@ -43,6 +44,18 @@ describe("cityProvider", () => {
     expect([...index(tree).matchAll(/<li><a href="([^"]+)"/g)].map(([, address]) => address)).toEqual(names.map((name) => `/ko/weather/${name}/`));
     for (const { address } of pages) expect(tree.has(pageFile(address))).toBe(true);
     expect(inspect(tree)).toEqual([]);
+  });
+
+  it("leaves out only the city that got another city's answer", () => {
+    const [, busan] = cities;
+    const views = new Map(cities.flatMap((city) => {
+      const answer = answerFor(city.slug === "seoul" ? busan : city);
+      const outcome = decideCity({ request: siteRequest(city, releasePolicy), policy: releasePolicy, now: runAt, fetched: { answer } });
+      return "view" in outcome ? [[city.slug, outcome.view] as const] : [];
+    }));
+    const tree = buildSite({ ...styles, providers: [...pageProviders, cityProvider(cities, views)] });
+    expect([...tree]).toEqual([...site(["busan", "daegu"])]);
+    expect(tree.has(seoulFile)).toBe(false);
   });
 
   it("gives the same bytes for the same answers", () => {
@@ -111,6 +124,14 @@ describe("the tree check of city pages", () => {
     ["a value outside the section", "</main>", "<p data-air-value>31</p></main>"],
   ])("reports %s on a page with air", (_name, from, to) => {
     expect(inspect(edit(aired, from, to), grants)).toContainEqual(expect.objectContaining({ address: "/ko/weather/seoul/", rule: "city" }));
+  });
+
+  it.each(["today", "2026-09-24 08:50", "2026-02-30T00:00:00Z", ""])("reports the time %j in both the page and the manifest", (value) => {
+    const tree = new Map(edit(plain, `data-weather datetime="${dataTime}"`, `data-weather datetime="${value}"`));
+    const manifest = manifestOf(tree);
+    manifest.pages.find(({ address }) => address === "/ko/weather/seoul/")!.lastmod = value;
+    tree.set("manifest.json", Buffer.from(JSON.stringify(manifest)));
+    expect(inspect(tree)).toEqual([expect.objectContaining({ address: "/ko/weather/seoul/", rule: "city" })]);
   });
 
   it("reports air marks on other pages and a city that its index does not list", () => {

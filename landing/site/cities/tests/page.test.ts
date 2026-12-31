@@ -91,6 +91,39 @@ describe("a city page", () => {
   });
 });
 
+describe("the sky of now", () => {
+  const now = (values: object) => text(section(render(change((answer) => { Object.assign(answer.current, values); })).main, "now"));
+
+  it("is the WebApp's word for the icon or the code, never the answer's text", () => {
+    const { html } = render(change((answer) => { answer.current.weather = "미세먼지 나쁨"; }));
+    expect(html).not.toMatch(/미세먼지|나쁨/);
+    expect(html).toContain("</strong> 맑음</p>");
+    expect(now({ weatherType: 4, weather: "박무" })).toContain("23.4°C 안개 어제보다");
+    expect(now({ weatherType: 12, weather: "황사" })).toContain("23.4°C 먼지 어제보다");
+    expect(now({ weatherType: 5, weather: "연무", skyIcon: "cloud" })).toContain("23.4°C 흐림 어제보다");
+  });
+
+  it.each([
+    ["ko", "구름 많음", "구름 조금"], ["en", "Mostly cloudy", "Partly cloudy"], ["ja", "雲が多い", "晴れ時々曇り"],
+    ["de", "Meist bewölkt", "Teils bewölkt"], ["fr", "Plutôt nuageux", "Partiellement nuageux"],
+    ["pt", "Muito nublado", "Parcialmente nublado"], ["es", "Muy nuboso", "Parcialmente nublado"],
+  ] as const)("tells a mostly cloudy sky from a partly cloudy one in %s", (language, mostly, partly) => {
+    const words = (icon: string) => {
+      const { main } = render(change((answer) => {
+        for (const row of [answer.current, ...answer.short, ...answer.shortest, ...answer.midData.dailyData]) row.skyIcon = icon;
+      }), releasePolicy, { ...seoul, language });
+      const now = /<\/strong> ([^<]+)<\/p>/.exec(main)![1];
+      return new Set([now, ...["hourly", "daily"].flatMap((name) => rows(section(main, name)).map((row) => /<td><span>([^<]*)</.exec(row)![1]))]);
+    };
+    expect(words("sun_bigcloud")).toEqual(new Set([mostly]));
+    expect(words("sun_smallcloud")).toEqual(new Set([partly]));
+  });
+
+  it("is left out when neither is known", () => {
+    expect(now({ weatherType: -1, weather: "맑음", skyIcon: "unknown" })).toContain("23.4°C 어제보다");
+  });
+});
+
 describe("the comparison with yesterday", () => {
   it.each([
     ["warmer", seoul, "어제보다 3.3° 높아요"],

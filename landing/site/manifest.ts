@@ -70,6 +70,13 @@ export function isInstant(value: string | null): boolean {
   return Number(match[3]) <= days[month - 1];
 }
 
+/** The date rule of every page. The build and the tree check share it. */
+export function validLastmod({ kind, lastmod }: Pick<PageDetails, "kind" | "lastmod">): boolean {
+  // A city can leave an index and return without a source change, so an index has no date of its own.
+  const undated = kind === "not-found" || kind === "city-index";
+  return undated ? lastmod === null : isInstant(lastmod);
+}
+
 function validatePage(page: PageDetails): void {
   const { address, kind, language, title, description, lastmod } = page;
   if (!languages.includes(language)) throw new Error(`Invalid language for ${address}`);
@@ -85,11 +92,7 @@ function validatePage(page: PageDetails): void {
   }
   if (!title.trim()) throw new Error(`Missing title for ${address}`);
   if (!description.trim()) throw new Error(`Missing description for ${address}`);
-  // A city can leave an index and return without a source change, so an index has no date of its own.
-  const undated = kind === "not-found" || kind === "city-index";
-  if (undated ? lastmod !== null : !isInstant(lastmod)) {
-    throw new Error(`Invalid lastmod for ${address}`);
-  }
+  if (!validLastmod(page)) throw new Error(`Invalid lastmod for ${address}`);
 }
 
 export function createManifest(entries: readonly PageEntry[]): SiteManifest {
