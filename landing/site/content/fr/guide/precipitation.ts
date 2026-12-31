@@ -15,7 +15,7 @@ export default {
       heading: "La quantité : combien ?",
       blocks: [
         "La quantité est donnée en millimètres ou en pouces. Un millimètre correspond à un litre d'eau par mètre carré de sol. Un millimètre réparti sur trois heures mouille à peine la rue. Vingt millimètres en une heure, c'est une pluie torrentielle.",
-        "L'agence météorologique coréenne (KMA) donne certaines quantités horaires sous forme de fourchette, comme « moins de 1 mm ». Sous « Prévisions de pluie et de neige », l'application web affiche elle aussi une fourchette pour une telle heure, par exemple « jusqu'à 1 mm » ou « 30~50 mm ». Un total prévu y est précédé de « env. » lorsqu'il comprend une telle heure. Dans les cases des graphiques de l'application web et des applications mobiles, un seul nombre apparaît, sans ces mentions.",
+        "L'agence météorologique coréenne (KMA) donne certaines quantités horaires sous forme de fourchette, comme « moins de 1 mm ». Sous « Prévisions de pluie et de neige », l'application web peut elle aussi afficher une fourchette pour une telle heure, par exemple « jusqu'à 1 mm » ou « 30~50 mm ». La mention « env. » devant une quantité signifie qu'elle est approximative. Sans cette mention, une quantité n'est pas forcément exacte. Lorsqu'une case de graphique de l'application web ou des applications mobiles affiche une quantité, c'est un seul nombre, sans ces mentions.",
       ],
     },
     {

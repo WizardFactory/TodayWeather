@@ -15,7 +15,7 @@ export default {
       heading: "Cantidad: ¿cuánto lloverá?",
       blocks: [
         "La cantidad se da en milímetros o pulgadas. Un milímetro equivale a un litro de agua por metro cuadrado de suelo. Un milímetro repartido en tres horas apenas moja la calle. Veinte milímetros en una hora son un aguacero.",
-        "La agencia meteorológica coreana (KMA) da algunas cantidades por hora como un rango, por ejemplo “menos de 1 mm”. En “Pronóstico de lluvia y nieve”, la aplicación web también muestra un rango para una hora así, por ejemplo “1 mm o menos” o “30~50 mm”. Allí, un total previsto lleva “aprox.” delante cuando incluye una hora así. Las casillas de los gráficos de la aplicación web y de las aplicaciones móviles muestran un solo número, sin esas indicaciones.",
+        "La agencia meteorológica coreana (KMA) da algunas cantidades por hora como un rango, por ejemplo “menos de 1 mm”. En “Pronóstico de lluvia y nieve”, la aplicación web también puede mostrar un rango para una hora así, por ejemplo “1 mm o menos” o “30~50 mm”. La indicación “aprox.” delante de una cantidad significa que es aproximada. Sin “aprox.”, la cantidad no es necesariamente exacta. Cuando una casilla de un gráfico de la aplicación web o de las aplicaciones móviles muestra una cantidad, es un solo número, sin esas indicaciones.",
       ],
     },
     {

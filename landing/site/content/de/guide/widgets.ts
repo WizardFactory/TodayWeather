@@ -16,7 +16,7 @@ export default {
             "Wählen Sie Design und Größe und tippen Sie auf „Widget hinzufügen“.",
           ],
         },
-        "Es gibt drei Designs, jeweils klein und mittelgroß: „Classic Color“ (klassisch), „Morning Sky“ (Morgenhimmel) und „Temperature Curve“ (Temperaturkurve). Die Namen dieser iPhone-Widgets gibt es nur auf Englisch. Um den Ort zu ändern, halten Sie das Widget gedrückt, tippen auf „Widget bearbeiten“ und wählen unter „City“ einen Ort. Schalten Sie im mittelgroßen Widget „Temperature Curve“ die stündliche Vorhersage („Hourly forecast“) ein, zeigt die durchgezogene bernsteinfarbene Linie die Vorhersage und die gestrichelte fliederfarbene Linie den Vortag.",
+        "Es gibt drei Designs, jeweils klein und mittelgroß: „Classic Color“ (klassisch), „Morning Sky“ (Morgenhimmel) und „Temperature Curve“ (Temperaturkurve). Auf einem deutsch eingestellten iPhone erscheinen die Namen dieser Widgets auf Englisch. Um den Ort zu ändern, halten Sie das Widget gedrückt, tippen auf „Widget bearbeiten“ und wählen unter „City“ einen Ort. Schalten Sie im mittelgroßen Widget „Temperature Curve“ die stündliche Vorhersage („Hourly forecast“) ein, zeigt die durchgezogene bernsteinfarbene Linie die Vorhersage und die gestrichelte fliederfarbene Linie den Vortag.",
       ],
     },
     {

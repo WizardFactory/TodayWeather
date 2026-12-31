@@ -272,8 +272,7 @@ describe("screen names in the guides", () => {
     for (const name of names) expect.soft(page).toContain(name);
   });
 
-  const englishNames: Record<"de" | "fr" | "pt" | "es", string> = {
-    de: "Die Namen dieser iPhone-Widgets gibt es nur auf Englisch",
+  const englishNames: Record<"fr" | "pt" | "es", string> = {
     fr: "Les applications mobiles n'existent pas en français",
     pt: "Os aplicativos para celular não têm versão em português",
     es: "Las aplicaciones móviles no están en español",
@@ -283,6 +282,7 @@ describe("screen names in the guides", () => {
   });
 
   const iphoneNames = {
+    de: "Auf einem deutsch eingestellten iPhone erscheinen die Namen dieser Widgets auf Englisch.",
     fr: "Sur un iPhone réglé en français, les noms de ces widgets apparaissent en anglais.",
     pt: "Em um iPhone configurado em português, os nomes desses widgets aparecem em inglês.",
     es: "En un iPhone configurado en español, los nombres de estos widgets aparecen en inglés.",
@@ -315,8 +315,8 @@ const noAir: Record<Language, string> = {
 describe("precipitation guides", () => {
   const facts: Record<Language, string[]> = {
     en: [
-      "A forecast total there has “about” in front of it when it includes such an hour.",
-      "The cells of the charts in the web app and the mobile apps show a single number without these words.",
+      "“About” in front of an amount means that it is approximate. An amount without “about” is not necessarily exact.",
+      "When a chart cell in the web app or the mobile apps shows an amount, it is a single number without these words.",
       "A three-hour column usually adds up the amounts of its hours.",
       "Korea, chance: the highest chance of any three-hour period in that day, as far ahead as the short-term forecast goes. Today's chance also counts periods that have already passed.",
       "Korea, amount for today, tomorrow and the day after: the total of the periods that have data.",
@@ -327,8 +327,8 @@ describe("precipitation guides", () => {
       "Example for a day in Korea: the periods have chances of 10%, 20%, 60% and 30%, so the day shows 60%.",
     ],
     ko: [
-      "이런 시간이 들어 있는 예보 합계에는 앞에 ‘약’이 붙습니다.",
-      "웹 앱과 모바일 앱의 차트 칸에는 이런 말 없이 숫자 하나만 나옵니다.",
+      "강수량 앞의 ‘약’은 어림한 값이라는 뜻입니다. ‘약’이 없다고 해서 꼭 정확한 값인 것은 아닙니다.",
+      "웹 앱과 모바일 앱의 차트 칸에 강수량이 나올 때는 이런 말 없이 숫자 하나만 나옵니다.",
       "3시간 칸은 보통 각 시간의 강수량을 더한 값입니다.",
       "국내 지역의 강수확률: 단기예보가 나오는 날까지는 그날 3시간 단위 확률 중 가장 높은 값입니다. 오늘 확률에는 이미 지난 시간대도 들어갑니다.",
       "국내 지역의 오늘·내일·모레 강수량: 자료가 있는 시간대의 강수량을 더한 값입니다.",
@@ -339,8 +339,8 @@ describe("precipitation guides", () => {
       "국내 지역을 예로 들어 하루의 시간대별 확률이 10%, 20%, 60%, 30%라면 그날은 60%로 나옵니다.",
     ],
     ja: [
-      "このような時間を含む予報の合計には、前に「約」が付きます。",
-      "ウェブアプリとモバイルアプリのグラフの欄には、こうした表記はなく、数値が1つだけ表示されます。",
+      "降水量の前の「約」は、おおよその値という意味です。「約」がなくても、正確な値とは限りません。",
+      "ウェブアプリとモバイルアプリのグラフの欄に降水量が出るときは、こうした表記はなく、数値が1つだけ表示されます。",
       "3時間の欄は通常、各1時間の降水量を合計した値です。",
       "韓国の降水確率：短期予報が出ている日までは、その日の3時間ごとの確率のうち最も高い値です。今日の確率には、すでに過ぎた時間帯も含まれます。",
       "韓国の今日・明日・明後日の降水量：データがある時間帯の降水量を合計した値です。",
@@ -351,8 +351,8 @@ describe("precipitation guides", () => {
       "韓国のある日の例：時間帯ごとの確率が10%、20%、60%、30%なら、その日は60%と表示されます。",
     ],
     de: [
-      "Enthält eine vorhergesagte Summe dort eine solche Stunde, steht „ca.“ davor.",
-      "In den Feldern der Diagramme der Web-App und der mobilen Apps steht nur eine einzelne Zahl ohne diese Zusätze.",
+      "Steht „ca.“ vor einer Menge, ist sie ein ungefährer Wert. Fehlt „ca.“, ist die Menge nicht unbedingt exakt.",
+      "Steht in einem Diagrammfeld der Web-App oder der mobilen Apps eine Menge, ist es nur eine einzelne Zahl ohne diese Zusätze.",
       "Eine Drei-Stunden-Spalte summiert in der Regel die Mengen der einzelnen Stunden.",
       "Südkorea, Wahrscheinlichkeit: der höchste Wert aller Drei-Stunden-Abschnitte des Tages, soweit die Kurzfristvorhersage reicht. Für heute zählen auch Abschnitte mit, die schon vorbei sind.",
       "Südkorea, Menge für heute, morgen und übermorgen: die Summe der Abschnitte, für die Daten vorliegen.",
@@ -363,8 +363,8 @@ describe("precipitation guides", () => {
       "Beispiel für einen Tag in Südkorea: Die Abschnitte haben Wahrscheinlichkeiten von 10 %, 20 %, 60 % und 30 %. Für den Tag werden dann 60 % angezeigt.",
     ],
     fr: [
-      "Un total prévu y est précédé de « env. » lorsqu'il comprend une telle heure.",
-      "Dans les cases des graphiques de l'application web et des applications mobiles, un seul nombre apparaît, sans ces mentions.",
+      "La mention « env. » devant une quantité signifie qu'elle est approximative. Sans cette mention, une quantité n'est pas forcément exacte.",
+      "Lorsqu'une case de graphique de l'application web ou des applications mobiles affiche une quantité, c'est un seul nombre, sans ces mentions.",
       "Une colonne de trois heures additionne en général les quantités de chaque heure.",
       "Corée du Sud, probabilité : la plus élevée de toutes les tranches de trois heures de la journée, aussi loin que vont les prévisions à court terme. Pour aujourd'hui, les tranches déjà passées comptent aussi.",
       "Corée du Sud, quantité pour aujourd'hui, demain et après-demain : le total des tranches pour lesquelles il existe des données.",
@@ -375,8 +375,8 @@ describe("precipitation guides", () => {
       "Exemple pour une journée en Corée du Sud : si les tranches ont des probabilités de 10 %, 20 %, 60 % et 30 %, la journée affiche 60 %.",
     ],
     pt: [
-      "Ali, um total previsto traz “aprox.” na frente quando inclui uma hora assim.",
-      "As células dos gráficos do app web e dos aplicativos para celular mostram um único número, sem essas indicações.",
+      "A indicação “aprox.” antes de uma quantidade significa que ela é aproximada. Sem “aprox.”, a quantidade não é necessariamente exata.",
+      "Quando uma célula de gráfico do app web ou dos aplicativos para celular mostra uma quantidade, é um único número, sem essas indicações.",
       "Uma coluna de três horas geralmente soma as quantidades de cada hora.",
       "Coreia do Sul, probabilidade: a maior entre todos os períodos de três horas do dia, até onde vai a previsão de curto prazo. A de hoje também conta os períodos que já passaram.",
       "Coreia do Sul, quantidade de hoje, amanhã e depois de amanhã: o total dos períodos que têm dados.",
@@ -387,8 +387,8 @@ describe("precipitation guides", () => {
       "Exemplo de um dia na Coreia do Sul: se os períodos têm probabilidades de 10%, 20%, 60% e 30%, o dia mostra 60%.",
     ],
     es: [
-      "Allí, un total previsto lleva “aprox.” delante cuando incluye una hora así.",
-      "Las casillas de los gráficos de la aplicación web y de las aplicaciones móviles muestran un solo número, sin esas indicaciones.",
+      "La indicación “aprox.” delante de una cantidad significa que es aproximada. Sin “aprox.”, la cantidad no es necesariamente exacta.",
+      "Cuando una casilla de un gráfico de la aplicación web o de las aplicaciones móviles muestra una cantidad, es un solo número, sin esas indicaciones.",
       "Una columna de tres horas suele sumar las cantidades de cada hora.",
       "Corea del Sur, probabilidad: la más alta de todos los tramos de tres horas del día, hasta donde llega la previsión a corto plazo. La de hoy también cuenta los tramos que ya han pasado.",
       "Corea del Sur, cantidad de hoy, mañana y pasado mañana: el total de los tramos que tienen datos.",
@@ -401,13 +401,13 @@ describe("precipitation guides", () => {
   };
   // Each of these promised a daily total, no chance, or a label where the apps show something else.
   const tooBroad: Record<Language, string[]> = {
-    en: ["the amounts of the hours are added together", "days covered by the short-term forecast", "no daily chance or amount", "one representative value and put"],
-    ko: ["3시간 칸은 각 시간의", "국내 지역의 단기예보 기간", "하루 강수확률과 강수량이 나오지 않습니다", "대표하는 값 하나를 고르고"],
-    ja: ["3時間の欄は、各", "短期予報の期間", "1日の降水確率と降水量は表示されません", "代表する値を1つ表示し"],
-    de: ["Spalte summiert die Mengen", "Tage der Kurzfristvorhersage", "weder eine Wahrscheinlichkeit noch eine Tagesmenge", "repräsentativen Wert und setzen"],
-    fr: ["additionne les quantités", "jours couverts par les prévisions à court terme", "ni probabilité ni quantité pour la journée", "une seule valeur représentative, précédée"],
-    pt: ["coluna de três horas soma", "dias da previsão de curto prazo", "não mostram a probabilidade nem a quantidade", "um valor representativo com"],
-    es: ["columna de tres horas suma ", "días de la previsión a corto plazo", "no muestran la probabilidad ni la cantidad", "un valor representativo con"],
+    en: ["the amounts of the hours are added together", "days covered by the short-term forecast", "no daily chance or amount", "one representative value and put", "when it includes such an hour"],
+    ko: ["3시간 칸은 각 시간의", "국내 지역의 단기예보 기간", "하루 강수확률과 강수량이 나오지 않습니다", "대표하는 값 하나를 고르고", "이런 시간이 들어 있는 예보 합계"],
+    ja: ["3時間の欄は、各", "短期予報の期間", "1日の降水確率と降水量は表示されません", "代表する値を1つ表示し", "このような時間を含む予報の合計"],
+    de: ["Spalte summiert die Mengen", "Tage der Kurzfristvorhersage", "weder eine Wahrscheinlichkeit noch eine Tagesmenge", "repräsentativen Wert und setzen", "Enthält eine vorhergesagte Summe"],
+    fr: ["additionne les quantités", "jours couverts par les prévisions à court terme", "ni probabilité ni quantité pour la journée", "une seule valeur représentative, précédée", "lorsqu'il comprend une telle heure"],
+    pt: ["coluna de três horas soma", "dias da previsão de curto prazo", "não mostram a probabilidade nem a quantidade", "um valor representativo com", "quando inclui uma hora assim"],
+    es: ["columna de tres horas suma ", "días de la previsión a corto plazo", "no muestran la probabilidad ni la cantidad", "un valor representativo con", "cuando incluye una hora así"],
   };
   it.each(languages)("limits each daily rule to the days and apps that follow it in %s", (language) => {
     const page = text(main(`/${language}/guide/precipitation/`));
