@@ -312,10 +312,13 @@ describe("the way from the linked home page", () => {
       ["/ko/guide/", "/ko/help/"].map((target) => `${address} Unknown site path in href: ${target}`)));
   });
 
-  it("is reported as lost for the pages of a language that no other language links to", () => {
+  it.each([
+    ["no other language links to", () => ""],
+    ["other languages link to only in a template", (link: string) => `<template>${link}</template>`],
+  ])("is reported as lost for the pages of a language that %s", (_name, change) => {
     const tree = new Map(full);
     for (const [file, bytes] of full) {
-      if (file.endsWith(".html") && !file.startsWith("de/")) tree.set(file, Buffer.from(bytes.toString().replace(/<a\b[^>]*\shref="\/de\/[^"]*"[^>]*>[\s\S]*?<\/a>/g, "")));
+      if (file.endsWith(".html") && !file.startsWith("de/")) tree.set(file, Buffer.from(bytes.toString().replace(/<a\b[^>]*\shref="\/de\/[^"]*"[^>]*>[\s\S]*?<\/a>/g, change)));
     }
     const lost = inspect(tree).filter(({ rule }) => rule === "reachability").map(({ address }) => address);
     expect(lost.sort()).toEqual([...entriesOf(full).keys()].filter((address) => address.startsWith("/de/")).sort());

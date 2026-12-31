@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -363,4 +364,111 @@ test("the manual release neither saves, packages, uploads, invalidates nor resto
   assert.match(section("Rollback Procedure"), /leave `sitemap\.xml`/i);
   assert.match(section("Post-Deploy Live Verification"), /`\/sitemap\.xml`/);
   assert.match(runbook, /^### .*Handover check/m);
+});
+
+test("the runbook asks for a decision, the first proof and new paths before a retry, a restore or a fallback upload", () => {
+  const runbook = readFileSync(join(root, "docs/operations/landing-deploy.md"), "utf8");
+  const section = (number) => runbook.slice(runbook.indexOf(`\n## ${number}. `), runbook.indexOf(`\n## ${number + 1}. `));
+  const between = (text, from, to) => {
+    const start = text.indexOf(from);
+    assert.notEqual(start, -1, from);
+    const end = text.indexOf(to, start);
+    assert.notEqual(end, -1, to);
+    return text.slice(start, end);
+  };
+  const expected = [
+    ["preflight", section(3), [/before every upload, retry, restore and fallback upload/, /^ *# 1\. .*protected-path hashes/m, /^export LANDING_PREFLIGHT_DIR=/m, /get-distribution-config/, /get-response-headers-policy/]],
+    ["retry", between(section(5), "**If the upload stops midway**", "**Link-free package"), [
+      /decision by AK/, /same commit, form, package and receipt digest/, /same snapshot and its digest/, /first backup/, /\[§3\]/,
+      /new `--backup` and `--execution-log`/, /without `--approve-root`.*can publish/s, /names every root file that is still missing/, /exactly those/, /another new pair/, /Stop and ask AK/,
+    ]],
+    ["created image", section(5), [/`created`/]],
+    ["verification", section(8), [/With a measurement ID/, /With an empty setting/, /no request to Google/, /doesn't apply/, /recorded with the earlier release/, /never in public/i]],
+    ["restore", between(section(9), "\n1. ", "export LANDING_APPROVED_COMMIT"), [/AK approves this recovery/, /private release log/, /earlier approval of the package isn't enough/, /\[§3\]/, /snapshot digest/, /form/, /root files?/]],
+    ["fallback", between(section(5), "**Link-free package", "The manual release never writes"), [/\[§3\]/, /AK approves its use now/]],
+  ];
+  assert.deepEqual(expected.flatMap(([name, text, patterns]) => patterns.filter((pattern) => !pattern.test(text)).map((pattern) => `${name} ${pattern}`)), []);
+  assert.doesNotMatch(section(5), /[Rr]un the same command again/);
+  // Every step of section 3 that another part names is there.
+  const steps = [...section(3).matchAll(/^ *# (\d+)\. /gm)].map(([, step]) => step);
+  const named = [...runbook.matchAll(/§3(?:\]\([^)]*\))?, step (\d+)/g)].map(([, step]) => step);
+  assert.ok(named.length > 0);
+  assert.deepEqual(named.filter((step) => !steps.includes(step)), []);
+  // A later preflight must not replace the settings that a rollback brings back.
+  assert.doesNotMatch(runbook, /\$LANDING_BACKUP_DIR\/(?:distribution-config|app-ads|ads)/);
+});
+
+test("the preflight of the runbook stops visibly at a failed, empty or other answer and never uses a folder twice", () => {
+  const runbook = readFileSync(join(root, "docs/operations/landing-deploy.md"), "utf8");
+  const [, script] = /\n## 3\. [\s\S]*?\n```bash\n([\s\S]*?)\n```/.exec(runbook);
+  const folder = mkdtempSync(join(tmpdir(), "tw-landing-preflight-"));
+  try {
+    const bin = join(folder, "bin");
+    mkdirSync(bin);
+    const stub = (name, body) => {
+      writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    // A failing curl or aws can have written something, as after a broken connection.
+    stub("date", "echo 20270101T000000Z");
+    stub("curl", `out=/dev/stdout; for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); out="\${!j}"; }; done
+url="\${!#}"; echo "curl $url" >> "$STUB_CALLS"
+case "$url" in *"$STUB_BAD_URL") code="$STUB_CURL_CODE"; status="$STUB_CURL_STATUS"; body="$STUB_CURL_BODY";; *) code=0; status=200; body="ads of $url";; esac
+printf %s "$body" > "$out"; [ "$out" = /dev/stdout ] || printf %s "$status"; exit "$code"`);
+    stub("aws", `echo "aws $*" >> "$STUB_CALLS"
+case "$2" in get-distribution-config) printf %s "$STUB_CONFIG"; exit "$STUB_CONFIG_CODE";; get-response-headers-policy) printf %s "$STUB_POLICY"; exit "$STUB_POLICY_CODE";; esac; exit 99`);
+    const config = (...ids) => JSON.stringify({ ETag: "E1", DistributionConfig: {
+      DefaultCacheBehavior: { ResponseHeadersPolicyId: ids[0] },
+      CacheBehaviors: { Quantity: ids.length - 1, Items: ids.slice(1).map((id) => ({ ResponseHeadersPolicyId: id })) },
+    } });
+    let count = 0;
+    const run = (env = {}, backup = join(folder, `run-${++count}`)) => {
+      mkdirSync(backup, { recursive: true });
+      const calls = join(backup, "calls");
+      const result = spawnSync("/bin/bash", ["-c", script], { encoding: "utf8", env: {
+        PATH: `${bin}:/usr/bin:/bin`, STUB_CALLS: calls, LANDING_BACKUP_DIR: backup, AWS_PROFILE: "p", LANDING_DISTRIBUTION: "d",
+        STUB_BAD_URL: "none", STUB_CONFIG: config("policy-a", "policy-b", "policy-a", undefined), STUB_CONFIG_CODE: "0", STUB_POLICY: '{"ETag":"E2"}', STUB_POLICY_CODE: "0", ...env,
+      } });
+      return { ...result, backup, out: join(backup, "preflight-20270101T000000Z"), calls: existsSync(calls) ? readFileSync(calls, "utf8") : "" };
+    };
+    const good = run();
+    assert.equal(good.status, 0, good.stderr);
+    assert.match(good.stdout, /^Preflight saved in .*preflight-20270101T000000Z$/m);
+    for (const name of ["app-ads", "ads"]) {
+      const expected = createHash("sha256").update(`ads of https://todayweather.ai/${name}.txt`).digest("hex");
+      assert.equal(readFileSync(join(good.out, `${name}.sha256`), "utf8").slice(0, 64), expected);
+    }
+    // Policies come from the parsed JSON, each once, also when it is written without spaces.
+    assert.deepEqual([...good.calls.matchAll(/get-response-headers-policy.* --id (\S+)/g)].map(([, id]) => id), ["policy-a", "policy-b"]);
+    for (const id of ["policy-a", "policy-b"]) assert.equal(readFileSync(join(good.out, `headers-policy-${id}.json`), "utf8"), '{"ETag":"E2"}');
+
+    const wrong = (name, result) => {
+      assert.notEqual(result.status, 0, name);
+      assert.doesNotMatch(result.stdout, /Preflight saved/, name);
+      assert.notEqual(result.stderr.trim(), "", name);
+    };
+    const answer = (code, status, body, url = "/app-ads.txt") => ({ STUB_BAD_URL: url, STUB_CURL_CODE: code, STUB_CURL_STATUS: status, STUB_CURL_BODY: body });
+    for (const [name, env] of Object.entries({
+      "a failed request": answer("22", "404", ""), "a broken answer": answer("18", "200", "half"), "an empty answer": answer("0", "200", ""),
+      "a redirect": answer("0", "301", "moved"), "an error page": answer("0", "503", "error"), "a failed second file": answer("22", "404", "", "/ads.txt"),
+    })) {
+      const result = run(env);
+      wrong(name, result);
+      assert.ok(!existsSync(join(result.out, env.STUB_BAD_URL === "/ads.txt" ? "ads.sha256" : "app-ads.sha256")), `${name}: no hash`);
+      assert.doesNotMatch(result.calls, /^aws/m, name);
+    }
+    for (const [name, env] of Object.entries({
+      "a refused configuration": { STUB_CONFIG_CODE: "254" }, "an empty configuration": { STUB_CONFIG: "" }, "no policy": { STUB_CONFIG: config(undefined) },
+      "a refused policy": { STUB_POLICY_CODE: "254" }, "an empty policy": { STUB_POLICY: "" }, "an unset variable": { LANDING_DISTRIBUTION: undefined },
+    })) wrong(name, run(env));
+
+    const earlier = readFileSync(join(good.out, "ads.sha256"), "utf8");
+    rmSync(join(good.backup, "calls"));
+    const again = run(answer("0", "200", "other", "/ads.txt"), good.backup);
+    wrong("a folder that exists", again);
+    assert.equal(again.calls, "");
+    assert.equal(readFileSync(join(good.out, "ads.sha256"), "utf8"), earlier);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

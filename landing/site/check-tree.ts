@@ -47,6 +47,8 @@ interface Tag {
   name: string;
   attributes: { name: string; value: string }[];
   inHead: boolean;
+  /** Within a template element, whose content a browser does not show. */
+  inTemplate: boolean;
   region: string;
   /** The class of the section element of the main element around the tag. Undefined outside of one. */
   section?: string;
@@ -128,6 +130,7 @@ function scanHtml(source: string): HtmlPage {
   const attributes = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>\x60=]+)))?/g;
   let cursor = 0;
   let inHead = false;
+  let templates = 0;
   let region = "";
   let section: string | undefined;
   let heading: { name: string; content: string } | undefined;
@@ -158,6 +161,7 @@ function scanHtml(source: string): HtmlPage {
     const name = match[2].toLowerCase();
     if (match[1]) {
       if (name === "head") inHead = false;
+      if (name === "template" && templates > 0) templates--;
       if (name === region) region = "";
       if (name === "section" && region === "main") parts.push({ heading: "", text: "" });
       if (name === "section" || name === "main") section = undefined;
@@ -174,7 +178,7 @@ function scanHtml(source: string): HtmlPage {
       if (name === "h2" && region === "main") parts.push({ section, heading: "", text: "" });
     }
     const tag: Tag = {
-      name, inHead, region, section, content: "", prose: "",
+      name, inHead, inTemplate: templates > 0, region, section, content: "", prose: "",
       attributes: [...match[3].matchAll(attributes)].map((entry) => ({
         name: entry[1].toLowerCase(),
         value: decodeEntities(entry[2] ?? entry[3] ?? entry[4] ?? ""),
@@ -183,6 +187,7 @@ function scanHtml(source: string): HtmlPage {
     const id = attribute(tag, "id");
     if (id !== undefined) ids.add(id);
     tags.push(tag);
+    if (name === "template") templates++;
     if (name === "section" && region === "main") section = attribute(tag, "class") ?? "";
     if (/^(?:a|h1|h2|p)$/.test(name)) open.push(tag);
     if (name === "script" || name === "style" || name === "title" || name === "textarea") {
@@ -311,9 +316,9 @@ function resolveUrl(value: string, canonical: string): URL | undefined {
 
 const maxLinks = 3;
 
-/** The addresses of this site that the links of a document lead to. */
-function linkedAddresses(document: HtmlPage, address: string): string[] {
-  return document.tags.flatMap((tag) => {
+/** The addresses of this site that the given links of a document lead to. */
+function linkedAddresses(tags: readonly Tag[], address: string): string[] {
+  return tags.flatMap((tag) => {
     const href = tag.name === "a" ? attribute(tag, "href") : undefined;
     const url = href === undefined ? undefined : resolveUrl(href, siteOrigin + address);
     return url?.origin === siteOrigin ? [url.pathname] : [];
@@ -339,7 +344,7 @@ function reachabilityProblems(
   }
   const problems: TreeViolation[] = [];
   for (const [address, document] of marketing) {
-    for (const target of new Set(linkedAddresses(document, address))) {
+    for (const target of new Set(linkedAddresses(document.tags, address))) {
       if (!pages.has(target) && !knownSiteAddresses.has(target)) {
         problems.push({ address, rule: "links-and-assets", detail: `Unknown site path in href: ${target}` });
       }
@@ -350,7 +355,7 @@ function reachabilityProblems(
   for (let links = 1; links <= maxLinks; links++) {
     const next = last.flatMap((address) => {
       const document = pages.get(address);
-      return document ? linkedAddresses(document, address) : [];
+      return document ? linkedAddresses(document.tags.filter((tag) => !tag.inTemplate), address) : [];
     });
     last = [...new Set(next)].filter((address) => !reached.has(address));
     for (const address of last) reached.add(address);

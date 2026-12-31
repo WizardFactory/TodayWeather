@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m venv $RUNNER_TEMP/landing-font
-      - run: $RUNNER_TEMP/landing-font/bin/python -m pip install --only-binary=:all: --no-deps fonttools==4.60.2 brotli==1.2.0
+      - run: '$RUNNER_TEMP/landing-font/bin/python -m pip install --only-binary=:all: --no-deps fonttools==4.60.2 brotli==1.2.0'
       - run: LANDING_FONT_PYTHON=$RUNNER_TEMP/landing-font/bin/python node --test scripts/verification/landing-font.test.mjs
       - run: npm ci --ignore-scripts
       - run: npm run test:site

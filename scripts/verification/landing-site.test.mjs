@@ -16,6 +16,16 @@ const marketingSitemap = readFileSync(join(root, "landing/root/sitemap.xml"), "u
 const marketingPages = linkedPages((path) => readFileSync(join(root, path), "utf8"));
 const inspect = (tree) => checkTree(tree, { catalogKeys: allKeys, marketingSitemap, marketingPages });
 const workflow = readFileSync(join(root, ".github/workflows/landing.yml"), "utf8");
+/**
+ * The commands of the one-line `run` steps. This reads no other YAML: a command is plain or in single quotes,
+ * and a plain one that YAML would read as something else is refused.
+ */
+const runCommands = (source) => [...source.matchAll(/^      - run: (.+)$/gm)].map(([, value]) => {
+  const quoted = /^'((?:[^']|'')*)'$/.exec(value);
+  if (quoted) return quoted[1].replaceAll("''", "'");
+  assert.doesNotMatch(value, /: |:$| #|^[-?:,[\]{}#&*!|>'"%@`]/, "This command needs single quotes in YAML");
+  return value;
+});
 
 test("the built source tree passes the site checks", () => {
   const tree = readTree(join(root, "site-dist"));
@@ -167,14 +177,14 @@ for (const path of [
 }
 
 test("the landing workflow runs the link guard tests before it installs packages", () => {
-  const commands = [...workflow.matchAll(/^      - run: (.+)$/gm)].map((match) => match[1]);
+  const commands = runCommands(workflow);
   const guard = commands.indexOf(`node --test ${linkGuardTests.join(" ")}`);
   assert.notEqual(guard, -1, "The workflow must run the link guard tests");
   assert.ok(guard < commands.indexOf("npm ci --ignore-scripts"), "The link guard tests need no packages");
 });
 
 test("the landing workflow runs the release tests before it installs packages, and releases nothing", () => {
-  const commands = [...workflow.matchAll(/^      - run: (.+)$/gm)].map((match) => match[1]);
+  const commands = runCommands(workflow);
   const release = commands.indexOf(`node --test ${releaseTests.join(" ")}`);
   assert.notEqual(release, -1, "The workflow must run the release tests");
   assert.ok(release < commands.indexOf("npm ci --ignore-scripts"), "The release tests need no packages");
@@ -182,7 +192,7 @@ test("the landing workflow runs the release tests before it installs packages, a
 });
 
 test("the landing workflow checks the font with pinned tools in an environment of their own", () => {
-  const commands = [...workflow.matchAll(/^      - run: (.+)$/gm)].map((match) => match[1]);
+  const commands = runCommands(workflow);
   const [create, install, check] = [
     "python -m venv $RUNNER_TEMP/landing-font",
     "$RUNNER_TEMP/landing-font/bin/python -m pip install --only-binary=:all: --no-deps fonttools==4.60.2 brotli==1.2.0",
@@ -194,6 +204,24 @@ test("the landing workflow checks the font with pinned tools in an environment o
   // The pages' own test stays free of packages and Python.
   const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   assert.equal(scripts["test:landing"], "node --test scripts/verification/landing-page.test.mjs scripts/verification/landing-edge.test.mjs");
+});
+
+test("the landing workflow quotes the font tools' install command, which is no plain YAML text", () => {
+  const command = "$RUNNER_TEMP/landing-font/bin/python -m pip install --only-binary=:all: --no-deps fonttools==4.60.2 brotli==1.2.0";
+  const line = `      - run: '${command}'\n`;
+  assert.equal(workflow.split(line).length, 2, "The quoted command stands in the workflow once");
+  assert.throws(() => runCommands(workflow.replace(line, () => `      - run: ${command}\n`)), /single quotes/);
+});
+
+test("the workflow and the runbook start the landing tests with npm, which first writes the design tokens", () => {
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.equal(scripts["pretest:landing"], "node packages/design-tokens/generate.mjs");
+  const commands = runCommands(workflow);
+  assert.equal(commands.filter((command) => command === "npm run test:landing").length, 2);
+  assert.ok(commands.indexOf("npm run test:landing") < commands.indexOf("npm ci --ignore-scripts"), "They need no packages");
+  const runbook = readFileSync(join(root, "docs/operations/landing-deploy.md"), "utf8");
+  assert.match(runbook, /^ *npm run test:landing$/m);
+  for (const text of [workflow, runbook]) assert.doesNotMatch(text, /node --test [^\n]*landing-page\.test/);
 });
 
 test("npm run test:site runs the tests of the job's template", () => {

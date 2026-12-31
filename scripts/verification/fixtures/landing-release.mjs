@@ -6,9 +6,10 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MARKETING_PAGES } from "../../landing-links.mjs";
 
 export const repository = fileURLToPath(new URL("../../../", import.meta.url));
 export const BUCKET = "synthetic-landing";
@@ -37,6 +38,7 @@ const SOURCES = [
  * A repository whose `master` has, on its first-parent line, `old`, `release`
  * and a later `latest`. `side` came in as the second parent of a merge and
  * `integration` is on a branch only. `altered` is on master with another tool.
+ * `image`, the last one, is `release` with another share image.
  */
 export function createOrigin(folder) {
   mkdirSync(folder, { recursive: true });
@@ -82,7 +84,15 @@ export function createOrigin(folder) {
   git("checkout", "-q", release, "--", "scripts");
   edit("landing/root/robots.txt", (text) => `${text}\n`);
   const latest = commit("latest");
-  return { url: `file://${folder}`, commits: { old, side, release, integration, altered, latest } };
+  git("checkout", "-q", release, "--", "landing");
+  const [name] = readdirSync(join(folder, "landing/root/og"));
+  const other = Buffer.concat([readFileSync(join(folder, "landing/root/og", name)), Buffer.from("other")]);
+  const shareImage = `og/ko-${sha256(other).slice(0, 8)}.png`;
+  rmSync(join(folder, "landing/root/og", name));
+  writeFileSync(join(folder, "landing/root", shareImage), other);
+  for (const { source } of MARKETING_PAGES) edit(source, (html) => html.replaceAll(`og/${name}`, shareImage));
+  const image = commit("another share image");
+  return { url: `file://${folder}`, shareImage, commits: { old, side, release, integration, altered, latest, image } };
 }
 
 /* -------------------------------- Bucket -------------------------------- */

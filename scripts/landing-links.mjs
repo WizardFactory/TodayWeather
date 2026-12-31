@@ -58,18 +58,19 @@ function requirePage(html, address) {
   requireValue(count(html, "</head>") === 1, `${address} needs one head`);
 }
 
+/** What the one page menu contains, and where it ends. */
 function menuOf(html, address) {
   const menus = [...html.matchAll(MENU)];
   requireValue(menus.length === 1, `${address} needs one page menu`);
-  return menus[0];
+  const [[whole, links]] = menus;
+  return { links, end: menus[0].index + whole.length - "</nav>".length };
 }
 
 /** The linked form of one checked-in page. */
 export function linkPage(html, address) {
   requireValue(documentForm(html, address) === "unlinked", `${address} has the new links already`);
   requireValue(!/<script/i.test(html), `${address} has a script in its source`);
-  const menu = menuOf(html, address);
-  const end = menu.index + menu[0].length - "</nav>".length;
+  const { end } = menuOf(html, address);
   const linked = html.slice(0, end) + LINKS + html.slice(end);
   return address === "/" ? linked.replace("</head>", () => `  ${STRUCTURED_DATA}\n</head>`) : linked;
 }
@@ -88,8 +89,10 @@ export function documentForm(html, address) {
   const targets = readLinks(html, "marketing");
   const linked = targets.length > 0;
   if (linked) {
+    const { links, end } = menuOf(html, address);
+    const rest = html.slice(0, end - LINKS.length) + html.slice(end);
     requireValue(
-      menuOf(html, address)[1].endsWith(LINKS) && TARGET_LIST.every((target) => count(html, `${target}"`) === 1),
+      links.endsWith(LINKS) && readLinks(rest, "marketing").length === 0,
       `${address} must have exactly the three new links, at the end of its menu`,
     );
   }

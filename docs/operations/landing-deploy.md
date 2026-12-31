@@ -92,20 +92,52 @@ Before starting:
 
 ## 3. Read-Only Preflight and Rollback Backup
 
-The upload checks the versioning and saves the current pages and root files itself ([§5](#5-upload-order-s3)). Before it, record what the tool doesn't touch:
+The upload checks the versioning and saves the current pages and root files itself ([§5](#5-upload-order-s3)). Record what the tool doesn't touch, before every upload, retry, restore and fallback upload. Each time use a new folder, so that no earlier record is replaced:
 
 ```bash
-# 1. Record live protected-path hashes
-curl -fsS https://todayweather.ai/app-ads.txt | shasum -a 256 | tee "$LANDING_BACKUP_DIR/app-ads.sha256"
-curl -fsS https://todayweather.ai/ads.txt | shasum -a 256 | tee "$LANDING_BACKUP_DIR/ads.sha256"
+export LANDING_PREFLIGHT_DIR="$LANDING_BACKUP_DIR/preflight-$(date -u +%Y%m%dT%H%M%SZ)"
+(
+  set -euo pipefail
+  stop() { echo "Preflight stopped: $1" >&2; exit 1; }
+  mkdir -m 700 "$LANDING_PREFLIGHT_DIR" || stop "the folder is not new"
 
-# 2. Back up live CloudFront DistributionConfig and ETag
-aws cloudfront get-distribution-config \
-  --profile "$AWS_PROFILE" --id "$LANDING_DISTRIBUTION" \
-  > "$LANDING_BACKUP_DIR/distribution-config.json"
+  # 1. Record live protected-path hashes, only of a direct and complete 200 answer
+  for NAME in app-ads ads; do
+    FILE="$LANDING_PREFLIGHT_DIR/$NAME"
+    STATUS="$(curl -sS -o "$FILE.txt" -w '%{http_code}' "https://todayweather.ai/$NAME.txt")" || stop "$NAME.txt was not read"
+    [ "$STATUS" = 200 ] || stop "$NAME.txt answered $STATUS"
+    [ -s "$FILE.txt" ] || stop "$NAME.txt is empty"
+    shasum -a 256 < "$FILE.txt" > "$FILE.sha256" || stop "$NAME.txt has no hash"
+  done
+
+  # 2. Back up live CloudFront DistributionConfig and ETag
+  CONFIG="$LANDING_PREFLIGHT_DIR/distribution-config.json"
+  aws cloudfront get-distribution-config --output json \
+    --profile "$AWS_PROFILE" --id "$LANDING_DISTRIBUTION" \
+    > "$CONFIG" || stop "the distribution configuration was not read"
+
+  # 3. Save every response headers policy that a behavior uses
+  POLICY_IDS="$(python3 -c '
+import json, sys
+config = json.load(sys.stdin)["DistributionConfig"]
+behaviors = [config["DefaultCacheBehavior"], *(config["CacheBehaviors"].get("Items") or [])]
+print(*sorted({b["ResponseHeadersPolicyId"] for b in behaviors if b.get("ResponseHeadersPolicyId")}))
+' < "$CONFIG")" || stop "the distribution configuration is not readable"
+  [ -n "$POLICY_IDS" ] || stop "no behavior has a response headers policy"
+  for POLICY_ID in $(echo "$POLICY_IDS"); do
+    POLICY="$LANDING_PREFLIGHT_DIR/headers-policy-$POLICY_ID.json"
+    aws cloudfront get-response-headers-policy --output json \
+      --profile "$AWS_PROFILE" --id "$POLICY_ID" \
+      > "$POLICY" || stop "policy $POLICY_ID was not read"
+    [ -s "$POLICY" ] || stop "policy $POLICY_ID is empty"
+  done
+  echo "Preflight saved in $LANDING_PREFLIGHT_DIR"
+)
 ```
 
-Verify in `$LANDING_BACKUP_DIR/distribution-config.json`:
+Go on only after `Preflight saved in …`. After any other end, don't use that folder. Find the cause and run the whole block again, which makes a new one. Before a retry or a restore, compare the folder with the one from before the first attempt or the replacing release (`diff -r <earlier folder> "$LANDING_PREFLIGHT_DIR"`). Stop at a difference that no record explains.
+
+Verify in `$LANDING_PREFLIGHT_DIR/distribution-config.json` and the saved policies:
 
 - Alias includes `todayweather.ai`, `DefaultRootObject` is `index.html`, no custom error response has response code `200` (unknown paths must stay errors; the two `404` responses of [§6.2](#62-error-responses-for-missing-pages) are allowed), and origin uses OAC with empty `OriginPath`.
 - **Response Headers Policy separation:** `DefaultCacheBehavior` (`*`) uses the non-GA4 `todayweather-ai-security-headers` policy (protecting `/app-ads.txt`, `/ads.txt`, `/mobile/*`). The behaviors that serve the marketing pages (`/`, `/index.html`, `/ko/*`) must use the consented GA4 policy (`todayweather-landing-consented-ga4-v1`) so CSP permits `https://www.googletagmanager.com` and `https://*.google-analytics.com` after explicit opt-in.
@@ -153,7 +185,7 @@ node scripts/landing-release.mjs upload --package "$LANDING_BACKUP_DIR/package-$
 
 Leave out `--site-activation` for `unlinked`. If a root file changes, the command stops and names it. After its approval, add `--approve-root robots.txt`, once for each file.
 
-Before the first write the command repeats the checks of §4, reads the bucket and saves the current three pages, `robots.txt` and the two icons in the backup folder. For `linked`, it requests the three target pages last. Any failure up to here writes nothing and leaves no execution log.
+Before the first write the command repeats the checks of §4, reads the bucket and saves the current three pages, `robots.txt` and the two icons in the backup folder. If the release brings a new share image, `created` in `snapshot.json` records that the bucket didn't have it. That is evidence only: a restore neither rewrites nor deletes the image. For `linked`, it requests the three target pages last. Any failure up to here writes nothing and leaves no execution log.
 
 Then it writes only what differs, each object on the condition that it hasn't changed since the check:
 
@@ -169,11 +201,17 @@ Record `snapshotSha256` from the output, or the digest of `before-upload/snapsho
 
 **If the upload stops midway**, the message and the log say `incomplete`. The log lists the confirmed objects, and `attempted` names the one that may also be public.
 
-1. Keep the first backup folder and its digest. A later backup already has a mix of both releases and can't be restored.
-2. Run the same command again with a new `--backup` and `--execution-log`. It skips equal objects.
-3. If a target page is down now, don't continue with links. Restore the earlier release without links from the first backup ([§9](#9-rollback-procedure)). If that release has no receipt, had links or its backup isn't complete, use the approved link-free package instead (below).
+1. Keep the package, the first backup folder with its digest and the log as they are. A later backup may have a mix of both releases, which can't be restored.
+2. Before any retry, get a decision by AK that is made now and names this release and the root files that may still be written. Record it in the private release log. The first approval doesn't cover a retry.
+3. Do [§3](#3-read-only-preflight-and-rollback-backup) again and compare the results with those from before the first attempt.
+4. Use the original proof: the same commit, form, package and receipt digest, and for a restore the same snapshot and its digest. Never make one of them again.
+5. Call the command with a new `--backup` and `--execution-log`, and without `--approve-root`. It skips equal objects. **This call can publish:** if no root file is missing, it writes the remaining files at once. Otherwise it writes nothing and names every root file that is still missing.
+6. Compare those names with the first log and the decision. Then call it again with `--approve-root` for exactly those files and with another new pair of paths. A file that is already public is refused here, so the first list of approvals no longer fits.
+7. Stop and ask AK if anything is unexpected: a named root file that the log has as written or that the decision leaves out, `PreconditionFailed`, other bytes or headers, or a difference in §3.
 
-**Link-free package as the fallback.** It is an ordinary upload of the package from [§1](#1-versioning-and-release-scope): AK approves its use now, `LANDING_APPROVED_COMMIT` and `LANDING_APPROVED_RECEIPT_SHA256` are those of its record, and the command runs from the export of its commit, without `--site-activation`. It asks for no linked page, and every other check stays. Never write or edit a receipt to make an old copy fit.
+If a target page is down now, don't continue with links. Restore the earlier release without links from the first backup ([§9](#9-rollback-procedure)). If that release has no receipt, had links or its backup isn't complete, use the approved link-free package instead (below).
+
+**Link-free package as the fallback.** It is an ordinary upload of the package from [§1](#1-versioning-and-release-scope): AK approves its use now, [§3](#3-read-only-preflight-and-rollback-backup) is done again, `LANDING_APPROVED_COMMIT` and `LANDING_APPROVED_RECEIPT_SHA256` are those of its record, and the command runs from the export of its commit, without `--site-activation`. It asks for no linked page, and every other check stays. Never write or edit a receipt to make an old copy fit.
 
 The manual release never writes `sitemap.xml`, `404.html`, `site-assets/*` or a page under `/{lang}/weather|guide|help|about|updates/`. Don't upload with `aws s3 cp` or `aws s3 sync`: that skips every check above. A bundle packaged under an earlier version of this runbook has no receipt; package again instead.
 
@@ -257,21 +295,28 @@ Its two kinds of failure need different actions:
 | `Linked page … is not ready` | The release is public, but a page it links to fails | Repair that page, or go back to a form without links ([§9](#9-rollback-procedure)) |
 | `Public address … differs from …`, or it `is not confirmed` | Readers don't get the released page | Confirm that the invalidation of §7 is complete and repeat the command. If it still fails, compare the current `VersionId` of that key with the execution log. The same version points to the cache or the routing, so don't upload again. Another version means another writer: stop and ask AK |
 
-Then confirm every other item against `https://todayweather.ai/`:
+Then confirm every other item against `https://todayweather.ai/`. What the pages have depends on the approved measurement setting, `LANDING_GA_ID`. For a restore, use the setting that was recorded with the earlier release. Write the ID only in the private release log, never in public.
+
+| Setting | Pages | Consent smoke (item 3) |
+| --- | --- | --- |
+| With a measurement ID | The consent script with that ID in `data-measurement-id`, and the consent notice | Accept and Withdraw |
+| With an empty setting | No consent script, no `data-measurement-id` and no consent notice | It doesn't apply. Confirm that there is no request to Google at all |
+
+The headers are the same with both settings.
 
 1. **HTTP status & headers**:
-   - `200` on `/`, `/ko/compare/`, `/ko/widget/` — each references `/landing-assets/${RELEASE_SHA}/`, carries `data-measurement-id="$LANDING_GA_ID"`, and returns the GA4 CSP header (`googletagmanager.com`, `google-analytics.com`) plus HSTS and `X-Frame-Options: DENY`.
+   - `200` on `/`, `/ko/compare/`, `/ko/widget/` — each references `/landing-assets/${RELEASE_SHA}/`, matches the measurement setting (below), and returns the GA4 CSP header (`googletagmanager.com`, `google-analytics.com`) plus HSTS and `X-Frame-Options: DENY`.
    - `200` on `/sitemap.xml`, with the three marketing addresses in it. Read it only. A wrong sitemap is a problem of the hourly job (§10), not something to fix with an upload.
    - `301` on `/ko/compare?...` and `/ko/widget?...` redirecting to trailing-slash URLs while preserving all query parameters.
    - An error (not `200`) on `/ko/no-such-page/` and `/ko/`: `403` before the error responses of §6.2 exist, `404` with the not-found page after.
 2. **Protected-path integrity**:
-   - `200` on `/app-ads.txt` and `/ads.txt` with SHA-256 identical to `$LANDING_BACKUP_DIR/app-ads.sha256` and `ads.sha256`.
+   - `200` on `/app-ads.txt` and `/ads.txt` with SHA-256 identical to `$LANDING_PREFLIGHT_DIR/app-ads.sha256` and `ads.sha256`.
    - `200` on `/mobile/privacy.html`, `/mobile/terms.html`, `/mobile/support.html`.
 3. **Browser smoke (without polluting live GA4)**:
    - Open `/`, `/ko/compare/`, and `/ko/widget/` at mobile (`360×800`) and desktop (`1280×800`).
    - Confirm zero CSP/console errors, zero failed assets, zero requests to `todayweather.wizardfactory.net`, zero horizontal overflow, hero CTA visible above the fold, and zero requests to Google before consent.
-   - Stub `https://www.googletagmanager.com/**` locally, click Accept on `/ko/compare/` and `/ko/widget/` with campaign UTM parameters + `gclid=testdrop`, and confirm `page_location` keeps allowlisted UTMs and drops `gclid`/unlisted parameters; then click Withdraw and verify measurement stops cleanly.
-4. Record in the **private** release log: the commit, the form, the receipt and snapshot digests, the execution log with its `VersionId`s and `ETag`s, the CloudFront invalidation ID and the results of this section. On the public tracking issue, write only the commit and a short outcome, for example "released and verified". Leave out version, invalidation, account, bucket and distribution IDs, digests and paths of the private log.
+   - With a measurement ID, stub `https://www.googletagmanager.com/**` locally, click Accept on `/ko/compare/` and `/ko/widget/` with campaign UTM parameters + `gclid=testdrop`, and confirm `page_location` keeps allowlisted UTMs and drops `gclid`/unlisted parameters; then click Withdraw and verify measurement stops cleanly.
+4. Record in the **private** release log: the commit, the form, the measurement setting, the receipt and snapshot digests, the execution log with its `VersionId`s and `ETag`s, the CloudFront invalidation ID and the results of this section. On the public tracking issue, write only the commit and a short outcome, for example "released and verified". Leave out version, invalidation, account, bucket and distribution IDs, digests and paths of the private log.
 
 ---
 
@@ -279,7 +324,11 @@ Then confirm every other item against `https://todayweather.ai/`:
 
 Keep prior `/landing-assets/<previous-sha>/` objects in S3, every package folder with its receipt, and every backup folder.
 
-1. **Restore the pages.** Choose the receipt of the *earlier* release and the backup that the *replacing* upload made. Take both digests from the private release log, and run the export of the earlier release's commit:
+1. **Restore the pages.** Choose the receipt of the *earlier* release and the backup that the *replacing* upload made. Then, before any command:
+   - AK approves this recovery: the commit and form, the receipt digest, the snapshot digest, whether the bytes come from the recorded versions or the retained copy, and the root files that change. Record it in the private release log. The earlier approval of the package isn't enough.
+   - Do [§3](#3-read-only-preflight-and-rollback-backup) again.
+
+   Take both digests from the private release log, and run the export of the earlier release's commit:
    ```bash
    export LANDING_APPROVED_COMMIT="<full SHA of the earlier release>"
    export LANDING_APPROVED_RECEIPT_SHA256="<its receipt digest>"
@@ -297,19 +346,20 @@ Keep prior `/landing-assets/<previous-sha>/` objects in S3, every package folder
 
    Leave `sitemap.xml` as the hourly job wrote it, also when the earlier release still had one.
 2. **Restore CloudFront configuration (if modified)**:
+   - Set `EARLIER_PREFLIGHT_DIR` to the §3 folder from before the change of the configuration, not to the one that you just made.
    - Fetch the current `ETag` and extract the inner `.DistributionConfig` object from the saved `get-distribution-config` wrapper before calling `update-distribution` (passing the full wrapper fails parameter validation because of the top-level `ETag` and `DistributionConfig` keys):
      ```bash
      CURRENT_ETAG="$(aws cloudfront get-distribution-config \
        --profile "$AWS_PROFILE" --id "$LANDING_DISTRIBUTION" \
        --query 'ETag' --output text)"
      python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["DistributionConfig"]))' \
-       < "$LANDING_BACKUP_DIR/distribution-config.json" \
-       > "$LANDING_BACKUP_DIR/distribution-config-only.json"
+       < "$EARLIER_PREFLIGHT_DIR/distribution-config.json" \
+       > "$LANDING_PREFLIGHT_DIR/distribution-config-only.json"
      aws cloudfront update-distribution \
        --profile "$AWS_PROFILE" \
        --id "$LANDING_DISTRIBUTION" \
        --if-match "$CURRENT_ETAG" \
-       --distribution-config "file://$LANDING_BACKUP_DIR/distribution-config-only.json"
+       --distribution-config "file://$LANDING_PREFLIGHT_DIR/distribution-config-only.json"
      ```
    - If `route-request.js` was updated in place, restore the prior repository version and re-publish `$LANDING_FN_NAME`.
    - Wait for `aws cloudfront wait distribution-deployed`.
@@ -392,7 +442,7 @@ export SITE_OWNER_EMAIL="<alarm receiver>"
      --buildspec-override '{"version":"0.2","phases":{"build":{"commands":["exit 1"]}}}'
    ```
 
-6. **Do the handover check** (10.2) and record the hashes of the protected files (§3, step 3).
+6. **Do the handover check** (10.2) and record the hashes of the protected files (§3, step 1).
 7. **Start the first publishing build** with `aws codebuild start-build --project-name "$SITE_STACK"` and no override. Read the log and the newest `runs/` summary in the state bucket.
 8. **Run the live check** from a clean checkout of the commit that the build used, because it compares the public pages with a local build. That is the approved commit here, and in rolling mode the commit in the newest summary. Have its full history and tags, then run `npm ci --ignore-scripts` and `npm run check:site-live`. It expects 156 sitemap addresses, all 62 cities, and `/404.html`:
 

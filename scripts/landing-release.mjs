@@ -22,9 +22,10 @@
  * measurement setting or the name of the bucket.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { MARKETING_PAGES, packageForm } from "./landing-links.mjs";
 import {
   FORMS, HOST, assetPrefix, buildPackage, checkPackage, createReceipt, hasReleaseHeaders, isAsset, isPage, isRoot, isShareImage,
@@ -230,10 +231,15 @@ function planWrites(files, current, commit, { approvedRoots, assetsPresent }) {
 
 /* -------------------------------- Snapshot -------------------------------- */
 
-const SNAPSHOT_FIELDS = "version,host,takenAt,objects";
+const SNAPSHOT_FIELDS = "version,host,takenAt,objects,created";
 const OBJECT_FIELDS = "key,sha256,contentType,cacheControl,versionId,etag";
 
-/** Keeps the pages and root files that are public now, before the first write. Gives the digest of the snapshot. */
+/**
+ * Keeps the pages and root files that are public now, before the first write.
+ * `created` names the share image if the bucket did not have it yet. That is
+ * evidence only: the image never changes, so a restore leaves it where it is.
+ * Gives the digest of the snapshot.
+ */
 async function writeSnapshot(folder, current, takenAt) {
   await mkdir(folder, { mode: 0o700 });
   const objects = [];
@@ -248,7 +254,8 @@ async function writeSnapshot(folder, current, takenAt) {
     await writeFile(file, object.bytes, { flag: "wx", mode: 0o600 });
     objects.push({ key, sha256: object.sha256, contentType: object.contentType, cacheControl: object.cacheControl, versionId: object.versionId, etag: object.etag });
   }
-  const text = print({ version: 1, host: HOST, takenAt, objects }) + "\n";
+  const created = [...current.keys()].filter((key) => isShareImage(key) && !current.get(key)).map((key) => ({ key, absent: true }));
+  const text = print({ version: 1, host: HOST, takenAt, objects, created }) + "\n";
   await writeFile(join(folder, "snapshot.json"), text, { flag: "wx", mode: 0o600 });
   return sha256(text);
 }
@@ -265,6 +272,12 @@ function readSnapshot(text, receipt) {
     snapshot.version === 1 && snapshot.host === HOST && Array.isArray(snapshot.objects), "The snapshot has an invalid or unknown field");
   const files = receipt.files.filter(({ key }) => isMutable(key));
   const problem = "The snapshot is not that of the approved release";
+  // The image that the replacing release brought. The one of this release was there already, and restore looks for it.
+  const { created } = snapshot;
+  requireValue(Array.isArray(created) && created.length <= 1 && created.every((entry) => entry !== null && typeof entry === "object" &&
+    Object.keys(entry).join() === "key,absent" && typeof entry.key === "string" && isShareImage(entry.key) && entry.absent === true),
+  "The snapshot has invalid evidence of a new share image");
+  requireValue(created.every(({ key }) => !receipt.files.some((file) => file.key === key)), `${problem}: it lacks the share image`);
   requireValue(snapshot.objects.length === files.length, `${problem}: it has other files`);
   files.forEach((file, index) => {
     const object = snapshot.objects[index];
@@ -572,7 +585,21 @@ export async function main(argv, { origin = UPSTREAM, run, fetcher = fetch, time
   await use(options, { origin, env, now, log, run: run ?? ((args) => runAws(args, env)), transport: { fetcher, ...(timeoutMs === undefined ? {} : { timeoutMs }) } });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+/**
+ * Whether Node started this file. The module has its real path, but the
+ * argument can lead through a linked folder, so the real files are compared.
+ * A Node with import.meta.main also tells an import whose first argument is this file.
+ */
+function isStarted() {
+  if (import.meta.main === false) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // No argument, or one that is no file.
+  }
+}
+
+if (isStarted())
   main(process.argv.slice(2)).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;

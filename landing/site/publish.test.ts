@@ -629,6 +629,7 @@ describe("the way from the marketing pages", () => {
   it.each<[string, (html: string) => string, string]>([
     // The Korean city index still leads to the guides, but those of the other languages are then four links away.
     ["the guide link", (html) => html.replace('href="/ko/guide/"', 'href="/ko/widget/"'), "/en/guide/uv-index/"],
+    ["the guide link to a template", (html) => html.replace(/<a href="\/ko\/guide\/">.*?<\/a>/, (link) => `<template>${link}</template>`), "/en/guide/uv-index/"],
     ["every new link", (html) => html.replaceAll(/href="\/ko\/(?:weather|guide|help)\/"/g, 'href="/ko/widget/"'), "/ko/weather/"],
   ])("stops a run before it writes a page or an answer when the marketing pages lose %s", async (_name, change, lost) => {
     const sources = () => {

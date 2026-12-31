@@ -476,8 +476,32 @@ describe("the way from the home page", () => {
     ["structured data", '<script type="application/ld+json">{"url":"<a href=\'/ko/guide/a/\'>"}</script>'],
     ["an attribute that is not a link", '<a data-href="/ko/guide/a/">a</a>'],
     ["plain text", "/ko/guide/a/"],
+    ["a template", '<template><a href="/ko/guide/a/">a</a></template>'],
+    ["a template in capitals", '<TEMPLATE class="x"><a href="/ko/guide/a/">a</a></TEMPLATE>'],
+    ["the rest of a template after an inner one", '<template><template><p>x</p></template><a href="/ko/guide/a/">a</a></template>'],
+    ["a template that is not closed", '<template><a href="/ko/guide/a/">a</a>'],
   ])("does not count %s as a link", (_name, first) => {
     expect(found(treeOf([guide("a")], first), marketing())).toEqual(["/ko/guide/a/"]);
+  });
+
+  it.each([
+    ["before a template", '<a href="/ko/guide/a/">a</a><template><a href="/ko/guide/a/">a</a></template>'],
+    ["after a template", '<template><template></template><a href="/ko/help/">x</a></template><a href="/ko/guide/a/">a</a>'],
+    ["after an end tag without a template", '</template><a href="/ko/guide/a/">a</a>'],
+    ["after a template in a comment and an attribute", '<!-- <template> --><i title="<template>">x</i><a href="/ko/guide/a/">a</a>'],
+  ])("counts a link %s", (_name, first) => {
+    expect(found(treeOf([guide("a")], first), marketing())).toEqual([]);
+  });
+
+  it("does not follow the links of a marketing page that stand in a template, and still checks their addresses", () => {
+    const [weather, , help] = three;
+    const template = (inner: string) => marketing(`${link(weather, help, "/ko/widget/")}<template>${inner}</template>`);
+    const others = (pages: Map<string, string>) => new Map([...pages].map(([address, html]) => [address, address === "/" ? html : link("/", "/ko/compare/")]));
+    // The Korean city index leads to the guide index, so the guides are one link further away.
+    expect(found(near, others(marketing()))).toEqual([]);
+    expect(found(near, others(template(link("/ko/guide/"))))).toEqual(["/ko/guide/b/"]);
+    expect(checkTree(near, { catalogKeys, marketingSitemap, marketingPages: template(link("/ko/guide/", "/ko/guide/old/")) })
+      .filter(({ rule }) => rule === "links-and-assets")).toEqual([{ address: "/", rule: "links-and-assets", detail: "Unknown site path in href: /ko/guide/old/" }]);
   });
 
   it("does not go through the not-found page", () => {

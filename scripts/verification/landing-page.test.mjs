@@ -513,6 +513,23 @@ test('a page is linked completely in its menu or not at all', () => {
   ]) assert.throws(() => documentForm(html, address), Error, name);
 });
 
+test('a linked page has no further link to a new page, however it is written', () => {
+  for (const [address, page] of siteRoutes) {
+    const html = linkedForm(page);
+    const add = (part) => html.replace('</main>', () => `${part}</main>`);
+    for (const [name, link] of [
+      ['double quotes', '<a href="/ko/guide/">x</a>'],
+      ['single quotes', "<a href='/ko/guide/'>x</a>"],
+      ['no quotes', '<a href=/ko/guide/>x</a>'],
+      ['a character reference', '<a href="&#47;ko/guide/">x</a>'],
+      ['a full address', "<a href='https://todayweather.ai/ko/guide/'>x</a>"],
+      ['a template', "<template><a href='/ko/guide/'>x</a></template>"],
+    ]) assert.throws(() => documentForm(add(link), address), Error, `${address}: ${name}`);
+    // A comment is no link.
+    assert.equal(documentForm(add('<!-- see "/ko/guide/" -->'), address), 'linked');
+  }
+});
+
 test('the three pages of a package have one form', () => {
   const sources = [...siteRoutes].map(([address, page]) => [address, readFileSync(page, 'utf8')]);
   const linked = sources.map(([address, html]) => [address, linkPage(html, address)]);

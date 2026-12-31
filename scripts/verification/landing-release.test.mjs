@@ -5,15 +5,15 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { activationDigest } from "../site-activation.mjs";
 import { UPSTREAM, main } from "../landing-release.mjs";
 import {
-  BUCKET, Bucket, MEASUREMENT_ID, RECORD, addForeignObjects, broken, createOrigin, publicSite, removeFolder, sha256,
+  BUCKET, Bucket, MEASUREMENT_ID, RECORD, addForeignObjects, broken, createOrigin, publicSite, removeFolder, repository, sha256,
 } from "./fixtures/landing-release.mjs";
 
 const work = mkdtempSync(join(tmpdir(), "tw-landing-release-test-"));
@@ -171,6 +171,52 @@ describe("the command line", () => {
     refused(await call(["upload", "--package"]), /Missing value/);
     refused(await call(["package", "--form", "linked", "--form", "unlinked"]), /twice/);
   });
+
+  describe("as a process", () => {
+    const tool = "scripts/landing-release.mjs";
+    const node = (args, options = {}) => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: work, encoding: "utf8", env: { PATH: process.env.PATH, LANDING_GA_ID: MEASUREMENT_ID }, ...options });
+      return { status, stdout, stderr };
+    };
+    let alias;
+    before(() => {
+      alias = path("export");
+      symlinkSync(repository, alias);
+    });
+
+    it("runs its command from a real or linked folder, by a relative or absolute path", async () => {
+      for (const [name, file, cwd] of [
+        ["real, relative", tool, repository], ["linked, relative", tool, alias],
+        ["real, absolute", join(repository, tool), work], ["linked, absolute", join(alias, tool), work], ["linked, relative from outside", join(".", alias.slice(work.length), tool), work],
+      ]) {
+        assert.deepEqual(node([file, "verify"], { cwd }), { status: 1, stdout: "", stderr: "Supply --receipt\n" }, name);
+        assert.deepEqual(node([file], { cwd }).status, 1, name);
+      }
+      const out = path("preview-linked-folder");
+      const made = node([join(alias, tool), "preview", "--commit", commits.release, "--form", "unlinked", "--out", out]);
+      assert.equal(made.status, 0, made.stderr);
+      const planned = node([join(alias, tool), "plan", "--dir", out, "--commit", commits.release]);
+      assert.equal(planned.status, 0, planned.stderr);
+      const { packageDigest } = JSON.parse(readFileSync(receiptOf(unlinked.out), "utf8"));
+      for (const { stdout } of [made, planned]) assert.deepEqual([JSON.parse(stdout).packageDigest, JSON.parse(stdout).permitsWrite], [packageDigest, false]);
+    });
+
+    it("runs nothing when it is imported", () => {
+      const importer = path("importer.mjs");
+      const file = join(repository, tool);
+      for (const from of [file, join(alias, tool)]) {
+        const code = `await import(${JSON.stringify(pathToFileURL(from).href)}); console.log("imported");`;
+        writeFileSync(importer, code);
+        const inline = ["--input-type=module", "--eval", code];
+        for (const [name, args, input] of [
+          ["another script", [importer, "verify"]], ["no script", inline], ["the name of a command", [...inline, "verify"]], ["an unknown file", [...inline, "/no/such/file.mjs"]],
+          ["a folder", [...inline, repository]], ["a pseudo name", [...inline, "[eval]"]], ["standard input", ["--input-type=module", "-", "verify"], code],
+          // Before import.meta.main, Node does not tell this one from a start of the tool.
+          ...(import.meta.main === undefined ? [] : [["its own path as an argument", [...inline, file, "verify"]]]),
+        ]) assert.deepEqual(node(args, { input }), { status: 0, stdout: "imported\n", stderr: "" }, name);
+      }
+    });
+  });
 });
 
 describe("packaging", () => {
@@ -275,6 +321,7 @@ describe("an upload", () => {
       const snapshot = JSON.parse(readFileSync(join(result.backup, "snapshot.json"), "utf8"));
       assert.equal(answer.snapshotSha256, digestOf(join(result.backup, "snapshot.json")));
       assert.deepEqual(snapshot.objects.map(({ key, absent }) => [key, absent === true]), [...rootFiles, ...pages].sort().map((key) => [key, !["index.html", "ko/widget/index.html"].includes(key)]));
+      assert.deepEqual(snapshot.created, [{ key: image, absent: true }], "the share image was not there, and is no object to restore");
       const home = snapshot.objects.find(({ key }) => key === "index.html");
       assert.deepEqual([home.versionId, home.sha256], [earlier.VersionId, sha256("earlier home")]);
       assert.equal(readFileSync(join(result.backup, "objects/index.html"), "utf8"), "earlier home");
@@ -443,6 +490,70 @@ describe("an upload", () => {
     assert.deepEqual(bucket.writes(), pages.slice(1).concat("index.html"));
   });
 
+  /** A linked upload to a bucket without root files that `fail` stops, with its files as they are then. */
+  async function interrupted(fail) {
+    const bucket = new Bucket();
+    addForeignObjects(bucket);
+    const site = bucket.state();
+    fail(bucket);
+    const first = await upload(linked, bucket, { roots: allRoots });
+    refused(first, /incomplete/);
+    bucket.before = () => {};
+    bucket.after = (_name, _key, answer) => answer;
+    bucket.calls.length = 0;
+    const kept = [join(first.backup, "snapshot.json"), receiptOf(linked.out)];
+    return { bucket, first, site, kept: () => kept.map(digestOf), before: kept.map(digestOf) };
+  }
+  /** A refused retry writes nothing and leaves neither a backup nor a log, but the next one takes new paths anyway. */
+  async function refusedRetry(bucket, roots, message) {
+    const result = await upload(linked, bucket, { roots });
+    untouched(bucket, bucket.state(), result, message);
+    assert.deepEqual([existsSync(result.backup), result.log], [false, undefined]);
+  }
+
+  it("is completed after a stop between two root files only with the approval of those that are still missing", async () => {
+    const { bucket, first, site, kept, before } = await interrupted((stopped) => {
+      stopped.before = (name, _key, writes) => { if (name === "put-object" && writes === 22) throw Error("AWS failed (SlowDown)"); };
+    });
+    assert.deepEqual(first.log.written.slice(19).map(({ key }) => key), ["apple-touch-icon.png", "favicon.ico"]);
+    assert.equal(first.log.attempted, image);
+    await refusedRetry(bucket, allRoots, /--approve-root apple-touch-icon\.png names a file that this release does not change/);
+    await refusedRetry(bucket, [], /Each needs its own approval: --approve-root og\/ko-d785e0ab\.png --approve-root robots\.txt$/);
+    await refusedRetry(bucket, ["robots.txt"], /own approval: --approve-root og\/ko-d785e0ab\.png$/);
+    const last = await upload(linked, bucket, { roots: [image, "robots.txt"] });
+    assert.equal(last.ok, true, last.error);
+    assert.deepEqual(bucket.writes(), [image, "robots.txt", ...pages.slice(1), "index.html"]);
+    assert.deepEqual(kept(), before, "the first backup and the receipt are as they were");
+    const now = bucket.state();
+    for (const key of Object.keys(site)) assert.equal(now[key], site[key], key);
+  });
+
+  it("is completed after an answer got lost while its root file was stored", async () => {
+    const { bucket, first, kept, before } = await interrupted((stopped) => {
+      stopped.after = (name, key, answer) => { if (name === "put-object" && key === image) throw Error("AWS failed (timeout)"); return answer; };
+    });
+    assert.deepEqual([first.log.attempted, first.log.written.length], [image, 21]);
+    assert.ok(bucket.current(image), "stored, but not confirmed");
+    await refusedRetry(bucket, [image, "robots.txt"], /--approve-root og\/ko-d785e0ab\.png names a file that this release does not change/);
+    await refusedRetry(bucket, [], /own approval: --approve-root robots\.txt$/);
+    const last = await upload(linked, bucket, { roots: ["robots.txt"] });
+    assert.equal(last.ok, true, last.error);
+    assert.deepEqual(bucket.writes(), ["robots.txt", ...pages.slice(1), "index.html"]);
+    assert.deepEqual(kept(), before);
+  });
+
+  it("is completed after all root files without an approval of any: such a call publishes at once", async () => {
+    const { bucket, first, kept, before } = await interrupted((stopped) => {
+      stopped.before = (name, _key, writes) => { if (name === "put-object" && writes === 24) throw Error("AWS failed (SlowDown)"); };
+    });
+    assert.deepEqual(first.log.written.slice(19).map(({ key }) => key), [...rootFiles.slice(0, 2), image, "robots.txt"]);
+    await refusedRetry(bucket, allRoots, /names a file that this release does not change/);
+    const last = await upload(linked, bucket);
+    assert.equal(last.ok, true, last.error);
+    assert.deepEqual(bucket.writes(), [...pages.slice(1), "index.html"]);
+    assert.deepEqual(kept(), before);
+  });
+
   it("stops when another writer changed a page since the checks", async () => {
     const bucket = await published(unlinked);
     bucket.before = (name, key, writes) => { if (name === "put-object" && writes === 2) bucket.put("ko/widget/index.html", "someone else"); };
@@ -464,9 +575,9 @@ describe("an upload", () => {
 
 describe("a restore", () => {
   /** `first` was public, then `second` was uploaded. The backup of that upload has the pages of `first`. */
-  async function replaced(first, second) {
+  async function replaced(first, second, roots = []) {
     const bucket = await published(first);
-    const { backup, ok, error } = await upload(second, bucket);
+    const { backup, ok, error } = await upload(second, bucket, { roots });
     assert.equal(ok, true, error);
     bucket.calls.length = 0;
     return { bucket, backup, snapshot: join(backup, "snapshot.json") };
@@ -558,6 +669,75 @@ describe("a restore", () => {
       bucket.put(key, "other", { ContentType: "image/png", CacheControl: versions[0].CacheControl });
       untouched(bucket, bucket.state(), await restore(unlinked, bucket, snapshot), /other bytes/);
     }
+  });
+
+  describe("from before a new share image", () => {
+    let next;
+    before(async () => {
+      // A preview comes from the sources of its commit. The working tree of the origin has those of the last one.
+      const candidate = path("preview-image");
+      const made = spawnSync("node", ["scripts/landing-release.mjs", "preview", "--commit", commits.image, "--form", "unlinked", "--out", candidate],
+        { cwd: join(work, "origin"), env: { PATH: process.env.PATH, LANDING_GA_ID: MEASUREMENT_ID }, encoding: "utf8" });
+      assert.equal(made.status, 0, made.stderr);
+      next = await makePackage(commits.image, "unlinked", { candidate });
+    });
+    const read = (snapshot) => JSON.parse(readFileSync(snapshot, "utf8"));
+
+    it("records that the new image was missing, and leaves both images as they are", async () => {
+      assert.equal(next.result.ok, true, next.result.error);
+      assert.notEqual(origin.shareImage, image);
+      for (const retained of [false, true]) {
+        const { bucket, backup, snapshot } = await replaced(unlinked, next, [origin.shareImage]);
+        const { created, objects } = read(snapshot);
+        assert.deepEqual(created, [{ key: origin.shareImage, absent: true }]);
+        assert.deepEqual(objects.map(({ key }) => key), [...rootFiles, ...pages].sort(), "evidence only, no seventh object to restore");
+        const images = [image, origin.shareImage].map((key) => bucket.objects.get(key));
+        const result = await restore(unlinked, bucket, snapshot, { objects: retained ? join(backup, "objects") : undefined });
+        assert.equal(result.ok, true, result.error);
+        assert.deepEqual(bucket.writes(), [...pages.slice(1), "index.html"]);
+        assert.deepEqual([image, origin.shareImage].map((key) => bucket.objects.get(key)), images);
+        assert.deepEqual(read(join(result.backup, "snapshot.json")).created, [], "the image of the restored release was there");
+      }
+    });
+
+    it("needs the earlier image with its bytes and headers, whatever the new one has", async () => {
+      const { bucket, snapshot } = await replaced(unlinked, next, [origin.shareImage]);
+      const versions = bucket.objects.get(image);
+      const headers = { ContentType: versions[0].ContentType, CacheControl: versions[0].CacheControl };
+      const good = versions[0].bytes;
+      bucket.objects.delete(image);
+      for (const roots of [[], [image], [origin.shareImage]])
+        untouched(bucket, bucket.state(), await restore(unlinked, bucket, snapshot, { roots }), /og\/ko-d785e0ab\.png of the release is missing/);
+      bucket.put(image, bucket.current(origin.shareImage).bytes, headers);
+      untouched(bucket, bucket.state(), await restore(unlinked, bucket, snapshot), /other bytes at og\/ko-d785e0ab\.png/);
+      bucket.put(image, good, { ...headers, CacheControl: "no-store" });
+      untouched(bucket, bucket.state(), await restore(unlinked, bucket, snapshot), /other headers at og\/ko-d785e0ab\.png/);
+      bucket.put(image, good, headers);
+      // The other image is not part of this release: nothing reads or writes it.
+      bucket.put(origin.shareImage, "someone else");
+      const state = bucket.state();
+      const result = await restore(unlinked, bucket, snapshot);
+      assert.equal(result.ok, true, result.error);
+      assert.equal(bucket.state()[origin.shareImage], state[origin.shareImage]);
+      assert.ok(!bucket.calls.some(([name, key]) => name !== "list-objects-v2" && key === origin.shareImage));
+    });
+
+    it("takes no other evidence of the missing image", async () => {
+      const { bucket, snapshot } = await replaced(unlinked, next, [origin.shareImage]);
+      const state = bucket.state();
+      const entry = { key: origin.shareImage, absent: true };
+      for (const [name, created] of Object.entries({
+        none: undefined, "no list": entry, null: null, "a name only": [origin.shareImage], "an empty entry": [null], twice: [entry, entry],
+        "a present image": [{ ...entry, absent: false }], "no statement": [{ key: entry.key }], "another field": [{ ...entry, versionId: "v1" }],
+        "a page": [{ ...entry, key: "index.html" }], robots: [{ ...entry, key: "robots.txt" }], "a sitemap": [{ ...entry, key: "sitemap.xml" }],
+        "the image of the earlier release": [{ ...entry, key: image }],
+      })) {
+        const changed = jsonFile(JSON.stringify({ ...read(snapshot), created }, null, 2) + "\n", "snapshot.json");
+        const result = await restore(unlinked, bucket, changed);
+        assert.equal(result.ok, false, name);
+        untouched(bucket, state, result, /The snapshot/);
+      }
+    });
   });
 
   it("does not restore the pages from before the guard, which have no receipt", async () => {
