@@ -5,7 +5,7 @@ import TWDomain
 import TWData
 import TWModel
 
-private struct RawFixture: Decodable { let fixture: String; let requestAirUnit: String }
+private struct RawFixture: Decodable { let fixture: String; let requestAirUnit: String; let requestLanguage: String; let requestVersion: String? }
 
 private struct Catalog: Decodable {
     struct Vector: Decodable {
@@ -31,13 +31,22 @@ struct ForecastSelectionRawTests {
         for vector in vectors {
             let input = try load(vector, data: expected.first { $0["id"] as? String == vector.id })
             let result = ForecastSelector.select(vector.scope, input, at: vector.asOfMs)
+            if let fields = expected.first(where: { $0["id"] as? String == vector.id })?["evidence"] as? [String: NSObject] {
+                let id = try #require(fields["id"] as? String)
+                let fact = try #require(result.supportingFacts.first { $0.id == id })
+                let json = try JSONEncoder().encode(fact)
+                let values = try #require(JSONSerialization.jsonObject(with: json) as? [String: NSObject])
+                for (key, value) in fields { #expect(values[key] == value, Comment(rawValue: vector.id)) }
+            }
             let projection = self.projection(result)
             let target = try #require(expected.first { $0["id"] as? String == vector.id }?["expected"] as? [String: Any])
             #expect(NSDictionary(dictionary: projection) == NSDictionary(dictionary: target), Comment(rawValue: vector.id))
             #expect(outputs[vector.id] == nil, Comment(rawValue: vector.id))
             outputs[vector.id] = projection
         }
-        #expect(vectors.count >= 10)
+        let ids = outputs.keys.sorted().joined(separator: "\n")
+        let idDigest = SHA256.hash(data: Data(ids.utf8)).map { String(format: "%02x", $0) }.joined()
+        #expect(idDigest == "ba4fbcdf84369512b9d2e9d240cd82f282b63d59bf2bab267a93159d0e6bf47f")
         if let path = ProcessInfo.processInfo.environment["TW_SELECTION_RESULTS"] {
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             let actual = try JSONSerialization.data(withJSONObject: ["digest": digest, "vectors": outputs], options: [.sortedKeys])
@@ -51,7 +60,8 @@ struct ForecastSelectionRawTests {
         let converted = try WeatherConverter.convert(raw)
         _ = try #require(converted)
         let evidence = ForecastWireEvidence(raw: raw, generation: vector.scope.generation, placeId: vector.scope.placeId,
-                                            airUnit: vector.inputs.requestAirUnit)
+                                            airUnit: vector.inputs.requestAirUnit, language: vector.inputs.requestLanguage,
+                                            version: vector.inputs.requestVersion)
         let inputs = data?["inputs"] as? [String: Any]
         func supplement(_ name: String) throws -> ForecastSelectionSupplement? {
             guard let payload = inputs?[name], let lat = raw["location"]?["lat"]?.numberValue?.double,
@@ -67,7 +77,9 @@ struct ForecastSelectionRawTests {
     private func projection(_ result: ForecastSelectionResult) -> [String: Any] {
         func nullable<T>(_ value: T?) -> Any { value.map { $0 as Any } ?? NSNull() }
         return [
-            "owner": result.owner,
+            "owner": result.owner, "rankedPhrases": result.rankedPhrases,
+            "additionalWarningCount": result.additionalWarningCount,
+            "weatherBasis": nullable(result.weatherClock?.basis), "airBasis": nullable(result.airClock?.basis),
             "rows": result.rows.map { row -> [String: Any] in
                 ["id": row.id, "topic": row.topic, "kind": row.kind, "atMs": row.atMs,
                  "untilMs": nullable(row.untilMs), "eligibleUntilMs": nullable(row.eligibleUntilMs),

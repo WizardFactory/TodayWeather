@@ -52,6 +52,7 @@ function world({air, dsf, policy = airPolicy, timers} = {}) {
     Dsf.prototype.getDsfData = dsf || ((req, cDate, cb) => setImmediate(cb));
     const Controller = load('controllers/worldWeather/controllerWorldWeather.js', {
         '../../lib/weatherUnavailable': require('../../lib/weatherUnavailable'),
+        '../controller.weather.desc': require('../../controllers/controller.weather.desc'),
         async: require('async'), '../../lib/unitConverter': UnitConverter, '../../lib/aqi.converter': AqiConverter, '../../config/air': policy, '../../lib/air/observation': observationModule,
         './controllerAqi': LegacyAqi, './dsf.controller': Dsf, '../../lib/AQI/airFallback': air || {getArpltn: () => { throw new Error('no air service'); }},
         request: () => { throw new Error('Unexpected legacy HTTP request'); }}, timers ? {setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout} : {});
@@ -440,4 +441,37 @@ test('pending hint: mergeAqi puts the snapshot at the top of the response; absen
     assert.equal(Object.prototype.hasOwnProperty.call(withAir.req.result, 'airStatus'), false);
     const none = respond(ctrl, undefined, {airUnit: 'airkorea'});
     assert.equal(Object.prototype.hasOwnProperty.call(none.req.result, 'airStatus'), false);
+});
+
+test('normalized AirKorea retains the producer adjustment for one, two and three elevated pollutants', () => {
+    const ctrl = world();
+    for (const [pollutants, maximum, adjustment] of [
+        [{pm25: 40}, 119, 0],
+        [{pm25: 40, pm10: 86}, 119, 50],
+        [{pm25: 40, pm10: 86, o3: 0.1}, 125, 75]
+    ]) {
+        const observation = {...OBS, pollutants: {...OBS.pollutants, ...pollutants}};
+        const {current} = respond(ctrl, observation, {airUnit: 'airkorea'});
+        const indexes = Object.keys(observation.pollutants).map(code =>
+            AqiConverter.value2index('airkorea', code, current[code + 'Value']));
+        assert.equal(Math.max(...indexes), maximum);
+        assert.equal(indexes.filter(index => index > 100).length, Object.keys(pollutants).length);
+        assert.equal(current.aqiValue, maximum + adjustment);
+        assert.equal(current.aqiGrade, 3);
+    }
+});
+
+test('VC hourly precipitation at H combines H-2, H-1 and H without preserving their type order', () => {
+    const ctrl = world();
+    const sample = (hour, icon, amount) => ({
+        dateObj: '2026.09.27 ' + hour + ':00', icon, pre_int: amount, pre_pro: 1, summary: 'Clear'
+    });
+    const end = sample(15, 'clear-day', 0);
+    const first = ctrl._makeHourlyDataFromDSF(end, sample(14, 'rain', 0.1), sample(13, 'snow', 0.2), [], res);
+    const second = ctrl._makeHourlyDataFromDSF(end, sample(14, 'snow', 0.2), sample(13, 'rain', 0.1), [], res);
+    for (const group of [first, second]) {
+        assert.equal(group.date, end.dateObj);
+        assert.equal(group.precType, 3);
+        assert.equal(group.precip, 7.62);
+    }
 });

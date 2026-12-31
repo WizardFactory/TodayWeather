@@ -1,0 +1,36 @@
+{
+  "source": "VC",
+  "country": "GB",
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow",
+    "precipitationUnit": "mm"
+  },
+  "timezone": {
+    "timezoneId": "UTC"
+  },
+  "pubDate": {
+    "VC": "2026-09-27T15:30:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 15,
+      "dateObj": "2026.09.27 15:00"
+    }
+  ],
+  "daily": [],
+  "hourly": [],
+  "hourlyDetails": [
+    {
+      "at": "2026-09-27T16:00:00Z",
+      "windGustMps": 15
+    }
+  ]
+}

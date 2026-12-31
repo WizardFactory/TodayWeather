@@ -18,19 +18,21 @@ import net.wizardfactory.todayweather.core.domain.ForecastSelectionInput
 import net.wizardfactory.todayweather.core.domain.ForecastSelectionRankedRow
 import net.wizardfactory.todayweather.core.domain.ForecastSelectionScope
 import net.wizardfactory.todayweather.core.domain.ForecastSelector.HOUR_MS
+import net.wizardfactory.todayweather.core.domain.HazardPeriod
 import net.wizardfactory.todayweather.core.domain.ViewedCityProfile
 
 /** Volatile provenance across legacy response conversion. Never serialized into the place cache. */
-data class ForecastWireEvidence(
+data class ForecastWireEvidence @JvmOverloads constructor(
     private val raw: JsonObject,
     val generation: String,
     val placeId: String,
     val airUnit: String,
     val language: String? = null,
+    val version: String? = null,
 ) {
     fun input(scope: ForecastSelectionScope, atMs: Long, supplements: ForecastSelectionSupplements = ForecastSelectionSupplements()): ForecastSelectionInput {
-        fun korean(value: String) = value.substringBefore('-').substringBefore('_').substringBefore(',').equals("ko", true)
-        if (generation != scope.generation || placeId != scope.placeId || airUnit != scope.airUnit || scope.version != "v000903" ||
+        fun korean(value: String) = value.substringBefore('-').substringBefore('_').substringBefore(',').substringBefore(';').equals("ko", true)
+        if (generation != scope.generation || placeId != scope.placeId || airUnit != scope.airUnit || version != WeatherRequests.VERSION || scope.version != version ||
             scope.country == "KR" && language != null && korean(language) != korean(scope.language)) {
             return ForecastSelectionInput()
         }
@@ -112,7 +114,7 @@ object ForecastSelectionWire {
         if (zone == null) return null
         val date = row.field("date")?.replace("-", "")?.replace(".", "")?.takeIf(datePattern::matches) ?: return null
         val time = row.field("time")?.takeIf { domestic && timePattern.matches(it) }
-        val hour = (time?.take(2)?.toLongOrNull() ?: row.int("time"))?.takeIf { it in 0L..23L } ?: return null
+        val hour = (time?.take(2)?.toLongOrNull() ?: row.int("time"))?.takeIf { it in 0L..(if (domestic) 24L else 23L) } ?: return null
         val datePrefix = date.substring(0, 4) + "-" + date.substring(4, 6) + "-" + date.substring(6)
         return local(datePrefix + " " + hour.toString().padStart(2, '0') + ":" + (time?.takeLast(2) ?: "00"), zone)
     }
@@ -148,15 +150,36 @@ object ForecastSelectionWire {
         return ForecastSelectionClock(at, minOf(at + 3 * HOUR_MS, midnight), "minute", "observation")
     }
 
-    private fun air(row: JsonObject, unit: String?, scope: ForecastSelectionScope, zone: TimeZone?, domestic: Boolean):
+    private fun air(wire: JsonObject, row: JsonObject, unit: String?, scope: ForecastSelectionScope, zone: TimeZone?, domestic: Boolean):
         Pair<ForecastSelectionClock, ForecastSelectionFact>? {
         val sample = row.obj("arpltn")
-        val provider = sample.field("source")?.takeIf { it.isNotBlank() } ?: "unknown"
         val at = local(sample.field("dataTime"), zone) ?: return null
-        val converted = !domestic && scope.version == "v000903" && provider == "google" &&
-            pollutants.any { (sample.number(it + "Value") ?: -1.0) >= 0 && sample.number(it + "Grade") != null } &&
-            local(row.field("mTime"), zone) == at
-        val station = domestic && provider == "airkorea" && !(sample.field("stationName") ?: sample.field("mCity")).isNullOrBlank()
+        val index = sample.number("aqiValue")
+        val grade = sample.int("aqiGrade")
+        val valid = index != null && index >= 0 && grade != null && grade in 1L..(if (domestic) 4L else 6L)
+        val name = sample.field("stationName")?.takeIf { it.isNotBlank() }
+        val stations = (wire.items("airInfoList") + wire.obj("airInfo")).filter {
+            val last = it.obj("last")
+            name != null && last.field("stationName") == name && local(last.field("dataTime"), zone) == at
+        }
+        val explicit = sample.field("source")
+        val station = domestic && valid && name != null && (explicit == null || explicit == "airkorea") &&
+            if (stations.isEmpty()) explicit == "airkorea" else stations.size == 1 && stations.all {
+                val last = it.obj("last")
+                it.field("source") == "airkorea" && (last.field("source") ?: "airkorea") == "airkorea" &&
+                    last.number("aqiValue") == index && last.int("aqiGrade") == grade
+            }
+        val provider = if (station) "airkorea" else explicit?.takeIf { it.isNotBlank() } ?: "unknown"
+        val last = wire.obj("airInfo").obj("last")
+        val converted = !domestic && valid && provider in setOf("google", "openweather", "visualcrossing") &&
+            (row.field("airSource") == provider || provider == "google" && row.field("airSource") == null) &&
+            local(row.field("mTime"), zone) == at && ("dataTime" !in last || local(last.field("dataTime"), zone) == at) &&
+            ("source" !in last || last.field("source") == provider) &&
+            listOf(row, sample, last).all { item ->
+                listOf("aqiValue", "aqiIndex", "khaiValue").all { it !in item || item.number(it) == index } &&
+                    listOf("aqiGrade", "khaiGrade").all { it !in item || item.int(it) == grade }
+            } && pollutants.any { (sample.number(it + "Value") ?: -1.0) >= 0 &&
+                (sample.number(it + "Grade") ?: 0.0) > 0 && (sample.number(it + "Index") ?: -1.0) >= 0 }
         val owm = if (!domestic && provider == "openweather") sample.int("owm") else null
         val scale = when {
             unit == scope.airUnit && owm != null && owm in 1L..5L -> "owm"
@@ -168,13 +191,20 @@ object ForecastSelectionWire {
         val clock = ForecastSelectionClock(at, end, "minute", if (station) "observation" else if (converted) "modeled" else null)
         val fact = ForecastSelectionFact("air:$provider:$at", "aqi", "observation",
             sample.number(when (scale) { "airkorea" -> "aqiGrade"; "owm" -> "owm"; else -> "aqiValue" }), at,
-            eligibleUntilMs = end, source = provider, scale = scale, action = "air", detailOnly = scale == "unknown")
+            eligibleUntilMs = end, station = name, source = provider, scale = scale, action = "air", detailOnly = scale == "unknown")
         return clock to fact
     }
 
     private fun temp(value: Double?, unit: String?, domestic: Boolean): Double? {
         if (value == null || domestic && value == -50.0) return null
+        if (domestic && unit == "F") return value.takeIf { it >= -459 && it % 1.0 == 0.0 }
         return when (unit) { "C" -> value; "F" -> (value - 32) * 5 / 9; else -> null }?.takeIf { it >= -273.15 }
+    }
+
+    // Lower bound on the gap after KMA floors the rounded Fahrenheit values.
+    private fun gap(a: Double, b: Double, rounded: Boolean): Double {
+        val delta = kotlin.math.abs(a - b)
+        return if (rounded) maxOf(0.0, delta - 1) * 5 / 9 else delta
     }
 
     private fun wind(value: Double?, unit: String?): Double? {
@@ -192,17 +222,24 @@ object ForecastSelectionWire {
                         units: JsonObject, clock: ForecastSelectionClock, observation: Boolean, domestic: Boolean) {
         val at = clock.atMs
         val unit = units.field("temperatureUnit")
+        val rounded = domestic && unit == "F"
         val temperature = temp(row.number("temp_c"), "C", domestic)
             ?: temp(row.number("t1h") ?: row.number("t3h") ?: row.number("temperature"), unit, domestic)
         val apparent = temp(row.number("ftemp_c"), "C", domestic)
             ?: temp(row.number("sensorytem") ?: row.number("apparentTemperature"), unit, domestic)
         if (temperature != null && apparent != null) {
             facts.add(ForecastSelectionFact("feels:$at", "heat_feels", if (observation) "observation" else "forecast",
-                kotlin.math.abs(temperature - apparent), at, eligibleUntilMs = clock.eligibleUntilMs))
+                gap(temperature, apparent, rounded), at, eligibleUntilMs = clock.eligibleUntilMs,
+                temperatureC = temperature.takeUnless { rounded }, feelsC = apparent.takeUnless { rounded },
+                temperatureF = temperature.takeIf { rounded }, feelsF = apparent.takeIf { rounded }))
         }
         if (observation) {
-            row.number("rn1")?.takeIf { it > 0 && (row.number("pty") ?: 0.0) > 0 }?.let {
-                facts.add(ForecastSelectionFact("rain:$at", "rain", "observation", it, at, eligibleUntilMs = clock.eligibleUntilMs))
+            val type = row.int("pty")?.takeIf { it in 1L..(if (domestic) 7L else 3L) }
+            val amount = (if (domestic) row.number("rn1")?.takeIf { units.field("precipitationUnit") == "mm" }
+                else row.number("precip"))?.takeIf { it > 0 }
+            if (type != null && (domestic || amount != null)) {
+                facts.add(ForecastSelectionFact("rain:$at", "rain", "observation", amount, at,
+                    wetType = type.toInt(), eligibleUntilMs = clock.eligibleUntilMs))
             }
             return
         }
@@ -219,28 +256,65 @@ object ForecastSelectionWire {
     }
 
     fun adapt(raw: JsonObject, scope: ForecastSelectionScope, now: Long, supplements: ForecastSelectionSupplements = ForecastSelectionSupplements()): ForecastSelectionInput {
+        if (scope.version != WeatherRequests.VERSION) return ForecastSelectionInput()
+        val country = raw.field("country")?.takeIf { it.isNotBlank() }
+        if (country != null && country != scope.country) return ForecastSelectionInput()
         val domestic = raw.field("source") == "KMA" && scope.country == "KR"
         val publication = raw.obj("pubDate").field("VC")
-        val world = scope.version == "v000903" && (raw.field("source") == "VC" || raw["source"] == null && publication != null)
+        val world = (raw.field("source") == "VC" || raw["source"] == null && publication != null)
         if (!domestic && !world) return ForecastSelectionInput(facts = warnings(supplements.warnings, scope))
         val row = if (domestic) raw.obj("current") else (raw["thisTime"] as? JsonArray)?.getOrNull(1) as? JsonObject ?: empty
         val units = raw.obj("units")
         val zone = zone(if (domestic) "Asia/Seoul" else raw.obj("timezone").field("timezoneId"))
         val clock = time(row, zone, domestic)
-        val air = air(row, units.field("airUnit"), scope, zone, domestic)
+        val air = air(raw, row, units.field("airUnit"), scope, zone, domestic)
         val facts = warnings(supplements.warnings, scope).toMutableList()
         air?.second?.let(facts::add)
         facts.addAll(airOutlook(supplements.air, scope, now))
         facts.addAll(pollen(supplements.pollen, scope, zone, now))
-        if (domestic) facts.addAll(kmaWarnings(row, clock, zone))
+        var reevaluateAtMs: Long? = null
+        fun schedule(edge: Long) {
+            reevaluateAtMs = minOf(reevaluateAtMs ?: edge, edge)
+        }
+        if (domestic) facts.addAll(kmaWarnings(now, row, clock, zone, ::schedule))
         clock?.let { weather(facts, row, empty, units, it, observation = true, domestic = domestic) }
-        val verifiedWorld = world && (absolute(publication) ?: Long.MAX_VALUE) <= now
+        val worldIssue = if (world) absolute(publication) else null
+        if (worldIssue != null && worldIssue > now) schedule(worldIssue)
+        val verifiedWorld = worldIssue != null && worldIssue <= now
         val hourlyIssue = if (domestic) kmaStamp(raw.field("shortestPubDate"), zone, true) else null
         val shortIssue = if (domestic) kmaStamp(raw.field("shortPubDate"), zone, true) else null
         val verifiedHourly = hourlyIssue != null && hourlyIssue <= now && now < hourlyIssue + 3 * HOUR_MS
         val verifiedShort = shortIssue != null && shortIssue <= now && now < shortIssue + 6 * HOUR_MS
+        val forecastUntil = if (verifiedWorld) Long.MAX_VALUE else listOfNotNull(
+            hourlyIssue?.takeIf { verifiedHourly }?.plus(3 * HOUR_MS),
+            shortIssue?.takeIf { verifiedShort }?.plus(6 * HOUR_MS),
+        ).maxOrNull()
         if (zone != null) facts.addAll(outlook(raw, row, units, zone, clock, scope, now, domestic,
-            verifiedWorld || verifiedHourly || verifiedShort, hourlyIssue.takeIf { verifiedHourly }))
+            forecastUntil, hourlyIssue.takeIf { verifiedHourly }, ::schedule))
+        if (domestic && zone != null) {
+            for ((series, issue) in listOf("shortest" to hourlyIssue, "short" to shortIssue)) {
+                if (issue != null && issue > now && raw.items(series).any { (slot(it, zone, true) ?: 0) > issue }) schedule(issue)
+            }
+            val chosen = mutableMapOf<Pair<String, Long>, ForecastSelectionFact?>()
+            for ((series, published, life) in listOf(Triple("shortest", hourlyIssue.takeIf { verifiedHourly }, 3),
+                Triple("short", shortIssue.takeIf { verifiedShort }, 6))) {
+                if (published == null) continue
+                val samples = mutableListOf<ForecastSelectionFact>()
+                for (item in raw.items(series)) {
+                    val at = slot(item, zone, true) ?: continue
+                    if (at < now || at <= published || at % HOUR_MS != 0L ||
+                        series == "shortest" && (item.field("time") == null || at > published - published % HOUR_MS + 6 * HOUR_MS) ||
+                        series == "short" && item.int("time") == null ||
+                        "dateObj" in item && local(item.field("dateObj"), zone) != at ||
+                        "pubDate" in item && kmaStamp(item.field("pubDate"), zone, true) != published) continue
+                    weather(samples, item, empty, units, ForecastSelectionClock(at, published + life * HOUR_MS), false, true)
+                }
+                for ((key, group) in samples.groupBy { it.topic to it.atMs }) {
+                    if (key !in chosen) chosen[key] = group.distinct().singleOrNull()?.copy(publicationAtMs = published)
+                }
+            }
+            facts.addAll(chosen.values.filterNotNull())
+        }
         if (verifiedWorld) {
             val hourly = raw.items("hourly").mapNotNull {
                 val at = local(it.field("at"), zone) ?: local(it.field("dateObj"), zone) ?: slot(it, zone, false)
@@ -256,7 +330,10 @@ object ForecastSelectionWire {
             ForecastSelectionRankedRow(meta.field("id").orEmpty(), row.field("summary" + suffix).orEmpty(),
                 meta.field("kind").orEmpty(), meta.int("validFrom") ?: -1, meta.int("expiresAt") ?: -1)
         } else emptyList()
-        return ForecastSelectionInput(facts, domestic, ranked, clock, air?.first)
+        return ForecastSelectionInput(facts.map {
+            if (it.source != null) it else it.copy(source = if (domestic) "kma" else "VC",
+                publicationAtMs = it.publicationAtMs ?: absolute(publication))
+        }, domestic, ranked, clock, air?.first, reevaluateAtMs)
     }
 
     private fun dayKey(value: String?): String? {
@@ -274,7 +351,15 @@ object ForecastSelectionWire {
         }
         val start = calendar.timeInMillis
         calendar.add(Calendar.DAY_OF_MONTH, 1)
+        calendar.set(Calendar.HOUR_OF_DAY, 0)
         return start to calendar.timeInMillis
+    }
+
+    internal fun productFacts(target: SelectionTarget, reply: ForecastSelectionSupplement, scope: ForecastSelectionScope,
+                              now: Long, timeZone: String?) = when (target.product) {
+        SelectionProduct.WARNINGS -> warnings(reply, scope)
+        SelectionProduct.AIR -> airOutlook(reply, scope, now)
+        SelectionProduct.POLLEN -> pollen(reply, scope, zone(timeZone), now)
     }
 
     private fun warnings(supplement: ForecastSelectionSupplement?, scope: ForecastSelectionScope): List<ForecastSelectionFact> {
@@ -284,8 +369,13 @@ object ForecastSelectionWire {
         return snapshot.warnings.mapIndexedNotNull { order, row ->
             val fresh = snapshot.sources.firstOrNull { it.issuer == row.issuer && it.state == CoordinateWarnings.State.Current }
                 ?.freshUntil ?: return@mapIndexedNotNull null
-            val code = row.payload.int("eventCode") ?: row.payload.field("eventCode")?.toLongOrNull()
-            val covers = if (row.issuer != "meteo-france") emptyList() else when (code) {
+            val area = row.payload.obj("area")
+            val code = (row.payload["eventCode"] as? JsonPrimitive)?.contentOrNull?.takeIf {
+                it.length == 1 && it[0] in '1'..'9' && area.field("type") == "department" && !area.field("code").isNullOrBlank()
+            }?.toLong()
+            val onset = row.payload.field("onsetAt") ?: row.payload.field("periodStartsAt")
+            val start = absolute(onset)?.takeIf { it < row.effectiveEnd }
+            val covers = if (row.issuer != "meteo-france" || onset != null && start == null) emptyList() else when (code) {
                 1L -> listOf("wind_gust")
                 6L, 7L -> listOf("heat_feels", "night_heat", "wbgt_heat")
                 else -> emptyList()
@@ -293,14 +383,17 @@ object ForecastSelectionWire {
             ForecastSelectionFact(row.id, "warning", "warning", null, row.effectiveAt,
                 untilMs = row.effectiveEnd, eligibleUntilMs = minOf(fresh, row.effectiveEnd),
                 action = "warnings", source = row.issuer, sourceOrder = order, covers = covers,
-                hazard = if (covers.isEmpty()) null else row.issuer + ":" + code)
+                periodStartMs = start, hazard = if (code == null || row.issuer != "meteo-france") null
+                    else row.issuer + ":" + area.field("code") + ":" + code)
         }
     }
 
-    private fun kmaWarnings(current: JsonObject, clock: ForecastSelectionClock?, zone: TimeZone?): List<ForecastSelectionFact> {
+    private fun kmaWarnings(now: Long, current: JsonObject, clock: ForecastSelectionClock?, zone: TimeZone?,
+                            schedule: (Long) -> Unit): List<ForecastSelectionFact> {
         val cutoff = clock?.eligibleUntilMs ?: return emptyList()
+        if (clock.atMs > now || now >= cutoff) return emptyList()
         val rows = if ("specialInfo" in current) current.items("specialInfo") else current.items("special")
-        return rows.mapIndexedNotNull { order, row ->
+        val districts = rows.mapIndexedNotNull { order, row ->
             val code = row.int("weather")?.takeIf { it in 1L..100L } ?: return@mapIndexedNotNull null
             val level = row.int("level")?.takeIf { it in setOf(1L, 2L, 4L) } ?: return@mapIndexedNotNull null
             if (row.field("weatherStr").isNullOrBlank() || row.field("levelStr").isNullOrBlank() ||
@@ -308,8 +401,16 @@ object ForecastSelectionWire {
             val end = row.int("expiresAt")?.takeIf { it <= 9_007_199_254_740 }?.times(1000) ?: kmaStamp(row.field("expiresAt"), zone)
             if (row["expiresAt"] != null && row["expiresAt"] != JsonNull && end == null) return@mapIndexedNotNull null
             val issued = kmaStamp(row.field("issuedAt") ?: row.field("sentAt"), zone)
-            val area = row.field("areaCode") ?: row.obj("area").field("code")
-            val id = row.field("id") ?: if (area != null && issued != null) "kma:$area:$code:$level:$issued" else return@mapIndexedNotNull null
+            if (issued != null && issued > now && issued < minOf(cutoff, end ?: Long.MAX_VALUE)) schedule(issued)
+            if ((row["issuedAt"] ?: row["sentAt"]) != null && issued == null ||
+                (issued ?: clock.atMs) > now || (end ?: Long.MAX_VALUE) <= now) return@mapIndexedNotNull null
+            val area = (row.field("areaCode") ?: row.obj("area").field("code"))?.takeIf { it.isNotBlank() }
+            val id = row.field("id")?.takeIf { it.isNotBlank() } ?: if (area != null && issued != null)
+                "kma:$area:$code:$level:$issued" else "kma:local:$code:$level"
+            val onset = row["onsetAt"]?.takeUnless { it == JsonNull } ?: row["periodStartsAt"]
+            val start = if (onset == null || onset == JsonNull) issued ?: clock.atMs
+                else kmaStamp((onset as? JsonPrimitive)?.contentOrNull, zone)
+            val period = start?.takeIf { it < (end ?: Long.MAX_VALUE) }?.let { HazardPeriod(it, end) }
             val covers = when (code) {
                 1L, 10L -> listOf("wind_gust")
                 9L, 12L, 13L -> listOf("heat_feels", "night_heat", "wbgt_heat")
@@ -318,7 +419,14 @@ object ForecastSelectionWire {
             ForecastSelectionFact(id, "warning", "warning", null, issued ?: clock.atMs,
                 untilMs = end, eligibleUntilMs = minOf(cutoff, end ?: cutoff), action = "warnings", source = "kma",
                 sourceOrder = -level.toInt() * 100_000 - code.toInt() * 1_000 + order, covers = covers,
-                hazard = area?.let { "kma:$it:$code" })
+                hazard = "kma:$code", kmaWeather = code.toInt(), kmaLevel = level.toInt(),
+                dependsOnCurrent = true, coverage = listOfNotNull(period))
+        }
+        return districts.groupBy { it.id }.values.map { group ->
+            val periods = group.flatMap { it.coverage.orEmpty() }
+            group.first().copy(untilMs = group.map { it.untilMs }.distinct().singleOrNull(), coverage = periods,
+                updateMs = periods.map { it.start }.filter { it > now }.minOrNull(),
+                eligibleUntilMs = group.minOf { it.eligibleUntilMs ?: cutoff })
         }
     }
 
@@ -329,6 +437,9 @@ object ForecastSelectionWire {
         val attribution = wire.field("attribution")?.takeIf { it.isNotBlank() } ?: return emptyList()
         val retrieved = absolute(wire.field("retrievedAt"))?.takeIf { it <= now } ?: return emptyList()
         val issued = absolute(wire.field("issuedAt"))
+        if ("issuedAt" in wire && (issued == null || issued > now) ||
+            "expiresAt" in wire && absolute(wire.field("expiresAt")) == null) return emptyList()
+        val series = mutableMapOf<Long, List<String>?>()
         val expiry = minOf(retrieved + HOUR_MS, absolute(wire.field("expiresAt")) ?: Long.MAX_VALUE)
         val points = wire.items("rows").mapNotNull { row ->
             val at = absolute(row.field("at")) ?: return@mapNotNull null
@@ -338,6 +449,13 @@ object ForecastSelectionWire {
             val scale = if (source == "openweather") "owm" else if (explicit) "epa" else "uaqi"
             val value = (if (source == "openweather") indexes.number("owm") else if (explicit) local.number("aqi")
                 else indexes.number("uaqi"))?.takeIf { it >= 0 } ?: return@mapNotNull null
+            val species = pollutants.filter { (row.obj("pollutants").number(it) ?: -1.0) >= 0 }
+            if (species.isEmpty() || scale == "owm" && (value !in 1.0..5.0 || value % 1.0 != 0.0) ||
+                scale == "uaqi" && value > 100) return@mapNotNull null
+            val signature = listOf("source", "station", "stationName", "model", "issuedAt").map {
+                (row[it] ?: wire[it]).toString()
+            } + species
+            series[at] = if (at in series && series[at] != signature) null else signature
             ForecastSelectionFact("air-forecast:$source:$scale:$at", "aqi", "forecast", value, at,
                 eligibleUntilMs = expiry, eligibleFromMs = retrieved, action = "air", source = source,
                 scale = scale, standardCode = if (explicit) local.field("code") else null,
@@ -352,12 +470,14 @@ object ForecastSelectionWire {
             val value = row.canonicalValue ?: return false
             return when (row.scale) { "epa" -> value >= 101; "uaqi" -> value <= 39; else -> value == 4.0 || value == 5.0 }
         }
-        return points + points.mapNotNull { item ->
+        val uniquePoints = points.distinct().filter { unique(it.standardCode ?: it.scale, it.atMs) != null }
+        return uniquePoints + uniquePoints.mapNotNull { item ->
             val key = item.standardCode ?: item.scale
             val before = unique(key, item.atMs - HOUR_MS)
             val after = unique(key, item.atMs + HOUR_MS)
             if (unique(key, item.atMs) == null || before == null || elevated(before) ||
-                !elevated(item) || after == null || !elevated(after)) return@mapNotNull null
+                !elevated(item) || after == null || !elevated(after) || series[item.atMs] == null ||
+                series[item.atMs] != series[before.atMs] || series[item.atMs] != series[after.atMs]) return@mapNotNull null
             item.copy(id = item.id + ":onset", kind = "onset",
                 eligibleFromMs = maxOf(retrieved, item.atMs - (if (item.scale == "uaqi") 12 else 24) * HOUR_MS + 1),
                 eligibleUntilMs = minOf(expiry, item.atMs))
@@ -388,21 +508,23 @@ object ForecastSelectionWire {
                 ?.takeIf { it >= 0 && (cams || it <= 5 && it == it.toInt().toDouble()) } ?: return@mapNotNull null
             ForecastSelectionFact("pollen:$source:$day:$code", "pollen", "day", value, start,
                 untilMs = end, eligibleUntilMs = minOf(end, retrieved + 24 * HOUR_MS), source = source,
-                scale = if (cams) "cams" else "google", authority = if (cams) 1 else 0, dateBasis = if (cams) "local" else "utc",
+                species = code, scale = if (cams) "cams" else "google", authority = if (cams) 1 else 0, dateBasis = if (cams) "local" else "utc",
                 retrievedAtMs = retrieved, publicationAtMs = issued, attribution = attribution)
         }
     }
 
     private fun outlook(wire: JsonObject, row: JsonObject, units: JsonObject, zone: TimeZone,
                         weather: ForecastSelectionClock?, scope: ForecastSelectionScope,
-                        now: Long, domestic: Boolean, forecast: Boolean, hourlyIssue: Long?): List<ForecastSelectionFact> {
+                        now: Long, domestic: Boolean, forecastUntil: Long?, hourlyIssue: Long?,
+                        schedule: (Long) -> Unit): List<ForecastSelectionFact> {
         val (start, end) = dayInterval(zone, now)
         val date = format(zone, "yyyy-MM-dd")
         val wallHour = format(zone, "yyyy-MM-dd HH")
         val day = date.format(Date(start))
-        val daily = (if (domestic) wire.obj("midData").items("dailyData") else wire.items("daily"))
-            .firstOrNull { dayKey(it.field("date")) == day }
+        val dailyRows = if (domestic) wire.obj("midData").items("dailyData") else wire.items("daily")
+        val daily = dailyRows.firstOrNull { dayKey(it.field("date")) == day }
         val unit = units.field("temperatureUnit")
+        val rounded = domestic && unit == "F"
         fun temperature(point: JsonObject, field: String) = temp(point.number("temp_c"), "C", domestic)
             ?: temp(point.number(field), unit, domestic)
         val facts = mutableListOf<ForecastSelectionFact>()
@@ -415,53 +537,93 @@ object ForecastSelectionWire {
             val expectedHour = date.format(Date(start - 1)) + " " + wallHour.format(Date(weather.atMs)).takeLast(2)
             if (earlier != null && current != null && at != null && wallHour.format(Date(at)) == expectedHour) {
                 facts.add(ForecastSelectionFact("yesterday:${weather.atMs}", "comparison", "comparison",
-                    kotlin.math.abs(current - earlier), weather.atMs, eligibleUntilMs = minOf(end, weather.eligibleUntilMs ?: end),
-                    lowC = earlier, highC = current))
+                    gap(current, earlier, rounded), weather.atMs, eligibleUntilMs = minOf(end, weather.eligibleUntilMs ?: end),
+                    detailOnly = rounded && gap(current, earlier, true) < 3 && (kotlin.math.abs(current - earlier) + 1) * 5 >= 27,
+                    previousAtMs = at, lowC = earlier.takeUnless { rounded }, highC = current.takeUnless { rounded },
+                    lowF = earlier.takeIf { rounded }, highF = current.takeIf { rounded }))
             }
         }
-        if (!forecast) return facts
+        if (forecastUntil == null) return facts
+        val dailyUntil = minOf(end, forecastUntil)
+        val tomorrow = date.format(Date(end))
+        if (end < forecastUntil && dailyRows.any { dayKey(it.field("date")) == tomorrow }) schedule(end)
         val low = daily?.let { temp(it.number("tempMin_c"), "C", domestic) ?: temp(it.number("tmn"), unit, domestic) }
         val high = daily?.let { temp(it.number("tempMax_c"), "C", domestic) ?: temp(it.number("tmx"), unit, domestic) }
         if (low != null && high != null && low <= high) {
-            val spread = high - low
+            val spread = gap(high, low, rounded)
             facts.add(ForecastSelectionFact("range:$start", if (spread >= 12) "comparison" else "range", "range",
-                spread, start, untilMs = end, lowC = low, highC = high))
+                spread, start, untilMs = end, eligibleUntilMs = dailyUntil,
+                lowC = low.takeUnless { rounded }, highC = high.takeUnless { rounded },
+                lowF = low.takeIf { rounded }, highF = high.takeIf { rounded }))
+        }
+        if (domestic && daily != null) {
+            for (species in listOf("flowerWoody", "flowerPine", "flowerWeeds")) {
+                val grade = daily.int(species + "Grade") ?: continue
+                if (grade in 2L..3L && daily.number(species) != null) {
+                    facts.add(ForecastSelectionFact("pollen:kma:$day:$species", "pollen", "day", grade.toDouble(), start,
+                        untilMs = end, eligibleUntilMs = dailyUntil, source = "kma", scale = "kma",
+                        species = species, dateBasis = "local"))
+                }
+            }
         }
         val periods = sortedMapOf<Long, JsonObject?>()
         for (item in wire.items("shortest")) {
-            val at = local(item.field("dateObj"), zone) ?: slot(item, zone, domestic) ?: continue
+            val at = (if ("dateObj" in item) local(item.field("dateObj"), zone) else slot(item, zone, domestic)) ?: continue
+            if ("time" in item && slot(item, zone, domestic) != at) continue
             if (domestic) {
-                if (hourlyIssue == null || at <= hourlyIssue || at % HOUR_MS != 0L) continue
-                val carry = item.field("pubDate")
-                if (carry != null && kmaStamp(carry, zone, true) != hourlyIssue ||
-                    carry == null && at > hourlyIssue - hourlyIssue % HOUR_MS + 6 * HOUR_MS) continue
-            }
+                if (hourlyIssue == null || at <= hourlyIssue || at % HOUR_MS != 0L || item.field("time") == null ||
+                    at > hourlyIssue - hourlyIssue % HOUR_MS + 6 * HOUR_MS ||
+                    "pubDate" in item && kmaStamp(item.field("pubDate"), zone, true) != hourlyIssue) continue
+            } else if ("pubDate" in item && absolute(item.field("pubDate")) != absolute(wire.obj("pubDate").field("VC"))) continue
             if (!periods.containsKey(at)) periods[at] = item
-            else periods[at]?.let { old -> if (old["pty"] != item["pty"] || old["rn1"] != item["rn1"]) periods[at] = null }
+            else periods[at]?.let { old ->
+                if (listOf("pty", "rn1", "t1h", "temp_c", "precip").any { old[it] != item[it] }) periods[at] = null
+            }
         }
         for ((at, item) in periods) {
-            if (at < now || at >= maxOf(end, now + 12 * HOUR_MS)) continue
-            val type = item?.int("pty")?.takeIf { it > 0 } ?: continue
+            if (at < now) continue
+            val type = item?.int("pty")?.takeIf { it in 1L..(if (domestic) 7L else 3L) } ?: continue
             val prior = periods[at - HOUR_MS]
-            val transition = prior?.int("pty") == 0L
+            val amount = if (domestic) item.number("rn1")?.takeIf { units.field("precipitationUnit") == "mm" }
+                else item.number("precip")
+            val transition = at > now && prior?.int("pty") == 0L && (amount ?: 0.0) > 0
             val horizon = if (at < end) 24L else 12L
             facts.add(ForecastSelectionFact("rain-hour:$at", "rain", if (transition) "onset" else "forecast", type.toDouble(), at,
-                horizonHours = horizon, eligibleFromMs = maxOf(start, at - horizon * HOUR_MS + 1), eligibleUntilMs = minOf(if (transition) at else at + 1, hourlyIssue?.plus(3 * HOUR_MS) ?: Long.MAX_VALUE)))
+                wetType = type.toInt(), horizonHours = horizon, eligibleFromMs = maxOf(start, at - horizon * HOUR_MS + 1), eligibleUntilMs = minOf(if (transition) at else at + 1, hourlyIssue?.plus(3 * HOUR_MS) ?: Long.MAX_VALUE)))
             break
         }
-        if (!domestic && ViewedCityProfile(scope.country).priority.any { it.id == "night_heat" }) {
-            night(periods, row, unit, zone, weather, now, start, end)?.let(facts::add)
+        if (domestic) return facts
+        // VC's hourly row at H summarizes three labels, not a continuous interval.
+        val groups = sortedMapOf<Long, Long?>()
+        for (item in wire.items("hourly")) {
+            val last = slot(item, zone, false) ?: continue
+            if (last - 2 * HOUR_MS < now || item.int("time")?.rem(3L) != 0L ||
+                "dateObj" in item && local(item.field("dateObj"), zone) != last ||
+                "pubDate" in item && absolute(item.field("pubDate")) != absolute(wire.obj("pubDate").field("VC"))) continue
+            val type = item.int("pty")
+            groups[last] = if (last in groups && groups[last] != type) null else type
+        }
+        for ((last, type) in groups) {
+            val first = last - 2 * HOUR_MS
+            if (type == null || type !in 1L..3L || periods.keys.any { it in first..last }) continue
+            val horizon = if (last < end) 24 else 12
+            facts.add(ForecastSelectionFact("rain-group:$first", "rain", "interval", null, first, lastSampleMs = last,
+                eligibleFromMs = maxOf(start, last - horizon * HOUR_MS + 1), eligibleUntilMs = first + 1))
+            break
+        }
+        if (ViewedCityProfile(scope.country).priority.any { it.id == "night_heat" }) {
+            night(periods, row, unit, zone, weather, now, start, end, schedule)?.let(facts::add)
         }
         ultraviolet(wire, daily, row, zone, weather, scope.country, now, start, end)?.let(facts::add)
         return facts
     }
 
     private fun night(periods: Map<Long, JsonObject?>, row: JsonObject, unit: String?, zone: TimeZone,
-                      weather: ForecastSelectionClock?, now: Long, start: Long, end: Long): ForecastSelectionFact? {
+                      weather: ForecastSelectionClock?, now: Long, start: Long, end: Long,
+                      schedule: (Long) -> Unit): ForecastSelectionFact? {
         val date = format(zone, "yyyy-MM-dd")
         val localHour = format(zone, "HH").format(Date(now)).toInt()
-        if (localHour in 6..15) return null
-        val nightDay = date.format(Date(if (localHour >= 16) start else start - 1))
+        val nightDay = date.format(Date(if (localHour >= 6) start else start - 1))
         val morningDay = date.format(Date(if (localHour < 6) start else end))
         val night = local(nightDay + " 19:00", zone) ?: return null
         val morning = local(morningDay + " 09:00", zone) ?: return null
@@ -470,16 +632,27 @@ object ForecastSelectionWire {
         val values = mutableListOf<Double>()
         var first = night
         fun temperature(point: JsonObject) = temp(point.number("temp_c"), "C", false) ?: temp(point.number("t1h"), unit, false)
-        if (now > night) {
-            if (weather == null || weather.atMs > now) return null
-            values.add(temperature(row) ?: return null)
+        val current = if (weather != null && weather.atMs <= now) temperature(row) else null
+        if (now >= night) {
+            values.add(current ?: return null)
             first = night + ((now - night + HOUR_MS - 1) / HOUR_MS) * HOUR_MS
         }
-        for (at in first until morning step HOUR_MS) values.add(temperature(periods[at] ?: return null) ?: return null)
+        var lastGap: Long? = null
+        var complete = true
+        for (at in first until morning step HOUR_MS) {
+            val value = periods[at]?.let(::temperature)
+            if (value == null || value < 20) lastGap = at
+            if (value == null) complete = false else values.add(value)
+        }
+        if (lastGap != null && lastGap < cutoff && current != null && current >= 20) schedule(lastGap + 1)
+        if (!complete) return null
+        // At equality the first sample still contributes to the minimum.
+        if (now >= night && first == now && values.size > 1 && values[1] < values[0] &&
+            values.drop(2).all { values[1] < it }) schedule(now + 1)
         val low = values.minOrNull() ?: return null
         val boundary = if (now < night) night else if (first > now) first else first + HOUR_MS
         return ForecastSelectionFact("night:$night", "night_heat", "interval", low, night, untilMs = morning,
-            eligibleFromMs = reveal, eligibleUntilMs = minOf(cutoff, end, boundary))
+            dependsOnCurrent = now >= night, eligibleFromMs = reveal, eligibleUntilMs = minOf(cutoff, end, boundary))
     }
 
     private fun ultraviolet(wire: JsonObject, daily: JsonObject?, row: JsonObject, zone: TimeZone, weather: ForecastSelectionClock?,
@@ -494,18 +667,28 @@ object ForecastSelectionWire {
             val value = item.number("uvIndex") ?: continue
             samples[at] = if (samples.containsKey(at) && samples[at] != value) null else value
         }
-        var span: Triple<Long, Long, Double>? = null
+        var beginning = 0L
+        var endAt = Long.MIN_VALUE
+        var peak = -1.0
+        var peakAt = 0L
         for ((at, uv) in samples) {
             val from = maxOf(at, rise)
             val until = minOf(at + HOUR_MS, set)
-            if (uv == null || uv < (if (window) 3 else 6) || from >= until || until <= now) continue
-            val earlier = span
-            if (earlier == null) span = Triple(from, until, uv)
-            else if (from == earlier.second) span = Triple(earlier.first, until, maxOf(earlier.third, uv))
-            else break
+            if (uv == null || uv < (if (window) 3 else 6) || from >= until) continue
+            if (from != endAt) {
+                if (endAt > now) break
+                beginning = from
+                peak = -1.0
+            }
+            endAt = until
+            if (until > now && uv > peak) {
+                peak = uv
+                peakAt = at
+            }
         }
-        if (span != null) return ForecastSelectionFact("uv:${span.first}", "uv", "window", span.third, span.first,
-            untilMs = span.second, eligibleFromMs = start)
+        if (endAt > now) return ForecastSelectionFact("uv:$beginning", "uv", "window", peak, beginning,
+            untilMs = endAt, eligibleFromMs = start, peakAtMs = peakAt,
+            updateMs = if (beginning > now) beginning else minOf(endAt, peakAt + HOUR_MS))
         if (window || weather == null || weather.atMs !in rise until set || now !in rise until set) return null
         val uv = row.number("uvIndex") ?: row.number("ultrv") ?: return null
         return ForecastSelectionFact("uv-current:${weather.atMs}", "uv", "observation", uv, weather.atMs,

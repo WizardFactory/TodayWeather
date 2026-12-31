@@ -332,7 +332,7 @@ class WeatherSessionTest {
                     assertEquals(frenchSummary, cityRecord(current, entry, expected)["currentWeather"]?.jsonObject?.get("summary"))
                 }
                 assertEquals(londonEntry, repository.cached(london))
-                assertEquals(londonEntry?.copy(liveWeather = null), disk.cached(london))
+                assertEquals(londonEntry?.copy(liveWeather = null, selectionEvidence = null), disk.cached(london))
             }
             verifySelection()
             assertEquals(listOf("fr-CA", "fr-CA", "en-US"), requested.map { it.second }, "reuse the fresh French result offline")

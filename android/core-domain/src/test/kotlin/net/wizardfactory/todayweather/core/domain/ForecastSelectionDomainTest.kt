@@ -23,7 +23,9 @@ class ForecastSelectionDomainTest {
             assertEquals(vector.getValue("expected"), projection, id)
             assertTrue(results.put(id, projection) == null, id)
         }
-        assertTrue(vectors.size >= 22)
+        val ids = results.keys.sorted().joinToString("\n")
+        val idDigest = MessageDigest.getInstance("SHA-256").digest(ids.toByteArray()).joinToString("") { "%02x".format(it) }
+        assertEquals("12dc8629583a52a0bb3bf4d56549d3b7f17c088f9a1bd35701d3d6e32bd79fe0", idDigest)
         System.getenv("TW_SELECTION_RESULTS")?.let { directory ->
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             File(directory, "kotlin-domain.json").writeText(buildJsonObject {
@@ -44,6 +46,10 @@ class ForecastSelectionDomainTest {
 
     private fun ForecastSelectionResult.projection() = buildJsonObject {
         put("owner", owner)
+        put("additionalWarningCount", additionalWarningCount)
+        putJsonArray("rankedPhrases") { rankedPhrases.forEach { add(it) } }
+        put("weatherBasis", weatherClock?.basis)
+        put("airBasis", airClock?.basis)
         putJsonArray("rows") {
             rows.forEach { row ->
                 addJsonObject {
@@ -92,6 +98,8 @@ class ForecastSelectionDomainTest {
         untilMs = long("untilMs"), eligibleFromMs = long("eligibleFromMs"), eligibleUntilMs = long("eligibleUntilMs"),
         action = text("action"), source = text("source"), sourceOrder = long("sourceOrder")?.toInt(),
         placeId = text("placeId"), generation = text("generation"), scale = text("scale"),
+        standardCode = text("standardCode"), periodStartMs = long("periodStartMs"),
+        lowC = (this["lowC"] as? JsonPrimitive)?.doubleOrNull, highC = (this["highC"] as? JsonPrimitive)?.doubleOrNull,
         identity = text("identity"), revision = long("revision"), authority = long("authority")?.toInt(), hazard = text("hazard"),
         covers = (this["covers"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content },
         horizonHours = long("horizonHours"), detailOnly = (this["detailOnly"] as? JsonPrimitive)?.booleanOrNull == true,

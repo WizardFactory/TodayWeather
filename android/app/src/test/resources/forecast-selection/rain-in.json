@@ -1,0 +1,33 @@
+{
+  "source": "VC",
+  "country": "US",
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow",
+    "precipitationUnit": "in"
+  },
+  "timezone": {
+    "timezoneId": "UTC"
+  },
+  "pubDate": {
+    "VC": "2026-09-27T01:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 15,
+      "dateObj": "2026.09.27 15:00",
+      "pty": 1,
+      "precip": 0.5,
+      "rn1": 0
+    }
+  ],
+  "daily": [],
+  "hourly": []
+}

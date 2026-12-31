@@ -34,7 +34,9 @@ struct ForecastSelectionDomainTests {
             #expect(outputs[vector.id] == nil, Comment(rawValue: vector.id))
             outputs[vector.id] = projection
         }
-        #expect(vectors.count >= 22)
+        let ids = outputs.keys.sorted().joined(separator: "\n")
+        let idDigest = SHA256.hash(data: Data(ids.utf8)).map { String(format: "%02x", $0) }.joined()
+        #expect(idDigest == "12dc8629583a52a0bb3bf4d56549d3b7f17c088f9a1bd35701d3d6e32bd79fe0")
         if let path = ProcessInfo.processInfo.environment["TW_SELECTION_RESULTS"] {
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             let actual = try JSONSerialization.data(withJSONObject: ["digest": digest, "vectors": outputs], options: [.sortedKeys])
@@ -45,7 +47,9 @@ struct ForecastSelectionDomainTests {
     private func projection(_ result: ForecastSelectionResult) -> [String: Any] {
         func nullable<T>(_ value: T?) -> Any { value.map { $0 as Any } ?? NSNull() }
         return [
-            "owner": result.owner,
+            "owner": result.owner, "rankedPhrases": result.rankedPhrases,
+            "additionalWarningCount": result.additionalWarningCount,
+            "weatherBasis": nullable(result.weatherClock?.basis), "airBasis": nullable(result.airClock?.basis),
             "rows": result.rows.map { row -> [String: Any] in
                 ["id": row.id, "topic": row.topic, "kind": row.kind, "atMs": row.atMs,
                  "untilMs": nullable(row.untilMs), "eligibleUntilMs": nullable(row.eligibleUntilMs),

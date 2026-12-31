@@ -35,7 +35,7 @@ struct ForecastSelectionSmokeTests {
     private func samples() throws -> [Sample] {
         if let manifest = ProcessInfo.processInfo.environment["TW_SELECTION_SAVED_MANIFEST"] {
             let samples = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: URL(fileURLWithPath: manifest)))
-            #expect(samples.map(\.id).sorted() == ["06", "10", "34", "40", "47"])
+            #expect(samples.map(\.id).sorted() == ["06", "10", "32", "34", "40", "47"])
             return samples
         }
         let url = try #require(Bundle.module.url(forResource: "kathmandu-airnow-elevated", withExtension: "json", subdirectory: "ForecastSelection"))
@@ -64,8 +64,16 @@ struct ForecastSelectionSmokeTests {
                 continue
             }
             let evidence = try #require(entry.selectionEvidence)
+            #expect(evidence.version == TWModel.apiVersion)
             let scope = ForecastSelectionScope(placeId: evidence.placeId, country: country, generation: evidence.generation,
                                                language: sample.language, airUnit: sample.airUnit, version: "v000903", status: "live")
+            let unversioned = ForecastWireEvidence(raw: wire, generation: evidence.generation, placeId: evidence.placeId,
+                                                   airUnit: sample.airUnit, language: sample.language)
+            let legacy = ForecastWireEvidence(raw: wire, generation: evidence.generation, placeId: evidence.placeId,
+                                              airUnit: sample.airUnit, language: sample.language, version: "v000901")
+            for unsupported in [unversioned, legacy] {
+                #expect(unsupported.input(scope: scope, at: sample.now) == ForecastSelectionInput())
+            }
             let result = ForecastSelector.select(scope, evidence.input(scope: scope, at: sample.now), at: sample.now)
             let label = Comment(rawValue: sample.id)
             #expect(result.weatherClock?.atMs == sample.weather, label)
@@ -74,7 +82,13 @@ struct ForecastSelectionSmokeTests {
             switch sample.id {
             case "06":
                 #expect(result.owner == "compatibility")
-                #expect(result.supportingFacts.first { $0.topic == "aqi" }?.scale == "unknown")
+                #expect(result.supportingFacts.first { $0.topic == "aqi" }?.scale == "airkorea")
+            case "32":
+                #expect(result.rows.first?.id == "kma:local:1:1" && result.rows.first?.action == "warnings")
+                let lead = try #require(result.supportingFacts.first { $0.id == result.rows.first?.id })
+                #expect(lead.kmaWeather == 1 && lead.kmaLevel == 1)
+                #expect(result.rows.first?.untilMs == nil && result.additionalWarningCount == 0)
+                #expect(result.rows.first?.eligibleUntilMs == sample.weather + 3 * ForecastSelector.hour)
             case "10":
                 #expect(result.rows.first?.topic == "rain", label)
                 #expect(result.rows.last?.topic == "heat_feels" && result.rows.last?.kind == "observation", label)

@@ -16,6 +16,7 @@ COPIES = {
     "android/app/src/test/resources/forecast-selection": True,
 }
 RESULT_FIELDS = {
+    "rankedPhrases", "additionalWarningCount", "airBasis", "weatherBasis",
     "owner", "rows", "supportingIds", "groupedIds", "nextChangeMs", "pairing",
     "weatherAtMs", "airAtMs", "weatherEligibleUntilMs", "airEligibleUntilMs", "weatherPrecision",
 }
@@ -59,10 +60,18 @@ def validate():
             require(row["id"] not in row_ids, f"{identifier}: duplicate row ID")
             row_ids.add(row["id"])
         require(len(row_ids) <= 2, f"{identifier}: too many rows")
+        require(row_ids.isdisjoint(vector["expected"]["groupedIds"]), f"{identifier}: selected and grouped")
+        deadline = vector["expected"]["nextChangeMs"]
+        require(deadline is None or deadline > vector["asOfMs"], f"{identifier}: stale boundary")
         if layer == "raw":
+            require({"requestAirUnit", "requestLanguage", "requestVersion"} <= vector["inputs"].keys(),
+                    f"{identifier}: incomplete request")
             filename = vector["inputs"]["fixture"]
             require(Path(filename).name == filename, f"{identifier}: invalid fixture name")
             fixtures.add(filename)
+    for layer, items in layers.items():
+        digest = hashlib.sha256("\n".join(sorted(items)).encode()).hexdigest()
+        require(digest == catalog[layer + "IdsSHA256"], f"{layer}: incorrect canonical IDs")
     require(all(layers.values()), "A layer has no vectors")
     require(scenarios == {f"B{i}" for i in range(1, 14)}, "Missing scenario")
     require(fixtures == {entry.name for entry in FIXTURES.iterdir()}, "Raw fixture inventory mismatch")

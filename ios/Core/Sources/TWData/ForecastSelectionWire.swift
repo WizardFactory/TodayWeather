@@ -9,20 +9,23 @@ public struct ForecastWireEvidence: Sendable, Equatable {
     public let placeId: String
     public let airUnit: String
     public let language: String?
+    public let version: String?
 
-    public init(raw: JSONValue, generation: String, placeId: String, airUnit: String, language: String? = nil) {
+    public init(raw: JSONValue, generation: String, placeId: String, airUnit: String, language: String? = nil,
+                version: String? = nil) {
         self.raw = raw
         self.generation = generation
         self.placeId = placeId
         self.airUnit = airUnit
         self.language = language
+        self.version = version
     }
 
     public func input(scope: ForecastSelectionScope, at now: Int64, supplements: ForecastSelectionSupplements = .init()) -> ForecastSelectionInput {
         func korean(_ value: String) -> Bool {
-            value.lowercased().split(whereSeparator: { "-_,;".contains($0) }).first == "ko"
+            value.lowercased().split(omittingEmptySubsequences: false, whereSeparator: { "-_,;".contains($0) }).first == "ko"
         }
-        guard generation == scope.generation, placeId == scope.placeId, airUnit == scope.airUnit, scope.version == TWModel.apiVersion,
+        guard generation == scope.generation, placeId == scope.placeId, airUnit == scope.airUnit, version == TWModel.apiVersion, scope.version == version,
               scope.country != "KR" || (language.map(korean) ?? korean(scope.language)) == korean(scope.language) else {
             return ForecastSelectionInput()
         }
@@ -66,6 +69,11 @@ public struct ForecastSelectionSupplements: Sendable {
 public enum ForecastSelectionWire {
     private static let hour = ForecastSelector.hour
 
+    private static func label(_ value: JSONValue?) -> String? {
+        guard let label = value?.stringValue, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return label
+    }
+
     private static func number(_ value: JSONValue?) -> Double? {
         guard let number = value?.numberValue?.double, number.isFinite else { return nil }
         return number
@@ -89,7 +97,7 @@ public enum ForecastSelectionWire {
     }
 
     private static func zone(_ name: String?) -> TimeZone? {
-        guard let name, name == "UTC" || name.contains("/"), TimeZone.knownTimeZoneIdentifiers.contains(name) || name == "UTC" else { return nil }
+        guard let name, name == "UTC" || name.contains("/") else { return nil }
         return TimeZone(identifier: name)
     }
 
@@ -145,7 +153,7 @@ public enum ForecastSelectionWire {
             h = Int64(time.prefix(2))
             minute = String(time.suffix(2))
         }
-        guard let h, (0...23).contains(h) else { return nil }
+        guard let h, (0...(domestic ? 24 : 23)).contains(h) else { return nil }
         return local(prefix + " " + String(format: "%02lld", h) + ":" + minute, zone)
     }
 
@@ -176,16 +184,37 @@ public enum ForecastSelectionWire {
                                       precision: "minute", basis: "observation")
     }
 
-    private static func air(_ row: JSONValue, _ unit: String?, _ scope: ForecastSelectionScope, _ zone: TimeZone?,
+    private static func air(_ wire: JSONValue, _ row: JSONValue, _ unit: String?, _ scope: ForecastSelectionScope, _ zone: TimeZone?,
                             domestic: Bool) -> (ForecastSelectionClock, ForecastSelectionFact)? {
         guard let sample = row["arpltn"], let at = local(sample["dataTime"]?.stringValue, zone) else { return nil }
-        let provider = sample["source"]?.stringValue ?? "unknown"
-        let converted = !domestic && scope.version == TWModel.apiVersion && provider == "google" &&
+        let index = number(sample["aqiValue"]), grade = integer(sample["aqiGrade"])
+        let valid = (index ?? -1) >= 0 && (1...(domestic ? 4 : 6)).contains(grade ?? 0)
+        let name = sample["stationName"]?.stringValue.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let stations = ((wire["airInfoList"]?.arrayValue ?? []) + [wire["airInfo"] ?? .null]).filter { info in
+            let last = info["last"]
+            return name != nil && last?["stationName"]?.stringValue == name && local(last?["dataTime"]?.stringValue, zone) == at
+        }
+        let explicit = sample["source"]?.stringValue
+        let station = domestic && valid && name != nil && (explicit == nil || explicit == "airkorea") &&
+            (stations.isEmpty ? explicit == "airkorea" : stations.count == 1 && stations.allSatisfy { info in
+                let last = info["last"]
+                return info["source"]?.stringValue == "airkorea" && (last?["source"]?.stringValue ?? "airkorea") == "airkorea" &&
+                    number(last?["aqiValue"]) == index && integer(last?["aqiGrade"]) == grade
+            })
+        let provider = station ? "airkorea" : explicit ?? "unknown"
+        let last = wire["airInfo"]?["last"] ?? .null
+        let mirrors = [row, sample, last].allSatisfy { item in
+            ["aqiValue", "aqiIndex", "khaiValue"].allSatisfy { item[$0] == nil || number(item[$0]) == index } &&
+                ["aqiGrade", "khaiGrade"].allSatisfy { item[$0] == nil || integer(item[$0]) == grade }
+        }
+        let converted = !domestic && valid && mirrors && ["google", "openweather", "visualcrossing"].contains(provider) &&
+            (row["airSource"]?.stringValue == provider || provider == "google" && row["airSource"] == nil) &&
+            local(row["mTime"]?.stringValue, zone) == at && (last["dataTime"] == nil || local(last["dataTime"]?.stringValue, zone) == at) &&
+            (last["source"] == nil || last["source"]?.stringValue == provider) &&
             ["pm25", "pm10", "no2", "o3", "co", "so2"].contains {
-                guard let concentration = number(sample[$0 + "Value"]), concentration >= 0 else { return false }
-                return number(sample[$0 + "Grade"]) != nil
-            } && local(row["mTime"]?.stringValue, zone) == at
-        let station = domestic && provider == "airkorea" && !(sample["stationName"]?.stringValue ?? sample["mCity"]?.stringValue ?? "").isEmpty
+                (number(sample[$0 + "Value"]) ?? -1) >= 0 && (number(sample[$0 + "Grade"]) ?? 0) > 0 &&
+                    (number(sample[$0 + "Index"]) ?? -1) >= 0
+            }
         let matching = unit == scope.airUnit
         let owm = !domestic && provider == "openweather" ? integer(sample["owm"]) : nil
         let scale = matching && owm.map({ (1...5).contains($0) }) == true ? "owm"
@@ -196,6 +225,7 @@ public enum ForecastSelectionWire {
         var fact = ForecastSelectionFact(id: "air:\(provider):\(at)", topic: "aqi", kind: "observation",
                                         canonicalValue: number(sample[scale == "airkorea" ? "aqiGrade" : scale == "owm" ? "owm" : "aqiValue"]), atMs: at)
         fact.eligibleUntilMs = clock.eligibleUntilMs
+        fact.station = name
         fact.source = provider
         fact.scale = scale
         fact.action = "air"
@@ -205,8 +235,14 @@ public enum ForecastSelectionWire {
 
     private static func temp(_ value: JSONValue?, _ unit: String?, domestic: Bool) -> Double? {
         guard let number = number(value), !domestic || number != -50 else { return nil }
+        if domestic && unit == "F" { return number >= -459 && number.rounded() == number ? number : nil }
         let result = unit == "F" ? (number - 32) * 5 / 9 : unit == "C" ? number : -.infinity
         return result >= -273.15 ? result : nil
+    }
+
+    // Lower bound on the gap after KMA floors the rounded Fahrenheit values.
+    private static func gap(_ a: Double, _ b: Double, _ rounded: Bool) -> Double {
+        rounded ? max(0, abs(a - b) - 1) * 5 / 9 : abs(a - b)
     }
 
     private static func wind(_ value: JSONValue?, _ unit: String?) -> Double? {
@@ -224,18 +260,24 @@ public enum ForecastSelectionWire {
                                units: JSONValue, clock: ForecastSelectionClock, observation: Bool, domestic: Bool) {
         let at = clock.atMs
         let unit = units["temperatureUnit"]?.stringValue
+        let rounded = domestic && unit == "F"
         if let temperature = temp(row["temp_c"], "C", domestic: domestic) ??
                 temp(row["t1h"] ?? row["t3h"] ?? row["temperature"], unit, domestic: domestic),
            let apparent = temp(row["ftemp_c"], "C", domestic: domestic) ??
                 temp(row["sensorytem"] ?? row["apparentTemperature"], unit, domestic: domestic) {
             var fact = ForecastSelectionFact(id: "feels:\(at)", topic: "heat_feels", kind: observation ? "observation" : "forecast",
-                                             canonicalValue: abs(temperature - apparent), atMs: at)
+                                             canonicalValue: gap(temperature, apparent, rounded), atMs: at)
+            if rounded { fact.temperatureF = temperature; fact.feelsF = apparent }
+            else { fact.temperatureC = temperature; fact.feelsC = apparent }
             fact.eligibleUntilMs = clock.eligibleUntilMs
             facts.append(fact)
         }
         if observation {
-            if let rain = number(row["rn1"]), rain > 0, number(row["pty"]) ?? 0 > 0 {
+            let raw = domestic ? (units["precipitationUnit"]?.stringValue == "mm" ? number(row["rn1"]) : nil) : number(row["precip"])
+            let rain = raw.flatMap { $0 > 0 ? $0 : nil }
+            if let type = integer(row["pty"]), (1...(domestic ? 7 : 3)).contains(type), domestic || rain != nil {
                 var fact = ForecastSelectionFact(id: "rain:\(at)", topic: "rain", kind: "observation", canonicalValue: rain, atMs: at)
+                fact.wetType = Int(type)
                 fact.eligibleUntilMs = clock.eligibleUntilMs
                 facts.append(fact)
             }
@@ -255,6 +297,8 @@ public enum ForecastSelectionWire {
     }
 
     public static func adapt(_ raw: JSONValue, scope: ForecastSelectionScope, at now: Int64, supplements: ForecastSelectionSupplements = .init()) -> ForecastSelectionInput {
+        guard scope.version == TWModel.apiVersion else { return .init() }
+        if let country = label(raw["country"]), country != scope.country { return .init() }
         let domestic = raw["source"]?.stringValue == "KMA" && scope.country == "KR"
         let pubDate = raw["pubDate"]?["VC"]?.stringValue
         let world = scope.version == TWModel.apiVersion && (raw["source"]?.stringValue == "VC" || raw["source"] == nil && pubDate != nil)
@@ -264,21 +308,60 @@ public enum ForecastSelectionWire {
         let units = raw["units"] ?? .null
         let cityZone = zone(domestic ? "Asia/Seoul" : raw["timezone"]?["timezoneId"]?.stringValue)
         let weather = time(row, cityZone, domestic: domestic)
-        let air = air(row, units["airUnit"]?.stringValue, scope, cityZone, domestic: domestic)
+        let air = air(raw, row, units["airUnit"]?.stringValue, scope, cityZone, domestic: domestic)
         var facts = warnings(supplements.warnings, scope)
         if let air { facts.append(air.1) }
         facts.append(contentsOf: airOutlook(supplements.air, scope, now))
         facts.append(contentsOf: pollen(supplements.pollen, scope, cityZone, now))
-        if domestic { facts.append(contentsOf: kmaWarnings(row, weather, cityZone)) }
+        var reevaluateAtMs: Int64?
+        func schedule(_ edge: Int64) {
+            reevaluateAtMs = min(reevaluateAtMs ?? edge, edge)
+        }
+        if domestic { facts.append(contentsOf: kmaWarnings(now, row, weather, cityZone, schedule)) }
         if let weather { append(&facts, row: row, detail: .null, units: units, clock: weather, observation: true, domestic: domestic) }
-        let verifiedWorld = world && (absolute(pubDate) ?? .max) <= now
+        let worldIssue = world ? absolute(pubDate) : nil
+        if let worldIssue, worldIssue > now { schedule(worldIssue) }
+        let verifiedWorld = (worldIssue ?? .max) <= now
         let hourlyIssue = domestic ? kmaStamp(raw["shortestPubDate"]?.stringValue, cityZone, allowEndOfDay: true) : nil
         let shortIssue = domestic ? kmaStamp(raw["shortPubDate"]?.stringValue, cityZone, allowEndOfDay: true) : nil
         let verifiedHourly = hourlyIssue.map { $0 <= now && now < $0 + 3 * hour } ?? false
         let verifiedShort = shortIssue.map { $0 <= now && now < $0 + 6 * hour } ?? false
         if let cityZone {
+            let hourlyEnd = verifiedHourly ? hourlyIssue.map { $0 + 3 * hour } : nil
+            let shortEnd = verifiedShort ? shortIssue.map { $0 + 6 * hour } : nil
+            let forecastUntil = verifiedWorld ? Int64.max : [hourlyEnd, shortEnd].compactMap { $0 }.max()
             facts.append(contentsOf: outlook(raw, row, units, cityZone, weather, scope, now, domestic,
-                                            verifiedWorld || verifiedHourly || verifiedShort, verifiedHourly ? hourlyIssue : nil))
+                                            forecastUntil, verifiedHourly ? hourlyIssue : nil, schedule))
+        }
+        if domestic, let cityZone {
+            for (series, stamp) in [("shortest", hourlyIssue), ("short", shortIssue)] {
+                if let stamp, stamp > now, raw[series]?.arrayValue?.contains(where: {
+                    (slot($0, cityZone, domestic: true) ?? 0) > stamp
+                }) == true { schedule(stamp) }
+            }
+            let issues: [(String, Int64?, Int64)] = [("shortest", verifiedHourly ? hourlyIssue : nil, 3),
+                                                   ("short", verifiedShort ? shortIssue : nil, 6)]
+            var chosen: Set<String> = []
+            for (series, issue, life) in issues {
+                guard let issue else { continue }
+                var samples: [ForecastSelectionFact] = []
+                for item in raw[series]?.arrayValue ?? [] {
+                    guard let at = slot(item, cityZone, domestic: true), at >= now, at > issue, at % hour == 0 else { continue }
+                    if series == "shortest", item["time"]?.stringValue == nil || at > issue - issue % hour + 6 * hour { continue }
+                    if series == "short", integer(item["time"]) == nil { continue }
+                    if item["dateObj"] != nil, local(item["dateObj"]?.stringValue, cityZone) != at { continue }
+                    if item["pubDate"] != nil, kmaStamp(item["pubDate"]?.stringValue, cityZone, allowEndOfDay: true) != issue { continue }
+                    append(&samples, row: item, detail: .null, units: units,
+                           clock: ForecastSelectionClock(atMs: at, eligibleUntilMs: issue + life * hour),
+                           observation: false, domestic: true)
+                }
+                for (key, group) in Dictionary(grouping: samples, by: { $0.topic + ":" + String($0.atMs) }) {
+                    guard chosen.insert(key).inserted, group.allSatisfy({ $0 == group[0] }) else { continue }
+                    var fact = group[0]
+                    fact.publicationAtMs = issue
+                    facts.append(fact)
+                }
+            }
         }
         if verifiedWorld {
             var hourly: [Int64: JSONValue] = [:]
@@ -301,8 +384,14 @@ public enum ForecastSelectionWire {
                                               kind: meta?["kind"]?.stringValue ?? "", validFrom: integer(meta?["validFrom"]) ?? -1,
                                               expiresAt: integer(meta?["expiresAt"]) ?? -1)
         } : nil
-        return ForecastSelectionInput(facts: facts, rankedContext: domestic, ranked: ranked,
-                                      weatherClock: weather, airClock: air?.0)
+        for i in facts.indices where facts[i].source == nil {
+            facts[i].source = domestic ? "kma" : "VC"
+            if !domestic { facts[i].publicationAtMs = absolute(pubDate) }
+        }
+        var input = ForecastSelectionInput(facts: facts, rankedContext: domestic, ranked: ranked,
+                                           weatherClock: weather, airClock: air?.0)
+        input.reevaluateAtMs = reevaluateAtMs
+        return input
     }
 }
 
@@ -319,6 +408,15 @@ extension ForecastSelectionWire {
         return calendar.dateInterval(of: .day, for: Date(timeIntervalSince1970: Double(time) / 1_000))
     }
 
+    static func productFacts(_ product: SelectionProduct, _ reply: ForecastSelectionSupplement, _ scope: ForecastSelectionScope,
+                             _ now: Int64, _ timeZone: String?) -> [ForecastSelectionFact] {
+        switch product {
+        case .warnings: return warnings(reply, scope)
+        case .air: return airOutlook(reply, scope, now)
+        case .pollen: return pollen(reply, scope, zone(timeZone), now)
+        }
+    }
+
     private static func warnings(_ supplement: ForecastSelectionSupplement?, _ scope: ForecastSelectionScope) -> [ForecastSelectionFact] {
         guard let supplement, supplement.matches(scope), supplement.payload["location"]?["country"]?.stringValue.map({ $0 == scope.country }) != false else { return [] }
         let parser = ISO8601DateFormatter()
@@ -333,31 +431,43 @@ extension ForecastSelectionWire {
             fact.source = row.issuer
             fact.sourceOrder = order
             fact.action = "warnings"
-            let code = integer(row.payload["eventCode"]) ?? row.payload["eventCode"]?.stringValue.flatMap(Int64.init)
-            if row.issuer == "meteo-france" {
-                if code == 1 { fact.covers = ["wind_gust"] }
-                if code == 6 || code == 7 { fact.covers = ["heat_feels", "night_heat", "wbgt_heat"] }
-                if let code, fact.covers != nil { fact.hazard = row.issuer + ":\(code)" }
+            let raw = row.payload["eventCode"]
+            let code = integer(raw) ?? raw?.stringValue.flatMap { $0.count == 1 ? Int64($0) : nil }
+            let onset = row.payload["onsetAt"] ?? row.payload["periodStartsAt"]
+            fact.periodStartMs = absolute(onset?.stringValue).flatMap { $0 < millis(end) ? $0 : nil }
+            if row.issuer == "meteo-france", let code, (1...9).contains(code),
+               row.payload["area"]?["type"]?.stringValue == "department", let area = label(row.payload["area"]?["code"]) {
+                fact.hazard = row.issuer + ":\(area):\(code)"
+                if onset == nil || fact.periodStartMs != nil {
+                    if code == 1 { fact.covers = ["wind_gust"] }
+                    if code == 6 || code == 7 { fact.covers = ["heat_feels", "night_heat", "wbgt_heat"] }
+                }
             }
             return fact
         }
     }
 
-    private static func kmaWarnings(_ current: JSONValue, _ clock: ForecastSelectionClock?, _ zone: TimeZone?) -> [ForecastSelectionFact] {
-        guard let clock, let cutoff = clock.eligibleUntilMs else { return [] }
+    private static func kmaWarnings(_ now: Int64, _ current: JSONValue, _ clock: ForecastSelectionClock?,
+                                    _ zone: TimeZone?, _ schedule: (Int64) -> Void) -> [ForecastSelectionFact] {
+        guard let clock, let cutoff = clock.eligibleUntilMs, clock.atMs <= now, now < cutoff else { return [] }
         let rows = (current["specialInfo"] ?? current["special"])?.arrayValue ?? []
-        return rows.enumerated().compactMap { order, row in
+        let districts: [ForecastSelectionFact] = rows.enumerated().compactMap { order, row in
             guard let code = integer(row["weather"]), (1...100).contains(code), let level = integer(row["level"]), [1, 2, 4].contains(level),
-                  !(row["weatherStr"]?.stringValue ?? "").isEmpty, !(row["levelStr"]?.stringValue ?? "").isEmpty,
+                  label(row["weatherStr"]) != nil, label(row["levelStr"]) != nil,
                   row["cancelled"]?.boolValue != true else { return nil }
             let rawExpiry = row["expiresAt"]
-            let end = integer(rawExpiry).flatMap { value in value <= 9_007_199_254_740 ? value * 1_000 : nil }
+            let end = integer(rawExpiry).flatMap { value in value >= 0 && value <= 9_007_199_254_740 ? value * 1_000 : nil }
                 ?? kmaStamp(rawExpiry?.stringValue, zone)
             if rawExpiry != nil && rawExpiry != .null && end == nil { return nil }
             let issued = kmaStamp((row["issuedAt"] ?? row["sentAt"])?.stringValue, zone)
-            let area = row["areaCode"]?.stringValue ?? row["area"]?["code"]?.stringValue
+            if let issued, issued > now, issued < min(cutoff, end ?? .max) { schedule(issued) }
+            guard ((row["issuedAt"] ?? row["sentAt"]) == nil || issued != nil),
+                  (issued ?? clock.atMs) <= now, (end ?? .max) > now else { return nil }
+            let area = label(row["areaCode"]) ?? label(row["area"]?["code"])
+            let onset = row["onsetAt"] == .null ? row["periodStartsAt"] : row["onsetAt"] ?? row["periodStartsAt"]
+            let start = onset == nil || onset == .null ? issued ?? clock.atMs : kmaStamp(onset?.stringValue, zone)
             let stable = area.flatMap { area in issued.map { "kma:\(area):\(code):\(level):\($0)" } }
-            guard let id = row["id"]?.stringValue ?? stable else { return nil }
+            let id = label(row["id"]) ?? stable ?? "kma:local:\(code):\(level)"
             var fact = ForecastSelectionFact(id: id, topic: "warning", kind: "warning", canonicalValue: nil, atMs: issued ?? clock.atMs)
             fact.untilMs = end
             fact.eligibleUntilMs = min(cutoff, end ?? cutoff)
@@ -366,7 +476,23 @@ extension ForecastSelectionWire {
             fact.sourceOrder = -Int(level) * 100_000 - Int(clamping: code) * 1_000 + order
             if code == 1 || code == 10 { fact.covers = ["wind_gust"] }
             if [9, 12, 13].contains(code) { fact.covers = ["heat_feels", "night_heat", "wbgt_heat"] }
-            fact.hazard = area.map { "kma:\($0):\(code)" }
+            fact.kmaWeather = Int(code)
+            fact.kmaLevel = Int(level)
+            fact.hazard = "kma:\(code)"
+            fact.dependsOnCurrent = true
+            if let start, start < (end ?? .max) {
+                fact.coverage = [HazardPeriod(start: start, end: end)]
+            } else {
+                fact.coverage = []
+            }
+            return fact
+        }
+        return Dictionary(grouping: districts, by: \.id).values.map { group in
+            var fact = group[0]
+            if group.contains(where: { $0.untilMs != fact.untilMs }) { fact.untilMs = nil }
+            fact.eligibleUntilMs = group.compactMap(\.eligibleUntilMs).min()
+            fact.coverage = group.flatMap { $0.coverage ?? [] }
+            fact.updateMs = fact.coverage?.map(\.start).filter { $0 > now }.min()
             return fact
         }
     }
@@ -377,6 +503,11 @@ extension ForecastSelectionWire {
         guard let source = wire["source"]?.stringValue, ["google", "openweather"].contains(source),
               let attribution = wire["attribution"]?.stringValue, !attribution.trimmingCharacters(in: .whitespaces).isEmpty,
               let retrieved = absolute(wire["retrievedAt"]?.stringValue), retrieved <= now else { return [] }
+        let issued = absolute(wire["issuedAt"]?.stringValue)
+        if wire["issuedAt"] != nil, issued == nil || issued! > now { return [] }
+        if wire["expiresAt"] != nil, absolute(wire["expiresAt"]?.stringValue) == nil { return [] }
+        var series: [Int64: [String]] = [:]
+        var conflicts: Set<Int64> = []
         let expiry = min(retrieved + hour, absolute(wire["expiresAt"]?.stringValue) ?? .max)
         let forecasts: [ForecastSelectionFact] = (wire["rows"]?.arrayValue ?? []).compactMap { item in
             guard let at = absolute(item["at"]?.stringValue) else { return nil }
@@ -384,6 +515,14 @@ extension ForecastSelectionWire {
             let explicit = ["usa_epa", "usa_epa_nowcast"].contains(localIndex?["code"]?.stringValue ?? "")
             let scale = source == "openweather" ? "owm" : explicit ? "epa" : "uaqi"
             guard let value = number(source == "openweather" ? indexes?["owm"] : explicit ? localIndex?["aqi"] : indexes?["uaqi"]), value >= 0 else { return nil }
+            let species = ["pm25", "pm10", "o3", "no2", "so2", "co"].filter { (number(item["pollutants"]?[$0]) ?? -1) >= 0 }
+            if species.isEmpty || scale == "owm" && (!(1...5).contains(value) || value.rounded() != value) ||
+                scale == "uaqi" && value > 100 { return nil }
+            let signature = ["source", "station", "stationName", "model", "issuedAt"].map {
+                (item[$0] ?? wire[$0])?.jsonText ?? ""
+            } + species
+            if let prior = series[at], prior != signature { conflicts.insert(at) }
+            series[at] = signature
             var fact = ForecastSelectionFact(id: "air-forecast:\(source):\(scale):\(at)", topic: "aqi", kind: "forecast",
                                              canonicalValue: value, atMs: at)
             fact.source = source
@@ -409,12 +548,18 @@ extension ForecastSelectionWire {
                   rows.allSatisfy({ $0.canonicalValue == first.canonicalValue }) else { return nil }
             return first
         }
-        return forecasts + forecasts.compactMap { fact in
+        var seen: Set<String> = []
+        let points = forecasts.filter {
+            unique($0.standardCode ?? $0.scale ?? "", $0.atMs) != nil && seen.insert($0.id).inserted
+        }
+        return points + points.compactMap { fact in
             guard let scale = fact.scale else { return nil }
             let key = fact.standardCode ?? scale
             guard unique(key, fact.atMs) != nil, elevated(fact),
                   let before = unique(key, fact.atMs - hour), !elevated(before),
-                  let after = unique(key, fact.atMs + hour), elevated(after) else { return nil }
+                  let after = unique(key, fact.atMs + hour), elevated(after),
+                  ![before.atMs, fact.atMs, after.atMs].contains(where: { conflicts.contains($0) }),
+                  series[fact.atMs] == series[before.atMs], series[fact.atMs] == series[after.atMs] else { return nil }
             var onset = ForecastSelectionFact(id: fact.id + ":onset", topic: "aqi", kind: "onset",
                                               canonicalValue: fact.canonicalValue, atMs: fact.atMs)
             onset.source = source
@@ -458,6 +603,7 @@ extension ForecastSelectionWire {
             fact.retrievedAtMs = retrieved
             fact.publicationAtMs = publication
             fact.attribution = attribution
+            fact.species = code
             fact.authority = cams ? 1 : 0
             return fact
         }
@@ -467,13 +613,15 @@ extension ForecastSelectionWire {
 extension ForecastSelectionWire {
     private static func outlook(_ wire: JSONValue, _ row: JSONValue, _ units: JSONValue, _ zone: TimeZone,
                                 _ weather: ForecastSelectionClock?, _ scope: ForecastSelectionScope,
-                                _ now: Int64, _ domestic: Bool, _ forecast: Bool, _ hourlyIssue: Int64?) -> [ForecastSelectionFact] {
+                                _ now: Int64, _ domestic: Bool, _ forecastUntil: Int64?, _ hourlyIssue: Int64?,
+                                _ schedule: (Int64) -> Void) -> [ForecastSelectionFact] {
         guard let interval = dayInterval(zone, now) else { return [] }
         let date = format(zone, "yyyy-MM-dd"), wallHour = format(zone, "yyyy-MM-dd HH")
         let day = date.string(from: interval.start), start = millis(interval.start), end = millis(interval.end)
         let dailyRows = domestic ? wire["midData"]?["dailyData"]?.arrayValue : wire["daily"]?.arrayValue
         let daily = dailyRows?.first { dayKey($0["date"]?.stringValue) == day }
         let unit = units["temperatureUnit"]?.stringValue
+        let rounded = domestic && unit == "F"
         func temperature(_ point: JSONValue, _ field: String) -> Double? {
             temp(point["temp_c"], "C", domestic: domestic) ?? temp(point[field], unit, domestic: domestic)
         }
@@ -487,54 +635,108 @@ extension ForecastSelectionWire {
                 let hour = wallHour.string(from: Date(timeIntervalSince1970: Double(weather.atMs) / 1_000)).suffix(2)
                 if wallHour.string(from: Date(timeIntervalSince1970: Double(at) / 1_000)) == yesterday + " " + hour {
                     var fact = ForecastSelectionFact(id: "yesterday:\(weather.atMs)", topic: "comparison", kind: "comparison",
-                                                     canonicalValue: abs(a - b), atMs: weather.atMs)
-                    fact.lowC = b
-                    fact.highC = a
+                                                     canonicalValue: gap(a, b, rounded), atMs: weather.atMs)
+                    fact.previousAtMs = at
+                    if rounded {
+                        fact.lowF = b
+                        fact.highF = a
+                        fact.detailOnly = gap(a, b, true) < 3 && (abs(a - b) + 1) * 5 >= 27
+                    } else {
+                        fact.lowC = b
+                        fact.highC = a
+                    }
                     fact.eligibleUntilMs = min(end, weather.eligibleUntilMs ?? end)
                     facts.append(fact)
                 }
             }
         }
-        guard forecast else { return facts }
+        guard let forecastUntil else { return facts }
+        let dailyUntil = min(end, forecastUntil)
+        let tomorrow = date.string(from: interval.end)
+        if end < forecastUntil, dailyRows?.contains(where: { dayKey($0["date"]?.stringValue) == tomorrow }) == true {
+            schedule(end)
+        }
         if let daily, let low = temp(daily["tempMin_c"], "C", domestic: domestic) ?? temp(daily["tmn"], unit, domestic: domestic),
            let high = temp(daily["tempMax_c"], "C", domestic: domestic) ?? temp(daily["tmx"], unit, domestic: domestic), high >= low {
-            let spread = high - low
+            let spread = gap(high, low, rounded)
             var range = ForecastSelectionFact(id: "range:\(start)", topic: spread >= 12 ? "comparison" : "range", kind: "range", canonicalValue: spread, atMs: start)
             range.untilMs = end
-            range.lowC = low
-            range.highC = high
+            range.eligibleUntilMs = dailyUntil
+            if rounded { range.lowF = low; range.highF = high }
+            else { range.lowC = low; range.highC = high }
             facts.append(range)
+        }
+        if domestic, let daily {
+            for species in ["flowerWoody", "flowerPine", "flowerWeeds"] {
+                guard let grade = integer(daily[species + "Grade"]), (2...3).contains(grade),
+                      number(daily[species]) != nil else { continue }
+                var fact = ForecastSelectionFact(id: "pollen:kma:\(day):\(species)", topic: "pollen", kind: "day",
+                                                 canonicalValue: Double(grade), atMs: start)
+                fact.untilMs = end
+                fact.eligibleUntilMs = dailyUntil
+                fact.species = species
+                fact.scale = "kma"
+                fact.dateBasis = "local"
+                facts.append(fact)
+            }
         }
         var periods: [Int64: JSONValue] = [:]
         for point in wire["shortest"]?.arrayValue ?? [] {
-            guard let at = local(point["dateObj"]?.stringValue, zone) ?? slot(point, zone, domestic: domestic) else { continue }
+            let reduced = slot(point, zone, domestic: domestic)
+            guard let at = point["dateObj"] == nil ? reduced : local(point["dateObj"]?.stringValue, zone),
+                  point["time"] == nil || reduced == at else { continue }
             if domestic {
-                guard let hourlyIssue, at > hourlyIssue, at % hour == 0 else { continue }
-                if let carry = point["pubDate"]?.stringValue {
-                    guard kmaStamp(carry, zone, allowEndOfDay: true) == hourlyIssue else { continue }
-                } else if at > hourlyIssue - hourlyIssue % hour + 6 * hour { continue }
-            }
+                guard let hourlyIssue, at > hourlyIssue, at % hour == 0, point["time"]?.stringValue != nil,
+                      at <= hourlyIssue - hourlyIssue % hour + 6 * hour else { continue }
+                if point["pubDate"] != nil, kmaStamp(point["pubDate"]?.stringValue, zone, allowEndOfDay: true) != hourlyIssue { continue }
+            } else if point["pubDate"] != nil, absolute(point["pubDate"]?.stringValue) != absolute(wire["pubDate"]?["VC"]?.stringValue) { continue }
             if let old = periods[at] {
-                if old["pty"] != point["pty"] || old["rn1"] != point["rn1"] { periods[at] = .null }
+                if ["pty", "rn1", "t1h", "temp_c", "precip"].contains(where: { old[$0] != point[$0] }) { periods[at] = .null }
             } else {
                 periods[at] = point
             }
         }
         for at in periods.keys.sorted() {
-            guard at >= now, at < max(end, now + 12 * hour), let type = integer(periods[at]?["pty"]), type > 0 else { continue }
+            guard at >= now, let type = integer(periods[at]?["pty"]), (1...(domestic ? 7 : 3)).contains(type) else { continue }
             let prior = periods[at - hour]
-            let transition = integer(prior?["pty"]) == 0
+            let amount = domestic ? (units["precipitationUnit"]?.stringValue == "mm" ? number(periods[at]?["rn1"]) : nil)
+                : number(periods[at]?["precip"])
+            let transition = at > now && integer(prior?["pty"]) == 0 && (amount ?? 0) > 0
             var fact = ForecastSelectionFact(id: "rain-hour:\(at)", topic: "rain", kind: transition ? "onset" : "forecast",
                                              canonicalValue: Double(type), atMs: at)
             let horizon: Int64 = at < end ? 24 : 12
+            fact.wetType = Int(type)
             fact.horizonHours = horizon
             fact.eligibleFromMs = max(start, at - horizon * hour + 1)
             fact.eligibleUntilMs = min(transition ? at : at + 1, hourlyIssue.map { $0 + 3 * hour } ?? .max)
             facts.append(fact)
             break
         }
-        if !domestic, ViewedCityProfile(country: scope.country).priority.map(\.rawValue).contains("night_heat"),
-           let fact = night(periods, row, units, zone, weather, now, interval) {
+        guard !domestic else { return facts }
+        // VC's hourly row at H summarizes three labels, not a continuous interval.
+        var groups: [Int64: Int64] = [:]
+        for item in wire["hourly"]?.arrayValue ?? [] {
+            guard let last = slot(item, zone, domestic: false), last - 2 * hour >= now,
+                  let label = integer(item["time"]), label % 3 == 0 else { continue }
+            if item["dateObj"] != nil, local(item["dateObj"]?.stringValue, zone) != last { continue }
+            if item["pubDate"] != nil, absolute(item["pubDate"]?.stringValue) != absolute(wire["pubDate"]?["VC"]?.stringValue) { continue }
+            let type = integer(item["pty"]) ?? 0
+            groups[last] = groups[last] == nil || groups[last] == type ? type : 0
+        }
+        for last in groups.keys.sorted() {
+            let first = last - 2 * hour
+            guard let type = groups[last], (1...3).contains(type),
+                  !periods.keys.contains(where: { first <= $0 && $0 <= last }) else { continue }
+            var fact = ForecastSelectionFact(id: "rain-group:\(first)", topic: "rain", kind: "interval",
+                                             canonicalValue: nil, atMs: first)
+            fact.lastSampleMs = last
+            fact.eligibleFromMs = max(start, last - (last < end ? 24 : 12) * hour + 1)
+            fact.eligibleUntilMs = first + 1
+            facts.append(fact)
+            break
+        }
+        if ViewedCityProfile(country: scope.country).priority.map(\.rawValue).contains("night_heat"),
+           let fact = night(periods, row, units, zone, weather, now, interval, schedule) {
             facts.append(fact)
         }
         if let fact = uvWindow(wire, daily, row, zone, weather, scope.country, now, start, end) { facts.append(fact) }
@@ -542,31 +744,47 @@ extension ForecastSelectionWire {
     }
 
     private static func night(_ periods: [Int64: JSONValue], _ current: JSONValue, _ units: JSONValue, _ zone: TimeZone,
-                              _ weather: ForecastSelectionClock?, _ now: Int64, _ interval: DateInterval) -> ForecastSelectionFact? {
+                              _ weather: ForecastSelectionClock?, _ now: Int64, _ interval: DateInterval,
+                              _ schedule: (Int64) -> Void) -> ForecastSelectionFact? {
         let date = format(zone, "yyyy-MM-dd")
         let wallHour = format(zone, "HH").string(from: Date(timeIntervalSince1970: Double(now) / 1_000))
-        guard let localHour = Int(wallHour), localHour >= 16 || localHour < 6 else { return nil }
-        let nightDay = date.string(from: localHour >= 16 ? interval.start : interval.start.addingTimeInterval(-1))
+        guard let localHour = Int(wallHour) else { return nil }
+        let nightDay = date.string(from: localHour >= 6 ? interval.start : interval.start.addingTimeInterval(-1))
         let morningDay = date.string(from: localHour < 6 ? interval.start : interval.end)
         guard let night = local(nightDay + " 19:00", zone), let morning = local(morningDay + " 09:00", zone),
               let reveal = local(nightDay + " 16:00", zone), let cutoff = local(morningDay + " 06:00", zone) else { return nil }
         let unit = units["temperatureUnit"]?.stringValue
         var values: [Double] = []
         var first = night
-        if now > night {
-            guard let weather, weather.atMs <= now, let temperature = temp(current["temp_c"], "C", domestic: false) ??
-                temp(current["t1h"], unit, domestic: false) else { return nil }
-            values.append(temperature)
+        func temperature(_ point: JSONValue) -> Double? {
+            temp(point["temp_c"], "C", domestic: false) ?? temp(point["t1h"], unit, domestic: false)
+        }
+        let observed = weather.flatMap { $0.atMs <= now ? temperature(current) : nil }
+        if now >= night {
+            guard let observed else { return nil }
+            values.append(observed)
             first = night + ((now - night + hour - 1) / hour) * hour
         }
+        var lastGap: Int64?
+        var complete = true
         for at in stride(from: first, to: morning, by: Int(hour)) {
-            guard let point = periods[at], let temperature = temp(point["temp_c"], "C", domestic: false) ??
-                temp(point["t1h"], unit, domestic: false) else { return nil }
-            values.append(temperature)
+            guard let value = periods[at].flatMap(temperature) else {
+                lastGap = at
+                complete = false
+                continue
+            }
+            if value < 20 { lastGap = at }
+            values.append(value)
         }
+        if let lastGap, lastGap < cutoff, let observed, observed >= 20 { schedule(lastGap + 1) }
+        guard complete else { return nil }
         guard let low = values.min() else { return nil }
+        // At equality the first sample still contributes to the minimum.
+        if now >= night, first == now, values.count > 1, values[1] < values[0],
+           values.dropFirst(2).allSatisfy({ values[1] < $0 }) { schedule(now + 1) }
         var fact = ForecastSelectionFact(id: "night:\(night)", topic: "night_heat", kind: "interval", canonicalValue: low, atMs: night)
         fact.untilMs = morning
+        fact.dependsOnCurrent = now >= night
         fact.eligibleFromMs = reveal
         fact.eligibleUntilMs = min(cutoff, millis(interval.end), now >= night ? (first > now ? first : first + hour) : night)
         return fact
@@ -585,21 +803,25 @@ extension ForecastSelectionWire {
             if let previous = samples[at], previous != uv { conflicts.insert(at) }
             samples[at] = uv
         }
-        var span: (start: Int64, end: Int64, peak: Double)?
+        var beginning: Int64 = 0, endAt = Int64.min, peakAt: Int64 = 0
+        var peak = -1.0
         for at in samples.keys.sorted() {
             let from = max(at, rise), until = min(at + hour, set)
-            guard !conflicts.contains(at), let uv = samples[at], uv >= (window ? 3 : 6), from < until, until > now else { continue }
-            if let earlier = span {
-                guard from == earlier.end else { break }
-                span = (earlier.start, until, max(earlier.peak, uv))
-            } else {
-                span = (from, until, uv)
+            guard !conflicts.contains(at), let uv = samples[at], uv >= (window ? 3 : 6), from < until else { continue }
+            if from != endAt {
+                if endAt > now { break }
+                beginning = from
+                peak = -1
             }
+            endAt = until
+            if until > now && uv > peak { peak = uv; peakAt = at }
         }
-        if let span {
-            var fact = ForecastSelectionFact(id: "uv:\(span.start)", topic: "uv", kind: "window", canonicalValue: span.peak, atMs: span.start)
-            fact.untilMs = span.end
+        if endAt > now {
+            var fact = ForecastSelectionFact(id: "uv:\(beginning)", topic: "uv", kind: "window", canonicalValue: peak, atMs: beginning)
+            fact.untilMs = endAt
             fact.eligibleFromMs = start
+            fact.peakAtMs = peakAt
+            fact.updateMs = beginning > now ? beginning : min(endAt, peakAt + hour)
             return fact
         }
         guard !window, let weather, weather.atMs >= rise, weather.atMs < set, now >= rise, now < set,

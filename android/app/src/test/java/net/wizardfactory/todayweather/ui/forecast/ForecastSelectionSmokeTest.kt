@@ -8,6 +8,7 @@ import kotlinx.serialization.json.*
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import net.wizardfactory.todayweather.core.data.ForecastWireEvidence
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.LoadResult
 import net.wizardfactory.todayweather.core.data.WeatherRepository
@@ -29,7 +30,7 @@ class ForecastSelectionSmokeTest {
         val manifest = System.getenv("TW_SELECTION_SAVED_MANIFEST")
         if (manifest != null) {
             val cases = Json.parseToJsonElement(File(manifest).readText()).jsonArray.map { it.jsonObject }
-            assertEquals(listOf("06", "10", "34", "40", "47"), cases.map { it.text("id") }.sorted())
+            assertEquals(listOf("06", "10", "32", "34", "40", "47"), cases.map { it.text("id") }.sorted())
             return cases.map {
                 val bytes = File(it.text("file")).readBytes()
                 assertEquals(it.text("digest"), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { b -> "%02x".format(b) })
@@ -63,8 +64,17 @@ class ForecastSelectionSmokeTest {
             val load = repo.load(place, units, listOf(sample.language), force = true)
             check(load is LoadResult.Loaded) { "Saved response did not enter the repository: ${sample.id}" }
             val evidence = checkNotNull(load.entry.selectionEvidence)
+            assertEquals("v000903", evidence.version)
             val scope = ForecastSelectionScope(evidence.placeId, country, evidence.generation,
                 sample.language, sample.airUnit, "v000903", "live")
+            val unversioned = ForecastWireEvidence(raw, evidence.generation, evidence.placeId, sample.airUnit, sample.language)
+            for (unsupported in listOf(unversioned, evidence.copy(version = "v000901"))) {
+                val rejected = unsupported.input(scope, sample.now)
+                assertTrue(rejected.facts.isEmpty())
+                assertNull(rejected.weatherClock)
+                assertNull(rejected.airClock)
+                assertTrue(rejected.ranked.isEmpty())
+            }
             val result = ForecastSelector.select(scope, evidence.input(scope, sample.now), sample.now)
             assertEquals(sample.weather, result.weatherClock?.atMs, sample.id)
             assertEquals(sample.air, result.airClock?.atMs, sample.id)
@@ -72,7 +82,17 @@ class ForecastSelectionSmokeTest {
             when (sample.id) {
                 "06" -> {
                     assertEquals("compatibility", result.owner)
-                    assertEquals("unknown", result.supportingFacts.first { it.topic == "aqi" }.scale)
+                    assertEquals("airkorea", result.supportingFacts.first { it.topic == "aqi" }.scale)
+                }
+                "32" -> {
+                    assertEquals("kma:local:1:1", result.rows.first().id)
+                    assertEquals("warnings", result.rows.first().action)
+                    val lead = result.supportingFacts.single { it.id == result.rows.first().id }
+                    assertEquals(1, lead.kmaWeather)
+                    assertEquals(1, lead.kmaLevel)
+                    assertEquals(null, result.rows.first().untilMs)
+                    assertEquals(sample.weather + 3 * ForecastSelector.HOUR_MS, result.rows.first().eligibleUntilMs)
+                    assertEquals(0, result.additionalWarningCount)
                 }
                 "10" -> {
                     assertEquals("rain", result.rows.firstOrNull()?.topic, sample.id)

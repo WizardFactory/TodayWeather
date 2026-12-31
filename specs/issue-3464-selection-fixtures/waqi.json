@@ -1,0 +1,54 @@
+{
+  "source": "VC",
+  "country": "US",
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow",
+    "precipitationUnit": "mm"
+  },
+  "timezone": {
+    "timezoneId": "UTC"
+  },
+  "pubDate": {
+    "VC": "2026-09-27T01:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 15,
+      "dateObj": "2026.09.27 15:00",
+      "airSource": "aqicn",
+      "mTime": "2026-09-27T15:00:00Z",
+      "arpltn": {
+        "source": "aqicn",
+        "dataTime": "2026-09-27T15:00:00Z",
+        "aqiValue": 163,
+        "aqiGrade": 4,
+        "aqiIndex": 163,
+        "pm25Index": 163,
+        "pm25Value": 40,
+        "pm25Grade": 3
+      }
+    }
+  ],
+  "daily": [],
+  "hourly": [],
+  "airInfo": {
+    "last": {
+      "source": "aqicn",
+      "dataTime": "2026-09-27T15:00:00Z",
+      "aqiValue": 163,
+      "aqiGrade": 4,
+      "aqiIndex": 163,
+      "pm25Index": 163,
+      "pm25Value": 40,
+      "pm25Grade": 3
+    }
+  }
+}

@@ -11,9 +11,12 @@ it("selects from the real Web response mapping without inventing scale or clock 
     const raw = JSON.parse(readFileSync(new URL("../../specs/issue-3464-selection-fixtures/" + vector.inputs.fixture, import.meta.url), "utf8"));
     const weather = normalizeWeather(raw, {
       location: { id: vector.scope.placeId, name: vector.scope.country === "KR" ? "Busan" : "Kathmandu", country: vector.scope.country ?? "", address: "", lat: raw.location.lat, lon: raw.location.long },
-      language: vector.scope.language,
+      language: vector.inputs.requestLanguage,
     });
-    rememberRegionalSource(weather, weather, raw, vector.scope);
+    rememberRegionalSource(weather, weather, raw, {
+      generation: vector.scope.generation, airUnit: vector.inputs.requestAirUnit,
+      language: vector.inputs.requestLanguage, version: vector.inputs.requestVersion,
+    });
     const supplement = (payload: unknown) => payload ? {
       payload, generation: vector.scope.generation, placeId: vector.scope.placeId,
       lat: raw.location.lat, lon: raw.location.long,
@@ -23,6 +26,9 @@ it("selects from the real Web response mapping without inventing scale or clock 
     });
     const result = selectForecast(vector.scope, input, vector.asOfMs);
     expect(result.weatherClock?.basis ?? null).toEqual(vector.expected.weatherAtMs === null ? null : vector.scope.country === "KR" ? "observation" : "reference");
+    if (vector.evidence) {
+      expect(result.supportingFacts.find(f => f.id === vector.evidence?.id), vector.id).toMatchObject(vector.evidence);
+    }
     const projection = selectionProjection(result);
     expect(projection, vector.id).toEqual(vector.expected);
     results[vector.id] = projection;

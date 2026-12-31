@@ -370,7 +370,8 @@ class WeatherRepository(
                     windSpeedUnit = responseUnits?.text("windSpeedUnit") ?: units.windSpeedUnit,
                     precipitationUnit = responseUnits?.text("precipitationUnit") ?: units.precipitationUnit,
                     liveWeather = city,
-                    selectionEvidence = response?.let { ForecastWireEvidence(it, request.toString(), key(updated), units.airUnit, settings.language) },
+                    selectionEvidence = response?.let { ForecastWireEvidence(it, request.toString(), key(updated), units.airUnit,
+                        settings.language, version = WeatherRequests.VERSION) },
                 )
                 val newKey = key(updated)
                 val resolvedLocation = locationKey(updated)

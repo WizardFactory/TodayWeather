@@ -1,0 +1,66 @@
+{
+  "source": "VC",
+  "country": "US",
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea",
+    "precipitationUnit": "mm"
+  },
+  "timezone": {
+    "timezoneId": "UTC"
+  },
+  "pubDate": {
+    "VC": "2026-09-27T01:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 15,
+      "dateObj": "2026.09.27 15:00",
+      "airSource": "google",
+      "mTime": "2026-09-27T15:00:00Z",
+      "arpltn": {
+        "source": "google",
+        "dataTime": "2026-09-27T15:00:00Z",
+        "aqiValue": 200,
+        "aqiGrade": 3,
+        "aqiIndex": 200,
+        "pm25Index": 119,
+        "pm25Value": 40,
+        "pm25Grade": 3,
+        "pm10Index": 113,
+        "pm10Value": 86,
+        "pm10Grade": 3,
+        "o3Index": 125,
+        "o3Value": 0.1,
+        "o3Grade": 3
+      }
+    }
+  ],
+  "daily": [],
+  "hourly": [],
+  "airInfo": {
+    "last": {
+      "source": "google",
+      "dataTime": "2026-09-27T15:00:00Z",
+      "aqiValue": 200,
+      "aqiGrade": 3,
+      "aqiIndex": 200,
+      "pm25Index": 119,
+      "pm25Value": 40,
+      "pm25Grade": 3,
+      "pm10Index": 113,
+      "pm10Value": 86,
+      "pm10Grade": 3,
+      "o3Index": 125,
+      "o3Value": 0.1,
+      "o3Grade": 3
+    }
+  }
+}

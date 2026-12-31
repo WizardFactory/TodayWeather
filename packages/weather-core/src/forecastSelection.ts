@@ -25,6 +25,8 @@ export type SelectionClock = {
 };
 
 /** Facts admitted by the adapters retain original source and scope, including detail-only evidence. */
+export type HazardPeriod = { start: number; end?: number };
+
 export type SelectionFact = {
   id: string;
   topic: SelectionTopic;
@@ -44,6 +46,8 @@ export type SelectionFact = {
   authority?: number;
   identity?: string;
   revision?: number;
+  kmaWeather?: number;
+  kmaLevel?: number;
   hazard?: string;
   covers?: readonly SelectionTopic[];
   horizonHours?: number;
@@ -55,6 +59,22 @@ export type SelectionFact = {
   attribution?: string;
   retrievedAtMs?: number;
   publicationAtMs?: number;
+  temperatureC?: number;
+  feelsC?: number;
+  previousAtMs?: number;
+  temperatureF?: number;
+  feelsF?: number;
+  lowF?: number;
+  highF?: number;
+  wetType?: number;
+  lastSampleMs?: number;
+  peakAtMs?: number;
+  species?: string;
+  station?: string;
+  periodStartMs?: number;
+  updateMs?: number;
+  dependsOnCurrent?: boolean;
+  coverage?: HazardPeriod[];
 };
 
 export type SelectionRankedRow = {
@@ -66,6 +86,8 @@ export type SelectionRankedRow = {
 };
 
 export type SelectionInput = {
+  /** New evidence can become eligible even when there is no current candidate. */
+  reevaluateAtMs?: number;
   facts: readonly SelectionFact[];
   rankedContext?: boolean;
   ranked?: readonly SelectionRankedRow[];
@@ -143,7 +165,9 @@ function urgency(fact: SelectionFact, profile: readonly Tier1Key[]) {
   return rank < 0 ? Infinity : 4 + rank;
 }
 
-function qualified(fact: SelectionFact) {
+function qualified(fact: SelectionFact, country: string | null) {
+  if (fact.kind === "onset" && (fact.eligibleFromMs == null || fact.eligibleUntilMs == null ||
+      fact.eligibleUntilMs > fact.atMs)) return false;
   if (fact.detailOnly || (fact.canonicalValue !== null && !Number.isFinite(fact.canonicalValue))) return false;
   const value = fact.canonicalValue;
   switch (fact.topic) {
@@ -152,10 +176,10 @@ function qualified(fact: SelectionFact) {
     case "heat_feels": return number(value, 3);
     case "wbgt_heat": return number(value, 25);
     case "night_heat": return fact.kind === "interval" && number(value, 20);
-    case "uv": return number(value, fact.kind === "window" ? 3 : 6);
+    case "uv": return number(value, fact.kind === "window" && ["AU", "NZ", "CL"].includes(country ?? "") ? 3 : 6);
     case "pollen": return number(value, fact.scale === "cams" ? 10 : fact.scale === "kma" ? 2 : 3);
-    case "rain": return number(value, Number.MIN_VALUE) || fact.kind === "onset";
-    case "comparison": return number(value, fact.kind === "range" ? 12 : 3);
+    case "rain": return fact.lastSampleMs !== undefined || !!fact.wetType || number(value, Number.MIN_VALUE) || fact.kind === "onset";
+    case "comparison": return number(value, fact.kind === "range" ? 12 : 0);
     default: return true;
   }
 }
@@ -163,7 +187,7 @@ function qualified(fact: SelectionFact) {
 function bounds(fact: SelectionFact): readonly [number, number] {
   const point = forecastPoint(fact);
   const horizon = Math.min(24, Math.max(0, fact.horizonHours ?? (fact.topic === "heat_feels" || fact.scale === "uaqi" ? 12 : 24)));
-  const start = point ? Math.max(fact.eligibleFromMs ?? -Infinity, fact.atMs - horizon * hour + 1) : fact.eligibleFromMs ?? fact.atMs;
+  const start = point || fact.kind === "onset" ? Math.max(fact.eligibleFromMs ?? -Infinity, fact.atMs - horizon * hour + 1) : fact.eligibleFromMs ?? fact.atMs;
   const end = Math.min(fact.eligibleUntilMs ?? Infinity, fact.untilMs ?? Infinity, point ? fact.atMs + 1 : Infinity);
   return [start, end];
 }
@@ -229,8 +253,8 @@ function distinctFacts(facts: readonly SelectionFact[], grouped: Set<string>) {
     const siblings = lineage.get(fact.identity)!;
     const better = siblings.some(other => (other.revision ?? 0) > (fact.revision ?? 0) ||
       (other.revision ?? 0) === (fact.revision ?? 0) && (other.authority ?? 0) > (fact.authority ?? 0));
-    const conflict = siblings.some(other => other !== fact && other.revision === fact.revision &&
-      other.authority === fact.authority && displayKey(other) !== displayKey(fact));
+    const conflict = siblings.some(other => other !== fact && (other.revision ?? 0) === (fact.revision ?? 0) &&
+      (other.authority ?? 0) === (fact.authority ?? 0) && displayKey(other) !== displayKey(fact));
     if (better || conflict) grouped.add(fact.id);
     return !better && !conflict;
   });
@@ -243,13 +267,16 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
   const weatherClock = currentClock(input.weatherClock, scope, asOfMs);
   const airClock = currentClock(input.airClock, scope, asOfMs);
   const changes = [weatherClock?.eligibleUntilMs ?? Infinity, airClock?.eligibleUntilMs ?? Infinity];
+  if (scope.status === "live" && input.reevaluateAtMs !== undefined && input.reevaluateAtMs > asOfMs) {
+    changes.push(input.reevaluateAtMs);
+  }
   const grouped = new Set<string>();
   const canEvaluate = scope.status === "live" || scope.status === "failed";
   const preservePair = input.rankedContext === true && scope.country === "KR" &&
-    /^ko(?:[-_]|$)/i.test(scope.language) && scope.version === "v000903";
+    /^ko(?:[-_,;]|$)/i.test(scope.language) && scope.version === "v000903";
   const active = supportingFacts.filter(fact => {
-    if (!canEvaluate || (scope.status !== "live" && observation(fact)) ||
-        !Number.isSafeInteger(fact.atMs) || !qualified(fact) ||
+    if (!canEvaluate || (scope.status !== "live" && (observation(fact) || fact.kind === "comparison" || fact.dependsOnCurrent)) ||
+        !Number.isSafeInteger(fact.atMs) || !qualified(fact, scope.country) ||
         !Number.isFinite(urgency(fact, profile)) || (preservePair && fact.topic !== "warning")) return false;
     const [start, end] = bounds(fact);
     if (start >= end || asOfMs >= end) return false;
@@ -258,6 +285,9 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
       return false;
     }
     changes.push(end);
+    for (const edge of [fact.updateMs, fact.periodStartMs]) {
+      if (edge !== undefined && edge > asOfMs) changes.push(edge);
+    }
     return true;
   });
   const compareMagnitude = (a: SelectionFact, b: SelectionFact) => {
@@ -269,6 +299,7 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
   active.sort((a, b) =>
     urgency(a, profile) - urgency(b, profile) ||
     Number(observation(b)) - Number(observation(a)) ||
+    (a.topic === "rain" && b.topic === "rain" ? a.atMs - b.atMs : 0) ||
     Number(b.kind === "gust" || b.kind === "onset") - Number(a.kind === "gust" || a.kind === "onset") ||
     Number(a.kind === "range") - Number(b.kind === "range") ||
     (a.topic === "pollen" && b.topic === "pollen" ? (b.authority ?? 0) - (a.authority ?? 0) : 0) ||
@@ -278,18 +309,32 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
 
   const candidates = distinctFacts(active, grouped);
   const warnings = candidates.filter(fact => fact.topic === "warning");
-  const covered = new Set(warnings.flatMap(fact => fact.covers ?? []));
   const selected: SelectionFact[] = [];
+  const quiet = (f: SelectionFact) => f.kind === "comparison" && !number(f.canonicalValue, 3);
   for (const fact of candidates) {
+    if (quiet(fact) || fact.topic === "range") continue;
     const already = selected.some(previous => previous.topic === fact.topic ||
       thermal.includes(previous.topic) && thermal.includes(fact.topic));
-    if (already || covered.has(fact.topic) || fact.topic === "comparison" &&
-        selected.some(previous => thermal.includes(previous.topic))) {
+    const covered = warnings.some(warning => {
+      if (!warning.covers?.some(topic => topic === fact.topic || thermal.includes(topic) &&
+          fact.kind === "comparison" && warning === warnings[0])) return false;
+      const periods = warning.coverage ?? [{ start: warning.periodStartMs ?? warning.atMs, end: warning.untilMs }];
+      return periods.some(({start, end}) => start < (end ?? Infinity) &&
+        start < (fact.untilMs ?? fact.atMs + 1) && fact.atMs < (end ?? Infinity));
+    });
+    if (already || covered || fact.topic === "comparison" && selected.some(previous => thermal.includes(previous.topic))) {
       grouped.add(fact.id);
-    } else if (fact.topic !== "range" || !selected.some(previous => previous.topic === "comparison" && previous.kind === "range")) {
-      selected.push(fact);
-    }
+    } else selected.push(fact);
   }
+  const fallback = candidates.find(quiet);
+  if (!selected.length && fallback) selected.push(fallback);
+  if (selected.length < 2 && !selected.some(f => f.kind === "range")) {
+    const filler = candidates.find(f => f.kind === "range" && (f.topic === "range" ||
+      f.lowC != null && f.highC != null && f.lowC <= f.highC ||
+      f.lowF != null && f.highF != null && f.lowF <= f.highF));
+    if (filler) selected.push({ ...filler, topic: "range" });
+  }
+  for (const fact of selected.slice(0, 2)) grouped.delete(fact.id);
 
   const ranked = preservePair && scope.status === "live" ? rankedAt(input, asOfMs) : null;
   // Ranked rows are the sole headline owner even if a valid second row is missing.
@@ -317,7 +362,7 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
     weatherPrecision: weatherClock?.precision ?? null,
     supportingFacts,
     rankedPhrases: rankedRows.map(item => item.text),
-    additionalWarningCount: Math.max(0, new Set(warnings.map(fact => fact.hazard ?? fact.id)).size - 1),
+    additionalWarningCount: new Set(warnings.map(f => f.hazard).filter(h => h && h !== warnings[0]?.hazard)).size,
     weatherClock, airClock,
   };
 }

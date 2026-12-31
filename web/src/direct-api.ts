@@ -239,7 +239,7 @@ export async function directApi(
     const data = await upstream(`/weather/v000903/coord/${point.lat},${point.lon}/warnings${warningUnits()}`, {
       noStore: true, singleAttempt: true,
     });
-    return rememberSelectionPayload(decodeCoordinateWarnings(data, point), data, point);
+    return rememberSelectionPayload(decodeCoordinateWarnings(data, point), data, { ...point, product: "warnings", language: requestLanguage, units: warningUnits().slice(1) });
   }
   if (mode === "live" && (route === "/weather/air-forecast" || route === "/weather/pollen-forecast")) {
     const {lat, lon} = coordinates(url.searchParams.get("lat"), url.searchParams.get("lon"));
@@ -248,7 +248,7 @@ export async function directApi(
       noStore: true, singleAttempt: true,
     });
     const decoded = type === "air-forecast" ? normalizeCoordinateAirForecast(data) : normalizeCoordinatePollenForecast(data);
-    return rememberSelectionPayload(decoded, data, {lat, lon});
+    return rememberSelectionPayload(decoded, data, {lat, lon, product: type === "air-forecast" ? "air" : "pollen", language: requestLanguage, units: ""});
   }
   if (route === "/weather" || route === "/locations/reverse") {
     const c = coordinates(
@@ -297,7 +297,7 @@ export async function directApi(
           fetchedAt: weather.fetchedAt,
         });
     rememberRegionalSource(weather, canonical, raw, mode === "live"
-      ? { generation, language: requestLanguage, airUnit: units.airUnit } : undefined);
+      ? { generation, language: requestLanguage, airUnit: units.airUnit, version: "v000903" } : undefined);
     return weather;
   }
   if (route === "/nation/KR") {

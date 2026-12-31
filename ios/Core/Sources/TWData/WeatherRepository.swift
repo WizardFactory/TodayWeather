@@ -265,7 +265,8 @@ public final class WeatherRepository {
                                      summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,
                                      viewedCountry: country, viewedLocation: updated.location, isLive: true, requestLanguage: acceptLanguage,
                                      selectionEvidence: ForecastWireEvidence(raw: raw, generation: String(request),
-                                                                            placeId: Self.key(updated), airUnit: units.airUnit, language: acceptLanguage))
+                                                                            placeId: Self.key(updated), airUnit: units.airUnit,
+                                                                            language: acceptLanguage, version: TWModel.apiVersion))
             let newKey = Self.key(updated)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.

@@ -19,6 +19,8 @@ data class ForecastSelectionClock(
     val basis: String? = null,
 )
 
+data class HazardPeriod(val start: Long, val end: Long?)
+
 data class ForecastSelectionFact(
     val id: String,
     val topic: String,
@@ -38,6 +40,8 @@ data class ForecastSelectionFact(
     val identity: String? = null,
     val revision: Long? = null,
     val authority: Int? = null,
+    val kmaWeather: Int? = null,
+    val kmaLevel: Int? = null,
     val hazard: String? = null,
     val covers: List<String> = emptyList(),
     val horizonHours: Long? = null,
@@ -48,6 +52,22 @@ data class ForecastSelectionFact(
     val attribution: String? = null,
     val retrievedAtMs: Long? = null,
     val publicationAtMs: Long? = null,
+    val temperatureC: Double? = null,
+    val feelsC: Double? = null,
+    val previousAtMs: Long? = null,
+    val temperatureF: Double? = null,
+    val feelsF: Double? = null,
+    val lowF: Double? = null,
+    val highF: Double? = null,
+    val wetType: Int? = null,
+    val lastSampleMs: Long? = null,
+    val peakAtMs: Long? = null,
+    val species: String? = null,
+    val station: String? = null,
+    val periodStartMs: Long? = null,
+    val updateMs: Long? = null,
+    val dependsOnCurrent: Boolean? = null,
+    val coverage: List<HazardPeriod>? = null,
 )
 
 data class ForecastSelectionRankedRow(
@@ -60,6 +80,7 @@ data class ForecastSelectionInput(
     val ranked: List<ForecastSelectionRankedRow> = emptyList(),
     val weatherClock: ForecastSelectionClock? = null,
     val airClock: ForecastSelectionClock? = null,
+    val reevaluateAtMs: Long? = null,
 )
 
 data class ForecastSelectionRow(
@@ -101,7 +122,9 @@ object ForecastSelector {
         else -> profile.indexOf(fact.topic).takeIf { it >= 0 }?.plus(4) ?: Int.MAX_VALUE
     }
 
-    private fun qualified(fact: ForecastSelectionFact): Boolean {
+    private fun qualified(fact: ForecastSelectionFact, country: String?): Boolean {
+        if (fact.kind == "onset" && (fact.eligibleFromMs == null || fact.eligibleUntilMs == null ||
+                fact.eligibleUntilMs > fact.atMs)) return false
         if (fact.detailOnly || fact.canonicalValue?.isFinite() == false) return false
         val value = fact.canonicalValue ?: Double.NEGATIVE_INFINITY
         return when (fact.topic) {
@@ -114,12 +137,12 @@ object ForecastSelector {
             }
             "wind_gust" -> fact.scale != "bft" && value >= 10.8
             "heat_feels" -> value >= 3
-            "comparison" -> value >= if (fact.kind == "range") 12 else 3
+            "comparison" -> value >= if (fact.kind == "range") 12 else 0
             "wbgt_heat" -> value >= 25
             "night_heat" -> fact.kind == "interval" && value >= 20
-            "uv" -> value >= if (fact.kind == "window") 3 else 6
+            "uv" -> value >= if (fact.kind == "window" && country in setOf("AU", "NZ", "CL")) 3 else 6
             "pollen" -> value >= when (fact.scale) { "cams" -> 10; "kma" -> 2; else -> 3 }
-            "rain" -> value > 0 || fact.kind == "onset"
+            "rain" -> fact.lastSampleMs != null || fact.wetType != null || value > 0 || fact.kind == "onset"
             else -> true
         }
     }
@@ -127,7 +150,7 @@ object ForecastSelector {
     private fun bounds(fact: ForecastSelectionFact): Pair<Long, Long> {
         val point = fact.kind in futurePoints
         val horizon = (fact.horizonHours ?: if (fact.topic == "heat_feels" || fact.scale == "uaqi") 12L else 24L).coerceIn(0L, 24L)
-        val start = if (point) maxOf(fact.eligibleFromMs ?: Long.MIN_VALUE, fact.atMs - horizon * HOUR_MS + 1) else fact.eligibleFromMs ?: fact.atMs
+        val start = if (point || fact.kind == "onset") maxOf(fact.eligibleFromMs ?: Long.MIN_VALUE, fact.atMs - horizon * HOUR_MS + 1) else fact.eligibleFromMs ?: fact.atMs
         val end = minOf(fact.eligibleUntilMs ?: Long.MAX_VALUE, fact.untilMs ?: Long.MAX_VALUE,
             if (point) fact.atMs + 1 else Long.MAX_VALUE)
         return start to end
@@ -181,7 +204,7 @@ object ForecastSelector {
                     (other.revision ?: 0) == (fact.revision ?: 0) && (other.authority ?: 0) > (fact.authority ?: 0)
             }
             val conflict = others.any {
-                it.revision == fact.revision && it.authority == fact.authority && Equivalence(it) != Equivalence(fact)
+                (it.revision ?: 0) == (fact.revision ?: 0) && (it.authority ?: 0) == (fact.authority ?: 0) && Equivalence(it) != Equivalence(fact)
             }
             if (better || conflict) grouped.add(fact.id)
             !better && !conflict
@@ -190,6 +213,7 @@ object ForecastSelector {
 
     private fun priorities(profile: List<String>) = compareBy<ForecastSelectionFact> { urgency(it, profile) }
         .thenByDescending { it.kind == "observation" }
+        .thenBy { if (it.topic == "rain") it.atMs else 0L }
         .thenByDescending { it.kind == "gust" || it.kind == "onset" }
         .thenBy { it.kind == "range" }
         .thenComparator { a, b ->
@@ -212,11 +236,13 @@ object ForecastSelector {
         val weather = validClock(input.weatherClock, scope, asOfMs)
         val air = validClock(input.airClock, scope, asOfMs)
         var next = minOf(weather?.eligibleUntilMs ?: Long.MAX_VALUE, air?.eligibleUntilMs ?: Long.MAX_VALUE)
+        if (scope.status == "live") input.reevaluateAtMs?.takeIf { it > asOfMs }?.let { next = minOf(next, it) }
         val rankedContext = input.rankedContext && scope.country == "KR" &&
-            scope.language.substringBefore('-').substringBefore('_').equals("ko", ignoreCase = true) && scope.version == "v000903"
+            scope.language.substringBefore('-').substringBefore('_').substringBefore(',').substringBefore(';').equals("ko", ignoreCase = true)
         val active = supporting.filter { fact ->
-            if (scope.status != "live" && (scope.status != "failed" || fact.kind == "observation") ||
-                fact.atMs !in safeEpoch || !qualified(fact) || urgency(fact, profile) == Int.MAX_VALUE ||
+            if (scope.status != "live" && (scope.status != "failed" || fact.kind == "observation" ||
+                    fact.kind == "comparison" || fact.dependsOnCurrent == true) ||
+                fact.atMs !in safeEpoch || !qualified(fact, scope.country) || urgency(fact, profile) == Int.MAX_VALUE ||
                 rankedContext && fact.topic != "warning") return@filter false
             val (start, end) = bounds(fact)
             if (start >= end || asOfMs >= end) return@filter false
@@ -225,21 +251,38 @@ object ForecastSelector {
                 return@filter false
             }
             next = minOf(next, end)
+            for (edge in listOfNotNull(fact.updateMs, fact.periodStartMs)) if (edge > asOfMs) next = minOf(next, edge)
             true
         }.sortedWith(priorities(profile))
         val grouped = mutableSetOf<String>()
         val candidates = distinct(active, grouped)
         val warnings = candidates.filter { it.topic == "warning" }
-        val covered = warnings.flatMap { it.covers }.toSet()
         val selected = mutableListOf<ForecastSelectionFact>()
+        fun quiet(f: ForecastSelectionFact) = f.kind == "comparison" && (f.canonicalValue ?: 0.0) < 3
         for (fact in candidates) {
+            if (quiet(fact) || fact.topic == "range") continue
             val already = selected.any { it.topic == fact.topic || it.topic in thermal && fact.topic in thermal }
-            if (already || fact.topic in covered || fact.topic == "comparison" && selected.any { it.topic in thermal }) {
-                grouped.add(fact.id)
-            } else if (fact.topic != "range" || selected.none { it.topic == "comparison" && it.kind == "range" }) {
-                selected.add(fact)
+            val covered = warnings.any { warning ->
+                val related = warning.covers.any { it == fact.topic ||
+                    it in thermal && fact.kind == "comparison" && warning == warnings.first() }
+                val periods = warning.coverage ?: listOf(HazardPeriod(warning.periodStartMs ?: warning.atMs, warning.untilMs))
+                related && periods.any { (start, end) ->
+                    start < (end ?: Long.MAX_VALUE) && start < (fact.untilMs ?: fact.atMs + 1) && fact.atMs < (end ?: Long.MAX_VALUE)
+                }
             }
+            if (already || covered || fact.topic == "comparison" && selected.any { it.topic in thermal }) {
+                grouped.add(fact.id)
+            } else selected.add(fact)
         }
+        if (selected.isEmpty()) candidates.firstOrNull(::quiet)?.let(selected::add)
+        if (selected.size < 2 && selected.none { it.kind == "range" }) {
+            candidates.firstOrNull {
+                it.kind == "range" && (it.topic == "range" ||
+                    it.lowC != null && it.highC != null && it.lowC <= it.highC ||
+                    it.lowF != null && it.highF != null && it.lowF <= it.highF)
+            }?.let { selected.add(it.copy(topic = "range")) }
+        }
+        selected.take(2).forEach { grouped.remove(it.id) }
         val (ranked, rankedChange) = if (rankedContext && scope.status == "live") rankedAt(input.ranked, asOfMs)
             else emptyList<ForecastSelectionRankedRow>() to Long.MAX_VALUE
         next = minOf(next, rankedChange)
@@ -254,7 +297,8 @@ object ForecastSelector {
             owner = if (ranked.isNotEmpty()) "ranked" else if (rows.isNotEmpty()) "structured" else "compatibility",
             rows = rows, supportingFacts = supporting, groupedIds = if (rankedContext) emptyList() else grouped.sorted(),
             nextChangeMs = next.takeUnless { it == Long.MAX_VALUE }, pairing = pairing, weatherClock = weather, airClock = air,
-            rankedPhrases = ranked.map { it.text }, additionalWarningCount = (warnings.map { it.hazard ?: it.id }.toSet().size - 1).coerceAtLeast(0),
+            rankedPhrases = ranked.map { it.text }, additionalWarningCount =
+                warnings.mapNotNull { it.hazard }.filter { it != warnings.firstOrNull()?.hazard }.distinct().size,
         )
     }
 }

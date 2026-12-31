@@ -22,11 +22,41 @@ class ForecastSelectionRawTest {
             val id = vector.required("id")
             val scope = vector.getValue("scope").jsonObject.scope()
             val now = vector.long("asOfMs")!!
-            val projection = ForecastSelector.select(scope, input(vector, scope, now), now).projection()
+            val result = ForecastSelector.select(scope, input(vector, scope, now), now)
+            (vector["evidence"] as? JsonObject)?.let { expected ->
+                val fact = result.supportingFacts.single { it.id == expected.required("id") }
+                val actual = buildJsonObject {
+                    put("kmaWeather", fact.kmaWeather)
+                    put("kmaLevel", fact.kmaLevel)
+                    put("id", fact.id)
+                    put("feelsC", fact.feelsC)
+                    put("feelsF", fact.feelsF)
+                    put("highC", fact.highC)
+                    put("highF", fact.highF)
+                    put("lastSampleMs", fact.lastSampleMs)
+                    put("lowC", fact.lowC)
+                    put("lowF", fact.lowF)
+                    put("peakAtMs", fact.peakAtMs)
+                    put("previousAtMs", fact.previousAtMs)
+                    put("publicationAtMs", fact.publicationAtMs)
+                    put("species", fact.species)
+                    put("temperatureC", fact.temperatureC)
+                    put("temperatureF", fact.temperatureF)
+                    put("wetType", fact.wetType)
+                }
+                for ((key, value) in expected) {
+                    val field = actual.getValue(key).jsonPrimitive
+                    if (value.jsonPrimitive.isString) assertEquals(value, field, id)
+                    else assertEquals(value.jsonPrimitive.double, field.double, id)
+                }
+            }
+            val projection = result.projection()
             assertEquals(vector.getValue("expected"), projection, id)
             assertTrue(results.put(id, projection) == null, id)
         }
-        assertTrue(vectors.size >= 10)
+        val ids = results.keys.sorted().joinToString("\n")
+        val idDigest = MessageDigest.getInstance("SHA-256").digest(ids.toByteArray()).joinToString("") { "%02x".format(it) }
+        assertEquals("ba4fbcdf84369512b9d2e9d240cd82f282b63d59bf2bab267a93159d0e6bf47f", idDigest)
         System.getenv("TW_SELECTION_RESULTS")?.let { directory ->
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             File(directory, "kotlin-raw.json").writeText(buildJsonObject {
@@ -47,6 +77,10 @@ class ForecastSelectionRawTest {
 
     private fun ForecastSelectionResult.projection() = buildJsonObject {
         put("owner", owner)
+        put("additionalWarningCount", additionalWarningCount)
+        putJsonArray("rankedPhrases") { rankedPhrases.forEach { add(it) } }
+        put("weatherBasis", weatherClock?.basis)
+        put("airBasis", airClock?.basis)
         putJsonArray("rows") {
             rows.forEach { row ->
                 addJsonObject {
@@ -84,7 +118,8 @@ class ForecastSelectionRawTest {
             ForecastSelectionSupplement(it, scope.generation, scope.placeId,
                 point.getValue("lat").jsonPrimitive.double, point.getValue("long").jsonPrimitive.double)
         }
-        return ForecastWireEvidence(raw, scope.generation, scope.placeId, fields.required("requestAirUnit")).input(scope, now,
+        return ForecastWireEvidence(raw, scope.generation, scope.placeId, fields.required("requestAirUnit"),
+            fields.required("requestLanguage"), fields.text("requestVersion")).input(scope, now,
             ForecastSelectionSupplements(supplement("warnings"), supplement("air"), supplement("pollen")))
     }
 }
