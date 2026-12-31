@@ -58,6 +58,8 @@ var commands = [
     [path.join(__dirname, 'air-chain.test.js')],
     [path.join(__dirname, 'air-fallback.test.js')],
     [path.join(__dirname, 'world-air.test.js')],
+    [path.join(__dirname, 'air-selection.test.js')],
+    [path.join(__dirname, 'air-selection-routes.test.js')],
     [path.join(__dirname, 'riseset-uv.test.js')],
     [path.join(__dirname, 'life-index-2650.test.js')],
     [path.join(__dirname, 'pollen-summary.test.js')],

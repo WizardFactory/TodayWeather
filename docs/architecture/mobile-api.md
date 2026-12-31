@@ -640,6 +640,30 @@ The fallback takes its observation from the [provider chain](../../server/lib/ai
 
 WAQI republishes AirKorea observations for Korean stations; Google, OpenWeather and Visual Crossing model their own values, so they also cover an AirKorea outage. [Sequence diagram](diagrams/domestic-air-fallback.html) · [JSON](diagrams/domestic-air-fallback.json). Checks under `server/test/offline`: `air-chain.test.js`, `air-fallback.test.js`, `air-chain-smoke.js` (v000903 routes with one loopback server playing all four providers) and `air-budget-mongo-smoke.js` (worker processes on a real mongod).
 
+### One explicit air source: `airProvider` (#3534)
+
+An optional query parameter on the v000903 weather requests asks for weather with one named air source, or none, instead of the automatic chain above. It serves the public city pages, which request `none`; the apps do not send it. This is repository behavior; public-edge forwarding of the parameter and deployment are not verified.
+
+| `airProvider` | Air work | `airSelection.source` |
+| --- | --- | --- |
+| omitted | the automatic behavior above, with byte-identical answers | the object is absent |
+| `none` | none: no town lookup for air, station, cache, budget or provider access | `null` |
+| `airkorea` | the local AirKorea station records, on the Korean path only | `airkorea` on a hit, else `null` |
+| `openweather`, `visualcrossing` | recognized but disabled: no air work | `null` |
+
+- **Where:** `/kma/addr/:region[/:city[/:town]]`, `/kma/coord/:loc` and `/dsf/coord/:loc` below `/v000903`, and `/weather/v000903/coord/:loc`. Older versions, unversioned weather, `/ww`, `/kma/special` and the forecast routes ignore it.
+- **Reading:** the [guard](../../server/lib/air/selectionGuard.js) and the gateway read the raw query before it is decoded, rebuilt or geocoded. A name is accepted once and exactly, in any percent-encoding. A repeated, bracketed, empty, unknown or undecodable selector gets `400` before any work. A pair whose key does not decode is not a selector and keeps its earlier handling: the gateway drops it, while a direct route still answers 500 from its request log.
+- **Answer:** the usual weather, units, geo fields, pollen and `summaryWeather`, plus `airSelection: {requested, source}`. It has no `arpltn`, `airInfo(List)`, `airStatus`, `airForecastAvailable`, air rows or grades, daily dust forecast, `summary`, `summaryAir` or ranked summary rows. The [projection](../../server/lib/air/airSelection.js) copies the assembled result, so cached rows are not changed. An `airSelection`, `currentAir` or `summaryWeather` already stored in a row is dropped; only this request's own are added.
+- **No KMA prose:** `forecastNarrative` (`getWthrSituation`) is neither read nor sent, and `midData.forecast.wfsv` (the mid-term outlook text) is left out. Both are free text without a field or rule that limits them to weather, so they are withheld whatever they say. The other mid-term fields stay.
+- **Summary:** `summaryWeather` uses the usual items, but takes the observed phenomenon and the warning from [reviewed codes](../../server/lib/air/weatherTerms.js) and the server's own labels. Haze (`weatherType` 5), yellow dust (`weatherType` 12, warning 11) and codes not yet reviewed are passed over. The raw `current.weather`, `weatherType` and `specialInfo` stay as observed or announced, yellow dust included.
+- **Hit:** one `currentAir` with `source`, `observedAt` (UTC), `pm10` and/or `pm25` as `{value, unit: "µg/m³", source}`, `credit`, `sourceUrl` and `notices`. It has no grade. These fields describe the source and grant no display right.
+- **AirKorea record:** [`getSelectedObservation`](../../server/controllers/kecoController.js) uses the station search of the automatic path (six nearest within one degree) and takes the latest record of the nearest station whose latest record is usable: less than eight hours old, not in the future, and PM10 or PM2.5 present (zero counts). Stations are never combined.
+- **Miss:** a disabled source, no usable record, a store error or a read longer than 1.5 seconds gives `source: null` without `currentAir`. No other source is asked, and a late result reaches no answer.
+- **Caching:** `Cache-Control: no-store` on every explicit or invalid request, errors included. Omitted requests keep their earlier lifetimes.
+- **Redirect:** a domestic address outside Korea redirects an explicit request to `/weather/v000903/coord/...` with its other parameters and exactly one selector.
+
+The [selection policy](../operations/air-provider-policy.md#explicit-source-selection-3534) is fixed in code. Checks under `server/test/offline`: `air-selection.test.js`, `air-selection-routes.test.js` and `air-selection-smoke.js`; synthetic sample answers are in `fixtures/air-selection/`.
+
 ### WAQI station names (issue #2622)
 
 WAQI station names can be full addresses, e.g. `Sasazuka, Shibuya, Tokyo, Japan (甲州街道大原渋谷区)`. A name longer than 20 characters is delivered as its smallest unit: the first comma-separated part without the parenthesized native name (`Sasazuka`, `Ido-dong`). Shorter names such as `Seoul (서울)` are unchanged. This applies to the domestic fallback (WAQI stations) and to the overseas `current.arpltn.stationName` ([helper](../../server/lib/AQI/waqiStationName.js)).

@@ -6,6 +6,10 @@
 
 var express = require('express');
 var router = express.Router();
+var selectionGuard = require('../../lib/air/selectionGuard');
+
+// One explicit air source (#3534): checked on the raw query, before the request log below decodes the URL.
+router.use(selectionGuard);
 
 router.use(function timestamp(req, res, next){
     var deviceId = '';

@@ -53,7 +53,10 @@ for (const version of versions) {
     const overrides = {'../v000705/routePushNotification': push, './routePushNotification': push,
         fs: {exists: (file, cb) => cb(false)},
         jsonwebtoken: {sign: () => 'offline-token', decode: () => ({id: 'todayweather', app: 'TodayWeather'})}};
-    if (version === 'v000903') {overrides['./route.geo.v000903'] = geo;}
+    if (version === 'v000903') {
+        overrides['./route.geo.v000903'] = geo;
+        overrides['../../lib/air/selectionGuard'] = require('../../lib/air/selectionGuard');
+    }
     routers['./routes/' + version] = load('routes/' + version + '/index.js', overrides);
 }
 const app = load('app.js', Object.assign(routers, {

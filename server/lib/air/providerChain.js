@@ -32,10 +32,11 @@ function createChain(options) {
     }
 
     /**
+     * @param only one provider id: it alone is asked, in the free phase (explicit selection, #3534)
      * @param callback (result) {outcome: 'ok', arpltn, observation, provider, attempts, skipped}
      *   or {outcome: 'failed', reason, observation?, attempts, skipped}
      */
-    function fetch(gCoord, requestTime, callback) {
+    function run(only, gCoord, requestTime, callback) {
         var attempts = [];
         var skipped = [];
         var tried = {};
@@ -51,6 +52,9 @@ function createChain(options) {
             tried[id] = true;
             var provider = providers[id];
             provider.fetchCurrent(gCoord, {axios: axios, keyString: keyString, timeoutMs: timeoutMs, phase: phase}, function (result) {
+                if (only && result && result.outcome === 'ok' && !(result.observation && result.observation.provider === only)) {
+                    result = {outcome: 'failed', kind: 'invalid-body', reason: 'wrong-source', cost: result.cost};
+                }
                 var failed = !result || result.outcome !== 'ok';
                 budget.record(id, phase, {failed: failed, cost: result && result.cost, reservation: reservation}, function () {
                     if (failed) {
@@ -107,6 +111,9 @@ function createChain(options) {
             finish({outcome: 'failed', reason: reason, observation: lastObservation});
         }
 
+        if (only) {
+            return walk([only], 'free', fail);
+        }
         walk(config.FREE_ORDER, 'free', function () {
             // free tiers exhausted (or nothing usable): WAQI costs nothing, then paid providers
             walk(['aqicn'], 'free', function () {
@@ -119,7 +126,11 @@ function createChain(options) {
     }
 
     return {
-        fetch: fetch,
+        fetch: function (gCoord, requestTime, callback) {
+            run(undefined, gCoord, requestTime, callback);
+        },
+        fetchOnly: run,
+        isConfigured: configured,
         anyConfigured: function () {
             return Object.keys(providers).some(configured);
         }

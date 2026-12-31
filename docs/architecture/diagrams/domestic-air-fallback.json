@@ -167,6 +167,14 @@
         "Free counters reserve 5%; paid admission needs an atomic monthly reservation (deny on store errors). No refunds or double counting.",
         "AirKorea current/detail: age <8 h. Parsing, hourly slots and 24:00 use KST; a stale station is omitted; a current station keeps 24 h of history."
       ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Explicit airProvider (#3534)",
+      "items": [
+        "This sequence is the automatic path. none and disabled names skip it; airkorea reads the AirKorea store alone, one station, within 1.5 s.",
+        "A miss returns weather with source null: no fallback, cache, budget or provider. Every explicit answer is no-store."
+      ]
     }
   ]
 }
