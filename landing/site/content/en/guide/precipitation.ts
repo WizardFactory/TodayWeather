@@ -15,7 +15,7 @@ export default {
       heading: "Amount: how much?",
       blocks: [
         "The amount is given in millimeters or inches. One millimeter is one liter of water on every square meter of ground. A millimeter spread over three hours hardly wets the street. Twenty millimeters in one hour is a downpour.",
-        "KMA, the Korean weather service, gives some hourly amounts as a range, such as “less than 1 mm”. We then show one representative value and put “about” in front of it.",
+        "KMA, the Korean weather service, gives some hourly amounts as a range, such as “less than 1 mm”. Under “Rain and snow forecast”, the web app shows such an hour as a range too, for example “1 mm or less” or “30~50 mm”. A forecast total there has “about” in front of it when it includes such an hour. The cells of the charts in the web app and the mobile apps show a single number without these words.",
       ],
     },
     {

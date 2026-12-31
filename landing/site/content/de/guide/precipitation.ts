@@ -15,7 +15,7 @@ export default {
       heading: "Menge: Wie viel fällt?",
       blocks: [
         "Die Menge steht in Millimetern oder Zoll. Ein Millimeter entspricht einem Liter Wasser pro Quadratmeter. Verteilt er sich auf drei Stunden, wird die Straße kaum nass. Zwanzig Millimeter in einer Stunde sind ein Wolkenbruch.",
-        "Der koreanische Wetterdienst (KMA) gibt manche Stundenmengen als Bereich an, etwa „unter 1 mm“. Wir zeigen dann einen repräsentativen Wert und setzen „ca.“ davor.",
+        "Der koreanische Wetterdienst (KMA) gibt manche Stundenmengen als Bereich an, etwa „unter 1 mm“. Unter „Regen- und Schneevorhersage“ zeigt auch die Web-App für eine solche Stunde einen Bereich, zum Beispiel „bis 1 mm“ oder „30~50 mm“. Enthält eine vorhergesagte Summe dort eine solche Stunde, steht „ca.“ davor. In den Feldern der Diagramme der Web-App und der mobilen Apps steht nur eine einzelne Zahl ohne diese Zusätze.",
       ],
     },
     {

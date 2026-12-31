@@ -15,7 +15,7 @@ export default {
       heading: "Quantidade: quanto vai chover?",
       blocks: [
         "A quantidade é dada em milímetros ou polegadas. Um milímetro equivale a um litro de água por metro quadrado de chão. Um milímetro ao longo de três horas mal molha a rua. Vinte milímetros em uma hora são um aguaceiro.",
-        "A agência meteorológica coreana (KMA) informa algumas quantidades por hora como uma faixa, por exemplo “menos de 1 mm”. Nesse caso, mostramos um valor representativo com “aprox.” antes dele.",
+        "A agência meteorológica coreana (KMA) informa algumas quantidades por hora como uma faixa, por exemplo “menos de 1 mm”. Em “Previsão de chuva e neve”, o app web também mostra uma faixa para uma hora assim, por exemplo “1 mm ou menos” ou “30~50 mm”. Ali, um total previsto traz “aprox.” na frente quando inclui uma hora assim. As células dos gráficos do app web e dos aplicativos para celular mostram um único número, sem essas indicações.",
       ],
     },
     {

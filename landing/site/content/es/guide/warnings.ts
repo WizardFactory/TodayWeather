@@ -28,7 +28,7 @@ export default {
       heading: "Una lista vacía no significa que no haya peligro",
       blocks: [
         "Nuestro servicio busca boletines nuevos cada tres minutos, aproximadamente. Por eso, un aviso nuevo puede tardar un poco en aparecer, y más si hay problemas de red. Cuando no podemos confirmar la situación, la aplicación muestra “Estado actual sin verificar”.",
-        "El peligro también puede empezar antes de que se emita un aviso. Si sube el agua o oyes truenos, actúa según lo que ves y oyes. Con tiempo peligroso, sigue a la KMA, a las autoridades locales y los mensajes de emergencia de tu teléfono.",
+        "El peligro también puede empezar antes de que se emita un aviso. Si sube el agua u oyes truenos, actúa según lo que ves y oyes. Con tiempo peligroso, sigue a la KMA, a las autoridades locales y los mensajes de emergencia de tu teléfono.",
       ],
     },
     {

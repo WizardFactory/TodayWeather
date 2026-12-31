@@ -16,7 +16,7 @@ export default {
             "Elige un estilo y un tamaño y toca “Añadir widget”.",
           ],
         },
-        "Hay tres estilos, cada uno en tamaño pequeño y mediano: “Classic Color” (colores clásicos), “Morning Sky” (cielo de la mañana) y “Temperature Curve” (curva de temperatura). Para cambiar el lugar, mantén pulsado el widget, toca “Editar widget” y elige un lugar en “City”. En el widget mediano “Temperature Curve” con la previsión por horas (“Hourly forecast”) activada, la línea ámbar continua es la previsión y la línea lavanda discontinua es el día anterior.",
+        "Hay tres estilos, cada uno en tamaño pequeño y mediano: “Classic Color” (colores clásicos), “Morning Sky” (cielo de la mañana) y “Temperature Curve” (curva de temperatura). En un iPhone configurado en español, los nombres de estos widgets aparecen en inglés. Para cambiar el lugar, mantén pulsado el widget, toca “Editar widget” y elige un lugar en “City”. En el widget mediano “Temperature Curve” con la previsión por horas (“Hourly forecast”) activada, la línea ámbar continua es la previsión y la línea lavanda discontinua es el día anterior.",
       ],
     },
     {
