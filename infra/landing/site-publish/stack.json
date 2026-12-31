@@ -1,0 +1,651 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Hourly publication of the generated pages of todayweather.ai (#3456). Nothing runs until the schedule is enabled by the operator: docs/operations/landing-deploy.md, section 10.",
+  "Parameters": {
+    "LandingBucket": {
+      "Type": "String",
+      "AllowedPattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
+      "Description": "Existing versioned bucket of todayweather.ai. This stack does not manage it."
+    },
+    "OwnerEmail": {
+      "Type": "String",
+      "NoEcho": true,
+      "AllowedPattern": "^[^@\\s]+@[^@\\s]+$",
+      "Description": "Receives both alarms after confirming the subscription"
+    },
+    "Mode": {
+      "Type": "String",
+      "Default": "activation",
+      "AllowedValues": [
+        "activation",
+        "rolling"
+      ],
+      "Description": "activation: builds the approved commit only. rolling: builds the current master, only after an accepted activation record"
+    },
+    "ApprovedCommit": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^([0-9a-f]{40})?$",
+      "Description": "Full SHA on the first-parent history of master. Required in mode activation: an empty value fails every build"
+    },
+    "ScheduleState": {
+      "Type": "String",
+      "Default": "DISABLED",
+      "AllowedValues": [
+        "DISABLED",
+        "ENABLED"
+      ],
+      "Description": "ENABLED only as the last steps of the activation say"
+    }
+  },
+  "Resources": {
+    "State": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "IgnorePublicAcls": true,
+          "BlockPublicPolicy": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "run-summaries",
+              "Prefix": "runs/",
+              "Status": "Enabled",
+              "ExpirationInDays": 35
+            }
+          ]
+        }
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/codebuild/${AWS::StackName}"
+        },
+        "RetentionInDays": 30
+      }
+    },
+    "ProjectRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "codebuild.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  },
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/${AWS::StackName}"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "publish",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ko/weather/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ko/guide/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ko/help/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ko/about/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ko/updates/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/en/weather/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/en/guide/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/en/help/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/en/about/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/en/updates/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ja/weather/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ja/guide/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ja/help/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ja/about/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/ja/updates/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/de/weather/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/de/guide/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/de/help/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/de/about/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/de/updates/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/fr/weather/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/fr/guide/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/fr/help/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/fr/about/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/fr/updates/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/pt/weather/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/pt/guide/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/pt/help/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/pt/about/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/pt/updates/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/es/weather/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/es/guide/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/es/help/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/es/about/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/es/updates/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/site-assets/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/404.html"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}/sitemap.xml"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::${LandingBucket}"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:prefix": [
+                        "ko/weather/",
+                        "ko/guide/",
+                        "ko/help/",
+                        "ko/about/",
+                        "ko/updates/",
+                        "en/weather/",
+                        "en/guide/",
+                        "en/help/",
+                        "en/about/",
+                        "en/updates/",
+                        "ja/weather/",
+                        "ja/guide/",
+                        "ja/help/",
+                        "ja/about/",
+                        "ja/updates/",
+                        "de/weather/",
+                        "de/guide/",
+                        "de/help/",
+                        "de/about/",
+                        "de/updates/",
+                        "fr/weather/",
+                        "fr/guide/",
+                        "fr/help/",
+                        "fr/about/",
+                        "fr/updates/",
+                        "pt/weather/",
+                        "pt/guide/",
+                        "pt/help/",
+                        "pt/about/",
+                        "pt/updates/",
+                        "es/weather/",
+                        "es/guide/",
+                        "es/help/",
+                        "es/about/",
+                        "es/updates/",
+                        "site-assets/",
+                        "404.html",
+                        "sitemap.xml"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "${State.Arn}/answers/*"
+                    },
+                    {
+                      "Fn::Sub": "${State.Arn}/runs/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "State",
+                      "Arn"
+                    ]
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:prefix": [
+                        "answers/"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Logs",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Project": {
+      "Type": "AWS::CodeBuild::Project",
+      "Properties": {
+        "Name": {
+          "Ref": "AWS::StackName"
+        },
+        "Description": "Clones public master and runs its publishing command",
+        "ServiceRole": {
+          "Fn::GetAtt": [
+            "ProjectRole",
+            "Arn"
+          ]
+        },
+        "Source": {
+          "Type": "NO_SOURCE",
+          "BuildSpec": {
+            "Fn::Join": [
+              "\n",
+              [
+                "version: 0.2",
+                "phases:",
+                "  install:",
+                "    runtime-versions:",
+                "      nodejs: 22",
+                "  build:",
+                "    commands:",
+                "      - |",
+                "        set -eu",
+                "        export LC_ALL=C GIT_TERMINAL_PROMPT=0",
+                "        fail() { echo \"$1\" >&2; exit 1; }",
+                "        commit=\"${SITE_COMMIT:-}\"",
+                "        case \"${SITE_MODE:-}\" in",
+                "          activation)",
+                "            [ \"${#commit}\" -eq 40 ] || fail \"Activation needs the approved commit as a full SHA\"",
+                "            case \"$commit\" in *[!0-9a-f]*) fail \"The approved commit is not a SHA\" ;; esac",
+                "            ;;",
+                "          rolling) ;;",
+                "          *) fail \"Unknown mode\" ;;",
+                "        esac",
+                "        git clone --quiet --no-checkout --branch master https://github.com/WizardFactory/TodayWeather.git site",
+                "        cd site",
+                "        if [ \"$SITE_MODE\" = activation ]; then",
+                "          git rev-list --first-parent refs/remotes/origin/master > ../first-parent",
+                "          grep -Fqx -- \"$commit\" ../first-parent || fail \"The approved commit is not in the first-parent history of master\"",
+                "        else",
+                "          commit=\"$(git rev-parse --verify 'refs/remotes/origin/master^{commit}')\"",
+                "        fi",
+                "        git checkout --quiet --detach \"$commit\"",
+                "        [ \"$(git rev-parse HEAD)\" = \"$commit\" ] || fail \"The checkout is not the selected commit\"",
+                "        echo \"Mode $SITE_MODE, commit $commit\"",
+                "        npm ci --ignore-scripts",
+                "        npm run publish:site"
+              ]
+            ]
+          }
+        },
+        "Artifacts": {
+          "Type": "NO_ARTIFACTS"
+        },
+        "ConcurrentBuildLimit": 1,
+        "TimeoutInMinutes": 30,
+        "QueuedTimeoutInMinutes": 5,
+        "Environment": {
+          "Type": "LINUX_CONTAINER",
+          "ComputeType": "BUILD_GENERAL1_SMALL",
+          "Image": "aws/codebuild/standard:7.0",
+          "EnvironmentVariables": [
+            {
+              "Name": "SITE_MODE",
+              "Value": {
+                "Ref": "Mode"
+              }
+            },
+            {
+              "Name": "SITE_COMMIT",
+              "Value": {
+                "Ref": "ApprovedCommit"
+              }
+            },
+            {
+              "Name": "LANDING_BUCKET",
+              "Value": {
+                "Ref": "LandingBucket"
+              }
+            },
+            {
+              "Name": "STATE_BUCKET",
+              "Value": {
+                "Ref": "State"
+              }
+            }
+          ]
+        },
+        "LogsConfig": {
+          "CloudWatchLogs": {
+            "Status": "ENABLED",
+            "GroupName": {
+              "Ref": "Logs"
+            }
+          }
+        }
+      }
+    },
+    "ScheduleGroup": {
+      "Type": "AWS::Scheduler::ScheduleGroup",
+      "Properties": {
+        "Name": {
+          "Ref": "AWS::StackName"
+        }
+      }
+    },
+    "ScheduleRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "scheduler.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  },
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${AWS::StackName}"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "start",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "codebuild:StartBuild",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Project",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Schedule": {
+      "Type": "AWS::Scheduler::Schedule",
+      "Properties": {
+        "GroupName": {
+          "Ref": "ScheduleGroup"
+        },
+        "State": {
+          "Ref": "ScheduleState"
+        },
+        "ScheduleExpression": "cron(17 * * * ? *)",
+        "FlexibleTimeWindow": {
+          "Mode": "OFF"
+        },
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": [
+              "Project",
+              "Arn"
+            ]
+          },
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "ScheduleRole",
+              "Arn"
+            ]
+          },
+          "RetryPolicy": {
+            "MaximumRetryAttempts": 2,
+            "MaximumEventAgeInSeconds": 600
+          }
+        }
+      }
+    },
+    "Alarms": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "Subscription": [
+          {
+            "Protocol": "email",
+            "Endpoint": {
+              "Ref": "OwnerEmail"
+            }
+          }
+        ]
+      }
+    },
+    "AlarmsPolicy": {
+      "Type": "AWS::SNS::TopicPolicy",
+      "Properties": {
+        "Topics": [
+          {
+            "Ref": "Alarms"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudwatch.amazonaws.com"
+              },
+              "Action": "sns:Publish",
+              "Resource": {
+                "Ref": "Alarms"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "FailedBuild": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "A build of the hourly publication failed. Read its log and run summary.",
+        "Namespace": "AWS/CodeBuild",
+        "MetricName": "FailedBuilds",
+        "Dimensions": [
+          {
+            "Name": "ProjectName",
+            "Value": {
+              "Ref": "AWS::StackName"
+            }
+          }
+        ],
+        "Statistic": "Sum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "DatapointsToAlarm": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [
+          {
+            "Ref": "Alarms"
+          }
+        ]
+      }
+    },
+    "NoSuccess": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "The hourly publication had no successful build for three hours.",
+        "Namespace": "AWS/CodeBuild",
+        "MetricName": "SucceededBuilds",
+        "Dimensions": [
+          {
+            "Name": "ProjectName",
+            "Value": {
+              "Ref": "AWS::StackName"
+            }
+          }
+        ],
+        "Statistic": "Sum",
+        "Period": 3600,
+        "EvaluationPeriods": 3,
+        "DatapointsToAlarm": 3,
+        "Threshold": 1,
+        "ComparisonOperator": "LessThanThreshold",
+        "TreatMissingData": "breaching",
+        "AlarmActions": [
+          {
+            "Ref": "Alarms"
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "ProjectName": {
+      "Value": {
+        "Ref": "Project"
+      }
+    },
+    "StateBucket": {
+      "Value": {
+        "Ref": "State"
+      }
+    }
+  }
+}

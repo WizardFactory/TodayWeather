@@ -7,7 +7,7 @@ import type { WebCatalog } from "../content/types.ts";
 import type { PageEntry } from "../manifest.ts";
 import { escapeHtml as escape } from "../templates/escape.ts";
 import { amountText, fill, formatsFor, type Formats } from "./format.ts";
-import type { City } from "./policy.ts";
+import { requestDigest, type City, type SiteRequest } from "./policy.ts";
 import type { CityView, CurrentAir, Current, PublicWeather, Row, Sky, Values } from "./weather.ts";
 
 interface Texts {
@@ -22,7 +22,7 @@ const snowNames = { KMA: "metric.snowDepth", VC: "metric.snowfall" } as const sa
  * The credit follows the source of the answer. Visual Crossing's is the exact English text that the WebApp links
  * (web/src/Weather.tsx). The WebApp's name for the source says "overseas", which is wrong on the page of a city there.
  */
-const credits: Record<Weather["source"], (web: WebCatalog) => string> = {
+export const credits: Record<Weather["source"], (web: WebCatalog) => string> = {
   KMA: (web) => `<a href="${escape(sourceUrls.kma)}">${escape(web["weather.source.kma"])}</a>`,
   VC: (web) => `<a lang="en" href="${escape(sourceUrls.visualCrossing)}">Weather Data Provided by Visual Crossing</a>`
     + `<p>${escape(web["nav.weather"])} · Visual Crossing</p>`,
@@ -169,7 +169,8 @@ function airSection(air: CurrentAir, timeText: (at: string) => string, { catalog
   ].join("\n");
 }
 
-export function cityPage(city: City, { weather, air }: CityView): PageEntry {
+export function cityPage(request: SiteRequest, { weather, air }: CityView): PageEntry {
+  const { city } = request;
   const { language, country, name } = city;
   return {
     address: cityAddress(city),
@@ -178,7 +179,7 @@ export function cityPage(city: City, { weather, air }: CityView): PageEntry {
     title: cityTitle(city),
     description: fill(catalogs[language].cityDescription, { name }),
     lastmod: weather.observedAt,
-    main: { airSource: air?.source ?? "none" },
+    main: { airSource: air?.source ?? "none", request: requestDigest(request) },
     body: ({ catalog }) => {
       const { web } = sitePages[language];
       const formats = formatsFor(language, country);

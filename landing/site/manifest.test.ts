@@ -44,7 +44,7 @@ describe("createManifest", () => {
   });
 
   it("lists a city index without a date and leaves rendering data out", () => {
-    const city: PageEntry = { ...page("/ko/weather/seoul/", "city", "ko"), main: { airSource: "none" } };
+    const city: PageEntry = { ...page("/ko/weather/seoul/", "city", "ko"), main: { airSource: "none", request: "0a1b" } };
     const { pages } = createManifest([page("/ko/weather/", "city-index", "ko"), city]);
     expect(pages.map((entry) => entry.lastmod)).toEqual([null, lastmod]);
     for (const entry of pages) {

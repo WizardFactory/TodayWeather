@@ -41,6 +41,8 @@ export interface BodyContext {
 export interface CityMain {
   /** Printed as `data-air-source`: the source of the air on the page, or `none`. */
   airSource: AirProvider;
+  /** Printed as `data-request`: the digest of the request that the page answers. */
+  request: string;
 }
 
 /** A visible question and the visible paragraphs that answer it, as text. */

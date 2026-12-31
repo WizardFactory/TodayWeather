@@ -67,7 +67,7 @@ ${alternates}${structuredData.map((block) => `  ${block}\n`).join("")}${kind ===
       <a class="brand" href="${escape(home)}">${escape(catalog.brandName)}</a>
 ${sectionLinks.length ? `      <nav aria-label="${escape(catalog.sectionNavigation)}">${sectionLinks.join("")}</nav>\n` : ""}    </div>
 ${languageLinks.length ? `    <nav class="site-inner language-navigation" aria-label="${escape(catalog.languageNavigation)}">${languageLinks.join("")}</nav>\n` : ""}  </header>
-  <main id="main" class="site-inner site-main"${main ? ` data-air-source="${escape(main.airSource)}"` : ""}>
+  <main id="main" class="site-inner site-main"${main ? ` data-air-source="${escape(main.airSource)}" data-request="${escape(main.request)}"` : ""}>
 ${body}
   </main>
   <footer class="site-footer">

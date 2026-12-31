@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { AIR_PROVIDERS } from "@todayweather/core/weather-request";
+import { AIR_PROVIDERS, type AirProvider } from "@todayweather/core/weather-request";
 import type { SiteTree } from "./build.ts";
 import type { AirGrant } from "./cities/policy.ts";
 import {
@@ -34,6 +34,8 @@ interface CheckOptions {
   marketingSitemap: string;
   /** Permissions to show the current air of a source. Without one, no page may show air. */
   airGrants?: readonly AirGrant[];
+  /** The digest of each city's request by the address of its page. Without it, only the form of `data-request` is checked. */
+  cityRequests?: ReadonlyMap<string, string>;
 }
 
 interface Tag {
@@ -41,6 +43,8 @@ interface Tag {
   attributes: { name: string; value: string }[];
   inHead: boolean;
   region: string;
+  /** The class of the section element of the main element around the tag. Undefined outside of one. */
+  section?: string;
   body?: string;
   /** Text of a link, main or section heading or paragraph. */
   content: string;
@@ -52,6 +56,8 @@ interface HtmlPage {
   source: string;
   tags: Tag[];
   text: string[];
+  /** The text of the main element without its h1. An h2 starts a part, and the end of a section element starts one without a heading. */
+  parts: { section?: string; heading: string; text: string }[];
   ids: Set<string>;
   emptyHeadings: string[];
 }
@@ -110,6 +116,7 @@ function attribute(tag: Tag | undefined, name: string): string | undefined {
 function scanHtml(source: string): HtmlPage {
   const tags: Tag[] = [];
   const text: string[] = [];
+  const parts: HtmlPage["parts"] = [{ heading: "", text: "" }];
   const ids = new Set<string>();
   const emptyHeadings: string[] = [];
   const markup = /<!--[\s\S]*?(?:-->|$)|<!doctype\s+[^>]*>|<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])([^"'<>]*(?:(?:"[^"]*"|'[^']*')[^"'<>]*)*)>/gi;
@@ -117,6 +124,7 @@ function scanHtml(source: string): HtmlPage {
   let cursor = 0;
   let inHead = false;
   let region = "";
+  let section: string | undefined;
   let heading: { name: string; content: string } | undefined;
   const open: Tag[] = [];
 
@@ -130,6 +138,7 @@ function scanHtml(source: string): HtmlPage {
       if (!linked) tag.prose += value;
     }
     if (heading) heading.content += value;
+    if (region === "main" && heading?.name !== "h1") parts[parts.length - 1][heading?.name === "h2" ? "heading" : "text"] += value;
   }
 
   function finishHeading() {
@@ -145,6 +154,8 @@ function scanHtml(source: string): HtmlPage {
     if (match[1]) {
       if (name === "head") inHead = false;
       if (name === region) region = "";
+      if (name === "section" && region === "main") parts.push({ heading: "", text: "" });
+      if (name === "section" || name === "main") section = undefined;
       const start = open.map((tag) => tag.name).lastIndexOf(name);
       if (start !== -1) open.splice(start);
       if (heading?.name === name) finishHeading();
@@ -155,9 +166,10 @@ function scanHtml(source: string): HtmlPage {
     if (/^h[1-6]$/.test(name)) {
       finishHeading();
       heading = { name, content: "" };
+      if (name === "h2" && region === "main") parts.push({ section, heading: "", text: "" });
     }
     const tag: Tag = {
-      name, inHead, region, content: "", prose: "",
+      name, inHead, region, section, content: "", prose: "",
       attributes: [...match[3].matchAll(attributes)].map((entry) => ({
         name: entry[1].toLowerCase(),
         value: decodeEntities(entry[2] ?? entry[3] ?? entry[4] ?? ""),
@@ -166,6 +178,7 @@ function scanHtml(source: string): HtmlPage {
     const id = attribute(tag, "id");
     if (id !== undefined) ids.add(id);
     tags.push(tag);
+    if (name === "section" && region === "main") section = attribute(tag, "class") ?? "";
     if (/^(?:a|h1|h2|p)$/.test(name)) open.push(tag);
     if (name === "script" || name === "style" || name === "title" || name === "textarea") {
       const end = new RegExp(`</${name}\\s*>`, "gi");
@@ -180,7 +193,7 @@ function scanHtml(source: string): HtmlPage {
   }
   addText(source.slice(cursor));
   finishHeading();
-  return { source, tags, text, ids, emptyHeadings };
+  return { source, tags, text, parts, ids, emptyHeadings };
 }
 
 function nonempty(value: unknown): value is string {
@@ -330,17 +343,46 @@ const airText = /µg\/m³|\bPM(?:10|2\.5)\b/;
 
 const marked = (tags: readonly Tag[], mark: string) => tags.filter((tag) => attribute(tag, mark) !== undefined);
 
-/** Compares what a city page declares about its time and air with what it shows. */
-function cityProblems(page: ManifestPage, { source, tags, text }: HtmlPage, grants: readonly AirGrant[]): string[] {
+/** The value of a mark that occurs once in the page, on its only main element. */
+function mainMark(tags: readonly Tag[], mark: string): string | undefined {
   const mains = tags.filter((tag) => tag.name === "main");
-  if (mains.length !== 1) return ["Expected one main element"];
+  const values = tags.flatMap((tag) => tag.attributes.filter(({ name }) => name === mark).map(({ value }) => ({ tag, value })));
+  return mains.length === 1 && values.length === 1 && values[0].tag === mains[0] ? values[0].value : undefined;
+}
+
+/** The times that a page gives as those of its weather. Undefined stands for a mark that is not a readable time. */
+const weatherTimes = (tags: readonly Tag[]) => marked(tags, "data-weather").map((tag) => {
+  const once = ["data-weather", "datetime"].every((name) => tag.attributes.filter((candidate) => candidate.name === name).length === 1);
+  return tag.name === "time" && once ? attribute(tag, "datetime") : undefined;
+});
+
+const requestDigest = /^[0-9a-f]{64}$/;
+
+/** Compares what a city page declares about its time, request and air with what it shows. */
+function cityProblems(page: ManifestPage, document: HtmlPage, grants: readonly AirGrant[], request: string | undefined): string[] {
+  const { tags } = document;
+  if (tags.filter((tag) => tag.name === "main").length !== 1) return ["Expected one main element"];
   const problems: string[] = [];
-  const times = marked(tags, "data-weather");
-  if (times.length !== 1 || times[0].name !== "time" || attribute(times[0], "datetime") !== page.lastmod) {
-    problems.push("Expected one weather time equal to the manifest");
+  const times = weatherTimes(tags);
+  if (times.length !== 1 || times[0] !== page.lastmod) problems.push("Expected one weather time equal to the manifest");
+  const declared = mainMark(tags, "data-request");
+  if (declared === undefined || !requestDigest.test(declared) || (request !== undefined && declared !== request)) {
+    problems.push("Expected one digest of the city's request");
   }
-  const airSource = attribute(mains[0], "data-air-source");
-  if (!AIR_PROVIDERS.some((name) => name === airSource)) return [...problems, "Missing or unknown air source"];
+  return [...problems, ...airProblems(document, grants)];
+}
+
+/** The air source that a city page declares, if it is readable. */
+function airSourceOf(tags: readonly Tag[]): AirProvider | undefined {
+  const declared = mainMark(tags, "data-air-source");
+  return AIR_PROVIDERS.find((name) => name === declared);
+}
+
+/** Compares the declared air source with the content and with the permission whose exact credit, link and notices it has to print. */
+function airProblems({ source, tags, text }: HtmlPage, grants: readonly AirGrant[]): string[] {
+  const problems: string[] = [];
+  const airSource = airSourceOf(tags);
+  if (!airSource) return ["Missing or unknown air source"];
   if (airSource === "none") {
     const links = tags.flatMap((tag) => resolveUrl(attribute(tag, "href") ?? "", siteOrigin)?.hostname ?? []);
     if (airMarks.some((mark) => marked(tags, mark).length) || text.some((value) => airText.test(value))
@@ -348,10 +390,10 @@ function cityProblems(page: ManifestPage, { source, tags, text }: HtmlPage, gran
     return problems;
   }
   const grant = grants.find((candidate) => candidate.source === airSource);
-  if (!grant) return [...problems, `No permission for the air source ${airSource}`];
+  if (!grant) return [`No permission for the air source ${airSource}`];
   const sections = [...source.matchAll(/<section\b[^>]*\sdata-air-section="([^"]*)"[^>]*>[\s\S]*?<\/section>/g)];
   if (sections.length !== 1 || marked(tags, "data-air-section").length !== 1 || sections[0][1] !== airSource) {
-    return [...problems, "Expected one air section of the declared source"];
+    return ["Expected one air section of the declared source"];
   }
   const section = scanHtml(sections[0][0]);
   if (section.tags.some((tag) => ["hidden", "aria-hidden"].some((name) => attribute(tag, name) !== undefined))) {
@@ -374,6 +416,77 @@ function cityProblems(page: ManifestPage, { source, tags, text }: HtmlPage, gran
     problems.push("Air notices differ from the permission");
   }
   return problems;
+}
+
+/** What a published city page says about itself. Its weather is not among it. */
+export interface CityMarks {
+  /** Undefined when the page has none, several or an unknown one. */
+  airSource?: AirProvider;
+  /**
+   * How the content differs from the declared source and from the permission of that source, whose exact credit, link
+   * and notices it has to print. `none` needs no permission.
+   */
+  airProblems(grant?: AirGrant): string[];
+  /** `data-request` as it stands on the page. Undefined when it is missing or repeated. */
+  request?: string;
+  /** Every time marked as the one of the weather. Undefined stands for a mark without a time. */
+  weatherTimes: (string | undefined)[];
+}
+
+export function readCityMarks(html: string): CityMarks {
+  const document = scanHtml(html);
+  return {
+    airSource: airSourceOf(document.tags),
+    airProblems: (grant) => airProblems(document, grant ? [grant] : []),
+    request: mainMark(document.tags, "data-request"),
+    weatherTimes: weatherTimes(document.tags),
+  };
+}
+
+/** What the live check reads from any public page. Its weather and prose are not among it. */
+export interface PageMarks {
+  headings: string[];
+  noindex: boolean;
+  /** Which parts of a generated document are missing, empty or repeated. */
+  incomplete: string[];
+  language?: string;
+  canonical?: string;
+  /** The parts of the main element in their order, and whether each has text below its h2. Those without an h2 have an empty heading. */
+  parts: { section?: string; heading: string; filled: boolean }[];
+  /** The classes of the section elements in the main element. */
+  sectionClasses: string[];
+  /** The links in the main element, with the class of the section element around them. */
+  links: { href: string; text: string; section?: string }[];
+  /** The lines of the current temperature in the main element. */
+  temperatures: { text: string; section?: string }[];
+  /** Whether the main element has one well-formed digest of a request. */
+  hasRequest: boolean;
+}
+
+export function readPageMarks(html: string): PageMarks {
+  const { tags, parts } = scanHtml(html);
+  const named = (name: string) => tags.filter((tag) => tag.name === name);
+  const titles = named("title").filter((tag) => tag.inHead);
+  const canonicals = named("link").filter((tag) => tag.inHead && matchesAttribute(tag, "rel", "canonical"));
+  const inMain = (name: string) => named(name).filter(({ region }) => region === "main");
+  return {
+    incomplete: [
+      ...["html", "header", "main", "footer"].filter((name) => named(name).length !== 1),
+      ...(titles.length === 1 && nonempty(titles[0].body) ? [] : ["title"]),
+      ...(/<\/html>\s*$/i.test(html) ? [] : ["end"]),
+    ],
+    language: attribute(named("html")[0], "lang"),
+    canonical: canonicals.length === 1 ? attribute(canonicals[0], "href") : undefined,
+    parts: parts.map(({ section, heading, text }) => ({ section, heading: layout(heading), filled: nonempty(text) })),
+    sectionClasses: inMain("section").map((tag) => attribute(tag, "class") ?? ""),
+    links: inMain("a").map((tag) => ({ href: attribute(tag, "href") ?? "", text: layout(tag.content), section: tag.section })),
+    temperatures: inMain("p").filter((tag) => attribute(tag, "class") === "city-temperature")
+      .map((tag) => ({ text: layout(tag.content), section: tag.section })),
+    hasRequest: requestDigest.test(mainMark(tags, "data-request") ?? ""),
+    headings: tags.filter((tag) => tag.name === "h1").map((tag) => layout(tag.content)),
+    noindex: tags.some((tag) => tag.name === "meta" && tag.inHead && matchesAttribute(tag, "name", "robots")
+      && (attribute(tag, "content") ?? "").toLowerCase().split(/[\s,]+/).includes("noindex")),
+  };
 }
 
 export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[] {
@@ -510,10 +623,10 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
       report(page.kind === "not-found" ? "not-found" : page.kind === "city" || page.kind === "city-index" ? "city" : "file", "Invalid lastmod");
     }
     if (page.kind === "city") {
-      for (const problem of cityProblems(page, document, options.airGrants ?? [])) report("city", problem);
+      for (const problem of cityProblems(page, document, options.airGrants ?? [], options.cityRequests?.get(address))) report("city", problem);
       const index = html.get(`/${language}/weather/`);
       if (!index?.tags.some((tag) => tag.name === "a" && attribute(tag, "href") === address)) report("city", "City index does not list the page");
-    } else if (["data-air-source", "data-weather", ...airMarks].some((mark) => marked(tags, mark).length)) {
+    } else if (["data-air-source", "data-request", "data-weather", ...airMarks].some((mark) => marked(tags, mark).length)) {
       report("city", "City data on another kind of page");
     }
 

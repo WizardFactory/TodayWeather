@@ -31,6 +31,7 @@ The repository contains the Node.js/Express weather backend, the Ionic 1/Angular
 | `ios/TodayWeather/`, `ios/Core/` | Native TodayWeather for iPhone and iPad (iOS 17.0+). The app uses SwiftUI; the Swift package owns weather and push requests, domain logic and storage. See the [iOS README](../../ios/README.md). |
 | `tw.ios/`, `ta.ios/` | TodayWeather/TodayAir native shells, Objective-C widgets, platform web assets |
 | `applewatch/` | Older WatchKit application/extension and its own bundled web assets |
+| `landing/`, `infra/landing/` | `todayweather.ai`: the marketing pages, the generated weather and help pages, their hourly publisher (in the repository, not deployed) and the edge function. See [landing site](landing-site.md) |
 
 Sources: [server entry](../../server/app.js), [server package](../../server/package.json), [Ionic dependency](../../client/bower.json), [build variants](../../client/gulpfile.js), [Cordova build](../../client/package.json).
 
