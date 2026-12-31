@@ -26,7 +26,7 @@ const jsonLd = (value: unknown) => `<script type="application/ld+json">${JSON.st
 const helpBlock = jsonLd({ "@context": schema, ...faq });
 const guideBlock = jsonLd({ "@context": schema, ...breadcrumbs });
 const pages: PageEntry[] = [
-  ...languages.map((language) => cityIndexPage(language, [], lastmod)),
+  ...languages.map((language) => cityIndexPage(language, [])),
   {
     address: guideAddress, language: "en", kind: "guide", lastmod, title: "UV index",
     description: "How to read the UV index",

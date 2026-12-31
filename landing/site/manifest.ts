@@ -1,3 +1,4 @@
+import type { AirProvider } from "@todayweather/core/weather-request";
 import type { Catalog } from "./catalogs/ko.ts";
 import type { escapeHtml } from "./templates/escape.ts";
 
@@ -36,7 +37,15 @@ export interface BodyContext {
   escape: typeof escapeHtml;
 }
 
+/** Attributes of a city page's `<main>`. The shell knows and escapes each of them. */
+export interface CityMain {
+  /** Printed as `data-air-source`: the source of the air on the page, or `none`. */
+  airSource: AirProvider;
+}
+
 export interface PageEntry extends PageDetails {
+  /** Rendering data of a city page. It is not part of the manifest. */
+  main?: CityMain;
   body(context: BodyContext): string;
 }
 
@@ -76,7 +85,9 @@ function validatePage(page: PageDetails): void {
   }
   if (!title.trim()) throw new Error(`Missing title for ${address}`);
   if (!description.trim()) throw new Error(`Missing description for ${address}`);
-  if (kind === "not-found" ? lastmod !== null : !isInstant(lastmod)) {
+  // A city can leave an index and return without a source change, so an index has no date of its own.
+  const undated = kind === "not-found" || kind === "city-index";
+  if (undated ? lastmod !== null : !isInstant(lastmod)) {
     throw new Error(`Invalid lastmod for ${address}`);
   }
 }

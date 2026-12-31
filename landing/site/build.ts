@@ -39,8 +39,9 @@ export function buildSite(inputs: Readonly<BuildInputs>): SiteTree {
   for (const page of manifest.pages) {
     const { language } = page;
     const catalog = catalogs[language];
-    const body = findEntry.get(page.address)!.body({ language, catalog, manifest, escape: escapeHtml });
-    const html = renderShell(page, manifest, catalog, "/" + stylesheet, body);
+    const entry = findEntry.get(page.address)!;
+    const body = entry.body({ language, catalog, manifest, escape: escapeHtml });
+    const html = renderShell(page, manifest, catalog, "/" + stylesheet, body, entry.main);
     tree.set(pageFile(page.address), Buffer.from(lineFeeds(html)));
   }
   tree.set(stylesheet, css);
@@ -83,13 +84,19 @@ export function readTree(dir: string): SiteTree {
   return tree;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+async function buildSources(): Promise<void> {
+  // Loaded here only: the city pages need installed packages, and buildSite is also imported without any.
+  const { cityProviders } = await import("./cities/provider.ts");
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const tree = buildSite({
-    providers: [...pageProviders, ...contentProviders],
+    providers: [...pageProviders, ...cityProviders, ...contentProviders],
     tokenStylesheet: readFileSync(join(root, "packages/design-tokens/generated/tokens.css"), "utf8"),
     siteStylesheet: readFileSync(join(root, "landing/site/styles/site.css"), "utf8"),
     gitFacts: collectGitFacts(root, contentSourcePaths),
   });
   writeTree(tree, join(root, "site-dist"));
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void buildSources();
 }

@@ -1,0 +1,277 @@
+{
+  "note": "Requests and unit defaults of the WebApp at c22f6375e, before packages/weather-core built them. Do not regenerate from the code under test.",
+  "weather": [
+    {
+      "lat": 37.567,
+      "lon": 126.978,
+      "airUnit": "airkorea",
+      "path": "/weather/v000903/coord/37.567,126.978?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea&airForecastSource=kaq"
+    },
+    {
+      "lat": 35.179,
+      "lon": 129.076,
+      "airUnit": "airkorea",
+      "path": "/weather/v000903/coord/35.179,129.076?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea&airForecastSource=kaq"
+    },
+    {
+      "lat": 35.871,
+      "lon": 128.601,
+      "airUnit": "airkorea",
+      "path": "/weather/v000903/coord/35.871,128.601?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea&airForecastSource=kaq"
+    },
+    {
+      "lat": 37.567,
+      "lon": 126.978,
+      "airUnit": "airkorea_who",
+      "path": "/weather/v000903/coord/37.567,126.978?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea_who&airForecastSource=kaq"
+    },
+    {
+      "lat": 35.69,
+      "lon": 139.692,
+      "airUnit": "airnow",
+      "path": "/weather/v000903/coord/35.69,139.692?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airnow&airForecastSource=kaq"
+    },
+    {
+      "lat": 40.713,
+      "lon": -74.006,
+      "airUnit": "airnow",
+      "path": "/weather/v000903/coord/40.713,-74.006?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airnow&airForecastSource=kaq"
+    },
+    {
+      "lat": -33.869,
+      "lon": 151.209,
+      "airUnit": "airnow",
+      "path": "/weather/v000903/coord/-33.869,151.209?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airnow&airForecastSource=kaq"
+    },
+    {
+      "lat": 51.507,
+      "lon": -0.128,
+      "airUnit": "aqicn",
+      "path": "/weather/v000903/coord/51.507,-0.128?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=aqicn&airForecastSource=kaq"
+    },
+    {
+      "lat": 37.56712345,
+      "lon": 126.9784999,
+      "airUnit": "airkorea",
+      "path": "/weather/v000903/coord/37.567,126.978?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea&airForecastSource=kaq"
+    },
+    {
+      "lat": -0.0001,
+      "lon": 0,
+      "airUnit": "airnow",
+      "path": "/weather/v000903/coord/0,0?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airnow&airForecastSource=kaq"
+    }
+  ],
+  "nation": [
+    {
+      "airUnit": "airkorea",
+      "path": "/v000903/nation/KR?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea&airForecastSource=kaq"
+    },
+    {
+      "airUnit": "airkorea_who",
+      "path": "/v000903/nation/KR?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea_who&airForecastSource=kaq"
+    },
+    {
+      "airUnit": "airnow",
+      "path": "/v000903/nation/KR?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airnow&airForecastSource=kaq"
+    },
+    {
+      "airUnit": "aqicn",
+      "path": "/v000903/nation/KR?temperatureUnit=C&windSpeedUnit=m%2Fs&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=aqicn&airForecastSource=kaq"
+    }
+  ],
+  "units": {
+    "KR": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "m/s",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airkorea"
+    },
+    "JP": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "m/s",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "US": {
+      "temperatureUnit": "F",
+      "windSpeedUnit": "mph",
+      "pressureUnit": "inHg",
+      "distanceUnit": "mi",
+      "precipitationUnit": "in",
+      "airUnit": "airnow"
+    },
+    "DE": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "GB": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "mph",
+      "pressureUnit": "hPa",
+      "distanceUnit": "mi",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "CA": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "AU": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "FR": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "BR": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "ES": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "MX": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "CH": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "AT": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "BE": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "IE": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "NZ": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "PT": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "AR": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "CL": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "CO": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "UY": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "km/h",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "VN": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "m/s",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "SG": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "m/s",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    },
+    "null": {
+      "temperatureUnit": "C",
+      "windSpeedUnit": "m/s",
+      "pressureUnit": "hPa",
+      "distanceUnit": "km",
+      "precipitationUnit": "mm",
+      "airUnit": "airnow"
+    }
+  }
+}
