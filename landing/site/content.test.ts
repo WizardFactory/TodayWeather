@@ -1,0 +1,332 @@
+import { describe, expect, it } from "vitest";
+import { buildSite, type BuildInputs, type SiteTree } from "./build.ts";
+import { catalogKeys, webCatalogKeys } from "./catalogs/index.ts";
+import { checkTree } from "./check-tree.ts";
+import { contentSourcePaths } from "./content-pages.ts";
+import { pendingGuideLanguages } from "./content/index.ts";
+import { sourceUrls } from "./content/sources.ts";
+import type { WebCatalog } from "./content/types.ts";
+import type { GitFacts } from "./git-facts.ts";
+import { gradeBands } from "./grades.ts";
+import { languages, pageFile, type Language, type SiteManifest } from "./manifest.ts";
+import { contentProviders, pageProviders } from "./pages.ts";
+import de from "../../web/src/i18n/de.ts";
+import en from "../../web/src/i18n/en.ts";
+import es from "../../web/src/i18n/es.ts";
+import fr from "../../web/src/i18n/fr.ts";
+import ja from "../../web/src/i18n/ja.ts";
+import ko from "../../web/src/i18n/ko.ts";
+import pt from "../../web/src/i18n/pt.ts";
+
+const web: Record<Language, WebCatalog> = { ko, en, ja, de, fr, pt, es };
+const topics = ["yesterday", "feels-like", "fine-dust", "uv-index", "warnings", "precipitation", "data-sources", "widgets"];
+const ready = ["ko", "en"] as const;
+const base = "2026-12-01T00:00:00Z";
+const tags = [
+  { name: "ios/v2.1.0", instant: "2026-11-20T00:00:00Z" },
+  { name: "android/v2.0.0", instant: "2026-11-10T19:45:09Z" },
+];
+const facts = (changes: Record<string, string> = {}, finalTags = tags): GitFacts => ({
+  sourceInstants: { ...Object.fromEntries(contentSourcePaths.map((path) => [path, base])), ...changes }, finalTags,
+});
+const build = (gitFacts?: GitFacts): SiteTree => {
+  const inputs: BuildInputs = {
+    providers: [...pageProviders, ...contentProviders], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }", gitFacts,
+  };
+  return buildSite(inputs);
+};
+const tree = build(facts());
+const manifestOf = (site: SiteTree) => JSON.parse(site.get("manifest.json")!.toString()) as SiteManifest;
+const manifest = manifestOf(tree);
+const html = (address: string, site = tree) => site.get(pageFile(address))!.toString("utf8");
+const main = (address: string, site = tree) => /<main\b[\s\S]*<\/main>/.exec(html(address, site))![0];
+const text = (source: string) => source.replace(/<[^>]+>/g, " ")
+  .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+  .replace(/\s+/g, " ");
+const links = (source: string) => [...source.matchAll(/href="([^"]+)"/g)].map((match) => match[1].replace(/&amp;/g, "&"));
+const external = (source: string) => links(source).filter((link) => link.startsWith("https://"));
+const dates = (site: SiteTree) => Object.fromEntries(manifestOf(site).pages.map(({ address, lastmod }) => [address, lastmod]));
+
+describe("content pages", () => {
+  it("publishes 39 content pages and the not-found page", () => {
+    const expected = [
+      ...languages.flatMap((language) => ["help", "about", "updates"].map((kind) => `/${language}/${kind}/`)),
+      ...ready.flatMap((language) => [`/${language}/guide/`, ...topics.map((topic) => `/${language}/guide/${topic}/`)]),
+      "/404.html",
+    ];
+    expect(expected).toHaveLength(40);
+    expect(manifest.pages.map(({ address }) => address)).toEqual(expected.sort());
+  });
+
+  it("lists the pending guide languages and neither publishes nor links their pages", () => {
+    expect(pendingGuideLanguages).toEqual(["ja", "de", "fr", "pt", "es"]);
+    const pending = pendingGuideLanguages.flatMap((language) =>
+      [`/${language}/guide/`, ...topics.map((topic) => `/${language}/guide/${topic}/`)]);
+    expect(pending).toHaveLength(45);
+    for (const address of pending) {
+      expect(tree.has(pageFile(address))).toBe(false);
+      for (const bytes of tree.values()) expect(bytes.toString("utf8")).not.toContain(address);
+    }
+  });
+
+  it("links every version of a page to the others", () => {
+    for (const page of manifest.pages.filter(({ kind }) => kind !== "not-found")) {
+      const versions = page.kind.startsWith("guide") ? ready : languages;
+      expect(page.alternates.map(({ language }) => language), page.address)
+        .toEqual(versions.filter((language) => language !== page.language));
+      expect(html(page.address)).toContain(`hreflang="x-default" href="https://todayweather.ai/en/${page.address.slice(4)}"`);
+    }
+  });
+
+  it("passes the site checks with both catalogs' keys", () => {
+    expect(checkTree(tree, { catalogKeys: [...catalogKeys, ...webCatalogKeys] })).toEqual([]);
+  });
+
+  it("has one main heading, a description and ordered headings on each page", () => {
+    for (const { address, title, description } of manifest.pages) {
+      const levels = [...main(address).matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]));
+      expect(levels.filter((level) => level === 1), address).toHaveLength(1);
+      levels.forEach((level, index) => expect(level - (levels[index - 1] ?? 0), address).toBeLessThanOrEqual(1));
+      expect(title).not.toBe(description);
+    }
+    const guides = manifest.pages.filter(({ language, kind }) => language === "en" && kind === "guide");
+    expect(new Set(guides.map(({ description }) => description)).size).toBe(8);
+  });
+
+  it("needs complete Git facts, while pages without content sources need none", () => {
+    expect(() => build()).toThrow(/git facts/i);
+    const path = contentSourcePaths[0];
+    const { [path]: _removed, ...sourceInstants } = facts().sourceInstants;
+    expect(() => build({ ...facts(), sourceInstants })).toThrow(path);
+    expect(() => build(facts({ [path]: "2026-12-01" }))).toThrow(path);
+    expect(() => build(facts({}, [{ name: "ios/v2.2.0-rc.1", instant: base }]))).toThrow(/ios\/v2\.2\.0-rc\.1/);
+    expect(() => buildSite({ providers: pageProviders, tokenStylesheet: "", siteStylesheet: "" })).not.toThrow();
+  });
+
+  it("builds the same bytes from the same facts", () => {
+    expect([...build(facts())]).toEqual([...tree]);
+  });
+});
+
+describe("guides", () => {
+  it.each(ready)("links the eight %s guides from their index and back", (language) => {
+    const index = main(`/${language}/guide/`);
+    expect(links(index)).toEqual(topics.map((topic) => `/${language}/guide/${topic}/`));
+    for (const topic of topics) {
+      const address = `/${language}/guide/${topic}/`;
+      const { title } = manifest.pages.find((page) => page.address === address)!;
+      expect(text(index)).toContain(title);
+      expect(links(main(address))).toContain(`/${language}/guide/`);
+    }
+  });
+
+  it.each(ready)("gives each %s guide several sections of its own text", (language) => {
+    for (const topic of topics) {
+      const source = main(`/${language}/guide/${topic}/`);
+      expect((source.match(/<h2\b/g) ?? []).length, topic).toBeGreaterThanOrEqual(4);
+      expect(text(source).length, topic).toBeGreaterThan(language === "ko" ? 900 : 1800);
+    }
+  });
+
+  const officialSources: Record<string, string[]> = {
+    yesterday: ["https://www.data.go.kr/data/15084084/openapi.do", "https://www.visualcrossing.com/resources/documentation/weather-api/timeline-weather-api/"],
+    "feels-like": ["https://data.kma.go.kr/climate/windChill/selectWindChillChart.do", "https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml", "https://www.visualcrossing.com/resources/documentation/weather-api/timeline-weather-api/"],
+    "fine-dust": ["https://www.airkorea.or.kr/web/dustForecast", "https://www.epa.gov/system/files/documents/2024-02/pm-naaqs-air-quality-index-fact-sheet.pdf", "https://aqs.epa.gov/aqsweb/documents/codetables/aqi_breakpoints.html"],
+    "uv-index": ["https://data.kma.go.kr/data/lwi/lwiRltmList.do?pgmNo=635", "https://www.data.go.kr/data/15085288/openapi.do", "https://www.epa.gov/sunsafety/uv-index-scale-0", "https://www.visualcrossing.com/resources/documentation/weather-api/timeline-weather-api/"],
+    warnings: ["https://www.weather.go.kr/w/special-report/overall.do", "https://www.weather.go.kr/w/forecast/guide/standard.do", "https://www.data.go.kr/data/15000415/openapi.do"],
+    precipitation: ["https://www.data.go.kr/data/15084084/openapi.do", "https://www.visualcrossing.com/resources/documentation/weather-api/timeline-weather-api/"],
+    "data-sources": ["https://www.data.go.kr/data/15084084/openapi.do", "https://www.data.go.kr/data/15059468/openapi.do", "https://www.data.go.kr/data/15000415/openapi.do", "https://www.data.go.kr/data/15085288/openapi.do", "https://www.data.go.kr/data/15073861/openapi.do", "https://www.data.go.kr/data/15012688/openapi.do", "https://www.visualcrossing.com/resources/documentation/weather-api/timeline-weather-api/"],
+    widgets: ["https://support.apple.com/en-us/118610", "https://support.google.com/android/answer/9450271"],
+  };
+  it.each(ready)("names the same official sources in each %s guide", (language) => {
+    for (const topic of topics) {
+      expect(external(main(`/${language}/guide/${topic}/`)), topic).toEqual(officialSources[topic]);
+    }
+  });
+
+  it.each([["ko", "airkorea"], ["en", "airnow"]] as const)("renders the %s grade tables from the %s data", (language, standard) => {
+    const tables = [...main(`/${language}/guide/fine-dust/`).matchAll(/<table\b[\s\S]*?<\/table>/g)].map((match) => match[0]);
+    expect(tables).toHaveLength(2);
+    (["pm10", "pm25"] as const).forEach((pollutant, index) => {
+      const rows = [...tables[index].matchAll(/<tr>\s*<th scope="row">([^<]+)<\/th>\s*<td>([^<]+)<\/td>\s*<\/tr>/g)]
+        .map((match) => [match[1], match[2].match(/\d+(?:\.\d+)?/g)]);
+      expect(rows).toEqual(gradeBands(standard, pollutant).map(({ grade, from, to }) =>
+        [web[language][`air.grade.${grade}`], to === null ? [from] : [from, to]]));
+    });
+  });
+
+  it("calls the AirNow ranges the older scale and says that EPA has changed it", () => {
+    const page = text(main("/en/guide/fine-dust/"));
+    expect(page).toContain("older US scale");
+    expect(page).toContain("not the current US AQI");
+    expect(page).toContain("2024");
+    expect(text(main("/ko/guide/fine-dust/"))).toContain("하루 평균");
+  });
+
+  it.each(ready)("says that this %s site shows no air readings", (language) => {
+    expect(text(main(`/${language}/guide/fine-dust/`))).toContain(noAir[language]);
+  });
+});
+
+const noAir: Record<Language, string> = {
+  ko: "이 웹사이트에는 대기질 수치를 표시하지 않습니다",
+  en: "This website shows no air quality readings",
+  ja: "このウェブサイトでは大気質の数値を表示していません",
+  de: "Auf dieser Website werden keine Luftqualitätswerte angezeigt",
+  fr: "Ce site web n'affiche aucune mesure de la qualité de l'air",
+  pt: "Este site não mostra medições da qualidade do ar",
+  es: "Este sitio web no muestra mediciones de la calidad del aire",
+};
+
+describe("help", () => {
+  it.each(languages)("renders all WebApp help text in %s once and links to about", (language) => {
+    const source = main(`/${language}/help/`);
+    const page = text(source);
+    const catalog = web[language];
+    const keys = (Object.keys(catalog) as (keyof typeof ko)[]).filter((key) => key.startsWith("help."));
+    expect(keys).toHaveLength(23);
+    for (const key of keys) {
+      const expected = catalog[key].replace("{source}", catalog["air.source"]).replace("{disclaimer}", catalog["air.disclaimer"]);
+      expect(page.split(expected.replace(/\s+/g, " ")).length - 1, key).toBeGreaterThanOrEqual(1);
+    }
+    expect((source.match(/<h2\b/g) ?? [])).toHaveLength(8);
+    expect(source).not.toMatch(/&amp;(?:amp|#39|quot|lt|gt);/);
+    expect(external(source)).toEqual(["https://app.todayweather.ai/", "https://earth.nullschool.net/"]);
+    expect(links(source)).toContain(`/${language}/about/`);
+    expect(page).toContain(noAir[language]);
+    for (const key of Object.keys(catalog).filter((name) => name.startsWith("privacy.ads."))) {
+      expect(page).not.toContain(catalog[key as keyof typeof ko]);
+    }
+  });
+});
+
+describe("about", () => {
+  const notGovernment: Record<Language, string> = {
+    ko: "정부기관이 아닙니다", en: "is not a government service", ja: "政府機関のサービスではありません",
+    de: "ist kein staatlicher Dienst", fr: "n'est pas un service public", pt: "não é um serviço do governo", es: "no es un servicio gubernamental",
+  };
+  const noWarnings: Record<Language, string> = {
+    ko: "공식 기상특보가 실리지 않습니다", en: "carry no official weather warnings", ja: "公式の警報・注意報は掲載していません",
+    de: "enthalten keine amtlichen Wetterwarnungen", fr: "ne contiennent aucune vigilance météo officielle",
+    pt: "não trazem alertas meteorológicos oficiais", es: "no incluyen avisos meteorológicos oficiales",
+  };
+
+  it.each(languages)("states the operator, contact, status, credits and limits in %s", (language) => {
+    const source = main(`/${language}/about/`);
+    const page = text(source);
+    expect(page).toContain("주식회사 플라잉");
+    if (language !== "ko") expect(source).toContain('<span lang="ko">주식회사 플라잉</span>');
+    expect(links(source)).toContain("mailto:todayweather@wizardfactory.net");
+    for (const statement of [notGovernment, noWarnings, noAir]) expect(page).toContain(statement[language]);
+    expect(page).toContain(web[language]["air.source"]);
+    expect(page).toContain(web[language]["air.disclaimer"]);
+    expect(external(source)).toEqual([
+      "https://www.weather.go.kr/", "https://www.airkorea.or.kr/", "https://www.data.go.kr/data/15012688/openapi.do",
+      "https://www.visualcrossing.com/", "https://developers.google.com/maps/documentation/air-quality/overview",
+      "https://openweathermap.org/api/air-pollution",
+    ]);
+  });
+});
+
+describe("source links", () => {
+  it("uses only public HTTPS pages", () => {
+    for (const [id, value] of Object.entries(sourceUrls)) {
+      const url = new URL(value);
+      expect(url.protocol, id).toBe("https:");
+      expect(url.username + url.password + url.hash, id).toBe("");
+      expect(url.hostname, id).not.toMatch(/^apis?\.|^apihub\.|(?:^|\.)example\.|\.invalid$/);
+      expect([...url.searchParams.keys()].filter((name) => /key|token|secret/i.test(name)), id).toEqual([]);
+    }
+    const published = new Set(manifest.pages.flatMap(({ address }) => external(main(address))));
+    expect([...published].sort()).toEqual(Object.values(sourceUrls).sort());
+  });
+});
+
+describe("updates", () => {
+  const entries = (site: SiteTree, language: Language) =>
+    [...main(`/${language}/updates/`, site).matchAll(/<li>\s*<strong>([^<]+)<\/strong>\s*<time datetime="([^"]+)">([^<]+)<\/time>/g)]
+      .map((match) => match.slice(1));
+
+  it.each([
+    ["ko", "2026년 11월 11일"], ["en", "November 11, 2026"], ["ja", "2026年11月11日"], ["de", "11. November 2026"],
+    ["fr", "11 novembre 2026"], ["pt", "11 de novembro de 2026"], ["es", "11 de noviembre de 2026"],
+  ] as const)("lists the releases in %s, newest first, with their Korean dates", (language, date) => {
+    expect(entries(tree, language)).toEqual([
+      ["iOS 2.1.0", "2026-11-20", expect.any(String)],
+      ["Android 2.0.0", "2026-11-11", date],
+    ]);
+  });
+
+  it("orders unsorted facts itself", () => {
+    expect(entries(build(facts({}, [...tags].reverse())), "en").map(([name]) => name)).toEqual(["iOS 2.1.0", "Android 2.0.0"]);
+  });
+
+  it("says that there are no final releases instead of showing samples", () => {
+    const site = build(facts({}, []));
+    for (const language of languages) {
+      expect(entries(site, language)).toEqual([]);
+      expect(main(`/${language}/updates/`, site)).toContain('class="empty-releases"');
+      expect(dates(site)[`/${language}/updates/`]).toBe(base);
+    }
+  });
+
+  it("moves lastmod to a tag later than the page", () => {
+    const site = build(facts({}, [{ name: "ios/v2.2.0", instant: "2026-12-05T09:00:00+09:00" }, ...tags]));
+    expect(entries(site, "en")).toHaveLength(3);
+    expect(dates(site)["/en/updates/"]).toBe("2026-12-05T00:00:00Z");
+    expect({ ...dates(site), ...updatesDates(tree) }).toEqual(dates(tree));
+  });
+
+  it("keeps lastmod for an added tag older than the sources", () => {
+    const site = build(facts({}, [...tags, { name: "android/v2.0.1", instant: "2026-11-15T00:00:00Z" }]));
+    expect(entries(site, "en")).toHaveLength(3);
+    expect(dates(site)["/en/updates/"]).toBe(base);
+  });
+
+  it("keeps lastmod for an added tag between the sources and the newest tag", () => {
+    const newest = { name: "ios/v2.2.0", instant: "2026-12-10T00:00:00Z" };
+    const between = { name: "android/v2.2.0", instant: "2026-12-05T00:00:00Z" };
+    const before = build(facts({}, [newest, ...tags]));
+    const after = build(facts({}, [newest, between, ...tags]));
+    expect(entries(after, "en")).toHaveLength(entries(before, "en").length + 1);
+    expect(dates(before)["/en/updates/"]).toBe(newest.instant);
+    expect(dates(after)["/en/updates/"]).toBe(newest.instant);
+  });
+});
+
+const updatesDates = (site: SiteTree) =>
+  Object.fromEntries(Object.entries(dates(site)).filter(([address]) => address.endsWith("/updates/")));
+
+describe("lastmod sources", () => {
+  const later = "2026-12-20T00:00:00Z";
+  const moved = (path: string) => Object.entries(dates(build(facts({ [path]: later }))))
+    .filter(([, lastmod]) => lastmod === later).map(([address]) => address).sort();
+  const all = (kind: string) => languages.map((language) => `/${language}/${kind}/`).sort();
+
+  it.each([
+    ["landing/site/content/ko/guide/uv-index.ts", ["/ko/guide/", "/ko/guide/uv-index/"]],
+    ["landing/site/content/en/guide-index.ts", ["/en/guide/"]],
+    ["landing/site/content/ja/about.ts", ["/ja/about/"]],
+    ["landing/site/content/de/help.ts", ["/de/help/"]],
+    ["landing/site/content/fr/updates.ts", ["/fr/updates/"]],
+    ["web/src/i18n/es.ts", ["/es/about/", "/es/help/"]],
+    ["web/src/i18n/ko.ts", ["/ko/about/", "/ko/guide/fine-dust/", "/ko/help/"]],
+    ["landing/site/data/airkorea.json", ["/ko/guide/fine-dust/"]],
+    ["landing/site/data/airnow.json", ["/en/guide/fine-dust/"]],
+    ["landing/site/data/uv-index.json", ["/en/guide/uv-index/", "/ko/guide/uv-index/"]],
+    ["landing/site/templates/help.ts", all("help")],
+    ["landing/site/templates/about.ts", all("about")],
+    ["landing/site/templates/updates.ts", all("updates")],
+    ["landing/site/templates/guide-index.ts", ["/en/guide/", "/ko/guide/"]],
+    ["landing/site/templates/guide.ts", ready.flatMap((language) => topics.map((topic) => `/${language}/guide/${topic}/`)).sort()],
+  ])("a change to %s moves only its pages", (path, addresses) => {
+    expect(contentSourcePaths).toContain(path);
+    expect(moved(path)).toEqual(addresses);
+  });
+
+  it("does not follow styles, the shell or the not-found page", () => {
+    for (const path of ["landing/site/styles/site.css", "landing/site/templates/shell.ts", "landing/site/templates/not-found.ts"]) {
+      expect(contentSourcePaths).not.toContain(path);
+    }
+  });
+});

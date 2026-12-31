@@ -10,6 +10,7 @@ const ko = {
   sectionHelp: web["nav.help"],
   sectionAbout: "서비스 소개",
   sectionUpdates: "업데이트 소식",
+  sourcesHeading: "정보 출처",
   languageNavigation: "다른 언어",
   policyNavigation: "정책 및 문의",
   operatorName: "주식회사 플라잉",
