@@ -323,10 +323,10 @@ test('sitemap.xml and canonical/og:url tags match the published Korean landing r
 
 test('the Korean comparison page (/ko/compare/) meets #3380 copy, link, and review rules', () => {
   const html = readFileSync(join(landing, 'ko/compare/index.html'), 'utf8');
-  assert.match(html, /<title>어제 날씨와 비교해 주는 날씨 앱 · 오늘날씨<\/title>/);
-  assert.match(html, /<meta name="description" content="오늘 기온을 어제 같은 시각과 나란히 비교하세요\. 시간별 예보에 어제 기온을 겹쳐 보여 주는 무료 날씨 앱입니다\.">/);
-  assert.match(html, /<h1[^>]*>오늘 기온,\s*(?:<br>\s*)?어제 같은 시각과 비교해 보세요\.<\/h1>/);
-  assert.match(html, /영하 1도라는 숫자만으로는 옷차림을 정하기 어렵습니다\. 어제는 몸이 기억합니다\./);
+  assert.match(html, /<title>오늘 날씨, 어제랑 비교하면\? 시간별 기온 차이 · 오늘날씨<\/title>/);
+  assert.match(html, /<meta name="description" content="오늘 아침은 어제보다 얼마나 추울까요\? 오늘날씨에서 어제와 오늘 날씨를 시간별 기온 차트로 비교하고 저녁 예보까지 확인하세요\.">/);
+  assert.match(html, /<h1[^>]*>어제 입은 옷,\s*(?:<br>\s*)?오늘도 입을까요\?<\/h1>/);
+  assert.match(html, /오늘 아침은 어제보다 추울까요\? 시간별 예보에서 어제와 오늘 같은 시각의 기온을 나란히 보고 옷차림을 정해 보세요\./);
   assert.match(html, /<a class="primary" href="https:\/\/link\.todayweather\.ai\/open" data-cta="open" data-placement="hero">오늘날씨 열기/);
   for (const step of [
     '시간별 예보에 어제 기온이 함께 그려집니다.',
@@ -365,7 +365,7 @@ test('the Korean widget page (/ko/widget/) and cross-links meet #3381 requiremen
   assert.match(html, /<title>어제와 비교하는 날씨 위젯 · 오늘날씨<\/title>/);
   assert.match(html, /<meta name="description" content="아이폰 홈 화면에서 시간별 예보와 어제 같은 시각 기온을 함께 보세요\. 작은 크기와 중간 크기, 세 가지 디자인\.">/);
   assert.match(html, /<h1[^>]*>홈 화면에서 어제와 비교하세요\.<\/h1>/);
-  assert.match(html, /아이폰 '기온 곡선' 위젯은 시간별 예보와 어제 같은 시각 기온을 함께 보여 줍니다\./);
+  assert.match(html, /아이폰에서 중간 크기 '기온 곡선' 위젯을 길게 누르세요\. '위젯 편집'에서 '시간대별 예보'를 켜면 어제와 오늘 기온이 한눈에 보입니다\./);
   assert.match(html, /<a class="primary" href="https:\/\/link\.todayweather\.ai\/open" data-cta="open" data-placement="hero">오늘날씨 열기/);
   for (const required of [
     '작은 크기',
