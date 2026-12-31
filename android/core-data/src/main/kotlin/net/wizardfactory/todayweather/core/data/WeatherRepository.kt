@@ -52,6 +52,7 @@ data class WeatherEntry(
     val precipitationUnit: String? = null,
     /** Exact response fields for regional UI. Legacy rendering still uses the merged weather. */
     val liveWeather: JsonObject? = null,
+    val selectionEvidence: ForecastWireEvidence? = null,
 )
 
 /** An optional short-lived server1 response. Keep it out of the place weather cache. */
@@ -61,6 +62,7 @@ data class CoordinateAirForecast(
     val validUntilMillis: Long,
     val timeZoneId: String?,
     val rows: JsonArray,
+    val selectionPayload: JsonObject? = null,
 )
 
 /** Daily pollen forecast rows (`google` UTC dates or `cams_europe` local civil dates). */
@@ -74,6 +76,7 @@ data class CoordinatePollenForecast(
     val unit: String? = null,
     val aggregation: String? = null,
     val referenceTime: String? = null,
+    val selectionPayload: JsonObject? = null,
 )
 
 sealed interface LoadResult {
@@ -367,6 +370,7 @@ class WeatherRepository(
                     windSpeedUnit = responseUnits?.text("windSpeedUnit") ?: units.windSpeedUnit,
                     precipitationUnit = responseUnits?.text("precipitationUnit") ?: units.precipitationUnit,
                     liveWeather = city,
+                    selectionEvidence = response?.let { ForecastWireEvidence(it, request.toString(), key(updated), units.airUnit, settings.language) },
                 )
                 val newKey = key(updated)
                 val resolvedLocation = locationKey(updated)
@@ -413,7 +417,7 @@ class WeatherRepository(
             (parser.forecastTime(at) ?: Long.MIN_VALUE) > now
         }
         if (futureRows.isEmpty()) return null
-        return CoordinateAirForecast(source, attribution, retrievedAt + 3_600_000L, loaded.entry.timeZoneId, JsonArray(futureRows))
+        return CoordinateAirForecast(source, attribution, retrievedAt + 3_600_000L, loaded.entry.timeZoneId, JsonArray(futureRows), selectionPayload = json)
     }
 
     suspend fun coordinatePollenForecast(loaded: LoadResult.Loaded, languages: List<String>): CoordinatePollenForecast? {
@@ -433,7 +437,7 @@ class WeatherRepository(
                     (elem as? JsonObject)?.text("dateUtc")?.matches(isoDate) == true
                 }
                 if (!ok) return null
-                CoordinatePollenForecast(attribution, region, days, retrievedAt + 86_400_000L, source = source)
+                CoordinatePollenForecast(attribution, region, days, retrievedAt + 86_400_000L, source = source, selectionPayload = json)
             }
             "cams_europe" -> {
                 val responseTimeZone = json.text("timeZone")?.takeIf(String::isNotBlank) ?: return null
@@ -457,6 +461,7 @@ class WeatherRepository(
                 CoordinatePollenForecast(
                     attribution, region, days, retrievedAt + 86_400_000L,
                     source = source, timeZone = responseTimeZone, unit = unit, aggregation = aggregation, referenceTime = referenceTime,
+                    selectionPayload = json,
                 )
             }
             else -> null

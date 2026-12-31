@@ -1,0 +1,37 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000",
+    "summaryWeather": "흐림",
+    "summaryAir": "미세먼지 나쁨",
+    "summary1st": "강풍주의보 외 1건",
+    "summary1stMeta": {
+      "id": "ranked-wind",
+      "kind": "warning",
+      "validFrom": 1790521200,
+      "expiresAt": 1790521799
+    },
+    "summary2nd": "미세먼지 나쁨",
+    "summary2ndMeta": {
+      "id": "ranked-air",
+      "kind": "air",
+      "validFrom": 1790521200,
+      "expiresAt": 1790521799
+    }
+  },
+  "short": [],
+  "midData": {
+    "dailyData": []
+  }
+}

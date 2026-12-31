@@ -1,4 +1,4 @@
-import { rememberRegionalSource } from "./regional-weather";
+import { rememberRegionalSource, rememberSelectionPayload } from "./regional-weather";
 import {
   coordinates,
   exactCoordinates,
@@ -126,6 +126,8 @@ function wait(ms: number, signal: AbortSignal) {
     signal.addEventListener("abort", done, { once: true });
   });
 }
+let selectionGeneration = 0;
+
 export async function directApi(
   path: string,
   settings: TransportSettings,
@@ -237,7 +239,7 @@ export async function directApi(
     const data = await upstream(`/weather/v000903/coord/${point.lat},${point.lon}/warnings${warningUnits()}`, {
       noStore: true, singleAttempt: true,
     });
-    return decodeCoordinateWarnings(data, point);
+    return rememberSelectionPayload(decodeCoordinateWarnings(data, point), data, point);
   }
   if (mode === "live" && (route === "/weather/air-forecast" || route === "/weather/pollen-forecast")) {
     const {lat, lon} = coordinates(url.searchParams.get("lat"), url.searchParams.get("lon"));
@@ -245,7 +247,8 @@ export async function directApi(
     const data = await upstream(`/weather/v000903/coord/${lat},${lon}/${type}`, {
       noStore: true, singleAttempt: true,
     });
-    return type === "air-forecast" ? normalizeCoordinateAirForecast(data) : normalizeCoordinatePollenForecast(data);
+    const decoded = type === "air-forecast" ? normalizeCoordinateAirForecast(data) : normalizeCoordinatePollenForecast(data);
+    return rememberSelectionPayload(decoded, data, {lat, lon});
   }
   if (route === "/weather" || route === "/locations/reverse") {
     const c = coordinates(
@@ -273,6 +276,7 @@ export async function directApi(
     }
     if (mode === "demo" && units.airUnit !== "airkorea")
       throw new Error(t("error.demoAirUnit"));
+    const generation = String(++selectionGeneration);
     const raw =
       mode === "demo" && DEMO_BUILD
         ? {
@@ -292,7 +296,8 @@ export async function directApi(
           units: { ...units, temperatureUnit: "C", windSpeedUnit: "m/s" },
           fetchedAt: weather.fetchedAt,
         });
-    rememberRegionalSource(weather, canonical, raw);
+    rememberRegionalSource(weather, canonical, raw, mode === "live"
+      ? { generation, language: requestLanguage, airUnit: units.airUnit } : undefined);
     return weather;
   }
   if (route === "/nation/KR") {

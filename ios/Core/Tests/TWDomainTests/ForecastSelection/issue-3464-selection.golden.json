@@ -1,0 +1,5659 @@
+{
+  "version": 1,
+  "vectors": [
+    {
+      "id": "profile-KR",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": "air"
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-JP",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "JP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [
+          "feels"
+        ],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-US",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "US",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-GB",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-CA",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "CA",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-IE",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "IE",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-DE",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "DE",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-CH",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "CH",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-AT",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "AT",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-FR",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-BE",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "BE",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-ES",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "ES",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-AU",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "AU",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-NZ",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NZ",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-CL",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "CL",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": "air"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-BR",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "BR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-MX",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "MX",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": "air"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-CO",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "CO",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-PT",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "PT",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000,
+            "eligibleUntilMs": 1790528400000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-AR",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "AR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-UY",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "UY",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "profile-SG",
+      "scenario": "B8",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "SG",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "uv",
+            "topic": "uv",
+            "kind": "window",
+            "canonicalValue": 7,
+            "atMs": 1790521200000,
+            "untilMs": 1790528400000
+          },
+          {
+            "id": "wbgt",
+            "topic": "wbgt_heat",
+            "kind": "forecast",
+            "canonicalValue": 27,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "gust",
+          "outlook",
+          "pollen",
+          "uv",
+          "wbgt"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "clock-0-equal",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790518800000,
+          "eligibleUntilMs": 1790547600000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790547600000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790518800000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790547600000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-59-after",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790522340000,
+          "eligibleUntilMs": 1790551140000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790551140000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790522340000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790551140000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-59-before",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790515260000,
+          "eligibleUntilMs": 1790544060000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790544060000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790515260000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790544060000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-60-after",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790522400000,
+          "eligibleUntilMs": 1790551200000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790551200000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790522400000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790551200000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-60-before",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790515200000,
+          "eligibleUntilMs": 1790544000000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790544000000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790515200000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790544000000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-61-after",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790522460000,
+          "eligibleUntilMs": 1790551260000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790551260000,
+        "pairing": "distinct",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790522460000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790551260000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-61-before",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790515140000,
+          "eligibleUntilMs": 1790543940000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790543940000,
+        "pairing": "distinct",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790515140000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790543940000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-85-after",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790523900000,
+          "eligibleUntilMs": 1790552700000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790552700000,
+        "pairing": "distinct",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790523900000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790552700000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-85-before",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790513700000,
+          "eligibleUntilMs": 1790542500000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790542500000,
+        "pairing": "distinct",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790513700000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790542500000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-over-by-ms",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": {
+          "atMs": 1790522400001,
+          "eligibleUntilMs": 1790551200001
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790551200001,
+        "pairing": "distinct",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790522400001,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790551200001,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "clock-missing-weather",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": null,
+        "airClock": {
+          "atMs": 1790517600000,
+          "eligibleUntilMs": 1790546400000
+        }
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "clock-missing-air",
+      "scenario": "B11",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [],
+        "weatherClock": {
+          "atMs": 1790518800000,
+          "precision": "minute"
+        },
+        "airClock": null
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "ranked-pair",
+      "scenario": "B1",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "ko",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "ranked": [
+          {
+            "id": "ranked-wind",
+            "text": "강풍주의보 외 1건",
+            "kind": "warning",
+            "validFrom": 1790521200,
+            "expiresAt": 1790521799
+          },
+          {
+            "id": "ranked-air",
+            "text": "미세먼지 나쁨",
+            "kind": "air",
+            "validFrom": 1790521200,
+            "expiresAt": 1790521799
+          }
+        ],
+        "rankedContext": true,
+        "facts": [
+          {
+            "id": "r1",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "action": "warnings"
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "ranked",
+        "rows": [
+          {
+            "id": "ranked-wind",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790521200000,
+            "untilMs": 1790521799000,
+            "eligibleUntilMs": 1790521799000,
+            "action": "warnings"
+          },
+          {
+            "id": "ranked-air",
+            "topic": "aqi",
+            "kind": "air",
+            "canonicalValue": null,
+            "atMs": 1790521200000,
+            "untilMs": 1790521799000,
+            "eligibleUntilMs": 1790521799000,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "gust",
+          "r1"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790521799000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "ranked-invalid-second",
+      "scenario": "B1",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "ko",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "ranked": [
+          {
+            "id": "ranked-wind",
+            "text": "강풍주의보 외 1건",
+            "kind": "warning",
+            "validFrom": 1790521200,
+            "expiresAt": 1790521799
+          },
+          {
+            "id": "ranked-wind",
+            "text": "강풍주의보 외 1건",
+            "kind": "warning",
+            "validFrom": 1790521200,
+            "expiresAt": 1790521799
+          }
+        ],
+        "rankedContext": true,
+        "facts": [
+          {
+            "id": "r1",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "action": "warnings"
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "ranked",
+        "rows": [
+          {
+            "id": "ranked-wind",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790521200000,
+            "untilMs": 1790521799000,
+            "eligibleUntilMs": 1790521799000,
+            "action": "warnings"
+          }
+        ],
+        "supportingIds": [
+          "gust",
+          "r1"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790521799000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "ranked-expires",
+      "scenario": "B1",
+      "layer": "domain",
+      "asOfMs": 1790521799000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "ko",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "ranked": [
+          {
+            "id": "ranked-wind",
+            "text": "강풍주의보 외 1건",
+            "kind": "warning",
+            "validFrom": 1790521200,
+            "expiresAt": 1790521799
+          },
+          {
+            "id": "ranked-air",
+            "text": "미세먼지 나쁨",
+            "kind": "air",
+            "validFrom": 1790521200,
+            "expiresAt": 1790521799
+          }
+        ],
+        "rankedContext": true,
+        "facts": [
+          {
+            "id": "r1",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "action": "warnings"
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "gust",
+          "r1"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "wrong-generation",
+      "scenario": "B2",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "generation": "A"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "world-air-first",
+      "scenario": "B3",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          },
+          {
+            "id": "current-air",
+            "topic": "aqi",
+            "kind": "observation",
+            "canonicalValue": 112,
+            "atMs": 1790517600000,
+            "scale": "epa",
+            "action": "air",
+            "eligibleUntilMs": 1790546400000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "current-air",
+            "topic": "aqi",
+            "kind": "observation",
+            "canonicalValue": 112,
+            "atMs": 1790517600000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790546400000,
+            "action": "air"
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "current-air",
+          "gust",
+          "pollen"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "untyped-alert-with-heat",
+      "scenario": "B3",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "ES",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "alert-untyped",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "action": "warnings"
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "alert-untyped",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "eligibleUntilMs": 1790524800000,
+            "action": "warnings"
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790528400001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "alert-untyped",
+          "feels"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "merge-before-cut",
+      "scenario": "B4",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust-equivalent",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "sourceOrder": 1
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "gust",
+          "gust-equivalent",
+          "pollen"
+        ],
+        "groupedIds": [
+          "gust-equivalent"
+        ],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "wind-warning-groups-gust",
+      "scenario": "B5",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "alert",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "action": "warnings",
+            "covers": [
+              "wind_gust"
+            ]
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "scale": "google"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "alert",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "eligibleUntilMs": 1790524800000,
+            "action": "warnings"
+          },
+          {
+            "id": "pollen",
+            "topic": "pollen",
+            "kind": "day",
+            "canonicalValue": 3,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "alert",
+          "gust",
+          "pollen"
+        ],
+        "groupedIds": [
+          "gust"
+        ],
+        "nextChangeMs": 1790524800000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "night-vs-feels",
+      "scenario": "B6",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "night",
+            "topic": "night_heat",
+            "kind": "interval",
+            "canonicalValue": 20,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000
+          },
+          {
+            "id": "feels",
+            "topic": "heat_feels",
+            "kind": "forecast",
+            "canonicalValue": 5,
+            "atMs": 1790528400000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "night",
+            "topic": "night_heat",
+            "kind": "interval",
+            "canonicalValue": 20,
+            "atMs": 1790521200000,
+            "untilMs": 1790550000000,
+            "eligibleUntilMs": 1790550000000,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "feels",
+          "night"
+        ],
+        "groupedIds": [
+          "feels"
+        ],
+        "nextChangeMs": 1790528400001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "forecast-stays-a-point",
+      "scenario": "B7",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "scale": "epa",
+            "action": "air"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "outlook",
+            "topic": "aqi",
+            "kind": "forecast",
+            "canonicalValue": 111,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "outlook"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "rain-and-distinct-gust",
+      "scenario": "B9",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "rain",
+            "topic": "rain",
+            "kind": "observation",
+            "canonicalValue": 1,
+            "atMs": 1790518800000
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          },
+          {
+            "id": "comparison",
+            "topic": "comparison",
+            "kind": "comparison",
+            "canonicalValue": 3,
+            "atMs": 1790521200000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "rain",
+            "topic": "rain",
+            "kind": "observation",
+            "canonicalValue": 1,
+            "atMs": 1790518800000,
+            "untilMs": null,
+            "eligibleUntilMs": null,
+            "action": null
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "comparison",
+          "gust",
+          "rain"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "unproven-scale",
+      "scenario": "B10",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "unknown-air",
+            "topic": "aqi",
+            "kind": "observation",
+            "canonicalValue": 112,
+            "atMs": 1790517600000,
+            "scale": "unknown",
+            "action": "air",
+            "eligibleUntilMs": 1790546400000
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "gust",
+          "unknown-air"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "warning-retains-unknown-hazard",
+      "scenario": "B12",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "alert",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "action": "warnings",
+            "covers": [
+              "wind_gust"
+            ]
+          },
+          {
+            "id": "alert-untyped",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "action": "warnings"
+          },
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000
+          }
+        ]
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "alert",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790517600000,
+            "untilMs": 1790524800000,
+            "eligibleUntilMs": 1790524800000,
+            "action": "warnings"
+          }
+        ],
+        "supportingIds": [
+          "alert",
+          "alert-untyped",
+          "gust"
+        ],
+        "groupedIds": [
+          "alert-untyped",
+          "gust"
+        ],
+        "nextChangeMs": 1790524800000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "beaufort-only",
+      "scenario": "B13",
+      "layer": "domain",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "GB",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "facts": [
+          {
+            "id": "gust",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "canonicalValue": 14,
+            "atMs": 1790524800000,
+            "scale": "bft"
+          }
+        ]
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "gust"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "raw-airnow",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airnow.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-airkorea",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airkorea.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-aqicn",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "aqicn",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-aqicn.json",
+        "requestAirUnit": "aqicn"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-airnow-elevated",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airnow-elevated.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "air:google:1790517600000",
+            "topic": "aqi",
+            "kind": "observation",
+            "atMs": 1790517600000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790546400000,
+            "canonicalValue": 112,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-airnow-unknown",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airnow-unknown.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-airkorea-elevated",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airkorea-elevated.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "air:google:1790517600000",
+            "topic": "aqi",
+            "kind": "observation",
+            "atMs": 1790517600000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790546400000,
+            "canonicalValue": 3,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-airkorea-unknown",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airkorea-unknown.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-clock-hour-only",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-hour-only.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518500000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "hour"
+      }
+    },
+    {
+      "id": "raw-clock-distinct",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-distinct.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "distinct",
+        "weatherAtMs": 1790522700000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-clock-contradiction",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790528400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-contradiction.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "raw-busan-ranked",
+      "scenario": "B1",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "ko",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-ranked.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "ranked",
+        "rows": [
+          {
+            "id": "ranked-wind",
+            "topic": "warning",
+            "kind": "warning",
+            "canonicalValue": null,
+            "atMs": 1790521200000,
+            "untilMs": 1790521799000,
+            "eligibleUntilMs": 1790521799000,
+            "action": "warnings"
+          },
+          {
+            "id": "ranked-air",
+            "topic": "aqi",
+            "kind": "air",
+            "canonicalValue": null,
+            "atMs": 1790521200000,
+            "untilMs": 1790521799000,
+            "eligibleUntilMs": 1790521799000,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790521799000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": 1790532000000,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-busan-legacy",
+      "scenario": "B2",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "ko",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-legacy.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790532000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": 1790532000000,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-kma-no-end",
+      "scenario": "B12",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-kma-special.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "kma:synthetic-busan-zone:1:1:1790520900000",
+            "topic": "warning",
+            "kind": "warning",
+            "atMs": 1790520900000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790532000000,
+            "canonicalValue": null,
+            "action": "warnings"
+          }
+        ],
+        "supportingIds": [
+          "kma:synthetic-busan-zone:1:1:1790520900000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790532000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": 1790532000000,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-kma-clock-unknown-scale",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790522400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-kma-clocks.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:unknown:1790521200000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790532780000,
+        "pairing": "matched",
+        "weatherAtMs": 1790521980000,
+        "airAtMs": 1790521200000,
+        "weatherEligibleUntilMs": 1790532780000,
+        "airEligibleUntilMs": 1790550000000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-vigilance-typed",
+      "scenario": "B12",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-gust.json",
+        "requestAirUnit": "airnow",
+        "warnings": {
+          "location": {
+            "lat": 48.85,
+            "lon": 2.35,
+            "country": "FR"
+          },
+          "checkedAt": "2026-09-27T15:00:00Z",
+          "sources": [
+            {
+              "issuer": "meteo-france",
+              "state": "current",
+              "asOf": "2026-09-27T14:55:00Z",
+              "freshUntil": "2026-09-27T15:30:00Z"
+            }
+          ],
+          "warnings": [
+            {
+              "id": "vigilance-fixture",
+              "issuer": "meteo-france",
+              "event": "Original bulletin label",
+              "effectiveAt": "2026-09-27T14:55:00Z",
+              "expiresAt": "2026-09-27T16:00:00Z",
+              "area": {
+                "type": "department",
+                "code": "75"
+              },
+              "eventCode": "1"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "vigilance-fixture",
+            "topic": "warning",
+            "kind": "warning",
+            "atMs": 1790520900000,
+            "untilMs": 1790524800000,
+            "eligibleUntilMs": 1790523000000,
+            "canonicalValue": null,
+            "action": "warnings"
+          }
+        ],
+        "supportingIds": [
+          "gust:1790524800000",
+          "vigilance-fixture"
+        ],
+        "groupedIds": [
+          "gust:1790524800000"
+        ],
+        "nextChangeMs": 1790523000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-vigilance-untyped",
+      "scenario": "B12",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-gust.json",
+        "requestAirUnit": "airnow",
+        "warnings": {
+          "location": {
+            "lat": 48.85,
+            "lon": 2.35,
+            "country": "FR"
+          },
+          "checkedAt": "2026-09-27T15:00:00Z",
+          "sources": [
+            {
+              "issuer": "meteo-france",
+              "state": "current",
+              "asOf": "2026-09-27T14:55:00Z",
+              "freshUntil": "2026-09-27T15:30:00Z"
+            }
+          ],
+          "warnings": [
+            {
+              "id": "vigilance-fixture",
+              "issuer": "meteo-france",
+              "event": "Original bulletin label",
+              "effectiveAt": "2026-09-27T14:55:00Z",
+              "expiresAt": "2026-09-27T16:00:00Z",
+              "area": {
+                "type": "department",
+                "code": "75"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "vigilance-fixture",
+            "topic": "warning",
+            "kind": "warning",
+            "atMs": 1790520900000,
+            "untilMs": 1790524800000,
+            "eligibleUntilMs": 1790523000000,
+            "canonicalValue": null,
+            "action": "warnings"
+          },
+          {
+            "id": "gust:1790524800000",
+            "topic": "wind_gust",
+            "kind": "gust",
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "canonicalValue": 14,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "gust:1790524800000",
+          "vigilance-fixture"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790523000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-paris-air-outlook",
+      "scenario": "B7",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-neutral.json",
+        "requestAirUnit": "airnow",
+        "air": {
+          "source": "google",
+          "attribution": "Google Air Quality",
+          "retrievedAt": "2026-09-27T14:50:00Z",
+          "rows": [
+            {
+              "at": "2026-09-27T15:00:00Z",
+              "indexes": {
+                "local": {
+                  "code": "usa_epa",
+                  "aqi": 100
+                }
+              },
+              "pollutants": {
+                "pm25": 30
+              }
+            },
+            {
+              "at": "2026-09-27T16:00:00Z",
+              "indexes": {
+                "local": {
+                  "code": "usa_epa",
+                  "aqi": 105
+                }
+              },
+              "pollutants": {
+                "pm25": 31
+              }
+            },
+            {
+              "at": "2026-09-27T17:00:00Z",
+              "indexes": {
+                "local": {
+                  "code": "usa_epa",
+                  "aqi": 106
+                }
+              },
+              "pollutants": {
+                "pm25": 32
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "air-forecast:google:epa:1790524800000:onset",
+            "topic": "aqi",
+            "kind": "onset",
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524200000,
+            "canonicalValue": 105,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "air-forecast:google:epa:1790521200000",
+          "air-forecast:google:epa:1790524800000",
+          "air-forecast:google:epa:1790524800000:onset",
+          "air-forecast:google:epa:1790528400000"
+        ],
+        "groupedIds": [
+          "air-forecast:google:epa:1790524800000",
+          "air-forecast:google:epa:1790528400000"
+        ],
+        "nextChangeMs": 1790524200000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-paris-pollen",
+      "scenario": "B6",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-neutral.json",
+        "requestAirUnit": "airnow",
+        "pollen": {
+          "source": "google",
+          "region": "FR",
+          "attribution": "Google Pollen",
+          "retrievedAt": "2026-09-27T14:50:00Z",
+          "days": [
+            {
+              "dateUtc": "2026-09-27",
+              "plants": [
+                {
+                  "code": "BIRCH",
+                  "index": 3
+                }
+              ],
+              "types": []
+            }
+          ]
+        }
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "pollen:google:2026-09-27:BIRCH",
+            "topic": "pollen",
+            "kind": "day",
+            "atMs": 1790467200000,
+            "untilMs": 1790553600000,
+            "eligibleUntilMs": 1790553600000,
+            "canonicalValue": 3,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "pollen:google:2026-09-27:BIRCH"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790553600000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-ranked-invalid-first",
+      "scenario": "B1",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "ko",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-ranked-invalid.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790532000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": 1790532000000,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-kma-unkeyed-no-end",
+      "scenario": "B12",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-kma-unkeyed.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790532000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": 1790532000000,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-unknown-zone",
+      "scenario": "B13",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-no-zone.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "raw-mismatched-envelope",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airnow-elevated.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-air-age--1",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790546399999,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airnow-elevated.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "air:google:1790517600000",
+            "topic": "aqi",
+            "kind": "observation",
+            "atMs": 1790517600000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790546400000,
+            "canonicalValue": 112,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-air-age-0",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790546400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airnow-elevated.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-air-age-1",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790546400001,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-airnow-elevated.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:google:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-spring-gap",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1774747200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-spring-gap.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "raw-autumn-fold",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1792891200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-autumn-fold.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": null,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": null
+      }
+    },
+    {
+      "id": "raw-autumn-offset",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1792891200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-autumn-offset.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": 1792890900000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-kma-midnight-air-notation",
+      "scenario": "B11",
+      "layer": "raw",
+      "asOfMs": 1790522400000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-kma-midnight-air.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:unknown:1790521200000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790532780000,
+        "pairing": "matched",
+        "weatherAtMs": 1790521980000,
+        "airAtMs": 1790521200000,
+        "weatherEligibleUntilMs": 1790532780000,
+        "airEligibleUntilMs": 1790550000000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-owm-original-scale",
+      "scenario": "B10",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "NP",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "kathmandu-owm-original.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "air:openweather:1790517600000",
+            "topic": "aqi",
+            "kind": "observation",
+            "atMs": 1790517600000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790546400000,
+            "canonicalValue": 4,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "air:openweather:1790517600000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "matched",
+        "weatherAtMs": 1790518800000,
+        "airAtMs": 1790517600000,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": 1790546400000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-paris-air-scale-change",
+      "scenario": "B7",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-neutral.json",
+        "requestAirUnit": "airnow",
+        "air": {
+          "source": "google",
+          "attribution": "Google Air Quality",
+          "retrievedAt": "2026-09-27T14:50:00Z",
+          "rows": [
+            {
+              "at": "2026-09-27T15:00:00Z",
+              "indexes": {
+                "local": {
+                  "code": "usa_epa_nowcast",
+                  "aqi": 100
+                }
+              },
+              "pollutants": {
+                "pm25": 30
+              }
+            },
+            {
+              "at": "2026-09-27T16:00:00Z",
+              "indexes": {
+                "local": {
+                  "code": "usa_epa",
+                  "aqi": 105
+                }
+              },
+              "pollutants": {
+                "pm25": 31
+              }
+            },
+            {
+              "at": "2026-09-27T17:00:00Z",
+              "indexes": {
+                "local": {
+                  "code": "usa_epa",
+                  "aqi": 106
+                }
+              },
+              "pollutants": {
+                "pm25": 32
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "air-forecast:google:epa:1790528400000",
+            "topic": "aqi",
+            "kind": "forecast",
+            "atMs": 1790528400000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524200000,
+            "canonicalValue": 106,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "air-forecast:google:epa:1790521200000",
+          "air-forecast:google:epa:1790524800000",
+          "air-forecast:google:epa:1790528400000"
+        ],
+        "groupedIds": [
+          "air-forecast:google:epa:1790524800000"
+        ],
+        "nextChangeMs": 1790524200000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-busan-compact-issue",
+      "scenario": "B9",
+      "layer": "raw",
+      "asOfMs": 1797207600000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-compact-issue.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "rain-hour:1797210000000",
+            "topic": "rain",
+            "kind": "onset",
+            "atMs": 1797210000000,
+            "untilMs": null,
+            "eligibleUntilMs": 1797210000000,
+            "canonicalValue": 1,
+            "action": null
+          },
+          {
+            "id": "range:1797174000000",
+            "topic": "range",
+            "kind": "range",
+            "atMs": 1797174000000,
+            "untilMs": 1797260400000,
+            "eligibleUntilMs": 1797260400000,
+            "canonicalValue": 3,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "air:unknown:1797206400000",
+          "feels:1797207180000",
+          "rain-hour:1797210000000",
+          "range:1797174000000",
+          "uv-current:1797207180000",
+          "yesterday:1797207180000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1797210000000,
+        "pairing": "matched",
+        "weatherAtMs": 1797207180000,
+        "airAtMs": 1797206400000,
+        "weatherEligibleUntilMs": 1797217980000,
+        "airEligibleUntilMs": 1797235200000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-busan-compact-invalid-date",
+      "scenario": "B9",
+      "layer": "raw",
+      "asOfMs": 1797207600000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-compact-invalid-date.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [
+          "air:unknown:1797206400000",
+          "feels:1797207180000",
+          "yesterday:1797207180000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1797217980000,
+        "pairing": "matched",
+        "weatherAtMs": 1797207180000,
+        "airAtMs": 1797206400000,
+        "weatherEligibleUntilMs": 1797217980000,
+        "airEligibleUntilMs": 1797235200000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-busan-compact-wrong-carrier",
+      "scenario": "B9",
+      "layer": "raw",
+      "asOfMs": 1797207600000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-compact-wrong-carrier.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "range:1797174000000",
+            "topic": "range",
+            "kind": "range",
+            "atMs": 1797174000000,
+            "untilMs": 1797260400000,
+            "eligibleUntilMs": 1797260400000,
+            "canonicalValue": 3,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "air:unknown:1797206400000",
+          "feels:1797207180000",
+          "range:1797174000000",
+          "uv-current:1797207180000",
+          "yesterday:1797207180000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1797217980000,
+        "pairing": "matched",
+        "weatherAtMs": 1797207180000,
+        "airAtMs": 1797206400000,
+        "weatherEligibleUntilMs": 1797217980000,
+        "airEligibleUntilMs": 1797235200000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-busan-compact-short-only",
+      "scenario": "B9",
+      "layer": "raw",
+      "asOfMs": 1797207600000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-compact-short-only.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "range:1797174000000",
+            "topic": "range",
+            "kind": "range",
+            "atMs": 1797174000000,
+            "untilMs": 1797260400000,
+            "eligibleUntilMs": 1797260400000,
+            "canonicalValue": 3,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "air:unknown:1797206400000",
+          "feels:1797207180000",
+          "range:1797174000000",
+          "uv-current:1797207180000",
+          "yesterday:1797207180000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1797217980000,
+        "pairing": "matched",
+        "weatherAtMs": 1797207180000,
+        "airAtMs": 1797206400000,
+        "weatherEligibleUntilMs": 1797217980000,
+        "airEligibleUntilMs": 1797235200000,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-busan-kma-compact-end",
+      "scenario": "B12",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-kma-compact-end.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "kma:synthetic-busan-zone:1:1:1790520900000",
+            "topic": "warning",
+            "kind": "warning",
+            "atMs": 1790520900000,
+            "untilMs": 1790523000000,
+            "eligibleUntilMs": 1790523000000,
+            "canonicalValue": null,
+            "action": "warnings"
+          }
+        ],
+        "supportingIds": [
+          "kma:synthetic-busan-zone:1:1:1790520900000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790523000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": 1790532000000,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-busan-kma-invalid-end",
+      "scenario": "B12",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "KR",
+        "language": "en",
+        "generation": "B",
+        "airUnit": "airkorea",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "busan-kma-invalid-end.json",
+        "requestAirUnit": "airkorea"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": 1790532000000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": 1790532000000,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-paris-beaufort-only",
+      "scenario": "B13",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-beaufort-only.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "compatibility",
+        "rows": [],
+        "supportingIds": [],
+        "groupedIds": [],
+        "nextChangeMs": null,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-paris-beaufort-with-si",
+      "scenario": "B13",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-beaufort-with-si.json",
+        "requestAirUnit": "airnow"
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "wind:1790524800000",
+            "topic": "wind_gust",
+            "kind": "sustained",
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524800001,
+            "canonicalValue": 12,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "wind:1790524800000"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790524800001,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-paris-cams-pollen",
+      "scenario": "B6",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-neutral.json",
+        "requestAirUnit": "airnow",
+        "pollen": {
+          "source": "cams_europe",
+          "region": "FR",
+          "attribution": "CAMS",
+          "retrievedAt": "2026-09-27T14:50:00Z",
+          "referenceTime": "2026-09-27T00:00:00Z",
+          "timeZone": "Europe/Paris",
+          "unit": "grains/m3",
+          "aggregation": "daily-max",
+          "days": [
+            {
+              "dateLocal": "2026-09-27",
+              "hours": 24,
+              "plants": [
+                {
+                  "code": "BIRCH",
+                  "concentration": 12
+                }
+              ],
+              "types": []
+            }
+          ]
+        }
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "pollen:cams_europe:2026-09-27:BIRCH",
+            "topic": "pollen",
+            "kind": "day",
+            "atMs": 1790460000000,
+            "untilMs": 1790546400000,
+            "eligibleUntilMs": 1790546400000,
+            "canonicalValue": 12,
+            "action": null
+          }
+        ],
+        "supportingIds": [
+          "pollen:cams_europe:2026-09-27:BIRCH"
+        ],
+        "groupedIds": [],
+        "nextChangeMs": 1790546400000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    },
+    {
+      "id": "raw-paris-uaqi-outlook",
+      "scenario": "B7",
+      "layer": "raw",
+      "asOfMs": 1790521200000,
+      "scope": {
+        "placeId": "fixture",
+        "country": "FR",
+        "language": "fr",
+        "generation": "B",
+        "airUnit": "airnow",
+        "version": "v000903",
+        "status": "live"
+      },
+      "inputs": {
+        "fixture": "paris-neutral.json",
+        "requestAirUnit": "airnow",
+        "air": {
+          "source": "google",
+          "attribution": "Google Air Quality",
+          "retrievedAt": "2026-09-27T14:50:00Z",
+          "rows": [
+            {
+              "at": "2026-09-27T15:00:00Z",
+              "indexes": {
+                "uaqi": 40
+              },
+              "pollutants": {
+                "pm25": 30
+              }
+            },
+            {
+              "at": "2026-09-27T16:00:00Z",
+              "indexes": {
+                "uaqi": 39
+              },
+              "pollutants": {
+                "pm25": 31
+              }
+            },
+            {
+              "at": "2026-09-27T17:00:00Z",
+              "indexes": {
+                "uaqi": 37
+              },
+              "pollutants": {
+                "pm25": 32
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "owner": "structured",
+        "rows": [
+          {
+            "id": "air-forecast:google:uaqi:1790524800000:onset",
+            "topic": "aqi",
+            "kind": "onset",
+            "atMs": 1790524800000,
+            "untilMs": null,
+            "eligibleUntilMs": 1790524200000,
+            "canonicalValue": 39,
+            "action": "air"
+          }
+        ],
+        "supportingIds": [
+          "air-forecast:google:uaqi:1790521200000",
+          "air-forecast:google:uaqi:1790524800000",
+          "air-forecast:google:uaqi:1790524800000:onset",
+          "air-forecast:google:uaqi:1790528400000"
+        ],
+        "groupedIds": [
+          "air-forecast:google:uaqi:1790524800000",
+          "air-forecast:google:uaqi:1790528400000"
+        ],
+        "nextChangeMs": 1790524200000,
+        "pairing": "unknown",
+        "weatherAtMs": 1790521200000,
+        "airAtMs": null,
+        "weatherEligibleUntilMs": null,
+        "airEligibleUntilMs": null,
+        "weatherPrecision": "minute"
+      }
+    }
+  ]
+}

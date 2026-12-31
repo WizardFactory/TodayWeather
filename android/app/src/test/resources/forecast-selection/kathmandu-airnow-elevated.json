@@ -1,0 +1,79 @@
+{
+  "source": "VC",
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "pressureUnit": "hPa",
+    "distanceUnit": "km",
+    "precipitationUnit": "mm",
+    "airUnit": "airnow"
+  },
+  "timezone": {
+    "timezoneId": "Asia/Kathmandu",
+    "min": 345,
+    "ms": 20700000
+  },
+  "pubDate": {
+    "VC": "2026-09-27T14:20:00.000Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 20,
+      "dateObj": "2026.09.27 20:05",
+      "stnDateTime": "2026.09.27 20:05",
+      "mTime": "2026-09-27 19:45",
+      "arpltn": {
+        "coValue": 0.334,
+        "coGrade": 1,
+        "coStr": "LOC_GOOD",
+        "coIndex": 4,
+        "no2Value": 0.01,
+        "no2Grade": 1,
+        "no2Str": "LOC_GOOD",
+        "no2Index": 9,
+        "o3Value": 0.054,
+        "o3Grade": 1,
+        "o3Str": "LOC_GOOD",
+        "o3Index": 50,
+        "pm10Value": 41,
+        "pm10Grade": 1,
+        "pm10Str": "LOC_GOOD",
+        "pm10Index": 38,
+        "pm25Value": 40,
+        "pm25Grade": 3,
+        "pm25Str": "LOC_MODERATE",
+        "pm25Index": 112,
+        "so2Value": 0.004,
+        "so2Grade": 1,
+        "so2Str": "LOC_GOOD",
+        "so2Index": 6,
+        "aqiValue": 112,
+        "khaiValue": 86,
+        "aqiGrade": 3,
+        "khaiGrade": 2,
+        "aqiStr": "LOC_MODERATE",
+        "khaiStr": "LOC_MODERATE",
+        "aqiIndex": 86,
+        "source": "google",
+        "attribution": "Google Air Quality",
+        "dataTime": "2026-09-27 19:45",
+        "pm25ActionGuide": "LOC_SENSITIVE_PEOPLE_SHOULD_BE_CAREFUL",
+        "pm10ActionGuide": "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES",
+        "o3ActionGuide": "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES",
+        "no2ActionGuide": "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES",
+        "coActionGuide": "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES",
+        "so2ActionGuide": "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES",
+        "aqiActionGuide": "LOC_SENSITIVE_PEOPLE_SHOULD_BE_CAREFUL"
+      }
+    }
+  ],
+  "location": {
+    "lat": 27.72,
+    "long": 85.32
+  },
+  "country": "NP",
+  "daily": [],
+  "hourly": []
+}

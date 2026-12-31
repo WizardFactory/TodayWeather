@@ -466,7 +466,8 @@ struct WeatherRequestTests {
         let forecast = """
         {"source":"google","attribution":"Source: Includes air quality data from Google",
          "retrievedAt":"\(at.string(from: clock.now))",
-         "rows":[{"at":"\(at.string(from: clock.now.addingTimeInterval(3600)))","pollutants":{"pm25":0},"indexes":{"uaqi":75}}]}
+         "rows":[{"at":"\(at.string(from: clock.now))","pollutants":{"pm25":0},"indexes":{"uaqi":80}},
+                 {"at":"\(at.string(from: clock.now.addingTimeInterval(3600)))","pollutants":{"pm25":0},"indexes":{"uaqi":75}}]}
         """
         let weatherData = Data(JSONValue.object(weather).jsonText.utf8)
         let forecastData = Data(forecast.utf8)
@@ -481,6 +482,8 @@ struct WeatherRequestTests {
         #expect(air.source == "google")
         #expect(air.timeZoneId == "Europe/London")
         #expect(air.rows.first?["pollutants"]?["pm25"]?.numberValue?.double == 0)
+        #expect(air.rows.count == 1)
+        #expect(air.selectionPayload == (try JSONValue.parse(forecastData)))
         #expect(http.attempts.count == 2)
         #expect(http.attempts.last?.url.path.hasSuffix("/weather/v000903/coord/51.51,-0.13/air-forecast") == true)
         let cold = WeatherRepository(baseURL: Self.server, cacheDirectory: dir, http: http, clock: clock)
@@ -512,6 +515,7 @@ struct WeatherRequestTests {
         let pollen = try #require(await repository.coordinatePollenForecast(entry, place: place, acceptLanguage: "ko"))
         #expect(pollen.source == "google")
         #expect(pollen.region == "GB")
+        #expect(pollen.selectionPayload == (try JSONValue.parse(forecastData)))
         #expect(pollen.days.first?["dateUtc"]?.stringValue == "2026-11-14")
         let plants = try #require(pollen.days.first?["plants"]?.arrayValue)
         #expect(plants.first?["index"] == nil)
@@ -543,6 +547,7 @@ struct WeatherRequestTests {
         let pollen = try #require(await repository.coordinatePollenForecast(entry, place: place, acceptLanguage: "en"))
         #expect(pollen.source == "cams_europe")
         #expect(pollen.region == "GB")
+        #expect(pollen.selectionPayload == (try JSONValue.parse(forecastData)))
         #expect(pollen.timeZone == "Europe/London")
         #expect(pollen.unit == "grains/m3")
         #expect(pollen.aggregation == "daily-max")

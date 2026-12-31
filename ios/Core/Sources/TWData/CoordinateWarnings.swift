@@ -29,6 +29,7 @@ public struct CoordinateWarnings: Sendable {
     public let checkedAt: Date
     public let sources: [Source]
     public let warnings: [Warning]
+    public internal(set) var selectionPayload: JSONValue?
 
     /// Validate coverage and expiry whenever the caller reads a saved response.
     public func current(at now: Date) -> Self {
@@ -40,7 +41,7 @@ public struct CoordinateWarnings: Sendable {
         let issuers = Set(available.filter { $0.state == .current }.map(\.issuer))
         return Self(lat: lat, lon: lon, checkedAt: checkedAt, sources: available,
                     warnings: warnings.filter { issuers.contains($0.issuer) && $0.effectiveAt <= now &&
-                        $0.expiresAt > now && ($0.endsAt ?? .distantFuture) > now })
+                        $0.expiresAt > now && ($0.endsAt ?? .distantFuture) > now }, selectionPayload: selectionPayload)
     }
 
     static func decode(_ json: JSONValue, lat: Double, lon: Double, parser: ISO8601DateFormatter) -> Self? {
@@ -74,6 +75,6 @@ public struct CoordinateWarnings: Sendable {
             warnings.append(Warning(issuer: issuer, id: id, event: event, effectiveAt: effectiveAt,
                                     expiresAt: expiresAt, endsAt: endsAt, payload: row))
         }
-        return Self(lat: lat, lon: lon, checkedAt: checkedAt, sources: sources, warnings: warnings)
+        return Self(lat: lat, lon: lon, checkedAt: checkedAt, sources: sources, warnings: warnings, selectionPayload: json)
     }
 }

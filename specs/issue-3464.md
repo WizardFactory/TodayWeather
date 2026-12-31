@@ -6,6 +6,8 @@
 
 ## Scope and precedence
 
+See the [accepted B selection and evidence contract](issue-3464-selection.md) for the dated timing decision, source limits and the C handoff.
+
 Apply the [two priorities](https://github.com/WizardFactory/TodayWeather/issues/2613#issuecomment-7026780963) to the WebApp in PWA and desktop modes, iOS and Android. The [current contract](issue-2613-regional-ux.md) explicitly calls for a separate warning banner and regional highlights. That explains why removing one duplicate at a time cannot resolve the issue.
 
 After acceptance, revise MN-5 through MN-8 and section 5.2 where they specify placement, plus affected FC and SC expectations including SC-3. Preserve country eligibility, SI thresholds, source validity, warning expiry, native navigation and the unrelated advertising strip. Review the extra time-evidence requirements for UV and overnight lows below. The [regional fixtures](regional-ux-2613.golden.json) describe regional eligibility. They do not by themselves determine the final two messages. Until approval, the existing contract stands.

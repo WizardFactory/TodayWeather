@@ -1,4 +1,5 @@
 import {
+  adaptForecastSelection,
   convertValue,
   normalizeCoordinateAirForecast,
   officialWarningPortal,
@@ -12,11 +13,16 @@ import {
   type HourlyRegionalWeather,
   type HourlyPill,
   type Point,
+  type SelectionInput,
+  type SelectionScope,
+  type SelectionSupplements,
+  type SelectionSupplement,
   type Weather,
 } from "@todayweather/core";
 
 type KmaWarning = { event: string; scope: string };
-type RegionalSource = { canonical: Weather; kmaWarnings: KmaWarning[] };
+type SelectionRequest = Pick<SelectionScope, "generation" | "language" | "airUnit">;
+type RegionalSource = { canonical: Weather; kmaWarnings: KmaWarning[]; raw: unknown; selectionRequest?: SelectionRequest };
 // Transient data tied to the normalized observation, also when a language refresh
 // temporarily renders the same observation without its day summary.
 const regionalSource = new WeakMap<Point, RegionalSource>();
@@ -25,6 +31,7 @@ export function rememberRegionalSource(
   weather: Weather,
   canonical: Weather,
   raw: unknown,
+  selectionRequest?: SelectionRequest,
 ) {
   const special = (
     raw as { current?: { special?: unknown; specialInfo?: unknown } }
@@ -49,11 +56,42 @@ export function rememberRegionalSource(
             : [],
         )
       : [];
-  regionalSource.set(weather.current, { canonical, kmaWarnings });
+  regionalSource.set(weather.current, { canonical, kmaWarnings, raw, selectionRequest });
 }
 
 const hour = 3_600_000;
 const day = 24 * hour;
+
+export function selectionRequestForWeather(weather: Weather) {
+  return regionalSource.get(weather.current)?.selectionRequest;
+}
+
+const selectionPayloads = new WeakMap<object, {payload: unknown; lat: number; lon: number}>();
+
+export function rememberSelectionPayload<T extends object>(decoded: T | undefined, payload: unknown, point: {lat: number; lon: number}) {
+  if (decoded) selectionPayloads.set(decoded, { payload, ...point });
+  return decoded;
+}
+
+/** Use the accepted weather scope captured when the existing supplementary request was made. */
+export function bindSelectionSupplement(decoded: object | undefined, scope: SelectionScope): SelectionSupplement | undefined {
+  const source = decoded && selectionPayloads.get(decoded);
+  if (source) return { ...source, placeId: scope.placeId, generation: scope.generation };
+}
+
+/** B's additive input alongside the existing display mapping. Restored weather has no live evidence. */
+export function regionalSelectionInput(
+  weather: Weather, scope: SelectionScope, asOfMs: number, supplements?: SelectionSupplements,
+): SelectionInput {
+  const source = regionalSource.get(weather.current);
+  const request = source?.selectionRequest;
+  if (!source || !request || request.generation !== scope.generation || request.airUnit !== scope.airUnit ||
+      scope.version !== "v000903" || weather.location.id !== scope.placeId || weather.location.country !== scope.country ||
+      (scope.country === "KR" && /^ko(?:[-_]|$)/i.test(request.language) !== /^ko(?:[-_]|$)/i.test(scope.language))) {
+    return { facts: [] };
+  }
+  return adaptForecastSelection(source.raw, scope, asOfMs, supplements);
+}
 
 export function cityTime(weather: Weather) {
   let zone =

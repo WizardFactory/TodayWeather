@@ -12,6 +12,7 @@ data class CoordinateWarnings(
     val checkedAt: Long,
     val sources: List<Source>,
     val warnings: List<Warning>,
+    val selectionPayload: JsonObject? = null,
 ) {
     enum class State { Current, Unavailable, Unsupported }
 
@@ -81,7 +82,7 @@ data class CoordinateWarnings(
                 if ("endsAt" in row && endsAt == null) return null
                 Warning(issuer, id, event, effectiveAt, expiresAt, endsAt, row)
             }
-            return CoordinateWarnings(lat, lon, checkedAt, sources, warnings)
+            return CoordinateWarnings(lat, lon, checkedAt, sources, warnings, selectionPayload = json)
         }
     }
 }

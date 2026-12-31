@@ -300,13 +300,15 @@ class WeatherRepositoryTest {
                 else """{
                     "source":"google", "attribution":"Source: Includes air quality data from Google",
                     "retrievedAt":"2027-01-15T08:00:00.000Z",
-                    "rows":[{"at":"2027-01-15T09:00:00.000Z","pollutants":{"pm25":0},"indexes":{"uaqi":80}}]
+                    "rows":[{"at":"2027-01-15T08:00:00.000Z","pollutants":{"pm25":0},"indexes":{"uaqi":85}},
+                            {"at":"2027-01-15T09:00:00.000Z","pollutants":{"pm25":0},"indexes":{"uaqi":80}}]
                 }"""
             }, dir)
             val loaded = assertIs<LoadResult.Loaded>(repo.load(london, units, listOf("en"), true))
             val air = repo.coordinateAirForecast(loaded, listOf("en"))
             assertEquals("google", air?.source)
             assertEquals("Europe/London", air?.timeZoneId)
+            assertEquals(2, (air?.selectionPayload?.get("rows") as? kotlinx.serialization.json.JsonArray)?.size)
             assertEquals(0, air?.rows?.single()?.jsonObject?.get("pollutants")?.jsonObject?.get("pm25")?.jsonPrimitive?.int)
             assertTrue(requests.last().endsWith("/weather/v000903/coord/51.51,-0.13/air-forecast"))
             assertFalse(dir.listFiles()!!.single().readText().contains("airForecastAvailable"))
@@ -338,6 +340,7 @@ class WeatherRepositoryTest {
             val pollen = repo.coordinatePollenForecast(loaded, listOf("ko"))
             assertEquals("google", pollen?.source)
             assertEquals("GB", pollen?.region)
+            assertNotNull(pollen?.selectionPayload?.get("retrievedAt"))
             val day = pollen?.days?.single()?.jsonObject
             assertEquals("2027-01-15", day?.get("dateUtc")?.jsonPrimitive?.content)
             val plants = day?.get("plants")?.jsonArray

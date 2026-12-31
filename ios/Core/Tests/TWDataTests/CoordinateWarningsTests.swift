@@ -32,5 +32,6 @@ struct CoordinateWarningsTests {
         let stale = response.current(at: response.checkedAt.addingTimeInterval(300))
         #expect(stale.sources.first?.state == .unavailable)
         #expect(stale.warnings.isEmpty)
+        #expect(stale.selectionPayload == payload)
     }
 }

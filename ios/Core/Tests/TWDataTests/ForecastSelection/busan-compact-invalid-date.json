@@ -1,0 +1,72 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "pressureUnit": "hPa",
+    "distanceUnit": "km",
+    "precipitationUnit": "mm",
+    "airUnit": "airkorea"
+  },
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "currentPubDate": "202612140800",
+  "shortPubDate": "202602310800",
+  "shortestPubDate": "202602310800",
+  "current": {
+    "date": "20261214",
+    "time": 9,
+    "dateObj": "2026.12.14 09:13",
+    "stnDateTime": "2026.12.14.09:13",
+    "liveTime": "0913",
+    "t1h": 9.6,
+    "sensorytem": 7,
+    "pty": 0,
+    "rn1": 0,
+    "ultrv": 2,
+    "yesterday": {
+      "date": "20261213",
+      "time": 9,
+      "t1h": 9.2
+    },
+    "arpltn": {
+      "stationName": "연산동",
+      "aqiValue": 53,
+      "aqiGrade": 2,
+      "dataTime": "2026-12-14 09:00"
+    }
+  },
+  "shortest": [
+    {
+      "date": "20261214",
+      "time": "0900",
+      "dateObj": "2026.12.14 09:00",
+      "pubDate": "202612140800",
+      "pty": 0,
+      "rn1": 0
+    },
+    {
+      "date": "20261214",
+      "time": "1000",
+      "dateObj": "2026.12.14 10:00",
+      "pubDate": "202612140800",
+      "pty": 1,
+      "rn1": 0
+    }
+  ],
+  "short": [],
+  "midData": {
+    "dailyData": [
+      {
+        "date": "20261214",
+        "tmn": 7,
+        "tmx": 10,
+        "sunrise": "2026.12.14 07:24",
+        "sunset": "2026.12.14 17:13"
+      }
+    ]
+  }
+}

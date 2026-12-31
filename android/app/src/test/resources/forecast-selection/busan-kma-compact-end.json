@@ -1,0 +1,34 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000",
+    "summaryWeather": "흐림",
+    "summaryAir": "미세먼지 나쁨",
+    "specialInfo": [
+      {
+        "weather": 1,
+        "weatherStr": "Strong wind",
+        "level": 1,
+        "levelStr": "Advisory",
+        "areaCode": "synthetic-busan-zone",
+        "issuedAt": "2026-09-27T14:55:00Z",
+        "expiresAt": "202609280030"
+      }
+    ]
+  },
+  "short": [],
+  "midData": {
+    "dailyData": []
+  }
+}
