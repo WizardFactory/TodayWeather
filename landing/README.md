@@ -16,9 +16,10 @@ live under `ko/compare/index.html` (`/ko/compare/`) and `ko/widget/index.html`
 (`/ko/widget/`); each declares its own canonical URL and `og:url` and is listed
 in `root/sitemap.xml`. CloudFront `viewer-request` routing in
 [`infra/landing/route-request.js`](../infra/landing/route-request.js) rewrites
-only explicitly allowlisted sub-pages to their `index.html` objects and
-redirects trailing-slash-free aliases (`301`) while preserving query strings so
-unknown paths continue to return `403`/`404`.
+these two sub-pages and the addresses of the [generated pages](#static-site-build)
+to their `index.html` objects and redirects trailing-slash-free aliases (`301`)
+while preserving query strings. A page that doesn't exist stays an error
+(`403`/`404`).
 Release packaging rewrites only the relative asset paths.
 
 ## Font
@@ -112,7 +113,7 @@ The first rollout and its verification are tracked in [#3288](https://github.com
 From the repository root, `npm run build:site` generates the design tokens and
 rebuilds `site-dist/`. The source build produces the help, about and updates
 pages, the guide index and the eight weather guides in seven languages, the English
-`404.html`, the stylesheet and `manifest.json`. `npm run test:site` type-checks
+`404.html`, the stylesheet, `sitemap.xml` and `manifest.json`. `npm run test:site` type-checks
 the build, runs its unit tests and checks the generated tree and landing
 workflow. The marketing pages still use `npm run test:landing`.
 The source build also gives an empty city index in each of the seven languages, without any request.
@@ -132,6 +133,52 @@ and language links from the manifest. Run
 [`checkTree`](site/check-tree.ts) on the exact tree intended for publication.
 If validation fails, SC-4 withholds stored answers and public site files and
 records the run summary.
+
+[Landing site build and routing](../docs/architecture/landing-site.md) shows how
+the build, the checks and the public routes fit together.
+
+### Sitemap and structured data
+
+[`site/sitemap.ts`](site/sitemap.ts) writes `sitemap.xml` from two inputs: the
+manifest, and the marketing pages listed in
+[`root/sitemap.xml`](root/sitemap.xml). A caller of `buildSite` or `checkTree`
+passes the text of that file as `marketingSitemap`; neither function reads it on
+its own. To list another marketing page, edit `root/sitemap.xml`. Keep its
+entries to an address only, because the build doesn't know when a marketing page
+was released. `404.html` is never listed.
+
+| Page in the sitemap | `lastmod` | Language versions |
+| --- | --- | --- |
+| Marketing page, such as `/ko/compare/` | none | none |
+| City, such as `/ko/weather/seoul/` | observation time | none |
+| City index, such as `/en/weather/` | none | seven, and `x-default` |
+| Guide index, guide, help, about, updates | the page's own date | seven, and `x-default` |
+
+With all 62 cities the file has 156 addresses. `npm run build:site` makes no city
+pages, so its file has 94.
+
+[`site/structured-data.ts`](site/structured-data.ts) adds JSON-LD to the page
+head. A city, guide, help, about or updates page has a `BreadcrumbList` with the
+names a reader sees in the header and the main heading:
+
+- `/ko/weather/seoul/`: brand, Korean city index, Seoul.
+- `/en/weather/london/`: English city index, London. Outside Korean the brand
+  links to the city index too, so that address appears once, under the index's
+  name.
+- `/en/guide/uv-index/`: brand, guide index, the guide.
+
+A help page also has a `FAQPage`. Each heading is a question and the paragraphs
+below it are the answer, without the links. The body and the answers come from
+one list in [`site/templates/help.ts`](site/templates/help.ts), so change the
+text there or in its catalogs. Indexes and `404.html` have no structured data.
+`checkTree` compares both blocks with the visible page, and the sitemap with the
+manifest, and refuses every other script.
+
+After `npm run build:site`, `site-dist/sitemap.xml` and the pages can be read as
+files. To follow the links between pages in a browser, serve the folder, for
+example with `python3 -m http.server --bind 127.0.0.1 --directory site-dist 8080`,
+and open `http://127.0.0.1:8080/en/help/`. That server doesn't run the routing
+function; `npm run test:landing` tests it.
 
 ### Content pages
 

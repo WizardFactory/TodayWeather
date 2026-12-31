@@ -1,8 +1,10 @@
 // CloudFront Function (cloudfront-js-2.0) for todayweather.ai landing sub-pages.
-// Rewrites only explicitly allowlisted landing sub-pages to their S3 index.html
+// Rewrites the allowlisted marketing sub-pages and the generated site pages
+// (/{language}/{section}/ with one optional name, #3457) to their S3 index.html
 // objects, redirects their trailing-slash-free aliases (301) while preserving
-// query strings, and passes root, protected paths, and unknown paths untouched
-// so unknown paths never resolve to 200.
+// query strings, and passes root, protected paths, and unknown paths untouched.
+// A rewrite does not say that the object exists: a missing one stays the
+// origin's error, so unknown pages never resolve to 200.
 function handler(event) {
   var request = event.request;
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -33,8 +35,12 @@ function handler(event) {
     "/ko/widget": "/ko/widget/index.html",
   };
 
-  function hasSubpage(path) {
-    return Object.prototype.hasOwnProperty.call(SUBPAGES, path);
+  // The addresses of landing/site/manifest.ts without their trailing slash.
+  var SITE_PAGE = /^\/(?:ko|en|ja|de|fr|pt|es)\/(?:weather|guide|help|about|updates)(?:\/[a-z0-9-]{1,64})?$/;
+
+  function indexObject(path) {
+    if (Object.prototype.hasOwnProperty.call(SUBPAGES, path)) return SUBPAGES[path];
+    return SITE_PAGE.test(path) ? path + "/index.html" : "";
   }
 
   function serializeQuery(qs) {
@@ -58,12 +64,12 @@ function handler(event) {
   }
 
   if (uri.length > 1 && uri.charAt(uri.length - 1) === "/") {
-    var trimmed = uri.slice(0, -1);
-    if (hasSubpage(trimmed)) {
-      request.uri = SUBPAGES[trimmed];
+    var object = indexObject(uri.slice(0, -1));
+    if (object) {
+      request.uri = object;
       return request;
     }
-  } else if (hasSubpage(uri)) {
+  } else if (indexObject(uri)) {
     return {
       statusCode: 301,
       statusDescription: "Moved Permanently",

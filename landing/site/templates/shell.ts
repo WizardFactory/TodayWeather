@@ -30,6 +30,7 @@ export function renderShell(
   stylesheetAddress: string,
   body: string,
   main?: CityMain,
+  structuredData: readonly string[] = [],
 ): string {
   const { address, language, kind, title, description } = page;
   const home = homeAddress(language, manifest);
@@ -58,7 +59,7 @@ export function renderShell(
   <meta name="description" content="${escape(description)}">
   <link rel="canonical" href="${escape(siteOrigin + address)}">
   <link rel="stylesheet" href="${escape(stylesheetAddress)}">
-${alternates}${kind === "not-found" ? '  <meta name="robots" content="noindex">\n' : ""}</head>
+${alternates}${structuredData.map((block) => `  ${block}\n`).join("")}${kind === "not-found" ? '  <meta name="robots" content="noindex">\n' : ""}</head>
 <body>
   <a class="skip-link" href="#main">${escape(catalog.skipToContent)}</a>
   <header class="site-header">

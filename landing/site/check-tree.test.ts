@@ -1,36 +1,31 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildSite, type SiteTree } from "./build.ts";
 import { catalogKeys } from "./catalogs/index.ts";
 import { checkTree, knownSiteAddresses } from "./check-tree.ts";
 import { languages, pageFile, type PageEntry, type SiteManifest } from "./manifest.ts";
 import { cityIndexPage } from "./templates/city-index.ts";
+import { escapeHtml } from "./templates/escape.ts";
 import { notFoundPage } from "./templates/not-found.ts";
 
 const lastmod = "2026-12-13T00:00:00Z";
 const guideAddress = "/en/guide/uv-index/";
 const helpAddress = "/en/help/";
-const schema = "https://schema.org";
-const breadcrumbs = {
-  "@type": "BreadcrumbList",
-  itemListElement: [
-    { "@type": "ListItem", position: 1, name: "Home", item: "https://todayweather.ai/" },
-    { "@type": "ListItem", position: 2, name: "UV index" },
-  ],
-};
-const faq = {
-  "@type": "FAQPage",
-  mainEntity: [{ "@type": "Question", name: "What is the UV index?", acceptedAnswer: { "@type": "Answer", text: "It tracks UV intensity." } }],
-};
+const marketingSitemap = readFileSync(new URL("../root/sitemap.xml", import.meta.url), "utf8");
 const jsonLd = (value: unknown) => `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
-const helpBlock = jsonLd({ "@context": schema, ...faq });
-const guideBlock = jsonLd({ "@context": schema, ...breadcrumbs });
+// The second question has everything that could end a script, a comment or a string too early.
+const faq = [
+  { name: "What is the UV index?", paragraphs: ["It tracks UV intensity."] },
+  { name: `Is "5 < 6" & </script><script> 'safe'?`, paragraphs: ["Yes <!-- & \"always\" \\ \u2028 -->.", "It's text: </SCRIPT >"] },
+];
+const faqBody = faq.map(({ name, paragraphs }) =>
+  `<h2>${escapeHtml(name)}</h2>${paragraphs.map((text) => `<p>${escapeHtml(text)}</p>`).join("")}`).join("");
 const pages: PageEntry[] = [
   ...languages.map((language) => cityIndexPage(language, [])),
   {
     address: guideAddress, language: "en", kind: "guide", lastmod, title: "UV index",
     description: "How to read the UV index",
-    body: () => "<h1>UV <em>index</em></h1>" + guideBlock,
+    body: () => "<h1>UV <em>index</em></h1>",
   },
   {
     address: "/ko/guide/uv-index/", language: "ko", kind: "guide", lastmod, title: "자외선 지수",
@@ -38,12 +33,13 @@ const pages: PageEntry[] = [
   },
   {
     address: helpAddress, language: "en", kind: "help", lastmod, title: "Help",
-    description: "Get help using TodayWeather", body: () => "<h1>Help</h1>" + helpBlock,
+    description: "Get help using TodayWeather", faq,
+    body: () => `<h1>Help</h1><p><a href="/">Home</a></p>${faqBody}<p><a href="/">Map</a></p>`,
   },
   notFoundPage(),
 ];
-const clean = buildSite({ providers: [() => pages], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }" });
-const inspect = (tree: SiteTree) => checkTree(tree, { catalogKeys });
+const clean = buildSite({ providers: [() => pages], marketingSitemap, tokenStylesheet: "", siteStylesheet: "main { margin: 0; }" });
+const inspect = (tree: SiteTree) => checkTree(tree, { catalogKeys, marketingSitemap });
 
 function replacePage(tree: Map<string, Buffer>, address: string, change: (source: string) => string): void {
   const path = pageFile(address);
@@ -51,6 +47,24 @@ function replacePage(tree: Map<string, Buffer>, address: string, change: (source
   const changed = change(original);
   expect(changed).not.toEqual(original);
   tree.set(path, Buffer.from(changed));
+}
+
+/** A block as the build wrote it, and the page with that block changed. */
+function blockOf(address: string, type: string): Record<string, any> {
+  const blocks = [...clean.get(pageFile(address))!.toString().matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map(([, body]) => JSON.parse(body));
+  const found = blocks.filter((block) => block["@type"] === type);
+  expect(found, `${type} on ${address}`).toHaveLength(1);
+  return found[0];
+}
+
+function withBlock(address: string, type: string, change: (block: Record<string, any>) => string): SiteTree {
+  const markup = [...clean.get(pageFile(address))!.toString().matchAll(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g)]
+    .map(([block]) => block).find((block) => block.includes(`"@type":"${type}"`));
+  const changed = change(blockOf(address, type));
+  const tree = new Map(clean);
+  replacePage(tree, address, (html) => html.replace(markup!, () => changed));
+  return tree;
 }
 
 function withoutReciprocalLink(tree: Map<string, Buffer>) {
@@ -62,19 +76,14 @@ function withoutReciprocalLink(tree: Map<string, Buffer>) {
 }
 
 describe("checkTree", () => {
-  it("accepts the seven-language tree with an empty English index, BreadcrumbList and FAQPage", () => {
+  it("accepts the seven-language tree with empty city indexes, its sitemap and its structured data", () => {
     expect(inspect(clean)).toEqual([]);
   });
 
-  it("accepts valid graph data, resolved fragments and unrequested HTTPS links", () => {
+  it("accepts resolved fragments and unrequested HTTPS links", () => {
     const tree = new Map(clean);
-    replacePage(tree, helpAddress, (html) => html.replace(helpBlock, jsonLd({
-      "@context": schema,
-      "@graph": [
-        { "@type": "Organization", name: "주식회사 플라잉", url: "https://todayweather.ai/" },
-        { "@type": "WebSite", name: "TodayWeather", url: "https://todayweather.ai/" },
-      ],
-    }) + `<a href="../guide/uv-index/#main">Guide</a><a href="https://example.invalid/file">Reference</a>`));
+    replacePage(tree, helpAddress, (html) => html.replace("</main>",
+      `<a href="../guide/uv-index/#main">Guide</a><a href="https://example.invalid/file">Reference</a></main>`));
     expect(inspect(tree)).toEqual([]);
   });
 
@@ -118,13 +127,6 @@ describe("checkTree", () => {
     ["undefined text node", guideAddress, "text", "</main>", "<p>undefined</p></main>"],
     ["NaN text node", guideAddress, "text", "</main>", "<p>NaN</p></main>"],
     ["empty heading", guideAddress, "text", "<h1>UV <em>index</em></h1>", "<h1> <em></em> </h1>"],
-    ["malformed JSON", helpAddress, "structured-data", helpBlock, '<script type="application/ld+json">{"@context":</script>'],
-    ["missing required property", helpAddress, "structured-data", helpBlock, jsonLd({ "@context": schema, "@type": "FAQPage" })],
-    ["unknown top-level type", helpAddress, "structured-data", helpBlock, jsonLd({ "@context": schema, "@type": "WeatherForecast" })],
-    ["incorrect breadcrumb position", guideAddress, "structured-data", guideBlock, jsonLd({ "@context": schema, ...breadcrumbs, itemListElement: [{ "@type": "ListItem", position: 3, name: "Home" }] })],
-    ["missing breadcrumb item before the last", guideAddress, "structured-data", guideBlock, jsonLd({ "@context": schema, ...breadcrumbs, itemListElement: [{ "@type": "ListItem", position: 1, name: "Home" }, { "@type": "ListItem", position: 2, name: "UV index" }] })],
-    ["wrong answer type", helpAddress, "structured-data", helpBlock, jsonLd({ "@context": schema, "@type": "FAQPage", mainEntity: [{ "@type": "Question", name: "Question", acceptedAnswer: { "@type": "Thing", text: "Answer" } }] })],
-    ["placeholder in JSON-LD text", helpAddress, "text", helpBlock, helpBlock.replace("It tracks UV intensity.", "UV is {value}.")],
     ["missing noindex", "/404.html", "not-found", '<meta name="robots" content="noindex">', ""],
   ] as const)("reports %s on its page", (_defect, address, rule, siteText, alteredText) => {
     const tree = new Map(clean);
@@ -158,7 +160,7 @@ describe("checkTree", () => {
   it("reports an alternate missing its reciprocal manifest link", () => {
     const tree = new Map(clean);
     withoutReciprocalLink(tree);
-    expect(inspect(tree)).toEqual([expect.objectContaining({ address: guideAddress, rule: "hreflang" })]);
+    expect(inspect(tree).filter(({ rule }) => rule !== "sitemap")).toEqual([expect.objectContaining({ address: guideAddress, rule: "hreflang" })]);
   });
 
   it.each([
@@ -172,7 +174,7 @@ describe("checkTree", () => {
     const manifest = JSON.parse(tree.get("manifest.json")!.toString()) as SiteManifest;
     manifest.pages.find((page) => page.address === address)!.lastmod = value;
     tree.set("manifest.json", Buffer.from(JSON.stringify(manifest)));
-    expect(inspect(tree)).toEqual([expect.objectContaining({ address, rule, detail: "Invalid lastmod" })]);
+    expect(inspect(tree).filter((violation) => violation.rule !== "sitemap")).toEqual([expect.objectContaining({ address, rule, detail: "Invalid lastmod" })]);
   });
 
   it("reports absent or malformed manifest data", () => {
@@ -198,5 +200,196 @@ describe("checkTree", () => {
     const links = [...knownSiteAddresses].map((address) => `<a href="${address}">Link</a>`).join("");
     replacePage(tree, helpAddress, (html) => html.replace("</main>", links + "</main>"));
     expect(inspect(tree)).toEqual([]);
+  });
+});
+
+describe("the structured data check", () => {
+  it("reads the text of the page back from the data, whatever its characters", () => {
+    expect(blockOf(guideAddress, "BreadcrumbList").itemListElement).toEqual([
+      { "@type": "ListItem", position: 1, name: "TodayWeather", item: "https://todayweather.ai/en/weather/" },
+      { "@type": "ListItem", position: 2, name: "UV index", item: "https://todayweather.ai/en/guide/uv-index/" },
+    ]);
+    expect(blockOf(helpAddress, "FAQPage").mainEntity).toEqual(faq.map(({ name, paragraphs }) =>
+      ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text: paragraphs.join("\n\n") } })));
+    expect(clean.get(pageFile(helpAddress))!.toString().match(/<\/script/gi)).toHaveLength(2);
+  });
+
+  it("ignores a difference in layout white space only", () => {
+    const tree = new Map(clean);
+    replacePage(tree, guideAddress, (html) => html.replace("UV <em>index</em>", "\n  UV\n  <em>index</em>\n"));
+    replacePage(tree, helpAddress, (html) => html.replace("<p>It tracks UV", "<p>\n      It tracks\n      UV")
+      .replace('"text":"It tracks UV', '"text":" It  tracks\\nUV'));
+    expect(inspect(tree)).toEqual([]);
+  });
+
+  it.each<[string, (list: Record<string, any>) => unknown]>([
+    ["a wrong name", (list) => { list.itemListElement[0].name = "Home"; }],
+    ["the name of the document title", (list) => { list.itemListElement[1].name = "UV index - TodayWeather"; }],
+    ["a wrong address", (list) => { list.itemListElement[0].item = "https://todayweather.ai/"; }],
+    ["a relative address", (list) => { list.itemListElement[1].item = "/en/guide/uv-index/"; }],
+    ["an address of another host", (list) => { list.itemListElement[1].item = "https://example.invalid/en/guide/uv-index/"; }],
+    ["a missing address of the last entry", (list) => { delete list.itemListElement[1].item; }],
+    ["a wrong position", (list) => { list.itemListElement[1].position = 3; }],
+    ["a position in text", (list) => { list.itemListElement[1].position = "2"; }],
+    ["another order", (list) => { list.itemListElement.reverse().forEach((item: any, index: number) => { item.position = index + 1; }); }],
+    ["a missing entry", (list) => { list.itemListElement.pop(); }],
+    ["a repeated entry", (list) => { list.itemListElement.push({ ...list.itemListElement[1], position: 3 }); }],
+    ["an entry that the page does not link to", (list) => {
+      list.itemListElement.splice(1, 0, { "@type": "ListItem", position: 2, name: "Weather guides", item: "https://todayweather.ai/en/guide/" });
+      list.itemListElement[2].position = 3;
+    }],
+    ["a wrong entry type", (list) => { list.itemListElement[0]["@type"] = "Thing"; }],
+    ["another context", (list) => { list["@context"] = "http://schema.org"; }],
+    ["no context", (list) => { delete list["@context"]; }],
+    ["an extra property", (list) => { list.publisher = "TodayWeather"; }],
+    ["another type", (list) => { list["@type"] = "WebSite"; }],
+    ["no entries", (list) => { list.itemListElement = []; }],
+  ])("reports a breadcrumb with %s", (_defect, change) => {
+    const tree = withBlock(guideAddress, "BreadcrumbList", (list) => { change(list); return jsonLd(list); });
+    expect(new Set(inspect(tree).map(({ address, rule }) => `${rule} ${address}`))).toEqual(new Set([`structured-data ${guideAddress}`]));
+  });
+
+  it.each<[string, (page: Record<string, any>) => unknown]>([
+    ["a false answer", (page) => { page.mainEntity[0].acceptedAnswer.text = "It tracks rain."; }],
+    ["a shortened answer", (page) => { page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs[0]; }],
+    ["paragraphs run together", (page) => { page.mainEntity[1].acceptedAnswer.text = faq[1].paragraphs.join(" "); }],
+    ["a link label in an answer", (page) => { page.mainEntity[1].acceptedAnswer.text += "\n\nMap"; }],
+    ["an answer in HTML", (page) => { page.mainEntity[0].acceptedAnswer.text = "<p>It tracks UV intensity.</p>"; }],
+    ["a missing question", (page) => { page.mainEntity.pop(); }],
+    ["a repeated question", (page) => { page.mainEntity.push(page.mainEntity[0]); }],
+    ["another order", (page) => { page.mainEntity.reverse(); }],
+    ["an invented question", (page) => { page.mainEntity[0].name = "What is ozone?"; }],
+    ["a wrong answer type", (page) => { page.mainEntity[0].acceptedAnswer["@type"] = "Thing"; }],
+    ["no questions", (page) => { delete page.mainEntity; }],
+  ])("reports questions with %s", (_defect, change) => {
+    const tree = withBlock(helpAddress, "FAQPage", (page) => {
+      change(page);
+      return jsonLd(page).replaceAll("</script>", (end, index, all) => (index === all.length - end.length ? end : "\\u003c/script>")).replaceAll("<!--", "\\u003c!--");
+    });
+    expect(new Set(inspect(tree).map(({ address, rule }) => `${rule} ${address}`))).toEqual(new Set([`structured-data ${helpAddress}`]));
+  });
+
+  it("reports a changed heading or answer whose data stayed behind", () => {
+    for (const [address, from, to] of [[guideAddress, "UV <em>", "The UV <em>"], [helpAddress, "UV intensity.</p>", "UV.</p>"]] as const) {
+      const tree = new Map(clean);
+      replacePage(tree, address, (html) => html.replace(from, to));
+      expect(inspect(tree)).toEqual([expect.objectContaining({ address, rule: "structured-data" })]);
+    }
+  });
+
+  const organization = { "@context": "https://schema.org", "@type": "Organization", name: "TodayWeather", url: "https://todayweather.ai/" };
+  it.each<[string, string, string]>([
+    ["an Organization on the help page", helpAddress, jsonLd(organization)],
+    ["a graph", helpAddress, jsonLd({ "@context": "https://schema.org", "@graph": [organization] })],
+    ["a weather type", guideAddress, jsonLd({ "@context": "https://schema.org", "@type": "WeatherForecast" })],
+    ["a list instead of an object", guideAddress, jsonLd([organization])],
+    ["malformed JSON", guideAddress, '<script type="application/ld+json">{"@context":</script>'],
+    ["an empty block", guideAddress, '<script type="application/ld+json"></script>'],
+    ["any block on a city index", "/ko/weather/", jsonLd(organization)],
+    ["any block on the not-found page", "/404.html", jsonLd(organization)],
+  ])("reports %s", (_defect, address, block) => {
+    const tree = new Map(clean);
+    replacePage(tree, address, (html) => html.replace("</head>", `${block}</head>`));
+    expect(new Set(inspect(tree).map((violation) => `${violation.rule} ${violation.address}`))).toEqual(new Set([`structured-data ${address}`]));
+  });
+
+  it("reports a breadcrumb that is copied to an index, repeated or missing, and questions outside help", () => {
+    const list = jsonLd(blockOf(guideAddress, "BreadcrumbList"));
+    const defects: [string, (html: string) => string][] = [
+      ["/en/weather/", (html) => html.replace("</head>", `${list}</head>`)],
+      [guideAddress, (html) => html.replace("</head>", `${list}</head>`)],
+      [guideAddress, (html) => html.replace(/ *<script type="application\/ld\+json">[\s\S]*?<\/script>\n?/, "")],
+      [guideAddress, (html) => html.replace("</head>", `${jsonLd({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: [] })}</head>`)],
+      [helpAddress, (html) => html.replace(/ *<script type="application\/ld\+json">\{[^\n]*FAQPage[^\n]*\n/, "")],
+    ];
+    for (const [address, change] of defects) {
+      const tree = new Map(clean);
+      replacePage(tree, address, change);
+      expect(new Set(inspect(tree).map((violation) => `${violation.rule} ${violation.address}`))).toEqual(new Set([`structured-data ${address}`]));
+    }
+  });
+
+  it("still reports every script that could run", () => {
+    const body = JSON.stringify(organization);
+    for (const script of ["<script>start()</script>", '<script type="module">start()</script>', '<script type="application/json">{}</script>',
+      `<script type="application/ld+json" src="/x.js">${body}</script>`, `<script type="Application/LD+JSON">${body}</script>`,
+      `<script type="application/ld+json" async>${body}</script>`]) {
+      const tree = new Map(clean);
+      replacePage(tree, guideAddress, (html) => html.replace("</head>", `${script}</head>`));
+      expect(inspect(tree).map(({ address, rule }) => [address, rule]), script).toContainEqual([guideAddress, "scripts-and-styles"]);
+    }
+  });
+});
+
+describe("the sitemap check", () => {
+  const url = (address: string) => `<loc>https://todayweather.ai${address}</loc>`;
+  const edited = (change: (xml: string) => string): SiteTree => {
+    const xml = clean.get("sitemap.xml")?.toString() ?? "";
+    expect(xml, "the built sitemap").toContain(url(guideAddress));
+    const changed = change(xml);
+    expect(changed).not.toBe(xml);
+    return new Map(clean).set("sitemap.xml", Buffer.from(changed));
+  };
+  /** The entry of an address, with its element and line break. */
+  const entry = (address: string) => new RegExp(`  <url>\\n    ${url(address).replace(/[/.]/g, "\\$&")}[\\s\\S]*?</url>\\n`);
+
+  it("reports a missing sitemap", () => {
+    const tree = new Map(clean);
+    tree.delete("sitemap.xml");
+    expect(inspect(tree)).toEqual([expect.objectContaining({ address: "/sitemap.xml", rule: "sitemap" })]);
+  });
+
+  it.each<[string, (xml: string) => string]>([
+    ["an entry of the not-found page", (xml) => xml.replace("</urlset>", `  <url>${url("/404.html")}</url>\n</urlset>`)],
+    ["a dated city index", (xml) => xml.replace(url("/en/weather/"), `${url("/en/weather/")}<lastmod>${lastmod}</lastmod>`)],
+    ["a dated marketing page", (xml) => xml.replace(url("/ko/compare/"), `${url("/ko/compare/")}<lastmod>${lastmod}</lastmod>`)],
+    ["a content page without its date", (xml) => xml.replace(`<lastmod>${lastmod}</lastmod>`, "")],
+    ["another date", (xml) => xml.replace(lastmod, "2026-12-14T00:00:00Z")],
+    ["the same instant in another form", (xml) => xml.replace(lastmod, "2026-12-13T09:00:00+09:00")],
+    ["an impossible date", (xml) => xml.replace(lastmod, "2026-02-30T00:00:00Z")],
+    ["a missing page", (xml) => xml.replace(entry(guideAddress), "")],
+    ["a missing marketing page", (xml) => xml.replace(/ *<url>\s*<loc>https:\/\/todayweather\.ai\/ko\/widget\/<\/loc>\s*<\/url>\n/, "")],
+    ["a repeated page", (xml) => xml.replace(entry(helpAddress), "$&$&")],
+    ["an unknown page", (xml) => xml.replace(url(helpAddress), url("/en/no-page/"))],
+    ["a page of another host", (xml) => xml.replace(url(helpAddress), "<loc>https://example.invalid/en/help/</loc>")],
+    ["an address over HTTP", (xml) => xml.replace(url(helpAddress), url(helpAddress).replace("https:", "http:"))],
+    ["a missing language version", (xml) => xml.replace(/ *<xhtml:link [^>]*hreflang="ko"[^>]*\/>\n/, "")],
+    ["a missing x-default", (xml) => xml.replace(/ *<xhtml:link [^>]*hreflang="x-default"[^>]*\/>\n/, "")],
+    ["a wrong language version", (xml) => xml.replace(/hreflang="de"/, 'hreflang="fr"')],
+    ["a language version of a marketing page", (xml) => xml.replace(url("/"), `${url("/")}<xhtml:link rel="alternate" hreflang="en" href="https://todayweather.ai/en/weather/"/>`)],
+    ["another order of its entries", (xml) => {
+      const block = entry(helpAddress).exec(xml)![0];
+      return xml.replace(block, "").replace("</urlset>", `${block}</urlset>`);
+    }],
+    ["a comment", (xml) => xml.replace("</urlset>", "<!-- built today --></urlset>")],
+    ["another element", (xml) => xml.replace(`<lastmod>${lastmod}</lastmod>`, `$&<priority>1.0</priority>`)],
+    ["an unclosed element", (xml) => xml.replace("</urlset>", "")],
+    ["another namespace", (xml) => xml.replace("http://www.sitemaps.org", "https://www.sitemaps.org")],
+    ["text after its end", (xml) => `${xml}x`],
+    ["no content", () => ""],
+  ])("reports a sitemap with %s", (_defect, change) => {
+    const violations = inspect(edited(change));
+    expect(violations.length).toBeGreaterThan(0);
+    expect(new Set(violations.map(({ address, rule }) => `${rule} ${address}`))).toEqual(new Set(["sitemap /sitemap.xml"]));
+  });
+
+  it("reports the sitemap of an earlier build", () => {
+    const earlier = buildSite({ providers: [() => pages.filter(({ address }) => address !== helpAddress)], marketingSitemap, tokenStylesheet: "", siteStylesheet: "main { margin: 0; }" });
+    const tree = new Map(clean).set("sitemap.xml", earlier.get("sitemap.xml") ?? Buffer.from(""));
+    expect(inspect(tree)).toEqual([{ address: "/sitemap.xml", rule: "sitemap", detail: "Missing /en/help/" }]);
+  });
+
+  it("reports a second sitemap as an extra file", () => {
+    const tree = new Map(clean).set("en/sitemap.xml", Buffer.from("<urlset/>"));
+    expect(inspect(tree)).toEqual([expect.objectContaining({ address: "/en/sitemap.xml", rule: "file" })]);
+  });
+
+  it("reports a marketing list that changed after the build or cannot be used", () => {
+    for (const changed of [marketingSitemap.replace("/ko/widget/", "/ko/share/"), marketingSitemap.replace("</urlset>", "")]) {
+      expect(changed).not.toBe(marketingSitemap);
+      const violations = checkTree(clean, { catalogKeys, marketingSitemap: changed });
+      expect(violations.length).toBeGreaterThan(0);
+      expect(new Set(violations.map(({ rule }) => rule))).toEqual(new Set(["sitemap"]));
+    }
   });
 });

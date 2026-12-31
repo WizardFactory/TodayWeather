@@ -3,6 +3,7 @@
  * templates, shell and Korean catalog, without a network.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { buildSite } from "../../landing/site/build.ts";
 import { catalogs } from "../../landing/site/catalogs/index.ts";
@@ -19,6 +20,7 @@ const buildPages = (providers) =>
     providers,
     tokenStylesheet: "",
     siteStylesheet: "",
+    marketingSitemap: readFileSync(new URL("../../landing/root/sitemap.xml", import.meta.url), "utf8"),
     // Fixed dates: the pages are real, the Git history is not needed.
     gitFacts: { sourceInstants: Object.fromEntries(contentSourcePaths.map((path) => [path, instant])), finalTags: [] },
   });

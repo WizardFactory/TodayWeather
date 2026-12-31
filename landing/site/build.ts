@@ -7,6 +7,8 @@ import { contentSourcePaths } from "./content-pages.ts";
 import { collectGitFacts, type GitFacts } from "./git-facts.ts";
 import { createManifest, pageFile, type PageEntry } from "./manifest.ts";
 import { contentProviders, pageProviders } from "./pages.ts";
+import { renderSitemap } from "./sitemap.ts";
+import { structuredData } from "./structured-data.ts";
 import { escapeHtml } from "./templates/escape.ts";
 import { renderShell } from "./templates/shell.ts";
 
@@ -16,6 +18,8 @@ export interface BuildInputs {
   providers: readonly PageProvider[];
   tokenStylesheet: string;
   siteStylesheet: string;
+  /** The text of `landing/root/sitemap.xml`, the checked list of the marketing pages. */
+  marketingSitemap: string;
   /** Required when a content provider runs. */
   readonly gitFacts?: GitFacts;
 }
@@ -41,10 +45,12 @@ export function buildSite(inputs: Readonly<BuildInputs>): SiteTree {
     const catalog = catalogs[language];
     const entry = findEntry.get(page.address)!;
     const body = entry.body({ language, catalog, manifest, escape: escapeHtml });
-    const html = renderShell(page, manifest, catalog, "/" + stylesheet, body, entry.main);
+    const html = renderShell(page, manifest, catalog, "/" + stylesheet, body, entry.main,
+      structuredData(page, manifest, catalog, body, entry.faq));
     tree.set(pageFile(page.address), Buffer.from(lineFeeds(html)));
   }
   tree.set(stylesheet, css);
+  tree.set("sitemap.xml", Buffer.from(renderSitemap(manifest, inputs.marketingSitemap)));
   tree.set("manifest.json", Buffer.from(JSON.stringify(manifest, null, 2) + "\n"));
   return tree;
 }
@@ -92,6 +98,7 @@ async function buildSources(): Promise<void> {
     providers: [...pageProviders, ...cityProviders, ...contentProviders],
     tokenStylesheet: readFileSync(join(root, "packages/design-tokens/generated/tokens.css"), "utf8"),
     siteStylesheet: readFileSync(join(root, "landing/site/styles/site.css"), "utf8"),
+    marketingSitemap: readFileSync(join(root, "landing/root/sitemap.xml"), "utf8"),
     gitFacts: collectGitFacts(root, contentSourcePaths),
   });
   writeTree(tree, join(root, "site-dist"));

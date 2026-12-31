@@ -87,8 +87,8 @@ aws cloudfront get-distribution-config \
 
 Verify in `$LANDING_BACKUP_DIR/distribution-config.json`:
 
-- Alias includes `todayweather.ai`, `DefaultRootObject` is `index.html`, `CustomErrorResponses.Quantity` is `0` (unknown paths must not rewrite to `200`), and origin uses OAC with empty `OriginPath`.
-- **Response Headers Policy separation:** `DefaultCacheBehavior` (`*`) uses the non-GA4 `todayweather-ai-security-headers` policy (protecting `/app-ads.txt`, `/ads.txt`, `/mobile/*`). Landing HTML behaviors (`/`, `/index.html`, `/ko/*`) must use the consented GA4 policy (`todayweather-landing-consented-ga4-v1`) so CSP permits `https://www.googletagmanager.com` and `https://*.google-analytics.com` after explicit opt-in.
+- Alias includes `todayweather.ai`, `DefaultRootObject` is `index.html`, no custom error response has response code `200` (unknown paths must stay errors; the two `404` responses of [§6.2](#62-error-responses-for-missing-pages) are allowed), and origin uses OAC with empty `OriginPath`.
+- **Response Headers Policy separation:** `DefaultCacheBehavior` (`*`) uses the non-GA4 `todayweather-ai-security-headers` policy (protecting `/app-ads.txt`, `/ads.txt`, `/mobile/*`). The behaviors that serve the marketing pages (`/`, `/index.html`, `/ko/*`) must use the consented GA4 policy (`todayweather-landing-consented-ga4-v1`) so CSP permits `https://www.googletagmanager.com` and `https://*.google-analytics.com` after explicit opt-in.
 
 ---
 
@@ -197,16 +197,43 @@ Perform this step whenever [infra/landing/route-request.js](../../infra/landing/
 2. Run `aws cloudfront test-function --stage DEVELOPMENT` against:
    - Each allowlisted sub-page with trailing slash (must rewrite `request.uri` to `<path>/index.html`).
    - An allowlisted sub-page without trailing slash + UTM query string (must return `301` preserving query parameters).
-   - An unknown path such as `/ko/no-such-page/` (must pass through unchanged, never rewritten to `200`).
+   - A generated index and a generated page, such as `/en/weather/` and `/ko/guide/uv-index/`, in both forms (same results: rewrite, or `301` with the query).
+   - `/en/weather/no-such-city/` (must be rewritten to its `index.html`; the object doesn't exist, so the public answer is the origin's error).
+   - An unknown path such as `/ko/no-such-page/` or `/en/news/`, and `/app-ads.txt`, `/ads.txt`, `/mobile/privacy.html` (must pass through unchanged).
 3. Publish with `aws cloudfront publish-function`.
-4. Confirm the `/ko/*` cache behavior (and any new landing sub-page prefix) is attached to:
-   - `ResponseHeadersPolicyId`: the policy UUID for `todayweather-landing-consented-ga4-v1` (matching `/` and `/index.html` in `distribution-config.json`)
-   - `FunctionAssociations`: `viewer-request` → LIVE ARN of `$LANDING_FN_NAME`
+4. Confirm the function and the response headers policy of every behavior that serves landing pages. Each needs `FunctionAssociations`: `viewer-request` → LIVE ARN of `$LANDING_FN_NAME`.
+
+   | Paths | Response headers policy |
+   | --- | --- |
+   | `/`, `/index.html`, `/ko/*` | `todayweather-landing-consented-ga4-v1`, for the marketing pages. The generated Korean pages share `/ko/*` but carry no analytics |
+   | `/en/*`, `/ja/*`, `/de/*`, `/fr/*`, `/pt/*`, `/es/*` | `todayweather-ai-security-headers`, without GA4. These prefixes have generated pages only |
+
+   The default behavior (`*`) can serve the six other prefixes if it has both the function and `todayweather-ai-security-headers`. Add a behavior only for a prefix where one of them is missing. Don't extend the GA4 policy to a new prefix.
 5. Wait for CloudFront deployment completion:
    ```bash
    aws cloudfront wait distribution-deployed \
      --profile "$AWS_PROFILE" --id "$LANDING_DISTRIBUTION"
    ```
+
+### 6.1 Cache policy check before generated pages are published
+
+Do this once, before the first publishing build of [#3452](../../plans/issue-3452.md) (OP-4). The hourly job stores its pages and `sitemap.xml` with `Cache-Control: public, max-age=0, must-revalidate`, and creates no invalidation.
+
+1. From `distribution-config.json`, list every behavior that serves `/{lang}/weather|guide|help|about|updates` paths, `/404.html` and `/sitemap.xml`.
+2. Read the cache policy of each (`aws cloudfront get-cache-policy`). Its minimum TTL must be `0`: with a higher one, CloudFront keeps an old page although the object says `max-age=0`. A behavior with legacy TTL settings needs `MinTTL` `0`.
+3. This is a check of the policy, not of today's objects. Until the job takes over `sitemap.xml`, the manual release still uploads it with `public, max-age=3600` (§5).
+
+After the first publishing build (OP-5), read the published bytes and headers on the public edge. Also read a page again after a run has changed it: the new content must appear without an invalidation.
+
+### 6.2 Error responses for missing pages
+
+Until this step, a missing page answers the origin's `403`. Keep this order (OP-5):
+
+1. Request `https://todayweather.ai/404.html` at its own address. It must answer `200` with the not-found page and `<meta name="robots" content="noindex">`. Stop if it doesn't: an error response that points at a missing object hides the page.
+2. Back up the distribution config (§3), then add two custom error responses: origin `403` and origin `404`, each with response page `/404.html`, response code `404` and an error caching minimum TTL of at most `300` seconds. Never use response code `200`.
+3. Wait for the deployment. A missing address such as `/en/weather/no-such-city/` must answer `404` with the heading of the not-found page, and `/404.html` must still answer `200`.
+
+These responses apply to the whole distribution, so a missing file under `/mobile/*` also answers `404` with this page. To roll back, restore the saved config (§9).
 
 ---
 
@@ -233,7 +260,7 @@ Confirm every item against `https://todayweather.ai/`:
    - `200` on `/`, `/ko/compare/`, `/ko/widget/` — each references `/landing-assets/${RELEASE_SHA}/`, carries `data-measurement-id="$LANDING_GA_ID"`, and returns the GA4 CSP header (`googletagmanager.com`, `google-analytics.com`) plus HSTS and `X-Frame-Options: DENY`.
    - `200` on `/sitemap.xml` listing all published canonical URLs.
    - `301` on `/ko/compare?...` and `/ko/widget?...` redirecting to trailing-slash URLs while preserving all query parameters.
-   - `403` (not `200`) on `/ko/no-such-page/` and `/ko/`.
+   - An error (not `200`) on `/ko/no-such-page/` and `/ko/`: `403` before the error responses of §6.2 exist, `404` with the not-found page after.
 2. **Protected-path integrity**:
    - `200` on `/app-ads.txt` and `/ads.txt` with SHA-256 identical to `$LANDING_BACKUP_DIR/app-ads.sha256` and `ads.sha256`.
    - `200` on `/mobile/privacy.html`, `/mobile/terms.html`, `/mobile/support.html`.

@@ -9,12 +9,12 @@ import { formatsFor } from "../format.ts";
 import { appLink, cityAddress } from "../page.ts";
 import { releasePolicy, type SitePolicy } from "../policy.ts";
 import { cityProvider } from "../provider.ts";
-import { alignedAnswer, answerFor, cityOf, dataTime, syntheticPolicy, viewsOf, type Answer } from "./fixtures.ts";
+import { alignedAnswer, answerFor, cityOf, dataTime, marketingSitemap, syntheticPolicy, viewsOf, type Answer } from "./fixtures.ts";
 
 const [seoul, busan, daegu] = ["seoul", "busan", "daegu"].map(cityOf);
 const render = (answer: Answer, policy: SitePolicy = releasePolicy, city = seoul) => {
   const tree = buildSite({
-    providers: [cityProvider([city], viewsOf([[city, answer]], policy))], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }",
+    providers: [cityProvider([city], viewsOf([[city, answer]], policy))], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }", marketingSitemap,
   });
   const { pages } = JSON.parse(tree.get("manifest.json")!.toString()) as SiteManifest;
   const html = tree.get(`${city.language}/weather/${city.slug}/index.html`)!.toString();
@@ -80,9 +80,9 @@ describe("a city page", () => {
     expect(main).toContain('<a href="/ko/weather/">도시별 날씨</a>');
   });
 
-  it("shows neither air nor an air source, and needs no script", () => {
+  it("shows neither air nor an air source, and runs no script", () => {
     expect(html).toContain('data-air-source="none"');
-    expect(html).not.toMatch(/PM10|PM2\.5|미세먼지|µg|airkorea|<script|style=/i);
+    expect(html).not.toMatch(/PM10|PM2\.5|미세먼지|µg|airkorea|<script(?! type="application\/ld\+json">)|style=/i);
   });
 
   it("keeps figures out of its title and description", () => {

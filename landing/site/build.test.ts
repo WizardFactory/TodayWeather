@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import { renderShell } from "./templates/shell.ts";
 const lastmod = "2026-12-13T01:02:03Z";
 const tokenStylesheet = ":root { --sample: 1; }\n";
 const siteStylesheet = "main { margin: 0; }\n";
+const marketingSitemap = readFileSync(new URL("../root/sitemap.xml", import.meta.url), "utf8");
 const help: PageEntry = {
   address: "/ko/help/", language: "ko", kind: "help", lastmod,
   title: "이용 안내", description: "오늘날씨 이용 안내", body: () => "<h1>이용 안내</h1>",
@@ -26,7 +27,7 @@ const city = (language: "ko" | "ja", slug: string, title: string): PageEntry => 
 const cities = [city("ko", "seoul", "서울"), city("ko", "busan", "부산"), city("ja", "tokyo", "東京")];
 const cityLinks = cities.map(({ title, address }) => ({ name: title, address }));
 const inputs: BuildInputs = {
-  tokenStylesheet, siteStylesheet, providers: [
+  tokenStylesheet, siteStylesheet, marketingSitemap, providers: [
     ...pageProviders,
     () => [...languages.map((language) => cityIndexPage(language, cityLinks)), help, ...cities],
   ],
@@ -78,7 +79,7 @@ describe("buildSite", () => {
     expect(html(tree, "/ko/weather/")).toContain('href="/ko/help/">이용 안내</a>');
     expect(html(tree, "/en/weather/")).not.toContain('href="/ko/help/"');
     expect(html(tree, "/en/weather/")).not.toContain('href="/en/help/"');
-    const sourceTree = buildSite({ tokenStylesheet, siteStylesheet, providers: pageProviders });
+    const sourceTree = buildSite({ tokenStylesheet, siteStylesheet, marketingSitemap, providers: pageProviders });
     expect(html(sourceTree, "/404.html")).toContain('href="/">TodayWeather</a>');
     expect(html(sourceTree, "/404.html")).not.toContain("/en/weather/");
   });
@@ -121,7 +122,7 @@ describe("buildSite", () => {
 
   it("puts noindex and links to only the registered city indexes on the 404", () => {
     const partial = buildSite({
-      tokenStylesheet, siteStylesheet,
+      tokenStylesheet, siteStylesheet, marketingSitemap,
       providers: [...pageProviders, () => [cityIndexPage("ko", []), help]],
     });
     const page = html(partial, "/404.html");
@@ -158,4 +159,44 @@ describe("buildSite", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("what the build refuses", () => {
+  const styles = { tokenStylesheet, siteStylesheet };
+  const listed = (...entries: string[]) =>
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<url>${entry}</url>`).join("")}</urlset>`;
+  const home = "<loc>https://todayweather.ai/</loc>";
+  const builds = (text: string) => () => buildSite({ ...styles, marketingSitemap: text, providers: [() => [help]] });
+
+  it("takes the marketing pages from the given list and from nowhere else", () => {
+    const tree = buildSite({ ...styles, marketingSitemap: listed(home, "<loc>https://todayweather.ai/ko/new/</loc>"), providers: [() => [help]] });
+    expect([...tree.get("sitemap.xml")!.toString().matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address))
+      .toEqual(["https://todayweather.ai/", "https://todayweather.ai/ko/new/", "https://todayweather.ai/ko/help/"]);
+  });
+
+  it.each([
+    ["no list", "", /root element/],
+    ["an empty list", listed(), /empty/],
+    ["a dated page", listed(`${home}<lastmod>${lastmod}</lastmod>`), /address only: \//],
+    ["a translated page", listed(`${home}<xhtml:link rel="alternate" hreflang="en" href="https://todayweather.ai/en/"/>`), /address only: \//],
+    ["a repeated page", listed(home, home), /Repeated \//],
+    ["a page of another host", listed("<loc>https://example.invalid/</loc>"), /Not an address of the site/],
+    ["a host that only starts like the site", listed("<loc>https://todayweather.ai.example.invalid/</loc>"), /Not an address of the site/],
+    ["an address with a query", listed("<loc>https://todayweather.ai/?a=1&amp;b=2</loc>"), /Not an address of the site/],
+    ["an address that is not normal", listed("<loc>https://todayweather.ai/ko/../</loc>"), /Not an address of the site/],
+    ["a generated page", listed(home, "<loc>https://todayweather.ai/ko/help/</loc>"), /also a generated page: \/ko\/help\//],
+    ["two addresses in one entry", listed(home + home), /one loc/],
+    ["markup that a sitemap doesn't need", listed(home).replace("<urlset", "<!DOCTYPE urlset><urlset"), /Unsupported markup/],
+    ["an unknown character reference", listed("<loc>https://todayweather.ai/&eacute;/</loc>"), /character reference/],
+    ["a wrong nesting", listed("<loc>https://todayweather.ai/</url></loc>"), /Unexpected <\/url>/],
+  ])("stops with %s of marketing pages", (_name, text, message) => {
+    expect(builds(text)).toThrow(message);
+  });
+
+  it.each([["no main heading", "<h2>x</h2>"], ["an empty main heading", "<h1> <em></em></h1>"], ["two main headings", "<h1>x</h1><h1>y</h1>"]])(
+    "stops with %s on a page that has a breadcrumb", (_name, body) => {
+      const build = (page: PageEntry) => () => buildSite({ ...inputs, providers: [() => [{ ...page, body: () => body }]] });
+      expect(build(help)).toThrow("Expected one main heading on /ko/help/");
+      expect(build(cityIndexPage("ko", []))).not.toThrow();
+    });
 });

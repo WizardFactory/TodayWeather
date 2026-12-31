@@ -41,13 +41,15 @@ export function outputFolder(argument: string | undefined): string {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const folder = outputFolder(process.argv[2]);
   const read = (path: string) => readFileSync(join(root, path), "utf8");
+  const marketingSitemap = read("landing/root/sitemap.xml");
   const tree = buildSite({
     providers: [...pageProviders, cityProvider(cities, viewsOf(cities.map((city) => [city, answerFor(city)]))), ...contentProviders],
     tokenStylesheet: read("packages/design-tokens/generated/tokens.css"),
     siteStylesheet: read("landing/site/styles/site.css"),
+    marketingSitemap,
     gitFacts: collectGitFacts(root, contentSourcePaths),
   });
-  const problems = checkTree(tree, { catalogKeys: [...catalogKeys, ...webCatalogKeys] });
+  const problems = checkTree(tree, { catalogKeys: [...catalogKeys, ...webCatalogKeys], marketingSitemap });
   if (problems.length) throw new Error(JSON.stringify(problems));
   // The mark is outside the checked tree. The publishing check rejects a file that the manifest doesn't list.
   writeTree(new Map([...tree, ["synthetic-weather.txt", Buffer.from("Synthetic weather for tests. Do not publish.\n")]]), folder);
