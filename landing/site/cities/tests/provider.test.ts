@@ -12,9 +12,9 @@ import { pageProviders } from "../../pages.ts";
 import { decideCity } from "../answer.ts";
 import { cities, CityError, releasePolicy, siteRequest, type SitePolicy } from "../policy.ts";
 import { cityProvider, cityProviders } from "../provider.ts";
-import { answerFor, cityOf, dataTime, dataTimeOf, runAt, syntheticPolicy, viewsOf } from "./fixtures.ts";
+import { answerFor, cityOf, dataTime, dataTimeOf, marketingSitemap, runAt, syntheticPolicy, viewsOf } from "./fixtures.ts";
 
-const styles = { tokenStylesheet: "", siteStylesheet: "main { margin: 0; }" };
+const styles = { tokenStylesheet: "", siteStylesheet: "main { margin: 0; }", marketingSitemap };
 const site = (names: readonly string[], policy: SitePolicy = releasePolicy) => {
   const answers = cities.filter(({ slug }) => names.includes(slug))
     .map((city) => [city, answerFor(city, policy === releasePolicy ? "none" : "airkorea")] as const);
@@ -22,7 +22,7 @@ const site = (names: readonly string[], policy: SitePolicy = releasePolicy) => {
 };
 const all = ["seoul", "busan", "daegu"];
 const keys = [...catalogKeys, ...webCatalogKeys];
-const inspect = (tree: SiteTree, grants = Object.values(releasePolicy.air)) => checkTree(tree, { catalogKeys: keys, airGrants: grants });
+const inspect = (tree: SiteTree, grants = Object.values(releasePolicy.air)) => checkTree(tree, { catalogKeys: keys, airGrants: grants, marketingSitemap });
 const manifestOf = (tree: SiteTree) => JSON.parse(tree.get("manifest.json")!.toString()) as SiteManifest;
 const index = (tree: SiteTree) => tree.get("ko/weather/index.html")!.toString();
 const seoulFile = "ko/weather/seoul/index.html";
@@ -111,7 +111,7 @@ describe("cityProvider", () => {
     expect(views.size).toBe(60);
     const reduced = buildSite({ ...styles, providers: [...pageProviders, cityProvider(cities, views)] });
     const changed = [...full.keys()].filter((file) => !reduced.get(file)?.equals(full.get(file)!)).sort();
-    expect(changed).toEqual(["fr/weather/index.html", "fr/weather/paris/index.html", "ja/weather/index.html", "ja/weather/tokyo/index.html", "manifest.json"]);
+    expect(changed).toEqual(["fr/weather/index.html", "fr/weather/paris/index.html", "ja/weather/index.html", "ja/weather/tokyo/index.html", "manifest.json", "sitemap.xml"]);
     expect(reduced.get("fr/weather/index.html")!.toString()).not.toContain("paris");
     expect(inspect(reduced)).toEqual([]);
   });
@@ -185,7 +185,11 @@ describe("the tree check of city pages", () => {
     const manifest = manifestOf(tree);
     manifest.pages.find(({ address }) => address === "/ko/weather/seoul/")!.lastmod = value;
     tree.set("manifest.json", Buffer.from(JSON.stringify(manifest)));
-    expect(inspect(tree)).toEqual([expect.objectContaining({ address: "/ko/weather/seoul/", rule: "city" })]);
+    // The sitemap of the build has the right time, so it differs from this manifest, too.
+    expect(inspect(tree)).toEqual([
+      { address: "/sitemap.xml", rule: "sitemap", detail: "Wrong lastmod of /ko/weather/seoul/" },
+      expect.objectContaining({ address: "/ko/weather/seoul/", rule: "city" }),
+    ]);
   });
 
   it("reports air marks on other pages and a city that its index does not list", () => {
@@ -200,18 +204,21 @@ describe("the tree check of city pages", () => {
 it("leaves the build and the source providers usable without an installation", () => {
   const folder = mkdtempSync(join(tmpdir(), "no-install-"));
   try {
-    for (const path of ["landing/site", "web/src/i18n"]) {
+    for (const path of ["landing/site", "landing/root/sitemap.xml", "web/src/i18n"]) {
       cpSync(new URL(`../../../../${path}`, import.meta.url), join(folder, path), { recursive: true });
     }
     const script = `
+      import { readFileSync } from "node:fs";
       import { buildSite } from "./landing/site/build.ts";
       import { contentProviders, pageProviders } from "./landing/site/pages.ts";
-      const tree = buildSite({ providers: pageProviders, tokenStylesheet: "", siteStylesheet: "" });
-      console.log(contentProviders.length, tree.has("404.html"));`;
+      const tree = buildSite({
+        providers: pageProviders, tokenStylesheet: "", siteStylesheet: "", marketingSitemap: readFileSync("landing/root/sitemap.xml", "utf8"),
+      });
+      console.log(contentProviders.length, tree.has("404.html"), tree.get("sitemap.xml").toString().split("<url>").length - 1);`;
     const output = execFileSync(process.execPath, ["--input-type=module", "--eval", script], {
       cwd: folder, encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" }, stdio: ["ignore", "pipe", "pipe"],
     });
-    expect(output).toBe("1 true\n");
+    expect(output).toBe("1 true 3\n");
   } finally {
     rmSync(folder, { recursive: true });
   }

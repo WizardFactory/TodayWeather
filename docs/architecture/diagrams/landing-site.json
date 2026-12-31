@@ -1,0 +1,51 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Landing site: build, checks and public routes",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "docs/architecture/diagrams/landing-site.html",
+    "legend": { "mode": "hidden" }
+  },
+  "lanes": [
+    { "id": "pages", "label": "Build, check and publish" },
+    { "id": "sitemap_lane", "label": "Build the sitemap" },
+    { "id": "edge", "label": "Reader's request" },
+    { "id": "missing", "label": "No such page", "variant": "exception" }
+  ],
+  "nodes": [
+    { "id": "inputs", "lane": "pages", "col": 0, "type": "external", "label": "Page inputs", "sublabel": "weather, texts" },
+    { "id": "manifest", "lane": "pages", "col": 1, "type": "backend", "label": "Manifest", "sublabel": "one list of pages" },
+    { "id": "html", "lane": "pages", "col": 2, "type": "backend", "label": "Pages", "sublabel": "HTML with JSON-LD" },
+    { "id": "check", "lane": "pages", "col": 3, "type": "security", "label": "Tree check", "sublabel": "a finding stops it" },
+    { "id": "marketing", "lane": "sitemap_lane", "col": 0, "type": "external", "label": "Marketing list", "sublabel": "3 addresses" },
+    { "id": "sitemap", "lane": "sitemap_lane", "col": 2, "type": "backend", "label": "sitemap.xml", "sublabel": "all but the 404" },
+    { "id": "job", "lane": "pages", "col": 4, "type": "cloud", "label": "Hourly job", "sublabel": "planned (SC-4)" },
+    { "id": "reader", "lane": "edge", "col": 0, "type": "external", "label": "Reader", "sublabel": "browser or crawler" },
+    { "id": "route", "lane": "edge", "col": 1, "type": "security", "label": "Routing function", "sublabel": "path form only" },
+    { "id": "bucket", "lane": "edge", "col": 4, "type": "database", "label": "S3 bucket", "sublabel": "pages and 404.html" },
+    { "id": "ok", "lane": "edge", "col": 5, "type": "frontend", "label": "200", "sublabel": "the page" },
+    { "id": "error", "lane": "missing", "col": 4, "type": "messagebus", "label": "Error", "sublabel": "403, later 404" }
+  ],
+  "edges": [
+    { "from": "inputs", "to": "manifest" },
+    { "from": "manifest", "to": "html" },
+    { "from": "html", "to": "check" },
+    { "from": "manifest", "to": "sitemap", "label": "addresses", "fromSide": "bottom", "toSide": "top" },
+    { "from": "marketing", "to": "sitemap" },
+    { "from": "sitemap", "to": "check", "fromSide": "right", "toSide": "bottom" },
+    { "from": "check", "to": "job", "label": "passes" },
+    { "from": "job", "to": "bucket", "label": "uploads", "variant": "dashed" },
+    { "from": "reader", "to": "route" },
+    { "from": "route", "to": "reader", "label": "no slash: 301", "role": "return", "variant": "dashed" },
+    { "from": "route", "to": "bucket", "label": "index.html" },
+    { "from": "bucket", "to": "ok", "label": "exists" },
+    { "from": "bucket", "to": "error", "label": "missing", "role": "error", "variant": "security" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "One list of pages", "items": ["Navigation, sitemap and breadcrumbs read the manifest", "A city without weather is missing from all three", "With all 62 cities the sitemap has 156 addresses"] },
+    { "dot": "cyan", "title": "Routing", "items": ["The function rewrites a page address to its index.html", "It doesn't know which pages exist", "Marketing and protected files behave as before"] },
+    { "dot": "amber", "title": "Not public yet", "items": ["The hourly job doesn't exist and the new rule isn't deployed", "Until SC-4, the manual release uploads the checked-in sitemap", "The 404 answer needs two error responses (OP-5)"] }
+  ]
+}

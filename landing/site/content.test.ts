@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildSite, type BuildInputs, type SiteTree } from "./build.ts";
 import { catalogKeys, catalogs, webCatalogKeys } from "./catalogs/index.ts";
@@ -17,6 +18,7 @@ import ja from "../../web/src/i18n/ja.ts";
 import ko from "../../web/src/i18n/ko.ts";
 import pt from "../../web/src/i18n/pt.ts";
 
+const marketingSitemap = readFileSync(new URL("../root/sitemap.xml", import.meta.url), "utf8");
 const web: Record<Language, WebCatalog> = { ko, en, ja, de, fr, pt, es };
 const topics = ["yesterday", "feels-like", "fine-dust", "uv-index", "warnings", "precipitation", "data-sources", "widgets"];
 const added = ["ja", "de", "fr", "pt", "es"] as const;
@@ -30,7 +32,7 @@ const facts = (changes: Record<string, string> = {}, finalTags = tags): GitFacts
 });
 const build = (gitFacts?: GitFacts): SiteTree => {
   const inputs: BuildInputs = {
-    providers: [...pageProviders, ...contentProviders], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }", gitFacts,
+    providers: [...pageProviders, ...contentProviders], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }", marketingSitemap, gitFacts,
   };
   return buildSite(inputs);
 };
@@ -72,7 +74,7 @@ describe("content pages", () => {
   });
 
   it("passes the site checks with both catalogs' keys", () => {
-    expect(checkTree(tree, { catalogKeys: [...catalogKeys, ...webCatalogKeys] })).toEqual([]);
+    expect(checkTree(tree, { catalogKeys: [...catalogKeys, ...webCatalogKeys], marketingSitemap })).toEqual([]);
   });
 
   it("has one main heading, a description and ordered headings on each page", () => {
@@ -93,7 +95,7 @@ describe("content pages", () => {
     expect(() => build({ ...facts(), sourceInstants })).toThrow(path);
     expect(() => build(facts({ [path]: "2026-12-01" }))).toThrow(path);
     expect(() => build(facts({}, [{ name: "ios/v2.2.0-rc.1", instant: base }]))).toThrow(/ios\/v2\.2\.0-rc\.1/);
-    expect(() => buildSite({ providers: pageProviders, tokenStylesheet: "", siteStylesheet: "" })).not.toThrow();
+    expect(() => buildSite({ providers: pageProviders, tokenStylesheet: "", siteStylesheet: "", marketingSitemap })).not.toThrow();
   });
 
   it("builds the same bytes from the same facts", () => {

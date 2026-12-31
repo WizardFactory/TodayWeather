@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { AIR_PROVIDERS } from "@todayweather/core/weather-request";
 import type { SiteTree } from "./build.ts";
 import type { AirGrant } from "./cities/policy.ts";
@@ -5,6 +6,7 @@ import {
   hreflangVersions, isInstant, languages, pageFile, siteOrigin, validLastmod,
   type ManifestPage, type PageVersion, type SiteManifest,
 } from "./manifest.ts";
+import { parseSitemap, renderSitemap, sitemapEntries, type SitemapEntry } from "./sitemap.ts";
 
 export const knownSiteAddresses: ReadonlySet<string> = new Set([
   "/", "/ko/compare/", "/ko/widget/", "/favicon.ico", "/apple-touch-icon.png",
@@ -18,7 +20,7 @@ const urlAttributes = new Set(["href", "src", "srcset", "action", "formaction", 
 const stylesheetPath = /^site-assets\/[0-9a-f]{12}\/site\.css$/;
 const placeholder = /\{\{?\s*[\p{ID_Start}_$][\p{ID_Continue}$]*\s*\}\}?/u;
 
-type Rule = "file" | "head" | "scripts-and-styles" | "links-and-assets" | "hreflang" | "text" | "structured-data" | "not-found" | "city";
+type Rule = "file" | "head" | "scripts-and-styles" | "links-and-assets" | "hreflang" | "text" | "structured-data" | "sitemap" | "not-found" | "city";
 
 export interface TreeViolation {
   address: string;
@@ -28,6 +30,8 @@ export interface TreeViolation {
 
 interface CheckOptions {
   catalogKeys: readonly string[];
+  /** The text of `landing/root/sitemap.xml` that the tree was built with. */
+  marketingSitemap: string;
   /** Permissions to show the current air of a source. Without one, no page may show air. */
   airGrants?: readonly AirGrant[];
 }
@@ -36,7 +40,12 @@ interface Tag {
   name: string;
   attributes: { name: string; value: string }[];
   inHead: boolean;
+  region: string;
   body?: string;
+  /** Text of a link, main or section heading or paragraph. */
+  content: string;
+  /** The same without the text of links inside it. */
+  prose: string;
 }
 
 interface HtmlPage {
@@ -107,12 +116,19 @@ function scanHtml(source: string): HtmlPage {
   const attributes = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>\x60=]+)))?/g;
   let cursor = 0;
   let inHead = false;
+  let region = "";
   let heading: { name: string; content: string } | undefined;
+  const open: Tag[] = [];
 
   function addText(raw: string) {
     if (!raw) return;
     const value = decodeEntities(raw);
     text.push(value);
+    const linked = open.some((tag) => tag.name === "a");
+    for (const tag of open) {
+      tag.content += value;
+      if (!linked) tag.prose += value;
+    }
     if (heading) heading.content += value;
   }
 
@@ -128,16 +144,20 @@ function scanHtml(source: string): HtmlPage {
     const name = match[2].toLowerCase();
     if (match[1]) {
       if (name === "head") inHead = false;
+      if (name === region) region = "";
+      const start = open.map((tag) => tag.name).lastIndexOf(name);
+      if (start !== -1) open.splice(start);
       if (heading?.name === name) finishHeading();
       continue;
     }
     if (name === "head") inHead = true;
+    if (name === "header" || name === "main" || name === "footer") region = name;
     if (/^h[1-6]$/.test(name)) {
       finishHeading();
       heading = { name, content: "" };
     }
     const tag: Tag = {
-      name, inHead,
+      name, inHead, region, content: "", prose: "",
       attributes: [...match[3].matchAll(attributes)].map((entry) => ({
         name: entry[1].toLowerCase(),
         value: decodeEntities(entry[2] ?? entry[3] ?? entry[4] ?? ""),
@@ -146,6 +166,7 @@ function scanHtml(source: string): HtmlPage {
     const id = attribute(tag, "id");
     if (id !== undefined) ids.add(id);
     tags.push(tag);
+    if (/^(?:a|h1|h2|p)$/.test(name)) open.push(tag);
     if (name === "script" || name === "style" || name === "title" || name === "textarea") {
       const end = new RegExp(`</${name}\\s*>`, "gi");
       end.lastIndex = cursor;
@@ -166,44 +187,100 @@ function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function validSchemaNode(node: unknown): boolean {
-  if (!isObject(node)) return false;
-  switch (node["@type"]) {
-    case "Organization":
-    case "WebSite":
-      return nonempty(node.name) && nonempty(node.url);
-    case "BreadcrumbList": {
-      const items = node.itemListElement;
-      return Array.isArray(items) && items.length > 0 && items.every((item, index) => {
-        if (!isObject(item) || item["@type"] !== "ListItem" || item.position !== index + 1 || !nonempty(item.name)) return false;
-        if (!Object.hasOwn(item, "item")) return index === items.length - 1;
-        return nonempty(item.item) || isObject(item.item);
-      });
-    }
-    case "FAQPage": {
-      const questions = node.mainEntity;
-      return Array.isArray(questions) && questions.length > 0 && questions.every((question) =>
-        isObject(question) && question["@type"] === "Question" && nonempty(question.name)
-        && isObject(question.acceptedAnswer) && question.acceptedAnswer["@type"] === "Answer" && nonempty(question.acceptedAnswer.text),
-      );
-    }
-    default:
-      return false;
-  }
+/** Differences in layout white space don't count. A no-break space is a character of the text. */
+const layout = (text: string) => text.replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
+
+/** A block with the layout of its names and answers evened out. Every other value, such as a type or an address, stays exact. */
+function normalized(value: unknown, key = ""): unknown {
+  // A blank line separates the paragraphs of an answer.
+  if (typeof value === "string") return key === "name" || key === "text" ? value.split("\n\n").map(layout).join("\n\n") : value;
+  if (Array.isArray(value)) return value.map((entry) => normalized(entry));
+  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, normalized(entry, name)])) : value;
 }
 
-function validJsonLd(text: string): boolean {
-  try {
-    const document: unknown = JSON.parse(text);
-    if (!isObject(document) || document["@context"] !== "https://schema.org") return false;
-    if (Object.hasOwn(document, "@graph")) {
-      const graph = document["@graph"];
-      return !Object.hasOwn(document, "@type") && Array.isArray(graph) && graph.length > 0 && graph.every(validSchemaNode);
-    }
-    return validSchemaNode(document);
-  } catch {
-    return false;
+/** The place of a page as its header and main heading show it. */
+function visibleTrail({ address, language, kind }: ManifestPage, tags: readonly Tag[]): unknown {
+  const links = tags.filter((tag) => tag.name === "a" && tag.region === "header");
+  const brand = links.filter((tag) => attribute(tag, "class") === "brand");
+  const parent = kind === "city" ? `/${language}/weather/` : kind === "guide" ? `/${language}/guide/` : undefined;
+  const section = links.filter((tag) => !brand.includes(tag) && attribute(tag, "href") === parent);
+  const steps = [
+    ...[...brand, ...section].map((tag) => ({ name: layout(tag.content), item: siteOrigin + attribute(tag, "href") })),
+    ...tags.filter((tag) => tag.name === "h1").map((tag) => ({ name: layout(tag.content), item: siteOrigin + address })),
+  ];
+  return {
+    "@context": "https://schema.org", "@type": "BreadcrumbList",
+    itemListElement: steps.filter((step, index) => !steps.slice(index + 1).some(({ item }) => item === step.item))
+      .map((step, index) => ({ "@type": "ListItem", position: index + 1, ...step })),
+  };
+}
+
+/** The section headings of a page and the paragraphs below each, without the labels of links. */
+function visibleQuestions(tags: readonly Tag[]): unknown {
+  const questions: { name: string; paragraphs: string[] }[] = [];
+  for (const tag of tags) {
+    if (tag.region !== "main") continue;
+    if (tag.name === "h2") questions.push({ name: layout(tag.content), paragraphs: [] });
+    else if (tag.name === "p" && nonempty(tag.prose)) questions.at(-1)?.paragraphs.push(layout(tag.prose));
   }
+  return {
+    "@context": "https://schema.org", "@type": "FAQPage",
+    mainEntity: questions.map(({ name, paragraphs }) => ({
+      "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text: paragraphs.join("\n\n") },
+    })),
+  };
+}
+
+/** Holds the JSON-LD blocks of a page against what the page shows. */
+function structuredDataProblems(page: ManifestPage, tags: readonly Tag[]): string[] {
+  const blocks: unknown[] = [];
+  for (const tag of tags) {
+    if (tag.name !== "script" || attribute(tag, "type") !== "application/ld+json") continue;
+    try {
+      blocks.push(JSON.parse(tag.body ?? ""));
+    } catch {
+      return ["Invalid JSON-LD"];
+    }
+  }
+  const expected: [string, unknown][] = [];
+  if (["city", "guide", "help", "about", "updates"].includes(page.kind)) expected.push(["BreadcrumbList", visibleTrail(page, tags)]);
+  if (page.kind === "help") expected.push(["FAQPage", visibleQuestions(tags)]);
+  const types = blocks.map((block) => (isObject(block) ? block["@type"] : undefined));
+  if (!isDeepStrictEqual(types, expected.map(([type]) => type))) {
+    return [`Expected ${expected.map(([type]) => type).join(" and ") || "no structured data"}`];
+  }
+  return expected.flatMap(([type, visible], index) =>
+    isDeepStrictEqual(normalized(blocks[index]), visible) ? [] : [`${type} differs from the page`]);
+}
+
+function sitemapProblems(tree: SiteTree, manifest: SiteManifest, marketingSitemap: string): string[] {
+  const bytes = tree.get("sitemap.xml");
+  if (!bytes) return ["Missing sitemap.xml"];
+  let expected: SitemapEntry[];
+  let actual: SitemapEntry[];
+  try {
+    expected = sitemapEntries(manifest, marketingSitemap);
+    actual = parseSitemap(bytes.toString("utf8"));
+  } catch (error) {
+    return [(error as Error).message];
+  }
+  const found = new Map(actual.map((entry) => [entry.address, entry]));
+  const wanted = new Set(expected.map(({ address }) => address));
+  const problems = [
+    ...actual.filter(({ address }) => !wanted.has(address)).map(({ address }) => `Unexpected ${address}`),
+    ...expected.flatMap(({ address, lastmod, alternates }) => {
+      const entry = found.get(address);
+      if (!entry) return [`Missing ${address}`];
+      return [
+        ...(entry.lastmod === lastmod ? [] : [`Wrong lastmod of ${address}`]),
+        ...(isDeepStrictEqual(entry.alternates, alternates) ? [] : [`Wrong language versions of ${address}`]),
+      ];
+    }),
+  ];
+  if (!problems.length && !bytes.equals(Buffer.from(renderSitemap(manifest, marketingSitemap)))) {
+    problems.push("The file differs from the one that the manifest gives");
+  }
+  return problems;
 }
 
 function resolveUrl(value: string, canonical: string): URL | undefined {
@@ -305,7 +382,7 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
 
   const violations: TreeViolation[] = [];
   const pages = new Map<string, ManifestPage>();
-  const listed = new Set(["manifest.json"]);
+  const listed = new Set(["manifest.json", "sitemap.xml"]);
   const html = new Map<string, HtmlPage>();
   const stylesheets = [...tree.keys()].filter((path) => stylesheetPath.test(path));
   for (const file of stylesheets) {
@@ -332,6 +409,10 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
   }
   for (const file of tree.keys()) {
     if (!listed.has(file)) violations.push({ address: "/" + file, rule: "file", detail: "Unlisted file" });
+  }
+
+  for (const detail of sitemapProblems(tree, manifest, options.marketingSitemap)) {
+    violations.push({ address: "/sitemap.xml", rule: "sitemap", detail });
   }
 
   const keys = options.catalogKeys.map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -369,12 +450,8 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
       if (tag.name === "meta" && matchesAttribute(tag, "http-equiv", "refresh")) {
         report("scripts-and-styles", "Meta refresh");
       }
-      if (tag.name === "script") {
-        if (attribute(tag, "type") !== "application/ld+json" || attribute(tag, "src") !== undefined) {
-          report("scripts-and-styles", "Script is not an inline JSON-LD block");
-        } else if (!validJsonLd(tag.body ?? "")) {
-          report("structured-data", "Invalid JSON-LD or required properties");
-        }
+      if (tag.name === "script" && (attribute(tag, "type") !== "application/ld+json" || tag.attributes.length !== 1)) {
+        report("scripts-and-styles", "Script is not an inline JSON-LD block");
       }
       for (const { name, value } of tag.attributes) {
         if (name === "style") report("scripts-and-styles", "Inline style attribute");
@@ -402,6 +479,8 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
         }
       }
     }
+
+    for (const detail of structuredDataProblems(page, tags)) report("structured-data", detail);
 
     const versions = hreflangVersions(page);
     const alternateLinks = tags.filter((tag) => tag.name === "link" && attribute(tag, "hreflang") !== undefined);

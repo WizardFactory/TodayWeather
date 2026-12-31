@@ -10,6 +10,8 @@ import type { CityView } from "../weather.ts";
 export const fixtureFile = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
 const body = (name: string) => JSON.parse(readFileSync(fixtureFile(name), "utf8")).body;
 
+export const marketingSitemap = readFileSync(new URL("../../../root/sitemap.xml", import.meta.url), "utf8");
+
 export function cityOf(slug: string): City {
   const city = cities.find((candidate) => candidate.slug === slug);
   if (!city) throw new Error(`No city ${slug}`);

@@ -11,12 +11,14 @@ import { checkTargets } from "../site-target-check.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const allKeys = [...catalogKeys, ...webCatalogKeys];
+const marketingSitemap = readFileSync(join(root, "landing/root/sitemap.xml"), "utf8");
+const inspect = (tree) => checkTree(tree, { catalogKeys: allKeys, marketingSitemap });
 const workflow = readFileSync(join(root, ".github/workflows/landing.yml"), "utf8");
 
 test("the built source tree passes the site checks", () => {
   const tree = readTree(join(root, "site-dist"));
   assert.ok(tree.has("404.html"), "The source build must include the not-found page");
-  assert.deepEqual(checkTree(tree, { catalogKeys: allKeys }), []);
+  assert.deepEqual(inspect(tree), []);
   // The source build has no weather answer: each language has its city index, empty, and no city page is there.
   const cityFiles = [...tree.keys()].filter((file) => file.split("/")[1] === "weather").sort();
   assert.deepEqual(cityFiles, ["de", "en", "es", "fr", "ja", "ko", "pt"].map((language) => `${language}/weather/index.html`));
@@ -26,12 +28,35 @@ test("the built source tree passes the site checks", () => {
   assert.ok(index.includes('<link rel="canonical" href="https://todayweather.ai/ko/weather/">'));
 });
 
+test("the built sitemap has 94 addresses: 91 pages of the sources and the three marketing pages", () => {
+  const tree = readTree(join(root, "site-dist"));
+  assert.ok(tree.has("sitemap.xml"), "The source build must include the sitemap");
+  const addresses = [...tree.get("sitemap.xml").toString("utf8").matchAll(/<loc>https:\/\/todayweather\.ai([^<]+)<\/loc>/g)].map((match) => match[1]);
+  const files = [...tree.keys()].filter((file) => file.endsWith("/index.html")).map((file) => `/${file.slice(0, -"index.html".length)}`);
+  assert.equal(files.length, 91);
+  assert.equal(addresses.length, 94);
+  assert.deepEqual([...addresses].sort(), ["/", "/ko/compare/", "/ko/widget/", ...files].sort());
+});
+
+test("the built tree check reports a sitemap that is missing, stale or not alone", () => {
+  const built = readTree(join(root, "site-dist"));
+  const found = (change) => {
+    const tree = new Map(built);
+    change(tree);
+    return inspect(tree).map(({ address, rule }) => [address, rule]);
+  };
+  assert.deepEqual(found((tree) => tree.delete("sitemap.xml")), [["/sitemap.xml", "sitemap"]]);
+  assert.deepEqual(found((tree) => tree.set("sitemap.xml", Buffer.from(marketingSitemap))).filter(([, rule]) => rule !== "sitemap"), []);
+  assert.notDeepEqual(found((tree) => tree.set("sitemap.xml", Buffer.from(marketingSitemap))), []);
+  assert.deepEqual(found((tree) => tree.set("sitemap-2.xml", Buffer.from(""))), [["/sitemap-2.xml", "file"]]);
+});
+
 test("the built tree check reports leaked site and WebApp catalog keys", () => {
   const tree = new Map(readTree(join(root, "site-dist")));
   const page = tree.get("en/help/index.html").toString("utf8");
   for (const key of ["sectionGuides", "help.title"]) {
-    tree.set("en/help/index.html", Buffer.from(page.replace("</main>", `<p>${key}</p></main>`)));
-    assert.deepEqual(checkTree(tree, { catalogKeys: allKeys }).map(({ address, rule }) => [address, rule]), [["/en/help/", "text"]]);
+    tree.set("en/help/index.html", Buffer.from(page.replace("<h1>", `<p>${key}</p><h1>`)));
+    assert.deepEqual(inspect(tree).map(({ address, rule }) => [address, rule]), [["/en/help/", "text"]]);
   }
 });
 
@@ -83,12 +108,16 @@ const cityInputs = [
   "web/src/deeplink.ts",
 ];
 
+// The edge function that serves the generated addresses, and its test (SC-5b, #3457).
+const routeInputs = ["infra/landing/**", "scripts/verification/landing-edge.test.mjs"];
+
 for (const path of [
   "server/lib/aqi.converter.js",
   "server/controllers/lifeIndexKmaController.js",
   "server/lib/VC/vcConverter.js",
   ...cityInputs,
   ...linkGuardInputs,
+  ...routeInputs,
 ]) {
   test(`the landing workflow check detects ${path} missing from one or both lists`, () => {
     assert.deepEqual(checkWorkflowPaths(workflow.replace(`'${path}', `, "")), ["pull_request and push path lists differ"]);
@@ -105,6 +134,7 @@ test("the landing workflow runs the link guard tests before it installs packages
 
 const requiredInputs = [
   ...cityInputs,
+  ...routeInputs,
   ...linkGuardInputs,
   "landing/**",
   "packages/design-tokens/**",

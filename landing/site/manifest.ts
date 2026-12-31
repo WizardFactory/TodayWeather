@@ -43,9 +43,17 @@ export interface CityMain {
   airSource: AirProvider;
 }
 
+/** A visible question and the visible paragraphs that answer it, as text. */
+export interface Question {
+  name: string;
+  paragraphs: readonly string[];
+}
+
 export interface PageEntry extends PageDetails {
   /** Rendering data of a city page. It is not part of the manifest. */
   main?: CityMain;
+  /** The questions of a help page, repeated in its structured data. They are not part of the manifest. */
+  faq?: readonly Question[];
   body(context: BodyContext): string;
 }
 

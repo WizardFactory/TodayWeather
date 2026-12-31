@@ -12,12 +12,12 @@ import { formatsFor } from "../format.ts";
 import { appLink } from "../page.ts";
 import { cities, releasePolicy, siteRequest, type City } from "../policy.ts";
 import { cityProvider } from "../provider.ts";
-import { answerFor, cityOf, dataTimeOf, overseasAnswer, runAt, viewsOf, type Answer } from "./fixtures.ts";
+import { answerFor, cityOf, dataTimeOf, marketingSitemap, overseasAnswer, runAt, viewsOf, type Answer } from "./fixtures.ts";
 
 // The pages of all 62 cities, from synthetic answers.
 
 const build = (answers: readonly (readonly [City, Answer])[]) =>
-  buildSite({ providers: [cityProvider(answers.map(([city]) => city), viewsOf(answers))], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }" });
+  buildSite({ providers: [cityProvider(answers.map(([city]) => city), viewsOf(answers))], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }", marketingSitemap });
 const file = ({ language, slug }: City) => `${language}/weather/${slug}/index.html`;
 const render = (city: City, answer: Answer = answerFor(city)) => build([[city, answer]]).get(file(city))!.toString();
 const changed = (city: City, change: (answer: Answer) => void) => {
@@ -61,11 +61,11 @@ describe("every city page", () => {
     }
   });
 
-  it("shows no air, no server text and no script, and may not be stored", () => {
+  it("shows no air, no server text and no script that runs, and may not be stored", () => {
     for (const city of cities) {
       const html = page(city);
       expect(html, city.slug).toContain('data-air-source="none"');
-      expect(html, city.slug).not.toMatch(/data-air-(?:section|value|credit)|PM10|PM2\.5|µg|airkorea|openweather|LOC_|Synthetic|<script|undefined|NaN|null/i);
+      expect(html, city.slug).not.toMatch(/data-air-(?:section|value|credit)|PM10|PM2\.5|µg|airkorea|openweather|LOC_|Synthetic|<script(?! type="application\/ld\+json">)|undefined|NaN|null/i);
       const request = siteRequest(city, releasePolicy);
       const outcome = decideCity({ request, policy: releasePolicy, now: runAt, fetched: { answer: answerFor(city) } });
       expect(outcome.status === "accepted" && outcome.view.air, city.slug).toBeUndefined();
