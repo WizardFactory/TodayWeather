@@ -21,7 +21,7 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     @ObservationIgnored private let track: @MainActor (String, [String: AnalyticsValue]) -> Void
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "admob")
     @ObservationIgnored private var onLoaded: (@MainActor () -> Void)?
-    @ObservationIgnored private var onFailed: (@MainActor () -> Void)?
+    @ObservationIgnored private var onFailed: (@MainActor (BannerLoadFailure) -> Void)?
     /// App Open's entries (#3260, E-10): a click marks the next return of the app as a hand-off return, whether or not
     /// it left the app.
     @ObservationIgnored private let handoffs: AppOpenEntries?
@@ -42,21 +42,23 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
 
     /// A banner for the strip's inner width (#3261, BA-2); the strip's container gives it the view controller of the
     /// window it is in (`BannerHost`).
-    func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+    func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                onFailed: @escaping @MainActor (BannerLoadFailure) -> Void) {
         destroy()
         let root = GoogleAdsPlatform.topViewController()
         let banner = BannerView(adSize: currentOrientationAnchoredAdaptiveBanner(width: CGFloat(width)))
         banner.adUnitID = unitID
         banner.rootViewController = root
-        adopt(banner)
-        self.onLoaded = onLoaded
-        self.onFailed = onFailed
+        adopt(banner, onLoaded: onLoaded, onFailed: onFailed)
         lifecycle("request")
         banner.load(platform.makeRequest())
     }
 
     /// `banner` becomes the banner whose delegate calls count (hosted tests adopt one without loading it).
-    func adopt(_ banner: BannerView) {
+    func adopt(_ banner: BannerView, onLoaded: (@MainActor () -> Void)? = nil,
+               onFailed: (@MainActor (BannerLoadFailure) -> Void)? = nil) {
+        self.onLoaded = onLoaded
+        self.onFailed = onFailed
         banner.delegate = self
         view = banner
     }
@@ -83,7 +85,8 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     func bannerView(_ bannerView: BannerView, didFailToReceiveAdWithError error: any Error) {
         guard bannerView === view else { return }
         lifecycle("failed")
-        let code = (error as NSError).code
+        let error = error as NSError
+        let code = error.code
         let known = (0...999).contains(code)
         let text = known ? String(code) : "\"unavailable\""
         log.notice("""
@@ -93,7 +96,17 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
         let done = onFailed
         onLoaded = nil
         onFailed = nil
-        done?()
+        done?(Self.classifyLoadFailure(error))
+    }
+
+    private static func classifyLoadFailure(_ error: NSError) -> BannerLoadFailure {
+        guard error.domain == GADErrorDomain else { return .other }
+        switch error.code {
+        case RequestError.networkError.rawValue: return .network
+        case RequestError.noFill.rawValue: return .noFill
+        // Internal, timeout and other errors do not establish a retryable network failure.
+        default: return .other
+        }
     }
 
     func bannerViewDidRecordImpression(_ bannerView: BannerView) {

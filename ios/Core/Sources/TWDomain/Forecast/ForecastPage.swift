@@ -56,6 +56,8 @@ public struct PageImage: Sendable, Equatable {
 public enum PageAction: Sendable, Equatable {
     /// S05 for a pollutant (`goAirInfoPage(code)`).
     case airInfo(String)
+    /// The existing national KMA warnings list.
+    case warnings
     /// The units page (`goUnitsPage()`).
     case units
     /// The air forecast source's description (`popUpAirForecastInfo(source)`).
@@ -86,7 +88,8 @@ public struct Hero: Sendable, Equatable {
     public let temperature: String
     public let decimalSeparator: String
     public let sky: PageImage
-    public let rankedSummary: Bool
+    public let rankedRows: [RankedForecastRow]
+    public let datedSummary: Bool
     public let summary: String
     public let summaryAir: String?
 }
@@ -121,6 +124,7 @@ public struct AirRow: Sendable, Equatable {
 public struct DayCell: Sendable, Equatable {
     public let title: String
     public let rows: [DayRow]
+    public var date: String? = nil
 }
 
 /// A row of a day: image, value and the label under the value.
@@ -348,7 +352,8 @@ public struct ForecastPage: Sendable {
             return Hero(temperature: texts.decimal(temperature),
                         decimalSeparator: texts.localization?.formatLocale.decimalSeparator ?? ".",
                         sky: PageImage(weather: true, name: Js.display(cw?["skyIcon"]) + ".png"),
-                        rankedSummary: scope.summaryExpiresAt != nil,
+                        rankedRows: scope.rankedRows,
+                        datedSummary: scope.rankedRows.isEmpty && scope.summaryExpiresAt != nil,
                         summary: scope.summaryExpiresAt != nil ? scope.summary?.stringValue ?? "" : collapse(Js.display(scope.summary)),
                         summaryAir: Js.truthy(scope.summaryAir) ? collapse(Js.display(scope.summaryAir)) : nil)
         }
@@ -591,7 +596,8 @@ public struct ForecastPage: Sendable {
                 }
                 let date = texts.shortDate(d["dateObj"]?.stringValue ?? "",
                                            fallback: Js.display(ForecastFormat.mmdd(d["dateObj"])))
-                return DayCell(title: collapse(date + " " + dayLabel(d)), rows: rows)
+                return DayCell(title: collapse(date + " " + dayLabel(d)), rows: rows,
+                               date: RegionalNavigation.forecastDate(d))
             }
         }
 

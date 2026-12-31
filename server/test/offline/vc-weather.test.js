@@ -52,7 +52,7 @@ function load(relative, dependencies = {}, globals = {}) {
 }
 
 const kmaTimeLib = load('lib/kmaTimeLib.js');
-const WeatherDesc = load('controllers/controller.weather.desc.js');
+const WeatherDesc = load('controllers/controller.weather.desc.js', {'../lib/kmaWeatherText': require('../../lib/kmaWeatherText')});
 const vcConverter = () => load('lib/VC/vcConverter.js');
 
 // ---------------------------------------------------------------- requester
@@ -994,6 +994,16 @@ test('I-F7/D10/D14: bounded reads, a failing read still fetches, startup warns a
     assert.equal(new Plain()._logKey('139.7671,35.6812'), '139.77,35.68', 'D15: lock keys are rounded in log lines');
 });
 
+// Ported from the retired Node 10 check of this path.
+test('the stored offset stands for a zone the runtime does not know; a known zone follows its DST change', () => {
+    const Controller = loadDsfController({model: memoryDsfModel(), lockModel: memoryLockModel(), requester: fakeVcRequester({}), clock: {now: CAPTURED}});
+    const offset = (country, timeOffset, at) => new Controller()._offsetAt({address: {country}, timeOffset, dateObj: new Date('2026-09-26T07:00:00Z')}, new Date(at));
+    assert.equal(offset('Pacific/Auckland', 720, '2026-09-27T11:30:00Z'), 780, 'NZST to NZDT');
+    assert.equal(offset('Invalid/Zone', 540, '2026-09-26T07:10:00Z'), 540, 'unknown zone');
+    assert.equal(offset('Asia/Almaty', 300, '2026-09-26T07:10:00Z'), 300, 'current or outdated zone data');
+    assert.equal(offset('Europe/Kyiv', 180, '2026-09-26T07:10:00Z'), 180, 'zone renamed after 2018');
+});
+
 test('R2-I1/F2: stale or unknown runtime zone data does not misclassify records or bypass the cache', async () => {
     for (const [zone, lat, lon, intl, label] of [
         ['Asia/Almaty', '43.24', '76.89', staleIntl({'Asia/Almaty': 60}), 'stale tzdata (+6 instead of +5)'],
@@ -1166,6 +1176,7 @@ test('R2-1/F9: 429s are classified by body; requester edge cases', async () => {
 
 test('R2-8: alerts skip overseas weather older than 30 minutes', () => {
     const AlertPush = load('controllers/alert.push.controller.js', {
+        '../lib/pushNavigation': require('../../lib/pushNavigation'),
         'async': async, 'request': () => { throw new Error('network'); }, 'i18n': {}, 'sprintf': {},
         '../config/config': {serviceServer: {url: 'http://service.invalid'}}, '../lib/pushStore': {},
         '../lib/kmaTimeLib': kmaTimeLib, './controllerPush': function () {}, '../lib/aqi.converter': {},
@@ -1400,6 +1411,7 @@ test('#2585 grid: overseas coordinates share a 0.02° cell; the response keeps t
 // ---------------------------------------------------------------- push, legacy, config
 test('push paths accept VC and legacy DSF registrations', async () => {
     const AlertPush = load('controllers/alert.push.controller.js', {
+        '../lib/pushNavigation': require('../../lib/pushNavigation'),
         'async': async, 'request': () => { throw new Error('network'); }, 'i18n': {}, 'sprintf': {},
         '../config/config': {serviceServer: {url: 'http://service.invalid'}}, '../lib/pushStore': {},
         '../lib/kmaTimeLib': kmaTimeLib, './controllerPush': function () {}, '../lib/aqi.converter': {},
@@ -1420,6 +1432,7 @@ test('push paths accept VC and legacy DSF registrations', async () => {
 
     const routed = [];
     const Push = load('controllers/controllerPush.js', {
+        '../lib/pushNavigation': require('../../lib/pushNavigation'),
         '../lib/pushProviders': {}, 'node-gcm': {Sender: function () {}}, '../config/config': {serviceServer: {url: 'http://service.invalid'}, push: {}},
         '../lib/pushStore': {}, 'async': async, 'request': () => { throw new Error('network'); },
         './controllerTown24h': function () {}, '../lib/unitConverter': {initUnits: u => u || {}}, '../lib/aqi.converter': {},

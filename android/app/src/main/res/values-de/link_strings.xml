@@ -4,4 +4,23 @@
     <string name="link_add_favorite">Zu Favoriten hinzufügen</string>
     <string name="link_added_favorite">Zu den Favoriten hinzugefügt</string>
     <string name="header_search">Orte suchen</string>
+    <!-- A widget tap whose place is no longer an enabled saved place (#3487). -->
+    <string name="widget_entry_title">Anderen Ort öffnen</string>
+    <string name="widget_entry_place_gone">Der Ort dieses Widgets ist nicht mehr unter Ihren gespeicherten Orten. Wählen Sie einen Ort zum Öffnen.</string>
+    <string name="widget_entry_no_place">Fügen Sie unter %1$s einen Ort hinzu oder schalten Sie einen ein, um ihn über ein Widget zu öffnen.</string>
+    <string name="push_entry_place_gone">Der Ort der Mitteilung ist nicht verfügbar. Wähle einen gespeicherten Ort.</string>
+    <string name="push_entry_no_place">Füge einen Ort hinzu oder aktiviere ihn in der Ortsliste.</string>
+    <string name="push_delete_pending">Die bisherigen Benachrichtigungen werden noch entfernt. Wiederhole den Vorgang und speichere erneut.</string>
+    <string name="push_repair_current">Alte Benachrichtigungen für den aktuellen Standort vor dem Speichern entfernen?</string>
+    <string name="push_place_unavailable">Dieser Ort ist nicht mehr verfügbar. Öffne seine Benachrichtigungseinstellungen erneut.</string>
+    <string name="nation_map_current">Die Karte zeigt aktuelle Messwerte.</string>
+    <string name="regional_date_unavailable">Keine Vorhersage für %1$s verfügbar.</string>
+    <string name="regional_province_average">Provinzdurchschnitt</string>
+    <string name="regional_representative">Repräsentativer Messpunkt · %1$s</string>
+    <string name="regional_observation">Regionale Messung</string>
+    <string name="warning_status_unverified">Aktueller Status nicht bestätigt</string>
+    <string name="warning_status_ended">Warnung beendet</string>
+    <string name="warning_status_unavailable">Aktuelle Warnung nicht verfügbar</string>
+    <string name="warning_affected_area">Betroffenes Gebiet: %1$s</string>
+    <string name="warning_selection_unavailable">Die ausgewählte Warnung wurde in der aktuellen Liste nicht gefunden.</string>
 </resources>

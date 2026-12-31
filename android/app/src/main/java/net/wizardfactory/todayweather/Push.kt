@@ -40,5 +40,6 @@ fun pushContext(context: Context, serverUrl: String, state: AppState, now: Long 
         units = state.units,
         nowMillis = now,
         zone = TimeZone.getDefault(),
+        navigation = state,
     )
 }

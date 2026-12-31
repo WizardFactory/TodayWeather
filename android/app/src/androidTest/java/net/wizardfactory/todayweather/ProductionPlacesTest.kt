@@ -87,7 +87,7 @@ class ProductionPlacesTest {
      * result opens unsaved on Hourly with the star (#3180), captured as [unsavedCapture]; the star then saves it.
      */
     private fun add(word: String, tag: String, unsavedCapture: String) {
-        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
+        rule.onNodeWithTag(WeatherTabTags.SEARCH).performClick()
         rule.waitForIdle()
         val count = app.appState.current()!!.places.size
         rule.onNodeWithTag(PlacesTags.INPUT).performClick().performTextInput(word)

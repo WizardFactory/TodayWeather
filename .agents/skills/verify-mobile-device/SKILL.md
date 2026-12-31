@@ -79,6 +79,8 @@ python3 "$SMOKE" build-inputs --platform ios --udid "$IOS_UDID" --app <path/to/T
 
 ## 5. Drive scenarios
 
+On physical iOS, check the installed [WebDriverAgent runner](../../../docs/operations/mobile-device-smoke.md#iphone-xr-control-with-webdriveragent) before asking for manual interaction. On the XR, an idle tunnel or unsupported `devicectl` screenshot alone does not establish that control is unavailable. Preserve all device and push gates. Follow the linked procedure for USB control, evidence and cleanup.
+
 Run quiescent cold launch (`SMK-01`) and visually inspect `$OUT/<platform>/smk-01-launch.png`:
 
 ```sh

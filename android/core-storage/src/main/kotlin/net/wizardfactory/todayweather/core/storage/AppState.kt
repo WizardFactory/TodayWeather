@@ -26,6 +26,8 @@ data class AppState(
     val explicitUnitKeys: Set<String>? = null,
     /** Resolved request locale applied with the persisted device-region defaults. */
     val deviceLocaleTag: String? = null,
+    @Serializable(with = PushPlacesSerializer::class) val pushPlaces: List<PushPlace>? = null,
+    val pendingPushDeletes: Set<Int> = emptySet(),
 ) {
     fun withUnitChoice(key: String, value: String): AppState =
         copy(units = units.with(key, value), explicitUnitKeys = (explicitUnitKeys ?: UnitSettings.KEYS.toSet()) + key)

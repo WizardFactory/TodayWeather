@@ -26,6 +26,8 @@ class WeatherShare(
     private val state: () -> AppState?,
     private val weather: () -> Map<String, WeatherEntry>,
     private val onNoLocation: () -> Unit = {},
+    private val languageTags: () -> List<String> = ::languages,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Returns whether the system's chooser opened over the app (the banner hides under it, BA-6). */
     fun share(view: WeatherView = WeatherView.HOURLY, pollutant: String? = null): Boolean {
@@ -35,10 +37,11 @@ class WeatherShare(
             onNoLocation()
             return false
         }
-        val record = cityRecord(place, weather()[WeatherRepository.key(place)])
+        val request = if (view == WeatherView.AIR) null else WeatherRepository.summaryRequest(place, s.units, languageTags())
+        val record = cityRecord(place, weather()[WeatherRepository.key(place)], request)
         val texts = ShareMessage.Texts(context.getString(R.string.LOC_CURRENT), context.getString(R.string.LOC_HIGHEST),
             context.getString(R.string.LOC_LOWEST), context.getString(R.string.LOC_TODAYWEATHER))
-        val message = ShareMessage.build(record, texts, view, pollutant) ?: return false
+        val message = ShareMessage.build(record, texts, view, pollutant, now()) ?: return false
         return runCatching { context.startActivity(chooser(message)) }.isSuccess
     }
 
@@ -58,7 +61,7 @@ class WeatherShare(
  * fallback `todayweather://link.todayweather.ai/...` handoffs, specs/deeplink.md / #3219), whose targets it queues in
  * [targets]. The open app's session takes them, on cold and warm starts alike.
  */
-class EntryLinks {
+class EntryLinks(private val onTarget: ((DeepLinkTarget) -> Unit)? = null) {
     val indexes = Channel<Double>(Channel.UNLIMITED)
     val targets = Channel<DeepLinkTarget>(Channel.UNLIMITED)
 
@@ -73,7 +76,7 @@ class EntryLinks {
         when (val target = DeepLink.parse(url)) {
             is DeepLinkTarget.LegacyWidgetIndex -> indexes.trySend(target.index)
             null -> {}
-            else -> targets.trySend(target)
+            else -> if (onTarget == null) targets.trySend(target) else onTarget.invoke(target)
         }
         return true
     }

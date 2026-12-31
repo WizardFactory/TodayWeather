@@ -82,6 +82,15 @@ test('cache lifetime stops at exact expiry and keeps restrictive directives',asy
  const h=harness();await invoke(narrative(h),'gather');h.setTime(Date.parse('2026-10-17T07:59:58Z'));const helper=h.loader.load('lib/kmaForecastNarrativeResponse.js');const res=response();res.headers['cache-control']='private, max-age=1, s-maxage=999, stale-if-error=86400';const body={};await new Promise(resolve=>helper.attach(body,108,res,resolve));assert(body.forecastNarrative);assert.match(res.headers['cache-control'],/private/);assert.match(res.headers['cache-control'],/max-age=1/);assert(!res.headers['cache-control'].includes('stale'));
  h.setTime(Date.parse('2026-10-17T08:00:00Z'));await new Promise(resolve=>helper.attach(body,108,response(),resolve));assert.equal(body.forecastNarrative,undefined);
 });
+test('a ranked lifetime revalidates and never loosens an existing no-store',()=>{
+ const helper=harness().loader.load('lib/kmaForecastNarrativeResponse.js');
+ for(const [before,seconds,after] of [
+  [undefined,42,'max-age=42, must-revalidate'],['max-age=10, must-revalidate',42,'max-age=10, must-revalidate'],
+  ['max-age=300, stale-if-error=60',0,'max-age=0, must-revalidate'],
+  ['private, no-store',42,'private, no-store'],['no-store',0,'no-store']]){
+  const res=response();if(before)res.headers['cache-control']=before;helper.capCache(res,seconds,true);assert.equal(res.headers['cache-control'],after);
+ }
+});
 test('strict requester deadline terminates never-callback transport once',async()=>{
  const h=harness(),R=h.loader.load('lib/kmaWarningRequester.js');let aborted=0,count=0,late;
  const r=new R({keys:['a'+'x'.repeat(40)],strict:true,timeoutMs:10,request:(u,o,cb)=>{late=cb;return {abort(){aborted++;}};}});

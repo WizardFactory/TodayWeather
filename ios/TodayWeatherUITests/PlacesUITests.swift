@@ -109,6 +109,7 @@ final class PlacesUITests: XCTestCase {
         }
         search("부산")
         tapResult("places-town-0")
+        tap("places-row-2")
         XCTAssertTrue(waitForTitle { $0 == "부산광역시" }, "Hourly for 부산광역시: \(title)")
         let chart = element("forecast-chart")
         XCTAssertTrue(chart.waitForExistence(timeout: 30), "the hourly chart")
@@ -179,6 +180,7 @@ final class PlacesUITests: XCTestCase {
         }
         input.typeText("부산")
         tapResult("places-town-0")
+        tap("places-row-2")
         XCTAssertTrue(waitForTitle { $0 == "부산광역시" }, "Hourly for 부산광역시: \(title)")
         var selected = title
         // The last row of the list, and the place it opens.
@@ -249,8 +251,8 @@ final class PlacesUITests: XCTestCase {
             XCTAssertTrue(hasFocus(field), "places-input has keyboard focus")
         }
 
-        // Open 부산광역시 unsaved from S02 and save it via the header star so two saved places exist (1: 서울, 2: 부산광역시).
-        tap("shell-tab-search")
+        // Preview Busan from the header, then save it with the star.
+        tap("forecast-search")
         let input = element("places-input")
         focusSearchInput(input)
         input.typeText("부산")
@@ -343,7 +345,11 @@ final class PlacesUITests: XCTestCase {
         shot("busan-hourly")
 
         // London from S02's search with the Places SDK: it opens unsaved, and its star saves it (#3180, #3097).
-        search("London")
+        tap("forecast-search")
+        let input = element("places-input")
+        XCTAssertTrue(input.waitForExistence(timeout: 30))
+        input.tap()
+        input.typeText("London")
         tapResult("places-prediction-0")
         XCTAssertTrue(waitForTitle { $0 == "London" }, "Hourly for London: \(title)")
         XCTAssertTrue(element("forecast-star").waitForExistence(timeout: 10), "an unsaved place has the star")

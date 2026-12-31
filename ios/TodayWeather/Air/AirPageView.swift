@@ -69,6 +69,8 @@ struct AirPageView: View {
     var trackingNotice: TrackingNotice?
     var regional: RegionalForecast?
     var regionalCatalog: Catalog?
+    var regionalReading: RegionalReading?
+    var regionalTexts = RegionalNavigationTexts.of("en")
     @Environment(\.shellInsets) private var shellInsets
 
     var body: some View {
@@ -86,6 +88,10 @@ struct AirPageView: View {
             .background(colors.page.card.color)
             .cardShadow()
             Spacer().frame(height: WeatherMetrics.gap)
+            if let reading = regionalReading {
+                RegionalReadingText(reading: reading, texts: regionalTexts)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+            }
             ForEach(content.blocks.dropFirst(2), id: \.self) { block in
                 AirBlockView(block: block, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
@@ -681,5 +687,18 @@ struct AirCellRow: View {
             }
         }
         .frame(height: height)
+    }
+}
+
+/// The reading of the region that opened this air view (#3486): where it is from, the pollutant, its value and its time.
+struct RegionalReadingText: View {
+    let reading: RegionalReading
+    let texts: RegionalNavigationTexts
+
+    var body: some View {
+        Text([reading.region, texts.scope(reading), reading.metric == "pm25" ? "PM2.5" : reading.metric.uppercased(),
+              reading.value + " " + reading.unit, reading.observedAt].compactMap { $0 }.joined(separator: " · "))
+            .font(.footnote)
+            .accessibilityIdentifier("regional-air-reading")
     }
 }

@@ -14,6 +14,8 @@ import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.HttpStatusException
 import net.wizardfactory.todayweather.core.data.NationSource
+import net.wizardfactory.todayweather.core.domain.nation.WarningLocation
+import net.wizardfactory.todayweather.core.domain.nation.WarningSource
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,6 +69,52 @@ class NationLoadsTest {
         advanceUntilIdle()
         assertEquals(NationPageState.Nation(null), loads.pages.value[NationRoutes.NATION_AIR])
         assertEquals(NationPageState.Warnings(emptyList()), loads.pages.value[NationRoutes.WARNINGS])
+    }
+
+    /** Issue 2613, A1: an answer that failed is not an answer without warnings, though both show no card. */
+    @Test
+    fun aFailedWarningsAnswerIsKnownFromAnEmptyOne() = runTest {
+        for ((failed, special) in listOf<Pair<Boolean, suspend () -> String>>(true to { throw HttpStatusException(500) }, false to { "[]" })) {
+            val loads = loads(special = special)
+            loads.open(NationRoutes.WARNINGS)
+            advanceUntilIdle()
+            val page = loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings
+            assertEquals(NationPageState.Warnings(emptyList()), page)
+            assertEquals(failed, page.failed)
+        }
+    }
+
+    /** Issue 2613, A1: the cards carry the fields of the answer that no language changes, so a choice can be found again. */
+    @Test
+    fun warningCardsCarryTheRawFieldsOfTheAnswer() = runTest {
+        val loads = loads(language = "en-KR", special = {
+            """[{"name":"Weather warning","type":1,"announcement":"2026-11-07T15:00:00.000Z","comment":"c","situationList":[{"weather":5,"level":1,"weatherStr":"Dry conditions","levelStr":" advisory","info":[{"timeStr":"Nov 6","location":"강원도"},{"timeStr":"Nov 6","location":["동해남부앞바다","제주도앞바다"]}]}]}]"""
+        })
+        loads.open(NationRoutes.WARNINGS)
+        advanceUntilIdle()
+        val section = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.single().situations.single()
+        assertEquals(WarningSource(1, "2026-11-07T15:00:00.000Z", 5, 1), section.source)
+        assertEquals(listOf(WarningLocation.Name("강원도"), WarningLocation.Names(listOf("동해남부앞바다", "제주도앞바다"))), section.rawLocations)
+        assertFalse((loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).failed)
+    }
+
+    /** DR-11: the answer a reader chose in is kept as long as the page, through its reloads, and goes when it closes. */
+    @Test
+    fun theAnswerOfAReadersChoiceStaysUntilThePageCloses() = runTest {
+        val loads = loads()
+        loads.open(NationRoutes.WARNINGS)
+        advanceUntilIdle()
+        val cards = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards
+        assertNull(loads.chosenIn)
+        loads.chosenIn = cards
+        loads.open(NationRoutes.WARNINGS)
+        advanceUntilIdle()
+        assertEquals(cards, loads.chosenIn)
+        loads.open(NationRoutes.NATION)
+        loads.close(NationRoutes.NATION)
+        assertEquals(cards, loads.chosenIn)
+        loads.close(NationRoutes.WARNINGS)
+        assertNull(loads.chosenIn)
     }
 
     @Test
@@ -202,5 +250,14 @@ class NationLoadsTest {
         assertFalse(compute.pending())
         val page = loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings
         assertEquals("기상특보 2026. 11. 8. 오전 12:00:00", page.cards.first().heading)
+    }
+
+    /** DR-16 (issue 2613, S17): only Korea followed by another region, or by none, is the device leaving Korea. */
+    @Test
+    fun onlyKoreaFollowedByAnotherRegionOrNoneIsLeavingKorea() {
+        val regions = listOf("KR", "US", "JP", null)
+        val leaving = regions.flatMap { shown -> regions.map { device -> shown to device } }
+            .filter { (shown, device) -> NationRoutes.leftKorea(shown, device) }
+        assertEquals(listOf("KR" to "US", "KR" to "JP", "KR" to null), leaving)
     }
 }

@@ -9,11 +9,11 @@ import TWStorage
 
 /// S09 and its popups against the Cordova iOS build (#2963 AC4): the states of the Cordova manual's pages 21–23 (S09
 /// with the defaults, the time picker O14 on the add row and on an alarm, the save confirmation O12), the switch off, the
-/// equal-hours message O13, the permission dialog O11, and over the tabs the weather-alert introduction O06 and a message
-/// while the app shows (O07), captured at 393x852 pt and scale 3 by ios/tools/push-reference
+/// equal-hours message O13, the permission dialog O11, and the weather-alert introduction O06 over Hourly,
+/// captured at 393x852 pt and scale 3 by ios/tools/push-reference
 /// (`AlarmsReference/alarms-<lang>-<state>.png`) in Korean and English. S09 is rendered with `ImageRenderer` at the
 /// capture's size and scale and compared by the AN-05 metric within `AlarmsReference/alarms-tolerances.json` from the top
-/// to 20 pt under Cancel / Save (the rest is the page's background, checked by samples); O06 and O07 are compared in the
+/// to 20 pt under Cancel / Save (the rest is the page's background, checked by samples); O06 is compared in the
 /// popup's box (the Hourly page under the backdrop is IN-08's). Renders and differences go to `<tmp>/chart-compare/`.
 @MainActor
 struct AlarmsScreenshotTests {
@@ -87,45 +87,31 @@ struct AlarmsScreenshotTests {
         print("ALARMS-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }
 
-    /// O06 and O07 over the Hourly tab: the popup's box, compared over the backdrop.
+    /// O06 over the Hourly tab, compared after rendering the introduction on its backdrop.
     @Test(arguments: languages)
-    func theIntroductionAndAMessageMatchTheCordovaPopups(language: String) throws {
+    func theIntroductionMatchesTheCordovaPopup(language: String) throws {
         let tolerances = try References.json("alarms-tolerances.json")
-        let catalog = Catalog(code: language == "en-US" ? "en" : "ko")
-        let shell = ShellFixture.shell(languages: [language])
-        let screens = AlarmsScreens(shell: shell, makePage: { fatalError("no visit") }, postList: {})
-        var report: [String] = []
-        for state in ["intro", "foreground"] {
-            let popup: Popup
-            if state == "intro" {
-                var s = ShellFixture.state()
-                s.push.needsAlertIntro = true
-                let intro = AlarmsScreens(shell: ShellFixture.shell(s, languages: [language]), makePage: { fatalError("no visit") },
-                                          postList: {})
-                intro.showIntroIfDue()
-                popup = try #require(intro.shell.popups.first)
-            } else {
-                // The capture's message: the app's name and a line, as the iOS payload's `aps.alert` carries them.
-                let title = language == "en-US" ? "TodayWeather" : "오늘날씨"
-                screens.showMessage(JSONObject([("aps", .object(JSONObject([("alert", .object(JSONObject([
-                    ("title", .string(title)), ("body", "Seoul 7:40 sunny")])))]))), ("cityIndex", "1")]))
-                popup = try #require(screens.shell.popups.last)
-            }
-            // The Hourly page under the backdrop shows through the popup's 90 % white by a few levels: a light page stands in.
-            let view = ZStack {
-                CssColor(0xF5F5F5).color
-                IonicPopupView(popup: popup, onTap: { _ in }, scrolls: false)
-            }
-            .frame(width: 393, height: 798)
-            let name = "\(language)-\(state)"
-            let record = try References.json("alarms-\(name).json")
-            let box = try #require(record["popup"]?["popup"]?["rect"])
-            let rect = CGRect(x: box["x"]!.numberValue!.double, y: box["y"]!.numberValue!.double,
-                              width: box["w"]!.numberValue!.double, height: box["h"]!.numberValue!.double)
-            let native = render(view).crop(rect, scale: Self.scale)
-            let reference = try References.image("alarms-\(name).png").crop(rect, scale: Self.scale)
-            try compare(name, native, reference, tolerances, &report)
+        var state = ShellFixture.state()
+        state.push.needsAlertIntro = true
+        let screen = AlarmsScreens(shell: ShellFixture.shell(state, languages: [language]), makePage: { fatalError("no visit") },
+                                  postList: {})
+        screen.showIntroIfDue()
+        let popup = try #require(screen.shell.popups.first)
+        // The Hourly page under the backdrop shows through the popup's 90% white.
+        let view = ZStack {
+            CssColor(0xF5F5F5).color
+            IonicPopupView(popup: popup, onTap: { _ in }, scrolls: false)
         }
+        .frame(width: 393, height: 798)
+        let name = "\(language)-intro"
+        let record = try References.json("alarms-\(name).json")
+        let box = try #require(record["popup"]?["popup"]?["rect"])
+        let rect = CGRect(x: box["x"]!.numberValue!.double, y: box["y"]!.numberValue!.double,
+                          width: box["w"]!.numberValue!.double, height: box["h"]!.numberValue!.double)
+        let native = render(view).crop(rect, scale: Self.scale)
+        let reference = try References.image("alarms-\(name).png").crop(rect, scale: Self.scale)
+        var report: [String] = []
+        try compare(name, native, reference, tolerances, &report)
         print("ALARMS-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }
 

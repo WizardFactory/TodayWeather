@@ -525,6 +525,9 @@ runner.test('warning readiness admits source and matching saved bundles, expires
     });
     var event = {areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281701, tmSeq: 1};
     var source = content.source(event);
+    // Every language gets the tap target of the zone that its text describes.
+    var tap = {navKind: 'warning', issuer: 'KMA', areaCode: '37', tmFc: '202609281701', tmSeq: '1',
+        warnVar: '2', warnStress: '1', command: '1'};
     try {
         await r.upsert([
             record({uuid: 'ko', fcmToken: 'ko', lang: 'ko-KR'}),
@@ -541,7 +544,7 @@ runner.test('warning readiness admits source and matching saved bundles, expires
         await dispatcher.idle();
         var campaign = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning');
         assert.equal(campaign.jobs.filter(j => j.reason === 'waiting-translation').length, 3);
-        assert.deepEqual(sent, [['ko-KR', {title: source.title, text: source.text}, true]]);
+        assert.deepEqual(sent, [['ko-KR', {title: source.title, text: source.text, navigation: tap}, true]]);
         assert.equal(source.title, '호우 경보');
 
         // Incorrect source, wrong-language and partial records cannot unblock the send.
@@ -558,7 +561,7 @@ runner.test('warning readiness admits source and matching saved bundles, expires
         bundle.body = source.text || 'Zona afectada';
         await engine.tick();
         await dispatcher.idle();
-        assert.deepEqual(sent[1], ['es', {title: bundle.title, text: bundle.body}, true]);
+        assert.deepEqual(sent[1], ['es', {title: bundle.title, text: bundle.body, navigation: tap}, true]);
         assert.equal(sent.length, 2, 'the Spanish bundle did not authorize French or English');
         var expiresAt = campaign.deadline;
         now = expiresAt;
@@ -928,6 +931,8 @@ async function preparedZoneRecovery(options) {
         await storage.put('warning-feed/translations/head.json', {schemaVersion: 1, entries: entries});
     }
     await ready('38', 'en');
+    var targets = [];
+    var tapEnds = [];
     var sent = [];
     var entered;
     var release;
@@ -942,6 +947,8 @@ async function preparedZoneRecovery(options) {
         };
         d = new (feature('dispatcher').Dispatcher)({now: () => now, send: async function (payload) {
             sent.push([payload.record.fcmToken, payload.record.cityIndex, payload.notification.title, payload.notification.text]);
+            targets.push(payload.notification.navigation && payload.notification.navigation.areaCode);
+            tapEnds.push(payload.notification.navigation && payload.notification.navigation.endTime);
         }});
         var engine = new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: d,
             warnings: true, feed: new (feature('warningFeed').Feed)({storage: storage, now: () => now}),
@@ -970,6 +977,13 @@ async function preparedZoneRecovery(options) {
                 await storage.put(legacy.manifest.path + '/manifest.json', legacy.manifest);
                 await storage.put(partPath, legacy.part);
             }
+            if (options.snapshots) {
+                // server1 0.10.x wrote the same per-zone events as `zoneSnapshots`.
+                var saved = await storage.get(campaign(engine).path + '/manifest.json');
+                saved.event.zoneSnapshots = saved.event.zoneEvents;
+                delete saved.event.zoneEvents;
+                await storage.put(saved.path + '/manifest.json', saved);
+            }
             d.close();
             release();
             if (options.removePreferred || options.removeEnglish) {
@@ -988,7 +1002,11 @@ async function preparedZoneRecovery(options) {
             await engine.flush();
             d.close();
         }
-        assert.deepStrictEqual(sent, [], 'expired B never reaches transport');
+        // DR-7: the live job spans the endpoint's same-catalog places, so a ready zone of another saved place is
+        // delivered in the running process. A checkpointed in-flight job still waits for the restart.
+        var live = !options.inflight && options.englishReady ? [['split', 0, titles.en, '구역 가']] : [];
+        assert.deepStrictEqual(sent, live, 'expired B never reaches transport');
+        assert.deepStrictEqual(targets, live.map(function () { return '37'; }), 'no tap opens area 38');
 
         var expected = [['control', 0, titles.fr, '구역 가']];
         var sendsEnglish = options.englishReady && !options.removeEnglish;
@@ -999,6 +1017,11 @@ async function preparedZoneRecovery(options) {
             await d.idle();
             assert.deepStrictEqual(sent.slice().sort(), expected, JSON.stringify(options));
             assert.strictEqual(job(engine).status, sendsEnglish ? 'accepted' : 'pending');
+            assert(targets.length > 0 && targets.every(code => code === '37'), 'each tap opens the zone whose text was sent');
+            assert(tapEnds.every(end => end === '202609281704'), 'each tap carries that zone\'s own end');
+            assert.strictEqual(sent.filter(entry => entry[0] === 'split').length, sendsEnglish ? 1 : 0,
+                'the split endpoint is submitted at most once across restarts');
+            assert.strictEqual(campaign(engine).event.zoneSnapshots, undefined);
             await engine.flush();
             if (restart === 0) d.close();
         }
@@ -1025,6 +1048,7 @@ runner.test('in-flight warning checkpoints preserve the selected catalog through
                 await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, legacy: legacy});
             }
             await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, removePreferred: true});
+            await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, snapshots: true});
         }
     }
 });
@@ -1249,6 +1273,587 @@ runner.test(
         }
     }
 );
+
+// #2613 A1 correction (S10, S11). The real Engine, Dispatcher, Feed and Registry run on virtual time: the
+// dispatcher's timers fire in step with the test clock and the retry jitter is zero (DR-9). Times are milliseconds
+// from 08:00:00Z, the instant zone 37 ("A") ends 60 s later. Zone 38 is "B".
+var LIVE_ORIGIN = Date.parse('2026-09-28T08:00:00Z');
+function virtualClock(lead) {
+    var now = LIVE_ORIGIN + (lead || 0), order = 0, pending = [], random = Math.random, owners = [];
+    Math.random = function () { return 0; };
+    function settle() { return new Promise(function (resolve) { setImmediate(resolve); }); }
+    return {
+        now: function () { return now; },
+        elapsed: function () { return now - LIVE_ORIGIN; },
+        settle: settle,
+        dispatcher: function (options) {
+            var d = new (feature('dispatcher').Dispatcher)(Object.assign({now: function () { return now; }}, options));
+            d.later = function (fn, ms) {
+                var timer = {at: now + ms, order: order++, fn: fn, owner: d};
+                pending.push(timer);
+                d.timers.add(timer);
+                return timer;
+            };
+            owners.push(d);
+            return d;
+        },
+        // Fires every due timer in order up to `elapsed`; promise work settles after each one.
+        to: async function (elapsed) {
+            var target = LIVE_ORIGIN + elapsed;
+            for (;;) {
+                await settle();
+                pending = pending.filter(function (t) { return t.owner.timers.has(t); });
+                var next = null;
+                pending.forEach(function (t) {
+                    if (t.at <= target && (!next || t.at < next.at || (t.at === next.at && t.order < next.order))) next = t;
+                });
+                if (!next) break;
+                now = Math.max(now, next.at);
+                pending.splice(pending.indexOf(next), 1);
+                next.owner.timers.delete(next);
+                next.fn();
+            }
+            now = Math.max(now, target);
+            await settle();
+        },
+        restore: function () {
+            Math.random = random;
+            owners.forEach(function (d) { d.close(); });
+        }
+    };
+}
+function splitPlaces(lang, extra) {
+    return [record({uuid: 'split', fcmToken: 'split', lang: lang || 'en', location: {lat: 37, long: 127}}),
+        record({uuid: 'split', fcmToken: 'split', cityIndex: 1, lang: lang || 'en', location: {lat: 38, long: 127}})]
+        .concat(extra || []);
+}
+async function liveWarning(options) {
+    options = options || {};
+    var clock = virtualClock(options.observed);
+    var storage = memory();
+    var r = await registry(storage, async function (loc) {
+        return {weatherKey: String(loc.lat), zones: loc.lat === 39 ? ['37', '38'] : [String(loc.lat)]};
+    });
+    await r.upsert(options.records ||
+        [record({uuid: '39', fcmToken: '39', lang: options.lang || 'en', location: {lat: 39, long: 127}})]);
+    await r.settled();
+    var language = require('../../lib/i18n/locale').fromPush;
+    var ready = new Set(options.ready || ['en/37', 'en/38']);
+    var titles = new Map();
+    var counts = {warning: 0, refs: 0};
+    var open, held = options.hold && new Promise(function (resolve) { open = resolve; });
+    // Readiness is an in-memory answer for one catalog and zone, as in production.
+    var runtime = {warning: function (event, row) {
+        counts.warning++;
+        var key = language(row).language + '/' + event.areaCode;
+        return ready.has(key) ? {title: titles.get(key) || 'fixture', text: key} : null;
+    }};
+    if (held) runtime.authorize = async function () { await held; return {projectId: 'todayWeather', token: 'fixture'}; };
+    var sent = [];
+    var d = clock.dispatcher({retryFloorMs: 11000, send: async function (payload) {
+        var target = payload.notification.navigation || {};
+        sent.push({at: clock.elapsed(), token: payload.record.fcmToken, city: payload.record.cityIndex,
+            title: payload.notification.title, text: payload.notification.text, area: target.areaCode,
+            end: target.endTime});
+        var error = options.fail && options.fail(sent.length, payload);
+        if (error) throw Object.assign(new Error('fixture transport'), error);
+    }});
+    var feed = new (feature('warningFeed').Feed)({storage: storage, now: clock.now});
+    var engine = new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: d, warnings: true,
+        feed: feed, runtime: runtime, now: clock.now});
+    var warningRefs = r.warningRefs;
+    r.warningRefs = function () { counts.refs++; return warningRefs.apply(r, arguments); };
+    var ends = Object.assign({37: 202609281701, 38: 202609281710}, options.ends);
+    function row(area, extra) {
+        return Object.assign({areaCode: area, warnVar: 2, warnStress: 1, command: 1,
+            tmFc: options.tmFc || 202609281700, tmSeq: 20, allEndTime: ends[area]}, extra);
+    }
+    await feed.publish([]);
+    var rows = (options.zones || ['37', '38']).map(function (area) { return row(area, options.rows && options.rows[area]); });
+    await feed.publish(options.reverse ? rows.reverse() : rows);
+    await engine.init();
+    if (options.cooldown) {
+        d.budget('todayWeather', 'warning');
+        d.projects.get('todayWeather').cooldownUntil = LIVE_ORIGIN + options.cooldown;
+    }
+    var x = {
+        clock: clock, engine: engine, d: d, r: r, storage: storage, sent: sent, ready: ready, titles: titles,
+        counts: counts, row: row,
+        release: function () { if (open) open(); },
+        publish: async function (list) { await feed.publish(list); await engine.pollWarnings(); },
+        cancel: function (area) { return x.publish([row(area, {command: 2, tmSeq: 21})]); },
+        campaign: function () { return Array.from(engine.campaigns.values()).find(function (c) { return c.kind === 'warning'; }); },
+        job: function () { return x.campaign().jobs[0]; },
+        place: function (cityIndex) {
+            return Array.from(r.records.values()).find(function (entry) { return entry.cityIndex === cityIndex; });
+        },
+        // Production cadence: the dispatcher's own timers and an engine tick every half second.
+        to: async function (elapsed) {
+            for (var t = Math.min(elapsed, Math.ceil((clock.elapsed() + 1) / 500) * 500); ; t = Math.min(elapsed, t + 500)) {
+                await clock.to(t);
+                await engine.tick();
+                await clock.settle();
+                if (t >= elapsed) break;
+            }
+        },
+        close: function () { x.release(); clock.restore(); }
+    };
+    return x;
+}
+// B's end below one minute resolution comes from its observation cutoff: published at 16:57 KST and observed
+// `end - 300 s` before the origin, within the feed's one minute tolerance.
+function endingAt(end, options) {
+    return Object.assign({tmFc: 202609281657, observed: end - 300000, hold: true}, options);
+}
+function zoneB(entry) { return {text: entry.text, area: entry.area, end: entry.end}; }
+var liveB = {text: 'en/38', area: '38', end: '202609281710'};
+function assertZoneEnds(x, endA) {
+    x.sent.forEach(function (entry) {
+        assert(entry.area === entry.text.split('/')[1], 'the tap opens the zone whose text was sent');
+        assert(entry.area !== '37' || entry.at < (endA || 60000), 'zone A is never submitted at or after its end');
+    });
+}
+runner.test('S10: a zone released in the queue hands the job to a live zone beyond the first end', async function () {
+    assert.strictEqual(new (feature('dispatcher').Dispatcher)({}).retryFloor, 10000, 'production retry floor');
+    var random = Math.random;
+    for (var reverse of [false, true]) {
+        var x = await liveWarning({reverse: reverse, cooldown: 75000});
+        try {
+            await x.to(15000);
+            await x.cancel('37');
+            await x.to(60000);
+            assert.deepStrictEqual(x.sent, [], 'the project cooldown holds the queue');
+            assert.strictEqual(x.job().status, 'sending', 'A\'s end leaves a job with a live zone queued, order ' + reverse);
+            await x.to(76000);
+            assert.strictEqual(x.sent.length, 1, 'B is delivered after the cooldown, order ' + reverse);
+            assert.deepStrictEqual(zoneB(x.sent[0]), liveB);
+            assert(x.sent[0].at >= 75000, 'not before the cooldown ends');
+            assert.strictEqual(x.job().status, 'accepted');
+            await x.to(300000);
+            assert.strictEqual(x.sent.length, 1, 'one acceptance in the campaign');
+        } finally { x.close(); }
+    }
+    assert.strictEqual(Math.random, random, 'the jitter override is restored');
+});
+runner.test('S10: authorization finishing after the first end sends the zone the guard chose', async function () {
+    // `early`: A is released before the worker's first guard, so the guard is on B while authorization is pending.
+    for (var early of [false, true]) {
+        for (var reverse of [false, true]) {
+            var x = await liveWarning({reverse: reverse, hold: true});
+            try {
+                await x.engine.tick();
+                if (early) await x.cancel('37');
+                await x.to(55000);
+                if (!early) await x.cancel('37');
+                await x.clock.to(60030);
+                x.release();
+                await x.to(61000);
+                assert.strictEqual(x.sent.length, 1, 'B is delivered, released early ' + early + ', order ' + reverse);
+                assert.deepStrictEqual(zoneB(x.sent[0]), liveB);
+                assert(x.sent[0].at >= 60030);
+                await x.to(300000);
+                assert.strictEqual(x.sent.length, 1);
+                assert.strictEqual(x.job().status, 'accepted');
+            } finally { x.close(); }
+        }
+    }
+});
+function retryCases(ends, check) {
+    return async function () {
+        for (var end of ends) {
+            for (var places of [false, true]) {
+                for (var reverse of [false, true]) {
+                    var x = await liveWarning(endingAt(end, {reverse: reverse, records: places ? splitPlaces() : undefined,
+                        fail: check.fail}));
+                    var label = JSON.stringify({end: end, places: places, reverse: reverse});
+                    try {
+                        await x.engine.tick();
+                        await x.to(55000);
+                        x.release();
+                        await x.to(120000);
+                        assert.strictEqual(x.sent[0].at, 55000, label);
+                        assertZoneEnds(x);
+                        check.verify(x, end, places, label);
+                    } finally { x.close(); }
+                }
+            }
+        }
+    };
+}
+runner.test('S11: a 503 at 55 s is retried no earlier than 66 s and only while a zone or place is live',
+    retryCases([65000, 66000, 90000], {
+        fail: function (n) { return n === 1 ? {statusCode: 503} : null; },
+        verify: function (x, end, places, label) {
+            if (end <= 66000) {
+                assert.strictEqual(x.sent.length, 1, 'a retry at or after the last end is not made ' + label);
+                assert.strictEqual(x.job().status, 'expired', label);
+                return;
+            }
+            assert.strictEqual(x.sent.length, 2, 'attempt two reaches the live zone ' + label);
+            assert(x.sent[1].at >= 66000 && x.sent[1].at < end, 'at or after the earliest retry ' + label);
+            assert.deepStrictEqual(zoneB(x.sent[1]), liveB, label);
+            if (places) assert.strictEqual(x.sent[1].city, 1, 'the saved place of the live zone ' + label);
+            assert.strictEqual(x.job().status, 'accepted', label);
+        }
+    }));
+runner.test('S11: a 429 honors Retry-After across zones and places', retryCases([85000, 90000], {
+    fail: function (n) { return n === 1 ? {statusCode: 429, retryAfterMs: 30000} : null; },
+    verify: function (x, end, places, label) {
+        if (end === 85000) {
+            assert.strictEqual(x.sent.length, 1, 'Retry-After ends at the cutoff ' + label);
+            assert.strictEqual(x.job().status, 'expired', label);
+            return;
+        }
+        assert.strictEqual(x.sent.length, 2, label);
+        assert(x.sent[1].at >= 85000 && x.sent[1].at < end, 'not before Retry-After ' + label);
+        assert.deepStrictEqual(zoneB(x.sent[1]), liveB, label);
+        assert.strictEqual(x.job().status, 'accepted', label);
+    }
+}));
+runner.test('S11: zone and place switches share five submissions and one backoff', async function () {
+    var nominal = [55000, 66000, 88000, 132000, 220000];
+    for (var places of [false, true]) {
+        for (var reverse of [false, true]) {
+            var x = await liveWarning({reverse: reverse, hold: true, records: places ? splitPlaces() : undefined,
+                ends: places ? {37: 202609281710} : undefined,
+                fail: function (n, payload) {
+                    // Each failed submission revokes the place just used, so every retry has to change place.
+                    if (places) [0, 1].forEach(function (cityIndex) {
+                        var entry = x.place(cityIndex);
+                        x.engine.setState(entry.ref, cityIndex === payload.record.cityIndex
+                            ? {disabled: true, generation: entry.generation} : {});
+                    });
+                    return {statusCode: 503};
+                }});
+            var label = JSON.stringify({places: places, reverse: reverse});
+            try {
+                await x.engine.tick();
+                await x.to(55000);
+                x.release();
+                await x.to(300000);
+                assert.strictEqual(x.sent.length, 5, 'five submissions for the endpoint ' + label);
+                x.sent.forEach(function (entry, index) {
+                    assert(entry.at >= nominal[index] && entry.at < nominal[index] + 100,
+                        'submission ' + (index + 1) + ' at ' + entry.at + ' ' + label);
+                    if (places && index) assert.notStrictEqual(entry.city, x.sent[index - 1].city, 'changed place ' + label);
+                });
+                assertZoneEnds(x, places ? 300000 : 60000);
+                assert.strictEqual(x.job().status, 'failed', label);
+            } finally { x.close(); }
+        }
+    }
+});
+runner.test('S11: saved places with the same end do not take turns after a 503', async function () {
+    for (var reverse of [false, true]) {
+        var x = await liveWarning({reverse: reverse, hold: true, records: splitPlaces(), ends: {38: 202609281701},
+            fail: function () { return {statusCode: 503}; }});
+        try {
+            await x.engine.tick();
+            await x.to(55000);
+            x.release();
+            await x.to(300000);
+            assert.strictEqual(x.sent.length, 1, 'one submission, order ' + reverse);
+            assert.strictEqual(x.job().status, 'expired');
+        } finally { x.close(); }
+    }
+});
+runner.test('S11: waiting for a translation keeps the attempt count and never borrows another catalog', async function () {
+    for (var places of [false, true]) {
+        for (var late of [false, true]) {
+            var x = await liveWarning({hold: true, lang: 'fr', ready: ['fr/37', 'en/38', 'ko/38'],
+                records: places ? splitPlaces('fr') : undefined,
+                fail: function (n) { return n <= 2 ? {statusCode: 503} : null; }});
+            var label = JSON.stringify({places: places, late: late});
+            try {
+                await x.engine.tick();
+                await x.to(55000);
+                x.release();
+                await x.to(late ? 300000 : 100000);
+                assert.deepStrictEqual(x.sent.map(function (entry) { return entry.text; }), ['fr/37'],
+                    'no submission while B has no French bundle ' + label);
+                if (!late) assert.strictEqual(x.job().reason, 'waiting-translation', label);
+                x.ready.add('fr/38');
+                await x.to(late ? 310000 : 300000);
+                assertZoneEnds(x);
+                if (late) {
+                    assert.strictEqual(x.sent.length, 1, 'a bundle at the campaign cutoff is too late ' + label);
+                    assert.strictEqual(x.job().status, 'expired', label);
+                    continue;
+                }
+                assert.deepStrictEqual(x.sent.map(function (entry) { return entry.text; }), ['fr/37', 'fr/38', 'fr/38'], label);
+                assert(x.sent[1].at >= 100000 && x.sent[1].at <= 101000, label);
+                assert(x.sent[2].at >= x.sent[1].at + 22000, 'the second backoff follows the second attempt ' + label);
+                assert.strictEqual(x.job().status, 'accepted', label);
+            } finally { x.close(); }
+        }
+    }
+});
+runner.test('S10, S11: no live authorized zone means no submission', async function () {
+    var x = await liveWarning({cooldown: 75000});
+    try {
+        await x.to(15000);
+        await x.cancel('37');
+        await x.to(20000);
+        await x.cancel('38');
+        await x.to(300000);
+        assert.deepStrictEqual(x.sent, [], 'both zones released during the cooldown');
+        assert.notStrictEqual(x.job().status, 'accepted');
+    } finally { x.close(); }
+
+    x = await liveWarning({hold: true});
+    try {
+        await x.engine.tick();
+        await x.cancel('37');
+        await x.to(30000);
+        await x.cancel('38');
+        x.release();
+        await x.to(300000);
+        assert.deepStrictEqual(x.sent, [], 'B released after authorization began and before the final guard');
+    } finally { x.close(); }
+
+    // The selected zone is released and the replacement ends before the queue opens.
+    x = await liveWarning({reverse: true, cooldown: 76000});
+    try {
+        await x.to(15000);
+        await x.cancel('38');
+        await x.to(300000);
+        assert.deepStrictEqual(x.sent, [], 'a later queue time does not extend the shorter zone');
+    } finally { x.close(); }
+
+    x = await liveWarning({hold: true, fail: function () { return {code: 'transport-timeout-ambiguous'}; }});
+    try {
+        await x.engine.tick();
+        await x.to(55000);
+        x.release();
+        await x.to(300000);
+        assert.strictEqual(x.sent.length, 1, 'an ambiguous outcome is not sent again to another zone');
+        assert.strictEqual(x.job().status, 'failed');
+    } finally { x.close(); }
+
+    // A place and both zones outlive the first place's zone, and the queue opens only when all have ended.
+    x = await liveWarning({cooldown: 120000, zones: ['37', '38', '40'], ends: {38: 202609281702, 40: 202609281702},
+        records: [record({uuid: 'multi', fcmToken: 'multi', lang: 'en', location: {lat: 39, long: 127}}),
+            record({uuid: 'multi', fcmToken: 'multi', cityIndex: 1, lang: 'en', location: {lat: 40, long: 127}})],
+        ready: ['en/37', 'en/38', 'en/40']});
+    try {
+        await x.to(300000);
+        assert.deepStrictEqual(x.sent, [], 'every zone ended with the cooldown');
+        assert.strictEqual(x.job().status, 'expired');
+    } finally { x.close(); }
+});
+runner.test('S11: a revoked, removed or other-language place is not a fallback', async function () {
+    for (var removed of [false, true]) {
+        var x = await liveWarning({hold: true, ready: ['en/37', 'en/38', 'fr/38'],
+            records: splitPlaces('en', [record({uuid: 'split', fcmToken: 'split', cityIndex: 2, lang: 'fr',
+                location: {lat: 38, long: 127}})]),
+            fail: function (n) { return n === 1 ? {statusCode: 503} : null; }});
+        try {
+            var other = x.place(1);
+            if (!removed) x.engine.setState(other.ref, {disabled: true, generation: other.generation});
+            await x.engine.tick();
+            await x.to(30000);
+            if (removed) {
+                await x.r.remove({fcmToken: 'split', cityIndex: 1, id: 1});
+                await x.r.settled();
+            }
+            await x.to(55000);
+            x.release();
+            await x.to(300000);
+            assert.deepStrictEqual(x.sent.map(function (entry) { return entry.text; }), ['en/37'], 'removed ' + removed);
+            assert.strictEqual(x.job().status, 'expired');
+        } finally { x.close(); }
+    }
+});
+runner.test('S11: the queue deadline reads no readiness and scans no registrations', async function () {
+    var x = await liveWarning({cooldown: 75000});
+    try {
+        await x.to(1000);
+        var queued = Array.from(x.d.items)[0].job;
+        var before = Object.assign({}, x.counts);
+        for (var i = 0; i < 1000; i++) assert.strictEqual(queued.deadline, LIVE_ORIGIN + 300000);
+        assert.deepStrictEqual(x.counts, before, 'reading the deadline');
+        await x.clock.to(59000);
+        assert.deepStrictEqual(x.counts, before, 'a rate-limited queue repeats no readiness read or registration scan');
+        await x.clock.to(61000);
+        assert.deepStrictEqual(x.counts, {refs: before.refs, warning: before.warning + 1},
+            'A ended at 60 s: one read chooses its replacement');
+        await x.clock.to(74000);
+        assert.deepStrictEqual(x.counts, {refs: before.refs, warning: before.warning + 1},
+            'the queue keeps polling without further reads');
+        assert.strictEqual(x.job().status, 'sending');
+        await x.clock.to(76000);
+        assert.deepStrictEqual(x.sent.map(function (entry) { return [entry.at, entry.area]; }), [[75000, '38']]);
+        assert.deepStrictEqual(x.counts, {refs: before.refs, warning: before.warning + 2},
+            'one more readiness read, at the submission');
+    } finally { x.close(); }
+});
+runner.test('S10: a bundle withdrawn or replaced during a sub-second authorization is not sent as it was', async function () {
+    for (var change of ['withdrawn', 'replaced']) {
+        var x = await liveWarning({hold: true, zones: ['37']});
+        try {
+            await x.engine.tick();
+            await x.clock.to(200);
+            if (change === 'withdrawn') x.ready.delete('en/37');
+            else x.titles.set('en/37', 'revised');
+            await x.clock.to(500);
+            x.release();
+            await x.clock.to(600);
+            if (change === 'withdrawn') {
+                assert.deepStrictEqual(x.sent, [], 'the admitted notice is not sent after its bundle is gone');
+                await x.to(1000);
+                assert.strictEqual(x.job().status, 'pending');
+                assert.strictEqual(x.job().reason, 'waiting-translation');
+                continue;
+            }
+            assert.deepStrictEqual(x.sent.map(function (entry) { return [entry.at, entry.title, entry.text, entry.area]; }),
+                [[500, 'revised', 'en/37', '37']], 'the submission carries the bundle of that instant');
+            await x.to(300000);
+            assert.strictEqual(x.sent.length, 1, 'one dispatch');
+        } finally { x.close(); }
+    }
+});
+runner.test('S10: a notice that lapses before submission is not sent', async function () {
+    for (var cooldown of [0, 75000]) {
+        var x = await liveWarning({hold: !cooldown, cooldown: cooldown});
+        try {
+            await x.engine.tick();
+            await x.to(15000);
+            x.ready.clear();
+            await x.to(60000);
+            x.release();
+            await x.to(80000);
+            assert.deepStrictEqual(x.sent, [], 'neither zone has a notice, cooldown ' + cooldown);
+            assert.strictEqual(x.job().reason, 'waiting-translation');
+            x.ready.add('en/38');
+            await x.to(300000);
+            assert.deepStrictEqual(x.sent.map(zoneB), [liveB], 'B is sent once its notice returns');
+        } finally { x.close(); }
+    }
+});
+runner.test('S10: a zone first published after the job expired does not revive it (DR-8)', async function () {
+    var x = await liveWarning({cooldown: 76000, zones: ['37']});
+    try {
+        await x.to(60500);
+        assert.strictEqual(x.job().status, 'expired', 'the only published zone ended in the queue');
+        await x.to(70000);
+        await x.publish([x.row('38')]);
+        assert.deepStrictEqual(x.campaign().event.zones, ['37', '38'], 'B joined the same campaign');
+        await x.to(120000);
+        assert.deepStrictEqual(x.sent, [], 'the terminal job stays terminal');
+        assert.strictEqual(x.job().status, 'expired');
+        // A new revision is a separate campaign and is delivered once.
+        await x.publish([x.row('38', {tmSeq: 22})]);
+        await x.to(300000);
+        assert.deepStrictEqual(x.sent.map(zoneB), [liveB]);
+        assert.strictEqual(x.job().status, 'expired');
+    } finally { x.close(); }
+});
+runner.test('S11: the checkpoint records the place that was sent and no dispatch budget', async function () {
+    var x = await liveWarning(endingAt(90000, {records: splitPlaces(),
+        fail: function (n) { return n === 1 ? {statusCode: 503} : null; }}));
+    try {
+        await x.engine.tick();
+        await x.to(55000);
+        x.release();
+        await x.to(70000);
+        assert.strictEqual(x.sent.length, 2);
+        await x.engine.flush();
+        var saved = (await x.storage.get(x.campaign().path + '/parts/0.json'))[0];
+        assert.strictEqual(saved.ref, x.place(1).ref, 'the winning saved place');
+        assert.strictEqual(saved.status, 'accepted');
+        assert.strictEqual(saved.warningCatalog, 'en');
+        assert.strictEqual(saved.attempts, 2);
+        assert.deepStrictEqual(Object.keys(saved).sort(), ['attempts', 'deviceKey', 'endpoint', 'preparationAttempts',
+            'preparationFailures', 'ref', 'status', 'warningCatalog']);
+    } finally { x.close(); }
+});
+
+// #2613 A1 correction 3 (S16). The scenario's own times: issued at 09:29 KST on 2026-12-31 and observed 30 s later.
+// One zone row carries two different ends. Times below are milliseconds after the issue.
+var S16_ISSUE = feature('warningFeed').publishedAt(202612310929) - LIVE_ORIGIN;
+async function twoEnds(rows, options) {
+    var zones = Object.keys(rows);
+    var x = await liveWarning(Object.assign({tmFc: 202612310929, observed: S16_ISSUE + 30000, zones: zones, rows: rows,
+        records: zones.length > 1 ? undefined
+            : [record({uuid: '37', fcmToken: '37', lang: 'en', location: {lat: 37, long: 127}})]}, options));
+    x.after = function (ms) { return x.to(S16_ISSUE + ms); };
+    return x;
+}
+runner.test('S16: the delivered tap target carries the earlier of two ends in either field', async function () {
+    // [row fields, expected end, hold the submission until this time after the issue]
+    var pairs = [
+        [{endTime: 202612311100, allEndTime: 202612310932}, '202612310932'],
+        [{endTime: 202612310932, allEndTime: 202612311100}, '202612310932'],
+        [{endTime: 202612311100, allEndTime: 202612310932}, '202612310932', 179000],
+        // Both ends are later than the 09:34 delivery cutoff: the tap target keeps the real end.
+        [{endTime: 202612310940, allEndTime: 202612310935}, '202612310935'],
+        [{endTime: 202612310940, allEndTime: 202612310935}, '202612310935', 299000]
+    ];
+    var wrong = [];
+    for (var pair of pairs) {
+        var x = await twoEnds({37: pair[0]}, {hold: pair[2] !== undefined});
+        var label = JSON.stringify(pair);
+        try {
+            if (pair[2]) {
+                await x.engine.tick();
+                await x.after(pair[2]);
+                x.release();
+            }
+            await x.after(400000);
+            assert.strictEqual(x.sent.length, 1, 'one acceptance ' + label);
+            assert.strictEqual(x.job().status, 'accepted', label);
+            var at = x.sent[0].at - S16_ISSUE;
+            assert(pair[2] ? at >= pair[2] && at < pair[2] + 1000 : at < 60000, 'submitted at ' + at + ' ' + label);
+            if (x.sent[0].end !== pair[1]) wrong.push([pair[0], pair[2], x.sent[0].end]);
+        } finally { x.close(); }
+    }
+    // Two zones of one campaign, each with its own pair, in both feed orders.
+    for (var reverse of [false, true]) {
+        x = await twoEnds({37: {endTime: 202612311100, allEndTime: 202612310932},
+            38: {endTime: 202612311100, allEndTime: 202612310933}}, {reverse: reverse});
+        try {
+            await x.after(60000);
+            assert.deepStrictEqual(x.sent.map(function (entry) { return entry.area; }), [reverse ? '38' : '37']);
+            if (x.sent[0].end !== (reverse ? '202612310933' : '202612310932')) wrong.push(['order ' + reverse, x.sent[0].end]);
+        } finally { x.close(); }
+    }
+    assert.strictEqual(wrong.length, 0, JSON.stringify(wrong));
+});
+runner.test('S16: the earlier end and the publication cutoff still close delivery, and a bad end still prevents it', async function () {
+    // [row fields, release time after the issue, campaign identity, feed identity]. The identities were recorded
+    // on 32f62a318 and do not move with the tap target.
+    var cases = [
+        [{endTime: 202612311100, allEndTime: 202612310932}, 180000,
+            '3dc6d1ad7008ec07df689418cd019fd2b3c2b03052077decc0c481af84d76823',
+            '6dd116524871c525cf7a93fc24eabf014525b762e307e0f956fab1fc2c465a31'],
+        [{endTime: 202612310932, allEndTime: 202612311100}, 180000,
+            '50c8880e589fb18edcdf1ef202394bb9bf82b10fb0c30e4e02f6924845afb42c',
+            '5d7bd1467ff9542934d27aa68a1bbac2bf007a711bd807580dc367a72ce06d16'],
+        [{endTime: 202612310940, allEndTime: 202612310935}, 300000,
+            '49b0aaa0e7431be185f8543702c211809bf74000f1777be9ba1950e95d513a16',
+            '019854c6334c297fff5e27b9cffdf154af0f9e9e88b8a5320bbba53899681b46'],
+        // An end before the issue closed delivery before this change and still does, whatever the other field says.
+        [{endTime: 202612310928, allEndTime: 202612311100}, 31000,
+            '6d9b417206aee469401ebc0b51f20a649883a766e90610b8c15d28856a243c60',
+            '6bfab351f3c60727421b3926d5747b4d13490ba8efd50406d8db7e99051aaf7b'],
+        [{endTime: 202612311100, allEndTime: 202612310928}, 31000,
+            '3dc6d1ad7008ec07df689418cd019fd2b3c2b03052077decc0c481af84d76823']
+    ];
+    for (var entry of cases) {
+        var x = await twoEnds({37: entry[0]}, {hold: true});
+        var label = JSON.stringify(entry.slice(0, 2));
+        try {
+            await x.engine.tick();
+            assert.strictEqual(x.campaign().id, entry[2], 'campaign identity ' + label);
+            if (entry[3]) assert.strictEqual(x.engine.zoneContext(x.campaign().event, '37').id, entry[3], 'feed identity ' + label);
+            await x.after(entry[1]);
+            x.release();
+            await x.after(400000);
+            assert.deepStrictEqual(x.sent, [], 'nothing is submitted at or after the cutoff ' + label);
+            assert.strictEqual(x.job().status, 'expired', label);
+        } finally { x.close(); }
+    }
+});
 
 if (require.main === module)
     runner.run().then(function (failed) {

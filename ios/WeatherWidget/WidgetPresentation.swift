@@ -14,15 +14,18 @@ struct WeatherWidgetEntry: TimelineEntry {
     let date: Date
     let placeID: String?
     let content: Content
+    /// The forecast the widget is configured for; its unavailable entry keeps it (#3487).
+    var mode: WidgetForecastMode = .daily
 
-    var url: URL? {
-        var parts = URLComponents()
-        parts.scheme = "todayweather"
-        parts.host = "widget"
-        if let placeID {
-            parts.queryItems = [URLQueryItem(name: "place", value: placeID)]
+    /// The tap's link (#3487): a medium widget's weather and unavailable entries open their configured forecast.
+    func link(family: WidgetFamily) -> WidgetLink {
+        let opensForecast: Bool
+        switch content {
+        case .weather, .unavailable: opensForecast = true
+        case .openApp: opensForecast = false
         }
-        return parts.url
+        return .entry(placeID: placeID, view: mode == .hourly ? .hourly : .daily, medium: family == .systemMedium,
+                      opensForecast: opensForecast)
     }
 }
 

@@ -153,6 +153,7 @@ export type Weather = {
   /** Provider wording only; no verified air observation time or inferred numeric grade. */
   airSummary?: string;
   daySummary?: { date: string; text: string };
+  rankedSummary?: RankedSummary;
   availability: {
     weather: "available" | "partial";
     air: "available" | "unavailable";
@@ -164,14 +165,44 @@ export type Nation = {
   fetchedAt: string;
   units: Units;
   weather: { name: string; current: Point }[];
-  air: { name: string; station: AirStation }[];
+  air: NationalAirReading[];
 };
+export type NationalAirReading = {
+  name: string;
+  station: AirStation;
+  coverage?: "province-average" | "representative-point";
+  representativeCity?: string;
+};
+/**
+ * The fields of one warning section that no language, unit or number format changes (#2613 A1). A detail screen
+ * may follow a notice from one response to the next only through these, never through its words or position.
+ */
+export type WarningSource = {
+  type: number;
+  /** The announcement exactly as sent. */
+  announcement: string;
+  weather: number;
+  level: number;
+};
+/** One section, or one area line of it when `location` is set. */
+export type WarningSelection = WarningSource & { location?: string };
 export type WarningBulletin = {
   id: string;
   name: string;
   announcement: string;
   comment: string;
-  sections: { title: string; details: string[] }[];
+  sections: {
+    title: string;
+    details: string[];
+    areas: string[];
+    /** Absent when the response does not prove which notice this is: an old or malformed row. */
+    source?: WarningSource;
+    /**
+     * With `source`: the raw location of each line as JSON, so a list of names never equals one name that reads
+     * the same. Null for an empty location.
+     */
+    locations?: (string | null)[];
+  }[];
   imageUrl?: string;
   type: number | null;
   /** Mobile shows the <참고사항> line only for numeric types 1 and 2. */
@@ -656,6 +687,67 @@ export function validDaySummary(
   );
 }
 
+const RANKED_KINDS = ["air", "warning", "weather", "thermal", "uv", "term", "range", "comparison"] as const;
+const RANKED_MAX_SECONDS = 600;
+type RankedRow = {
+  text: string;
+  meta: {
+    kind: (typeof RANKED_KINDS)[number];
+    id: string;
+    validFrom: number;
+    expiresAt: number;
+  };
+};
+type RankedSummary = { first: RankedRow; second?: RankedRow };
+
+const epochSeconds = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+function rankedRow(value: unknown): RankedRow | undefined {
+  const { text, meta } = record(value);
+  const { kind, id, validFrom, expiresAt } = record(meta);
+  const rowKind = RANKED_KINDS.find((candidate) => candidate === kind);
+  if (
+    typeof text !== "string" || !text.trim() || !rowKind ||
+    typeof id !== "string" || !id.trim() ||
+    !epochSeconds(validFrom) || !epochSeconds(expiresAt) ||
+    expiresAt <= validFrom || expiresAt - validFrom > RANKED_MAX_SECONDS
+  ) return;
+  return { text, meta: { kind: rowKind, id, validFrom, expiresAt } };
+}
+
+/** Match native validity and return the next presentation boundary in milliseconds. */
+export function selectRankedSummary(summary: RankedSummary | undefined, now: number) {
+  if (!summary) return { rows: [] };
+  const { first, second } = summary;
+  const { validFrom, expiresAt } = first.meta;
+  const time = now / 1000;
+  if (time < validFrom) {
+    return validFrom - time <= RANKED_MAX_SECONDS
+      ? { rows: [], changesAt: validFrom * 1000 }
+      : { rows: [] };
+  }
+  const midnight = validFrom + 86400 - ((validFrom + 32400) % 86400);
+  const expiry = Math.min(expiresAt, midnight);
+  return time < expiry
+    ? { rows: second ? [first, second] : [first], changesAt: expiry * 1000 }
+    : { rows: [] };
+}
+
+/** Both wire and stored data are untrusted. An unusable first row invalidates the pair. */
+export function validateRankedSummary(value: unknown, now: number): RankedSummary | undefined {
+  const pair = record(value);
+  const first = rankedRow(pair.first);
+  if (!first || selectRankedSummary({ first }, now).changesAt === undefined) return;
+  const second = rankedRow(pair.second);
+  const meta = first.meta;
+  return second && second.meta.validFrom === meta.validFrom &&
+    second.meta.expiresAt === meta.expiresAt && second.meta.id !== meta.id &&
+    second.text !== first.text
+    ? { first, second }
+    : { first };
+}
+
 export function normalizeWeather(
   value: unknown,
   options: {
@@ -663,6 +755,7 @@ export function normalizeWeather(
     units?: Units;
     mode?: "live" | "demo";
     location?: Place;
+    language?: string;
   } = {},
 ): Weather {
   const raw = record(value),
@@ -760,6 +853,19 @@ export function normalizeWeather(
     date: currentRaw.summaryForDate,
     text: currentRaw.summary,
   };
+  const fetchedAt = options.fetchedAt ?? new Date().toISOString();
+  const requestedPlace = options.location;
+  const rankedSummary = kma && options.language?.split("-")[0] === "ko" && options.mode !== "demo" &&
+    raw.country === "KR" && summaryUnitsMatch &&
+    (!requestedPlace || (
+      (!requestedPlace.country || requestedPlace.country === "KR") &&
+      loc.lat === requestedPlace.lat && loc.lon === requestedPlace.lon
+    ))
+    ? validateRankedSummary({
+        first: { text: currentRaw.summary1st, meta: currentRaw.summary1stMeta },
+        second: { text: currentRaw.summary2nd, meta: currentRaw.summary2ndMeta },
+      }, Date.parse(fetchedAt))
+    : undefined;
   return {
     schemaVersion: 1,
     source: kma ? "KMA" : "VC",
@@ -769,7 +875,7 @@ export function normalizeWeather(
     observedAt: sourceTime(currentRaw.stnDateTime) ?? current.at,
     publishedAt: sourceTime(kma ? raw.currentPubDate : record(raw.pubDate).VC),
     forecastPublishedAt: kma ? sourceTime(raw.shortPubDate) : null,
-    fetchedAt: options.fetchedAt ?? new Date().toISOString(),
+    fetchedAt,
     current,
     yesterday,
     hourly,
@@ -797,6 +903,7 @@ export function normalizeWeather(
     validDaySummary(daySummary)
       ? { daySummary }
       : {}),
+    ...(rankedSummary ? { rankedSummary } : {}),
     ...(!kma && raw.airForecastAvailable === true ? { coordinateAirForecastAvailable: true as const } : {}),
     ...(raw.pollenForecastAvailable === true ? { coordinatePollenForecastAvailable: true as const } : {}),
     ...(typeof record(raw.timezone).timezoneId === "string"
@@ -855,9 +962,13 @@ export function normalizeNation(
     }),
     air: raw.air.map((v) => {
       const r = record(v);
+      const coverage = r.coverage === "province-average" || r.coverage === "representative-point"
+        ? r.coverage : undefined;
       return {
         name: str(r.sidoName) || str(r.sidocityName),
         station: normalizeAir(r),
+        coverage,
+        representativeCity: str(r.representativeCity) || undefined,
       };
     }),
   };
@@ -880,14 +991,39 @@ function warningImage(value: unknown): string | undefined {
     return;
   }
 }
+// The server's codes (server/models/modelKmaSpecialWeatherSituation.js): bulletin types 1 to 4, hazards 1 to 13 and
+// levels 1 to 4. Hazard 0 is both "none" and an unrecognized hazard and -1 is an unparsed line, so neither
+// identifies a notice.
+const warningCode = (v: unknown, last: number) =>
+  typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= last ? v : null;
+// An instant as the server writes a date: an ISO 8601 date that exists, a time from 00:00 to 23:59:59 and `Z` or an
+// offset. The iOS and Android apps apply the same rule, so a notice has a key on all three or on none.
+const INSTANT =
+  /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+function instant(v: unknown): v is string {
+  const m = typeof v === "string" ? INSTANT.exec(v) : null;
+  if (!m) return false;
+  const year = Number(m[1]),
+    month = Number(m[2]);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return Number(m[3]) <= (month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31);
+}
+function rawLocation(v: unknown): string | null {
+  const named = (x: unknown) => typeof x === "string" && x.trim() !== "";
+  return named(v) || (Array.isArray(v) && v.length > 0 && v.every(named))
+    ? JSON.stringify(v)
+    : null;
+}
 export function normalizeWarnings(value: unknown): WarningBulletin[] {
   if (!Array.isArray(value)) throw new Error("Invalid warning response");
-  return value.map((v, i) => {
+  return value.map((v) => {
     const r = record(v);
     const type =
       typeof r.type === "number" && Number.isInteger(r.type) ? r.type : null;
+    const announced = instant(r.announcement) ? r.announcement : null;
+    const kind = warningCode(type, 4);
     return {
-      id: String(i),
+      id: JSON.stringify([str(r.bulletin), str(r.announcement), str(r.name), type]),
       type,
       note: type === 1 || type === 2,
       name: str(r.name) || "기상 특보",
@@ -895,10 +1031,16 @@ export function normalizeWarnings(value: unknown): WarningBulletin[] {
       comment: str(r.comment),
       sections: array(r.situationList).map((x) => {
         const s = record(x);
+        const weather = warningCode(s.weather, 13),
+          level = warningCode(s.level, 4);
         return {
           title: [str(s.weatherStr), str(s.levelStr)]
             .filter(Boolean)
             .join(" · "),
+          areas: array(s.info).map((y) => {
+            const location = record(y).location;
+            return Array.isArray(location) ? location.map(str).join(", ") : str(location);
+          }),
           details: array(s.info).map((y) => {
             const d = record(y);
             return [
@@ -910,6 +1052,12 @@ export function normalizeWarnings(value: unknown): WarningBulletin[] {
               .filter(Boolean)
               .join(" ");
           }),
+          ...(kind !== null && announced !== null && weather !== null && level !== null
+            ? {
+                source: { type: kind, announcement: announced, weather, level },
+                locations: array(s.info).map((y) => rawLocation(record(y).location)),
+              }
+            : {}),
         };
       }),
       ...(warningImage(r.imageUrl)
@@ -917,6 +1065,65 @@ export function normalizeWarnings(value: unknown): WarningBulletin[] {
         : {}),
     };
   });
+}
+/** What a tap on a section, or on line `row` of it, selects. Undefined for a row whose identity is not proven. */
+export function warningSelection(
+  bulletin: WarningBulletin,
+  section: number,
+  row?: number,
+): WarningSelection | undefined {
+  const picked = bulletin.sections[section];
+  if (!picked?.source) return;
+  if (row === undefined) return { ...picked.source };
+  const location = picked.locations?.[row];
+  return location ? { ...picked.source, location } : undefined;
+}
+/**
+ * The selected notice in another response: exactly one section with the same raw fields and, for a line, exactly
+ * one line of it with the same raw location. Anything else is undefined; the caller returns to the list.
+ */
+export function resolveWarning(
+  items: readonly WarningBulletin[],
+  selection: WarningSelection,
+):
+  | { bulletin: WarningBulletin; section: WarningBulletin["sections"][number]; row?: number }
+  | undefined {
+  const matches = items.flatMap((bulletin) =>
+    bulletin.sections
+      .filter(
+        ({ source }) =>
+          source !== undefined &&
+          source.type === selection.type &&
+          source.announcement === selection.announcement &&
+          source.weather === selection.weather &&
+          source.level === selection.level,
+      )
+      .map((section) => ({ bulletin, section })),
+  );
+  if (matches.length !== 1) return;
+  if (selection.location === undefined) return matches[0];
+  const rows = (matches[0].section.locations ?? []).flatMap((location, row) =>
+    location === selection.location ? [row] : [],
+  );
+  return rows.length === 1 ? { ...matches[0], row: rows[0] } : undefined;
+}
+/**
+ * What a tap in `items` may carry into a later answer: the tapped section's raw fields, with the line's raw
+ * location for a line, only when `resolveWarning` finds exactly that section and line in the whole answer the tap
+ * was made in. Two notices that share those fields cannot be told apart later, so neither carries a key; the tap
+ * still opens by its position in this answer.
+ */
+export function tappedWarning(
+  items: readonly WarningBulletin[],
+  bulletin: number,
+  section: number,
+  row?: number,
+): WarningSelection | undefined {
+  const tapped = items[bulletin]?.sections[section];
+  if (!tapped) return;
+  const key = warningSelection(items[bulletin], section, row);
+  const found = key && resolveWarning(items, key);
+  return found && found.section === tapped && found.row === row ? key : undefined;
 }
 export const PLACES: Place[] = [
   ["seoul", "서울", "서울특별시 중구", "KR", 37.567, 126.978],

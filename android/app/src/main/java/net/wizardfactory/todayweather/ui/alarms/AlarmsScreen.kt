@@ -73,6 +73,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.yield
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.data.AlarmPage
 import net.wizardfactory.todayweather.core.data.AlarmPopup
@@ -155,6 +157,31 @@ class AlarmsHost(val newPage: (scope: CoroutineScope, openSettings: () -> Unit) 
         return newPage(scope) { openSettings() }.also { visit = Visit(key, it, scope) }
     }
 
+    /** The page S09 shows now; null while no S09 is on screen. */
+    private var shown: AlarmPage? = null
+
+    internal fun shown(page: AlarmPage?) {
+        shown = page
+    }
+
+    internal fun hidden(page: AlarmPage) {
+        if (shown === page) shown = null
+    }
+
+    /**
+     * Whether a widget's place may open over S09 (#3487): at once without edits; with edits S09 asks as its Cancel does
+     * (O12). Close or Save that goes back lets the place open; a Save that stays (O13, O11) keeps the edits and drops it.
+     */
+    internal suspend fun leave(): Boolean {
+        val page = shown ?: return true
+        if (page.settings.value?.updated != true) return true
+        page.cancel()
+        page.popup.first { it != AlarmPopup.SaveChanges }
+        // O12's answer runs on the main thread at once: its back or its save's outcome is set when it returns.
+        yield()
+        return page.closed.value
+    }
+
     /** The visit of [page] went back. */
     internal fun end(page: AlarmPage) {
         val v = visit?.takeIf { it.page === page } ?: return
@@ -193,6 +220,10 @@ fun AlarmsScreen(route: String, visit: Int, theme: Theme, host: AlarmsHost, onBa
         onDispose { host.openSettings = {} }
     }
     LaunchedEffect(page) { page.open(AlarmRoutes.fav(route)) }
+    DisposableEffect(host, page) {
+        host.shown(page)
+        onDispose { host.hidden(page) }
+    }
     val closed by page.closed.collectAsState()
     LaunchedEffect(closed) {
         if (closed) {
@@ -229,6 +260,8 @@ private fun answer(page: AlarmPage, popup: AlarmPopup, button: Int) {
         AlarmPopup.Permission -> page.answerPermission(settings = button == 1)
         AlarmPopup.SaveChanges -> page.answerSaveChanges(saveIt = button == 1)
         AlarmPopup.EqualHours -> page.closeEqualHours()
+        AlarmPopup.RegistrationPending, AlarmPopup.RepairCurrentRegistration, AlarmPopup.PlaceUnavailable ->
+            page.answerRegistrationBlock(confirm = button == 1)
         is AlarmPopup.Picker -> {}
     }
 }
@@ -238,6 +271,10 @@ private fun text(key: String): String = stringResource(when (key) {
     "LOC_CLOSE" -> R.string.LOC_CLOSE
     "LOC_SETTING" -> R.string.LOC_SETTING
     "LOC_SAVE" -> R.string.LOC_SAVE
+    "LOC_RETRY" -> R.string.LOC_RETRY
+    "LOC_PUSH_DELETE_PENDING" -> R.string.push_delete_pending
+    "LOC_PUSH_REPAIR_CURRENT" -> R.string.push_repair_current
+    "LOC_PUSH_PLACE_UNAVAILABLE" -> R.string.push_place_unavailable
     "LOC_DELETE" -> R.string.LOC_DELETE
     "LOC_SAVE_CHANGES" -> R.string.LOC_SAVE_CHANGES
     "LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME" -> R.string.LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME

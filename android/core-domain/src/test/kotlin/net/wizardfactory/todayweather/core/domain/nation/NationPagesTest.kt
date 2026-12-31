@@ -146,6 +146,138 @@ class NationPagesTest {
         assertEquals(false, card.note)
     }
 
+    // The raw identity of a notice (issue 2613, A1): the page parses the answer for display and reads the identity from
+    // the answer as it was sent.
+
+    private fun keyed(json: String, language: String = "ko-KR"): List<WarningCard> {
+        val list = Json.parseToJsonElement(json)
+        return WarningCards.cards(Warnings.parse(list, language, "Asia/Seoul"), source = list)
+    }
+
+    /** One bulletin with one section and one line; each argument is JSON text. */
+    private fun notice(type: String = "1", announcement: String = "\"2026-11-07T15:00:00.000Z\"", weather: String = "5",
+                       level: String = "1", location: String = "\"강원도\"") = """
+        [{"name":"기상특보","type":$type,"announcement":$announcement,"comment":"c","situationList":[
+          {"weather":$weather,"level":$level,"weatherStr":"건조","levelStr":"주의보",
+           "info":[{"timeStr":"11월 06일","location":$location}]}]}]"""
+
+    private fun section(json: String) = keyed(json).single().situations.single()
+
+    @Test
+    fun aSectionCarriesItsRawFieldsWhateverTheLanguage() {
+        fun cards(language: String, keyed: Boolean = true) = Warnings.parse(special, language, "Asia/Seoul").let {
+            if (keyed) WarningCards.cards(it, source = special) else WarningCards.cards(it)
+        }
+        val ko = cards("ko-KR")
+        val en = cards("en-US")
+        // The heading shows the announcement in the language's format; the identity keeps it as sent.
+        assertTrue(ko.map { it.heading } != en.map { it.heading })
+        assertEquals(ko.map { c -> c.situations.map { it.source } }, en.map { c -> c.situations.map { it.source } })
+        assertEquals(ko.map { c -> c.situations.map { it.rawLocations } }, en.map { c -> c.situations.map { it.rawLocations } })
+        val first = ko.first().situations.first()
+        assertEquals(WarningSource(1, "2026-11-07T15:00:00.000Z", 5, 1), first.source)
+        val sent = special.jsonArray[0].jsonObject["situationList"]!!.jsonArray[0].jsonObject["info"]!!.jsonArray[0]
+            .jsonObject["location"]!!.jsonPrimitive.content
+        assertEquals(listOf<WarningLocation?>(WarningLocation.Name(sent)), first.rawLocations)
+        assertTrue(ko.all { c -> c.situations.all { it.source != null && null !in it.rawLocations } })
+        // What the page shows is what it showed without the identity.
+        val plain = cards("ko-KR", keyed = false)
+        assertEquals(plain.map { it.heading }, ko.map { it.heading })
+        assertEquals(plain.map { it.imageUrl }, ko.map { it.imageUrl })
+        assertEquals(plain.map { it.note }, ko.map { it.note })
+        assertEquals(plain.map { it.comment }, ko.map { it.comment })
+        assertEquals(plain.map { c -> c.situations.map { Triple(it.title, it.lines, it.locations) } },
+            ko.map { c -> c.situations.map { Triple(it.title, it.lines, it.locations) } })
+        // The formatted list alone proves nothing: its announcement is display text.
+        assertTrue(plain.all { c -> c.situations.all { s -> s.source == null && s.rawLocations.all { it == null } } })
+    }
+
+    @Test
+    fun everyCodeTheServerDefinesIsAnIdentity() {
+        for (type in 1..4) for (weather in 1..13) for (level in 1..4) {
+            assertEquals(WarningSource(type, "2026-11-07T15:00:00.000Z", weather, level),
+                section(notice(type = "$type", weather = "$weather", level = "$level")).source)
+        }
+        // JSON has one number type: 1.0 is the code 1.
+        assertEquals(WarningSource(1, "2026-11-07T15:00:00.000Z", 5, 1),
+            section(notice(type = "1.0", weather = "5.0", level = "1.0")).source)
+    }
+
+    /**
+     * server/models/modelKmaSpecialWeatherSituation.js: hazard 0 is both 없음 and an unrecognized hazard, level 0 is none
+     * and -1 is an unparsed line, so none of them says which notice this is. The row stays readable.
+     */
+    @Test
+    fun aCodeTheServerDoesNotDefineIsNoIdentity() {
+        for (type in listOf("0", "5", "-1", "1.5", "\"1\"", "null", "true", "[1]")) {
+            val section = section(notice(type = type))
+            assertEquals(null, section.source, "type $type")
+            assertEquals(listOf<WarningLocation?>(null), section.rawLocations, "type $type")
+            assertEquals(listOf("11월 06일 강원도"), section.lines, "type $type")
+        }
+        for (weather in listOf("0", "14", "-1", "2.5", "\"5\"", "null", "false")) {
+            val section = section(notice(weather = weather))
+            assertEquals(null, section.source, "hazard $weather")
+            assertEquals("건조주의보" to listOf("11월 06일 강원도"), section.title to section.lines, "hazard $weather")
+        }
+        for (level in listOf("0", "5", "-1", "1.5", "\"1\"", "null")) {
+            val section = section(notice(level = level))
+            assertEquals(null, section.source, "level $level")
+            assertEquals("건조주의보" to listOf("11월 06일 강원도"), section.title to section.lines, "level $level")
+        }
+    }
+
+    @Test
+    fun aMissingCodeIsNoIdentity() {
+        val legacy = """
+            [{"name":"기상특보","announcement":"2026-11-07T15:00:00.000Z","comment":"c","situationList":[
+              {"weatherStr":"건조","levelStr":"주의보","info":[{"timeStr":"11월 06일","location":"강원도"}]}]}]"""
+        val section = keyed(legacy).single().situations.single()
+        assertEquals(null, section.source)
+        assertEquals(listOf<WarningLocation?>(null), section.rawLocations)
+        assertEquals(listOf("11월 06일 강원도"), section.lines)
+        // The raw answer has to be a list of the same length as the cards'.
+        val list = Json.parseToJsonElement(notice())
+        val parsed = Warnings.parse(list, "ko-KR", "Asia/Seoul")
+        for (other in listOf(JsonNull, JsonArray(emptyList()), JsonArray(listOf(list.jsonArray[0], list.jsonArray[0])), JsonPrimitive("x"))) {
+            assertEquals(null, WarningCards.cards(parsed, source = other).single().situations.single().source, "$other")
+        }
+    }
+
+    @Test
+    fun anAnnouncementIsAnIdentityOnlyAsAnInstant() {
+        for (sent in listOf("2026-11-07T15:00:00.000Z", "2026-11-07T15:00:00Z", "2026-11-07T15:00Z", "2026-11-08T00:00:00+09:00",
+            "2026-11-07T10:30:00.5-04:30", "2024-02-29T23:59:59Z")) {
+            assertEquals(sent, section(notice(announcement = "\"$sent\"")).source?.announcement, sent)
+        }
+        for (other in listOf("1762527600000", "null", "\"\"", "\"Invalid Date\"", "\"2026-11-07\"", "\"2026-11-07T15:00:00\"",
+            "\"2026-11-07T15:00:00+0900\"", "\"2026-11-07 15:00:00Z\"", "\"2026-11-07T15:00:00z\"", "\"2026-13-07T15:00:00Z\"",
+            "\"2026-00-07T15:00:00Z\"", "\"2026-11-31T15:00:00Z\"", "\"2026-02-29T15:00:00Z\"", "\"2026-11-07T24:00:00Z\"",
+            "\"2026-11-07T25:00:00Z\"", "\"2026-11-07T15:60:00Z\"", "\"2026-11-07T15:00:60Z\"", "\"2026-11-07T15:00:00+24:00\"",
+            "\"2026-11-07T15:00:00.Z\"", "\" 2026-11-07T15:00:00Z\"", "\"2026-11-07T15:00:00Z\\n\"", "\"２０２６-11-07T15:00:00Z\"")) {
+            val section = section(notice(announcement = other))
+            assertEquals(null, section.source, other)
+            assertEquals(listOf("11월 06일 강원도"), section.lines, "$other: the row stays readable")
+        }
+    }
+
+    @Test
+    fun aLocationIsOneNameOrAListOfNames() {
+        fun raw(location: String) = section(notice(location = location)).rawLocations
+        assertEquals(listOf<WarningLocation?>(WarningLocation.Name("강원도(동해평지, 삼척평지)")), raw("\"강원도(동해평지, 삼척평지)\""))
+        assertEquals(listOf<WarningLocation?>(WarningLocation.Names(listOf("동해평지", "삼척평지"))), raw("[\"동해평지\",\"삼척평지\"]"))
+        // A list never equals one name that reads the same.
+        assertTrue(WarningLocation.Names(listOf("동해평지, 삼척평지")) != (WarningLocation.Name("동해평지, 삼척평지") as WarningLocation))
+        assertEquals(listOf<WarningLocation?>(WarningLocation.Name(" 강원도 ")), raw("\" 강원도 \""), "kept as sent")
+        for (blank in listOf("\"\"", "\"   \"", "\"\\t\\n\"", "\"\\u00a0\\u3000\"", "null", "7", "true", "{}", "[]", "[\"동해평지\",\"\"]",
+            "[\"동해평지\",\" \"]", "[\"동해평지\",3]", "[[\"동해평지\"]]")) {
+            val section = section(notice(location = blank))
+            assertEquals(listOf<WarningLocation?>(null), section.rawLocations, blank)
+            assertTrue(section.source != null, "$blank: the section is still the notice's")
+            assertEquals(1, section.lines.size, "$blank: the line stays")
+        }
+    }
+
     @Test
     fun numericEntitiesDecodeAsTheHtmlParserDoes() {
         fun lines(html: String) = BoundHtml.lines(JsonPrimitive(html))

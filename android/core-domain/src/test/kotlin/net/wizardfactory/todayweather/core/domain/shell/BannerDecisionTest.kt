@@ -7,6 +7,7 @@ import kotlin.test.assertTrue
 import net.wizardfactory.todayweather.core.domain.shell.BannerDecision.Action
 import net.wizardfactory.todayweather.core.domain.shell.BannerDecision.Inputs
 import net.wizardfactory.todayweather.core.domain.shell.BannerDecision.Load
+import net.wizardfactory.todayweather.core.domain.shell.BannerDecision.WidthState
 
 /**
  * The banner decision (plans/issue-3246.md "Banner decision"; specs/issue-3246.md BA-3 to BA-9; #3259 review
@@ -21,7 +22,7 @@ class BannerDecisionTest {
 
     /** Everything allows a request at [a] now. */
     private val open = Inputs(reserved = a, slotMatches = true, eligible = true, wanted = true, covered = false,
-        noFillWidths = emptySet(), load = Load.None, requestNotBefore = null, now = 10_000, resumed = true)
+        widthStates = emptyMap(), load = Load.None, requestNotBefore = null, now = 10_000, resumed = true)
 
     @Test
     fun theDecisionTable() {
@@ -34,8 +35,8 @@ class BannerDecisionTest {
             "BA-7/-14: the slot went (a fling keeps the strip)" to (open.copy(slotMatches = false) to Action.Hide),
             "not wanted (delay, page, full-screen ad)" to (open.copy(wanted = false) to Action.Hide),
             "-20: covered (keyboard, dialog, menu, editing)" to (open.copy(covered = true) to Action.Hide),
-            "BA-4: the width got a no-fill" to (open.copy(noFillWidths = setOf(a.widthDp)) to Action.Hide),
-            "BA-9: another width's no-fill does not block" to (open.copy(noFillWidths = setOf(b.widthDp)) to Action.Request(a)),
+            "BA-4: the width got a no-fill" to (open.copy(widthStates = mapOf(a.widthDp to WidthState.NoFill)) to Action.Hide),
+            "BA-9: another width's no-fill does not block" to (open.copy(widthStates = mapOf(b.widthDp to WidthState.NoFill)) to Action.Request(a)),
             "spacing: wait until the deadline" to (open.copy(requestNotBefore = 12_000) to Action.Wait(12_000)),
             "spacing: the deadline passed" to (open.copy(requestNotBefore = 10_000) to Action.Request(a)),
             "loading its width: inert" to (open.copy(load = loading) to Action.Hide),
@@ -47,13 +48,13 @@ class BannerDecisionTest {
             "BA-9: loaded another width: request this one" to (open.copy(load = Load.Loaded(b)) to Action.Request(a)),
             "BA-9: loading another width: request this one" to (open.copy(load = Load.Loading(b)) to Action.Request(a)),
             "BA-9: another width loaded, spacing: wait" to (open.copy(load = Load.Loaded(b), requestNotBefore = 12_000) to Action.Wait(12_000)),
-            "-19: back to a no-fill width from a loaded one" to (open.copy(load = Load.Loaded(b), noFillWidths = setOf(a.widthDp)) to Action.Hide),
-            "-19: back to a no-fill width from a loading one" to (open.copy(load = Load.Loading(b), noFillWidths = setOf(a.widthDp)) to Action.Hide),
+            "-19: back to a no-fill width from a loaded one" to (open.copy(load = Load.Loaded(b), widthStates = mapOf(a.widthDp to WidthState.NoFill)) to Action.Hide),
+            "-19: back to a no-fill width from a loading one" to (open.copy(load = Load.Loading(b), widthStates = mapOf(a.widthDp to WidthState.NoFill)) to Action.Hide),
             "-20: covered while a request waits for the spacing" to (open.copy(covered = true, requestNotBefore = 12_000) to Action.Hide),
             "-14: slot went while a request waits" to (open.copy(slotMatches = false, requestNotBefore = 12_000) to Action.Hide),
             "not eligible with a banner: discard" to (open.copy(eligible = false, load = loaded) to Action.Discard),
             "not eligible while loading: discard" to (open.copy(eligible = false, load = loading) to Action.Discard),
-            "not eligible after a no-fill: discard, forgetting it" to (open.copy(eligible = false, noFillWidths = setOf(a.widthDp)) to Action.Discard),
+            "not eligible after a no-fill: discard, forgetting it" to (open.copy(eligible = false, widthStates = mapOf(a.widthDp to WidthState.NoFill)) to Action.Discard),
             "not eligible, nothing held: hide" to (open.copy(eligible = false) to Action.Hide),
             // PR-4, #3297 design F: a full-screen ad's hold hides the view, requests nothing and keeps what is loaded or
             // loading; the strip's plan is not an input here (wantsStrip has no hold).
@@ -93,7 +94,7 @@ class BannerDecisionTest {
             for (covered in listOf(true, false)) for (noFill in listOf(true, false)) for (load in listOf(Load.None, Load.Loaded(a)))
                 for (resumed in listOf(true, false)) {
                     val inputs = open.copy(slotMatches = slot, eligible = eligible, wanted = wanted, covered = covered,
-                        noFillWidths = if (noFill) setOf(a.widthDp) else emptySet(), load = load, resumed = resumed)
+                        widthStates = if (noFill) mapOf(a.widthDp to WidthState.NoFill) else emptyMap(), load = load, resumed = resumed)
                     val allHold = slot && eligible && wanted && !covered && !noFill
                     val action = BannerDecision.decide(inputs)
                     val expected = when {
@@ -118,15 +119,49 @@ class BannerDecisionTest {
         assertEquals(Action.Request(taller), BannerDecision.decide(open.copy(reserved = taller, load = Load.Loaded(a))))
         assertEquals(Action.Request(taller), BannerDecision.decide(open.copy(reserved = taller, load = Load.Loading(a))))
         assertEquals(Action.Show(taller), BannerDecision.decide(open.copy(reserved = taller, load = Load.Loaded(taller))))
-        assertEquals(Action.Hide, BannerDecision.decide(open.copy(reserved = taller, noFillWidths = setOf(a.widthDp))))
-        assertFalse(BannerDecision.wantsStrip(wanted = true, slot = taller, noFillWidths = setOf(a.widthDp)))
+        assertEquals(Action.Hide, BannerDecision.decide(open.copy(reserved = taller, widthStates = mapOf(a.widthDp to WidthState.NoFill))))
+        assertFalse(BannerDecision.wantsStrip(wanted = true, slot = taller, widthStates = mapOf(a.widthDp to WidthState.NoFill)))
     }
 
     @Test
     fun aStripIsWantedUnlessItsWidthGotANoFill() {
-        assertTrue(BannerDecision.wantsStrip(wanted = true, slot = a, noFillWidths = setOf(b.widthDp)))
-        assertFalse(BannerDecision.wantsStrip(wanted = true, slot = a, noFillWidths = setOf(a.widthDp)))
-        assertFalse(BannerDecision.wantsStrip(wanted = false, slot = a, noFillWidths = emptySet()))
-        assertTrue(BannerDecision.wantsStrip(wanted = true, slot = null, noFillWidths = setOf(a.widthDp)), "no slot: the layout decides")
+        assertTrue(BannerDecision.wantsStrip(wanted = true, slot = a, widthStates = mapOf(b.widthDp to WidthState.NoFill)))
+        assertFalse(BannerDecision.wantsStrip(wanted = true, slot = a, widthStates = mapOf(a.widthDp to WidthState.NoFill)))
+        assertFalse(BannerDecision.wantsStrip(wanted = false, slot = a, widthStates = emptyMap()))
+        assertTrue(BannerDecision.wantsStrip(wanted = true, slot = null, widthStates = mapOf(a.widthDp to WidthState.NoFill)), "no slot: the layout decides")
+    }
+
+    @Test
+    fun recoveryOpensOnAnEligibleReportEvenWithoutAReservation() {
+        val cooldown = mapOf(a.widthDp to WidthState.CoolingDown(until = 120_000))
+        val open = this.open.copy(widthStates = cooldown, now = 120_000)
+        val cases = listOf(
+            Triple("before deadline", open.copy(now = 119_999), a to null),
+            Triple("deadline without reservation", open.copy(reserved = null, slotMatches = false), a to a.widthDp),
+            Triple("covered", open.copy(covered = true), a to null),
+            Triple("paused", open.copy(resumed = false), a to null),
+            Triple("held", open.copy(held = true), a to null),
+            Triple("ineligible", open.copy(eligible = false), a to null),
+            Triple("hidden", open.copy(wanted = false), a to null),
+            Triple("different width", open, b to null),
+            Triple("no slot", open, null to null),
+        )
+        for ((name, inputs, slotAndWidth) in cases) {
+            val (slot, width) = slotAndWidth
+            assertEquals(width, BannerDecision.recoveryWidth(inputs, slot), name)
+        }
+        assertFalse(BannerDecision.wantsStrip(true, a, cooldown))
+        assertEquals(Action.Hide, BannerDecision.decide(open), "the deadline alone cannot start a request")
+        assertEquals(Action.Discard, BannerDecision.decide(open.copy(eligible = false)))
+
+        val ready = open.copy(widthStates = mapOf(a.widthDp to WidthState.RetryAvailable))
+        assertTrue(BannerDecision.wantsStrip(true, a, ready.widthStates))
+        assertEquals(Action.Hide, BannerDecision.decide(ready.copy(reserved = null, slotMatches = false)))
+        assertEquals(Action.Hide, BannerDecision.decide(ready.copy(slotMatches = false)))
+        assertEquals(Action.Hide, BannerDecision.decide(ready.copy(covered = true)))
+        assertEquals(Action.Wait(120_001), BannerDecision.decide(ready.copy(requestNotBefore = 120_001)))
+        assertEquals(Action.Request(a), BannerDecision.decide(ready))
+        assertEquals(Action.Show(a), BannerDecision.decide(ready.copy(load = Load.Loaded(a))))
+        assertEquals(Action.Request(b), BannerDecision.decide(open.copy(reserved = b)))
     }
 }

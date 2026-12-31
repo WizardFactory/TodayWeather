@@ -591,7 +591,8 @@
         },
         {
           "image": "{lang}/foreground.png",
-          "tolerance": "{lang}/foreground"
+          "tolerance": "{lang}/foreground",
+          "historical": true
         }
       ],
       "supportingFiles": [],

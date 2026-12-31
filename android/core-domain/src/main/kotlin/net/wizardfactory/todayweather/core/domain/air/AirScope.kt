@@ -83,8 +83,11 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
 
     private var place: Place? = null
 
+    private var retainsMetric = false
+
     /** `init`: the pollutant of the link (`?code=`), else the overall index; false when no place is enabled. */
-    fun open(city: JsonObject?, code: String?, enabledCount: Int, hasPush: Boolean): Boolean {
+    fun open(city: JsonObject?, code: String?, enabledCount: Int, hasPush: Boolean, retainMetric: Boolean = false): Boolean {
+        retainsMetric = retainMetric
         setMainAqiCode(if (code.isNullOrEmpty()) "aqi" else code)
         place = Place(city, enabledCount, hasPush)
         if (enabledCount == 0) return false
@@ -147,7 +150,7 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
         val stationLast = prop(station, "last")
         val latest = if (Js.truthy(stationLast)) stationLast else prop(prop(cityData, "currentWeather"), "arpltn")
         val code = aqiCode
-        if (hasOwn(latest, key(code, "Value")) && !Js.present(prop(latest, key(code, "Value"))) &&
+        if (!retainsMetric && hasOwn(latest, key(code, "Value")) && !Js.present(prop(latest, key(code, "Value"))) &&
             hasOwn(station, "pollutants") && !Js.present(prop(prop(station, "pollutants"), code ?: "undefined"))
         ) {
             // Skips a pollutant without a value: the first with one, the overall index last.
@@ -160,18 +163,23 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
         currentWeather = cityData["currentWeather"]
         this.hasPush = hasPush
         currentPosition = cityData["currentPosition"]
-        airInfo = latest
-        airCodeGrade = prop(latest, key(selected, "Grade"))
         val value = prop(latest, key(selected, "Value"))
-        airCodeValue = if (Js.present(value)) value else JsonPrimitive("-")
-        airCodeStr = prop(latest, key(selected, "Str"))
+        val hasValue = Js.present(value)
+        // A stale grade or guide must not describe a missing regional measurement.
+        val display = if (retainsMetric && !hasValue && latest is JsonObject) {
+            JsonObject(latest - listOf(key(selected, "Grade"), key(selected, "Str"), key(selected, "ActionGuide")))
+        } else latest
+        airInfo = display
+        airCodeGrade = prop(display, key(selected, "Grade"))
+        airCodeValue = if (hasValue) value else JsonPrimitive("-")
+        airCodeStr = prop(display, key(selected, "Str"))
         if (selected == "aqi") {
             mainInfo = if (Js.truthy(airCodeStr)) airCodeStr else JsonPrimitive("-")
             airCodeStr = JsonPrimitive("")
         } else {
             mainInfo = airCodeValue
         }
-        airCodeActionGuide = prop(latest, key(selected, "ActionGuide"))
+        airCodeActionGuide = prop(display, key(selected, "ActionGuide"))
         cityCount = enabledCount
 
         stnList = null
@@ -181,7 +189,7 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
         if ("airInfo" in cityData || "airInfoList" in cityData) {
             forecastPubdate = prop(station, "forecastPubDate")
             forecastSource = prop(station, "forecastSource")
-            aqiList = AirQuality.pollutantList(latest as? JsonObject ?: JsonObject(emptyMap()), prop(station, "pollutants") as? JsonObject)
+            aqiList = AirQuality.pollutantList(display as? JsonObject ?: JsonObject(emptyMap()), prop(station, "pollutants") as? JsonObject)
             if (hasOwn(station, "pollutants")) {
                 val pollutant = prop(prop(station, "pollutants"), selected ?: "undefined")
                 if (Js.truthy(pollutant)) series(pollutant!!, latest, selected)
@@ -199,7 +207,7 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
                 }
             }
         } else {
-            aqiList = AirQuality.pollutantList(latest as? JsonObject ?: JsonObject(emptyMap()), null)
+            aqiList = AirQuality.pollutantList(display as? JsonObject ?: JsonObject(emptyMap()), null)
         }
         chartAirHeight = 100.0
     }

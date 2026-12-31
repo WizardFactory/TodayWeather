@@ -11,6 +11,7 @@ import net.wizardfactory.todayweather.ui.places.PlacesHost
 import net.wizardfactory.todayweather.ui.places.PlacesTags
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
@@ -48,6 +49,8 @@ import net.wizardfactory.todayweather.core.data.LinkPreview
 import net.wizardfactory.todayweather.core.data.StateAccess
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.WeatherSession
+import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
+import net.wizardfactory.todayweather.core.domain.nation.RegionalReading
 import net.wizardfactory.todayweather.core.domain.share.DeepLink
 import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import net.wizardfactory.todayweather.core.domain.shell.Tab
@@ -139,6 +142,11 @@ abstract class DeepLinkScreens {
         rule.waitForIdle()
     }
 
+    protected fun openRegional(entry: RegionalEntry) {
+        scope.launch { opener.openRegional(entry) }
+        rule.waitForIdle()
+    }
+
     protected fun open(url: String) {
         scope.launch { opener.open(DeepLink.parse(url)!!) }
         rule.waitForIdle()
@@ -182,6 +190,24 @@ class DeepLinkScreenTest : DeepLinkScreens() {
         rule.onNodeWithTag("regional-air-details").assertDoesNotExist()
         rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
         assertEquals(listOf(hoehyeon.copy(source = "KMA")), memory.current()!!.places)
+    }
+
+    /** #3486 in a region without an Air tab (#2613): the region's reading stands in the forecast's air detail, for this visit. */
+    @Test
+    fun aNationwideAirValueOpensItsReadingOverHourlyWithoutAnAirTab() {
+        show(listOf(hoehyeon), deviceRegion = "FR", regional = true)
+        val reading = RegionalReading("서울", "pm25", "41", "2026-09-23 23:00", "province-average", "서울")
+        openRegional(RegionalEntry.Air("서울", "pm25", reading))
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).assertDoesNotExist()
+        rule.onNodeWithTag("regional-air-details").assertExists()
+        rule.onNodeWithTag("regional-air-reading").assertTextContains("41", substring = true)
+            .assertTextContains(rule.activity.getString(R.string.regional_province_average), substring = true)
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_CLOSE)).performClick()
+        // A later link to the same air detail is not that visit.
+        open("https://link.todayweather.ai/air/seoul?pollutant=pm25")
+        rule.onNodeWithTag("regional-air-details").assertExists()
+        rule.onNodeWithTag("regional-air-reading").assertDoesNotExist()
     }
 
     @Test

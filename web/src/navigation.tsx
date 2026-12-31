@@ -7,6 +7,7 @@ import {
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { addressOf, cleanAddress } from "./addresses";
 import { POLLUTANTS, type Pollutant } from "@todayweather/core";
+import type { RegionalVisit } from "./regional-navigation";
 
 /*
  * The one navigation helper (#3277 spec AD-9, AD-13). Every link and programmatic navigation of the app goes
@@ -25,7 +26,9 @@ import { POLLUTANTS, type Pollutant } from "@todayweather/core";
 let clean: boolean | undefined;
 const HANDOVER = "tw.web.v1.navigation";
 export type Notice = "listFull" | "storage";
-export type Arrival = { focus?: boolean; notice?: Notice; section?: string; airDetail?: Pollutant };
+export type Arrival = {
+  focus?: boolean; notice?: Notice; section?: string; airDetail?: Pollutant; regionalVisit?: RegionalVisit;
+};
 const airDetailOf = (value: unknown) => POLLUTANTS.find((code) => code === value);
 type Handover = Arrival & { to: string; at: number };
 let arrival: Arrival = {};
@@ -75,6 +78,7 @@ export function startDocument(win: Window = window): boolean {
       notice: handover.notice === "listFull" || handover.notice === "storage" ? handover.notice : undefined,
       section: typeof handover.section === "string" ? handover.section : undefined,
       airDetail: airDetailOf(handover.airDetail),
+      regionalVisit: handover.regionalVisit,
     };
   return clean;
 }
@@ -82,6 +86,11 @@ export function startDocument(win: Window = window): boolean {
 export const documentClean = () => clean === true;
 /** What the app handed over to this document when it loaded it (empty for any other load). */
 export const arrived = (): Arrival => arrival;
+export function takeRegionalArrival() {
+  const visit = arrival.regionalVisit;
+  delete arrival.regionalVisit;
+  return visit;
+}
 
 /** Whether a move to `to` (an absolute in-app address) stays in this document. */
 export const staysInDocument = (to: string) => cleanAddress(to) === documentClean();
@@ -113,13 +122,14 @@ export type GoOptions = {
 function loadDocument(to: string, { replace = false, state, focus = true, notice }: GoOptions) {
   const href = new URL(to, window.location.href).href;
   // Only presentation goes along; the router state stays behind.
-  const presentation = state as { section?: unknown; airDetail?: unknown } | null | undefined;
+  const presentation = state as { section?: unknown; airDetail?: unknown; regionalVisit?: RegionalVisit } | null | undefined;
   const section = typeof presentation?.section === "string" ? presentation.section : undefined;
   const airDetail = airDetailOf(presentation?.airDetail);
+  const regionalVisit = presentation?.regionalVisit;
   try {
     window.sessionStorage.setItem(
       HANDOVER,
-      JSON.stringify({ to: href, at: Date.now(), focus, notice, section, airDetail } satisfies Handover),
+      JSON.stringify({ to: href, at: Date.now(), focus, notice, section, airDetail, regionalVisit } satisfies Handover),
     );
   } catch {
     /* The next document starts like a direct load. */

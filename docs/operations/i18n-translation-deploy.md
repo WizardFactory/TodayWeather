@@ -5,7 +5,7 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
 ## Before deploying
 
 1. **Verify the live warning-collector host.** Do not assume which host runs the KMA warning collector from older notes: inspect the live PM2 processes and `SERVER_MODE` on each EC2 host (`pm2 list`, `pm2 show <name>`, `env` / `server/.env`) to confirm which host actually runs `KmaWarningCollector` (typically the scrape/gather process). Place `OPENAI_API_KEY` **only** on that warning-collector host. Service-only API hosts read `translation.cache` directly from MongoDB and never call OpenAI.
-2. **Runtime compatibility.** Production runs Node 10.15.3 and mongoose 5.1.2 ([EC2 internals](../architecture/ec2-internals.md)). The translation client uses Node `https.request` directly (no `openai` npm SDK) and is checked with Node 10.15.3 before release.
+2. **Runtime compatibility.** The host was on Node 10.15.3 with mongoose 5.1.2 on 2026-09-20 ([EC2 internals](../architecture/ec2-internals.md)) and on Node 16.20.2 on 2026-09-28 ([push storage](push-s3.md)); verify it before deploying. The translation client uses Node `https.request` directly (no `openai` npm SDK). Offline CI checks it on Node 16.20.2 and 22.22.2, not on Node 10.
 3. **Environment** (`server/.env` or the PM2 process environment on the named host):
    - `OPENAI_API_KEY`: required on the warning-collector host to enable new translations. Omit on service-only API hosts.
    - `TRANSLATION_LLM_MODEL`: optional, default `gpt-6-luna`. Validated against `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`.

@@ -14,9 +14,20 @@ struct NationPageView: View {
             NationPageFrame(page: page, content: screens.content, theme: screens.shell.theme, insets: insets,
                             loading: screens.loading, backLabel: screens.catalog("LOC_NATIVE_BACK"),
                             loadingLabel: screens.catalog("LOC_NATIVE_LOADING"), onBack: { screens.back() }, onMode: { screens.choose($0) },
-                            onAirType: { screens.choose(airType: $0) })
+                            onAirType: { screens.choose(airType: $0) },
+                            onRegion: screens.selectRegion, tomorrow: screens.tomorrow,
+                            chooseTomorrow: { screens.tomorrow = $0 },
+                            todayLabel: screens.catalog("LOC_TODAY"), tomorrowLabel: screens.catalog("LOC_TOMORROW"),
+                            regionalTexts: .of(screens.shell.locale.catalog), warning: screens.warningSelection,
+                            warningPending: screens.warningAwaited, warningLost: screens.warningSelectionLost,
+                            onWarning: { screens.onRegionalEntry(.warning($0)) })
                 .onChange(of: screens.warningUnits) {
                     screens.warningPreferencesChanged()
+                }
+                .onChange(of: screens.warningSelectionLost) { _, lost in
+                    guard lost else { return }
+                    UIAccessibility.post(notification: .announcement,
+                                         argument: RegionalNavigationTexts.of(screens.shell.locale.catalog).selectionUnavailable)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nation-page-\(page.rawValue)")
@@ -47,6 +58,19 @@ struct NationPageFrame: View {
     var onMode: (Nationwide.Mode) -> Void = { _ in }
     var onAirType: (String) -> Void = { _ in }
 
+    var onRegion: ((String) -> Void)?
+    var tomorrow = false
+    var chooseTomorrow: ((Bool) -> Void)?
+    var todayLabel = "Today"
+    var tomorrowLabel = "Tomorrow"
+    var regionalTexts = RegionalNavigationTexts.of("en")
+    var warning: WarningSelection?
+    /// The reader's choice waits for a new answer: nothing of the earlier one shows.
+    var warningPending = false
+    /// The reader's choice was not found in the new answer: the list says so.
+    var warningLost = false
+    var onWarning: ((WarningSelection) -> Void)?
+
     var body: some View {
         let colors = ShellColors.menu(theme)
         ZStack(alignment: .top) {
@@ -72,12 +96,66 @@ struct NationPageFrame: View {
         .background(NationMetrics.page.color)
     }
 
+    private func forecastDateButton(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? Color.white : Color.black)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(selected ? Color(white: 0.27) : Color.white, in: Capsule())
+                .overlay { Capsule().strokeBorder(Color(white: 0.27), lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityIdentifier(id)
+    }
+
     @ViewBuilder private func body(top: CGFloat) -> some View {
         let inner = Group {
             switch page {
-            case .nation: NationWeatherBody(content: content, theme: theme, onMode: onMode)
-            case .nationAir: NationAirBody(content: content, scrolls: scrolls, onAirType: onAirType)
-            case .warnings: WarningsBody(cards: content.cards, note: content.note)
+            case .nation:
+                VStack(spacing: 0) {
+                    if let chooseTomorrow {
+                        HStack(spacing: 8) {
+                            forecastDateButton(todayLabel, selected: !tomorrow, id: "nation-today") { chooseTomorrow(false) }
+                            forecastDateButton(tomorrowLabel, selected: tomorrow, id: "nation-tomorrow") { chooseTomorrow(true) }
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(regionalTexts.forecastDate)
+                        .accessibilityIdentifier("nation-forecast-date")
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        Text(regionalTexts.mapCurrent)
+                            .font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+                    }
+                    NationWeatherBody(content: content, theme: theme, onMode: onMode, onRegion: onRegion)
+                }
+            case .nationAir:
+                NationAirBody(content: content, scrolls: scrolls, onAirType: onAirType, onRegion: onRegion)
+            case .warnings:
+                if let warning {
+                    RegionalWarningView(notice: warning, note: content.note, texts: regionalTexts)
+                } else if warningPending {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 32)
+                        .accessibilityLabel(loadingLabel)
+                        .accessibilityIdentifier("warning-detail-loading")
+                } else if warningLost {
+                    VStack(spacing: 0) {
+                        Text(regionalTexts.selectionUnavailable)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.black)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .accessibilityIdentifier("warning-selection-unavailable")
+                        WarningsBody(cards: content.cards, note: content.note, onWarning: onWarning)
+                    }
+                } else {
+                    WarningsBody(cards: content.cards, note: content.note, onWarning: onWarning)
+                }
             }
         }
         .padding(.leading, insets.leading)
@@ -102,6 +180,7 @@ struct NationWeatherBody: View {
     let content: NationContent
     let theme: Theme
     let onMode: (Nationwide.Mode) -> Void
+    var onRegion: ((String) -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,8 +188,9 @@ struct NationWeatherBody: View {
                 .padding(.top, NationMetrics.modeBarTop)
             // `<p></p>` under the bar: its 10 px bottom margin takes in the map's 2 px.
             NationMap(labels: content.labels, theme: theme, wind: content.mode == .wind,
-                      aboveMap: NationMetrics.modeBarTop + NationMetrics.modeBarHeight + NationMetrics.mapTop)
+                      aboveMap: NationMetrics.modeBarTop + NationMetrics.modeBarHeight + NationMetrics.mapTop, onRegion: onRegion)
                 .padding(.top, NationMetrics.mapTop)
+            if let onRegion { NationRegionRows(labels: content.labels, onRegion: onRegion) }
         }
     }
 }
@@ -120,12 +200,14 @@ struct NationAirBody: View {
     let content: NationContent
     var scrolls = true
     let onAirType: (String) -> Void
+    var onRegion: ((String) -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
             AirStrip(selected: content.airType ?? Nationwide.airTypes[0], scrolls: scrolls, onType: onAirType)
-            NationMap(labels: content.labels, theme: .light, aboveMap: NationMetrics.stripHeight + NationMetrics.airMapTop)
+            NationMap(labels: content.labels, theme: .light, aboveMap: NationMetrics.stripHeight + NationMetrics.airMapTop, onRegion: onRegion)
                 .padding(.top, NationMetrics.airMapTop)
+            if let onRegion { NationRegionRows(labels: content.labels, onRegion: onRegion) }
         }
     }
 }
@@ -266,18 +348,27 @@ struct NationMap: View {
     @Environment(\.shellDivision) private var division
 
     @State private var labeledMapHeight = NationMetrics.mapHeight
+    @State private var labelHeights: [String: CGFloat] = [:]
+
+    private var measuredMapHeight: CGFloat {
+        guard onRegion != nil else { return labeledMapHeight }
+        return max(NationMetrics.mapHeight, labels.map { CGFloat($0.top) + (labelHeights[$0.name] ?? 0) }.max() ?? 0)
+    }
 
     private var availableHeight: CGFloat {
-        guard let division, division.isTabletop else { return NationMetrics.mapHeight + 2 }
+        let fullHeight = (onRegion == nil ? NationMetrics.mapHeight : measuredMapHeight) + 2
+        guard let division, division.isTabletop else { return fullHeight }
         let pane = division.y.firstPane
-        return min(NationMetrics.mapHeight + 2, max(0, pane.upperBound - pane.lowerBound
+        return min(fullHeight, max(0, pane.upperBound - pane.lowerBound
                                                    - ShellMetrics.headerHeight - aboveMap))
     }
+
+    var onRegion: ((String) -> Void)?
 
     var body: some View {
         GeometryReader { geometry in
             // At larger text sizes the southern city labels can extend below the image.
-            let heightScale = division?.isTabletop == true ? geometry.size.height / labeledMapHeight : 1
+            let heightScale = division?.isTabletop == true ? geometry.size.height / measuredMapHeight : 1
             let scale = min(1, geometry.size.width / NationMetrics.mapWidth, heightScale)
             let width = scale > 0 ? geometry.size.width / scale : 0
             let x = max(0, (width - NationMetrics.mapWidth) / 2)
@@ -290,7 +381,21 @@ struct NationMap: View {
                         .accessibilityHidden(true)
                 }
                 ForEach(labels, id: \.name) { label in
-                    NationLabelView(label: label, theme: theme)
+                    Group {
+                        if let onRegion {
+                            Button { onRegion(label.name) } label: {
+                                NationLabelView(label: label, theme: theme)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("nation-label-\(label.name)")
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                labelHeights[label.name] = $0
+                            }
+                        } else {
+                            NationLabelView(label: label, theme: theme)
+                        }
+                    }
                         .alignmentGuide(.leading) { d in
                             -min(x + CGFloat(label.left), max(0, width - d.width))
                         }
@@ -315,6 +420,34 @@ struct NationMap: View {
         .frame(height: availableHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nation-map")
+    }
+}
+
+private struct NationRegionRows: View {
+    let labels: [NationLabel]
+    let onRegion: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(labels, id: \.name) { label in
+                Button { onRegion(label.name) } label: {
+                    HStack {
+                        Text(label.name)
+                        Spacer()
+                        Text(label.lines.map { $0.text + ($0.unit.isEmpty ? "" : " " + $0.unit) }.joined(separator: " · "))
+                        Image(systemName: "chevron.right").accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("nation-row-\(label.name)")
+                Divider()
+            }
+        }
+        .background(Color.white)
+        .foregroundStyle(Color.black)
     }
 }
 
@@ -465,12 +598,17 @@ func cssColor(_ css: String) -> CssColor {
 struct WarningsBody: View {
     let cards: [WarningCard]
     let note: String
+    var onWarning: ((WarningSelection) -> Void)?
 
     var body: some View {
         VStack(spacing: -1) {
             ForEach(Array(cards.enumerated()), id: \.offset) { i, card in
-                WarningCardView(card: card, note: note)
-                    .accessibilityIdentifier("nation-card-\(i)")
+                // A tap is read in the whole answer, which alone can prove which notice it is.
+                WarningCardView(card: card, note: note, onWarning: onWarning.map { open in
+                    { section, row in
+                        if let selection = RegionalNavigation.tappedWarning(cards, card: i, section: section, row: row) { open(selection) }
+                    }
+                }, identifier: "nation-card-\(i)")
             }
         }
         .accessibilityElement(children: .contain)
@@ -489,6 +627,9 @@ struct WarningsBody: View {
 struct WarningCardView: View {
     let card: WarningCard
     let note: String
+    /// A tap on the title of the card's section at an index, or on that section's line at `row`.
+    var onWarning: ((_ section: Int, _ row: Int?) -> Void)?
+    var identifier: String?
     @ScaledMetric(relativeTo: .body) private var textSize = NationMetrics.cardText
 
     var body: some View {
@@ -497,12 +638,13 @@ struct WarningCardView: View {
             CssParagraph(text: card.heading, size: textSize, weight: .regular, color: CssColor(0x000000),
                          lineHeight: (textSize * 1.2).rounded(.down))
                 .padding(.vertical, NationMetrics.headingMargin)
+                .accessibilityIdentifier(identifier ?? "")
             if blocks {
                 strut
-                ForEach(Array(card.situations.enumerated()), id: \.offset) { _, s in
-                    CssParagraph(text: s.title, size: textSize, weight: .bold, color: NationMetrics.cardColor)
-                    ForEach(Array(s.lines.enumerated()), id: \.offset) { _, line in
-                        CssParagraph(text: line, size: textSize, weight: .regular, color: NationMetrics.cardColor)
+                ForEach(Array(card.situations.enumerated()), id: \.offset) { section, s in
+                    warningLine(s.title, weight: .bold, section: section, row: nil)
+                    ForEach(Array(s.lines.enumerated()), id: \.offset) { row, line in
+                        warningLine(line, weight: .regular, section: section, row: row)
                     }
                     strut
                 }
@@ -526,13 +668,67 @@ struct WarningCardView: View {
         .background(Color.white)
         .overlay(alignment: .top) { NationMetrics.cardBorder.color.frame(height: 1) }
         .overlay(alignment: .bottom) { NationMetrics.cardBorder.color.frame(height: 1) }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: onWarning == nil ? .combine : .contain)
+    }
+
+    @ViewBuilder private func warningLine(_ text: String, weight: Font.Weight, section: Int, row: Int?) -> some View {
+        if let onWarning {
+            Button { onWarning(section, row) } label: {
+                Text(text)
+                    .font(.system(size: textSize, weight: weight))
+                    .foregroundStyle(NationMetrics.cardColor.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(text)
+            .accessibilityIdentifier("warning-target-\(text)")
+        } else {
+            CssParagraph(text: text, size: textSize, weight: weight, color: NationMetrics.cardColor)
+        }
     }
 
     /// An empty line of 16 pt text: the strut's ascent and descent.
     private var strut: some View {
         let m = CssLine.metrics([], strut: textSize)
         return Color.clear.frame(height: m.ascent + m.descent)
+    }
+}
+
+private struct RegionalWarningView: View {
+    let notice: WarningSelection
+    let note: String
+    let texts: RegionalNavigationTexts
+
+    private var status: String {
+        switch notice.status {
+        case .unverified: texts.warningUnverified
+        case .ended: texts.warningEnded
+        case .unavailable: texts.warningUnavailable
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(notice.card.heading).font(.headline)
+            Text(status).accessibilityIdentifier("warning-status")
+            if let issuedAt = notice.issuedAt { Text(issuedAt).accessibilityIdentifier("warning-issued-at") }
+            Text(notice.section.title).font(.headline)
+            if let area = notice.area {
+                Text(texts.affectedArea(area))
+                    .accessibilityIdentifier("warning-affected-area")
+            } else {
+                ForEach(Array(notice.section.lines.enumerated()), id: \.offset) { _, line in Text(line) }
+            }
+            if notice.card.note { Text(note).fontWeight(.semibold) }
+            ForEach(Array(notice.card.comment.enumerated()), id: \.offset) { _, line in Text(line) }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Color.black)
+        .background(Color.white)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("warning-detail")
     }
 }
 

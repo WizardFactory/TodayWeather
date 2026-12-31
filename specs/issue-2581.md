@@ -7,3 +7,6 @@ Risk: clients receive fewer historical observed points (blank hourly placeholder
 
 ## Review 5348629541 amendment
 The user authorized addressing review recommendations and pushing the update. Extend the existing KST parser to hourly chart slot generation and 24:00 normalization. Every chart has 25 consecutive hourly slots (inclusive latest minus 24h through latest) on the KST calendar, regardless of host DST. Fresh spring-gap hours must retain their values. Preserve normalized `YYYY-MM-DD HH:mm`, pollutant/unit semantics and fallback handling. No collector/provider/deployment changes. Master remains d4858b59; no rebase is currently required. Preserve both workflow/runner test sets if a later merged base changes them.
+
+## 2026-12-23 amendment (#3517)
+The newest valid AirKorea observation determines station freshness. If current, retain valid retrieved observations in its existing 25 hourly slots, including observations older than eight hours. This supersedes the intentional loss of older detail values above; the strict eight-hour station cutoff remains.

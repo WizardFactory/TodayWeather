@@ -27,8 +27,6 @@ var CtrlAlertPush = require('../../controllers/alert.push.controller');
  * create or update pushInfo
  */
 router.post('/', function(req, res) {
-    log.info('post : '+ JSON.stringify(req.body));
-    log.info('accept-language:'+req.headers['accept-language']);
 
     //update modelPush
     //return _id
@@ -58,32 +56,31 @@ router.post('/', function(req, res) {
         }
 
         if (pushInfo.source == undefined) {
-            log.warn(`pushInfo source is undefined fcmToken:${pushInfo.fcmToken}, regId:${pushInfo.registrationId}`);
+            log.warn('Push registration source missing');
         }
 
         if (pushInfo.category == undefined) {
-            log.warn(`pushInfo category is undefined fcmToken:${pushInfo.fcmToken}, regId:${pushInfo.registrationId}`);
+            log.warn('Push registration category defaulted');
             pushInfo.category = 'alarm';
         }
 
         if (pushInfo.package == undefined) {
-            log.warn(`pushInfo package is undefined fcmToken:${pushInfo.fcmToken}, regId:${pushInfo.registrationId}`);
+            log.warn('Push registration package defaulted');
             pushInfo.package = 'todayWeather';
         }
 
-        log.info('pushInfo : '+ JSON.stringify(pushInfo));
     }
     catch (err) {
-        log.error(err);
-        return res.status(403).send(err.message);
+        log.error('Push request failed');
+        return res.status(403).send(err.message.startsWith("invalid push info ") ? err.message : "Invalid push registration");
     }
 
     var co = new ControllerPush();
     co.updatePushInfo(pushInfo, function (err, result) {
         if (err) {
-            log.error(err);
+            log.error('Push request failed');
             //return  res error
-            return res.status(500).send(err.message);
+            return res.status(500).send('Push registration failed');
         }
         return res.send(result);
     });
@@ -93,7 +90,6 @@ router.post('/', function(req, res) {
  * update registration id
  */
 router.put('/', function(req, res) {
-    log.info('put : '+ JSON.stringify(req.body));
     var co = new ControllerPush();
     var alert = new CtrlAlertPush();
 
@@ -108,9 +104,9 @@ router.put('/', function(req, res) {
             ],
             function (err, result) {
                 if (err) {
-                    log.error(err);
+                    log.error('Push request failed');
                     //return  res error
-                    return res.status(500).send(err.message);
+                    return res.status(500).send('Push registration failed');
                 }
                 return res.send(result);
             });
@@ -126,9 +122,9 @@ router.put('/', function(req, res) {
             ],
             function (err, result) {
                 if (err) {
-                    log.error(err);
+                    log.error('Push request failed');
                     //return  res error
-                    return res.status(500).send(err.message);
+                    return res.status(500).send('Push registration failed');
                 }
                 return res.send(result);
             });
@@ -142,7 +138,6 @@ router.put('/', function(req, res) {
  * remove all(alert and alarm) or alert or alarm
  */
 router.delete('/', function(req, res) {
-    log.info('delete push : '+ JSON.stringify(req.body));
 
     var pushInfo = req.body;
     var tasks = [];
@@ -155,21 +150,10 @@ router.delete('/', function(req, res) {
                 throw new Error('invalid push info registrationId and fcmToken');
             }
         }
-
-        if (!pushInfo.hasOwnProperty('cityIndex')) {
-            log.info('delete all data of pushInfo:'+JSON.stringify(pushInfo));
-        }
-
-        if (!pushInfo.hasOwnProperty('id')) {
-            log.info('delete city push of pushInfo:'+JSON.stringify(pushInfo));
-        }
-        if (!pushInfo.hasOwnProperty('category')) {
-            log.info('delete alert and alarm of pushInfo:'+JSON.stringify(pushInfo));
-        }
     }
     catch (err) {
-        log.error(err);
-        return res.status(403).send(err.message);
+        log.error('Push request failed');
+        return res.status(403).send(err.message.startsWith("invalid push info ") ? err.message : "Invalid push registration");
     }
 
     if (pushInfo.category == undefined || pushInfo.category === 'alert') {
@@ -185,14 +169,14 @@ router.delete('/', function(req, res) {
         });
     }
     if (tasks.length <= 0) {
-        log.error('invalid push info for delete', pushInfo);
+        log.error('Invalid push category');
         return res.status(403).send('invalid push info category');
     }
 
     async.parallel(tasks, function (err, results) {
       if (err) {
-          log.error(err);
-          return res.status(501).send(err.message);
+          log.error('Push request failed');
+          return res.status(501).send('Push registration failed');
       }
       res.send(results);
     });

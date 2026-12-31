@@ -745,7 +745,8 @@ struct BannerLayoutTests {
     @MainActor final class CheckingBanner: BannerAdapter {
         var check: () -> Bool = { false }
         private(set) var checks: [Bool] = []
-        func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+        func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                    onFailed: @escaping @MainActor (BannerLoadFailure) -> Void) {
             checks.append(check())
             onLoaded()
         }

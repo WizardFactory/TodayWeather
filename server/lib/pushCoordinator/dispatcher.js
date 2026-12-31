@@ -77,10 +77,14 @@ class Dispatcher {
             return Promise.reject(new Error('Push dispatch queue unavailable'));
         this.total++;
         return new Promise(function (resolve) {
+            // A warning job re-admitted in this process brings the submissions it already used, so the cap of five
+            // and the backoff exponent belong to the endpoint's job and not to one queue entry.
+            var used = Number.isInteger(job.transportAttempts) && job.transportAttempts > 0 ? job.transportAttempts : 0;
             var item = {
                 job: job,
                 resolve: resolve,
-                attempt: 0,
+                attempt: used,
+                carried: used,
                 preparations: job.preparationAttempts || 0,
                 prepFailures: job.preparationFailures || 0,
                 done: false
@@ -115,10 +119,12 @@ class Dispatcher {
             self.pump();
         }, 5);
     }
-    budget(project, lane) {
+    // `peek` answers what a call at this instant would return without taking a token or starting a probe.
+    budget(project, lane, peek) {
         var now = this.now(),
             b = this.projects.get(project);
         var cap = Math.max(1, this.rate / 10);
+        if (!b && peek) return true;
         if (!b) {
             b = {
                 tokens: cap,
@@ -156,6 +162,7 @@ class Dispatcher {
         if (b[source] < 1) return false;
         // Inspect warnings only when cooldown and tokens permit this admission.
         if (b.paused && lane === 'normal' && this.recoveryWarning(project, b)) return false;
+        if (peek) return b.paused ? 'probe' : true;
         b[source]--;
         b.tokens--;
         if (b.paused) {
@@ -262,7 +269,7 @@ class Dispatcher {
             status: status,
             error: error === undefined ? undefined : safeReason(error),
             stage: stage,
-            attempts: item.attempt,
+            attempts: item.attempt - item.carried,
             preparationAttempts: item.preparations,
             preparationFailures: item.prepFailures
         });
@@ -386,12 +393,16 @@ class Dispatcher {
                 this.finish(item, 'expired');
                 return;
             }
-            if (job.guard && !job.guard()) {
+            item.project = payload.authorization ? payload.authorization.projectId : job.project || 'default';
+            // Nothing awaits between this guard and the send below. The guard learns whether the budget admits a
+            // submission now, so it can read the latest content exactly then and skip that work while the queue
+            // is rate limited. Asking takes no token.
+            var open = this.budget(item.project, lane, true);
+            if (job.guard && !job.guard(payload, open === true || open === 'probe')) {
                 this.finish(item, 'superseded');
                 return;
             }
-            item.project = payload.authorization ? payload.authorization.projectId : job.project || 'default';
-            var allowed = this.budget(item.project, lane);
+            var allowed = open === true || open === 'probe' ? this.budget(item.project, lane) : open;
             if (allowed === 'paused') {
                 this.finish(item, 'failed', 'project-paused', 'transport');
                 return;

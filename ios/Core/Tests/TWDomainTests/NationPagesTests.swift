@@ -132,14 +132,21 @@ struct NationPagesTests {
                 continue
             }
             #expect(cards.count == expected.count, "\(name): cards")
-            for (card, e) in zip(cards, expected) {
+            let reference = try #require(c["specialList"]?.arrayValue, "\(name): Cordova warning list")
+            try #require(reference.count == expected.count, "\(name): Cordova warning and card counts")
+            for (index, (card, e)) in zip(cards, expected).enumerated() {
                 #expect(card.heading == s(e["heading"]), "\(name): heading")
                 #expect(card.imageUrl == s(e["imageUrl"]), "\(name): image")
                 #expect(card.note == (e["note"]?.boolValue == true), "\(name): note")
-                let situations = (e["situations"]?.arrayValue ?? []).map {
-                    WarningSituation(title: s($0["title"]) ?? "", lines: ($0["lines"]?.arrayValue ?? []).compactMap { s($0) })
+                let situations = e["situations"]?.arrayValue ?? []
+                let titles = situations.map { s($0["title"]) ?? "" }
+                let lines = situations.map { ($0["lines"]?.arrayValue ?? []).compactMap { s($0) } }
+                let locations = (reference[index]["situationList"]?.arrayValue ?? []).map { situation in
+                    (situation["info"]?.arrayValue ?? []).map { s($0["location"]) ?? "" }
                 }
-                #expect(card.situations == situations, "\(name): situations")
+                #expect(card.situations.map(\.title) == titles, "\(name): situation titles")
+                #expect(card.situations.map(\.lines) == lines, "\(name): rendered situation lines")
+                #expect(card.situations.map(\.locations) == locations, "\(name): structured situation locations")
                 #expect(card.comment == BoundHtml.lines(e["commentHtml"]), "\(name): comment")
             }
         }
@@ -180,6 +187,152 @@ struct NationPagesTests {
         #expect(card.comment.isEmpty)
         #expect(!card.note)
         #expect(card.imageUrl == nil)
+    }
+
+    // MARK: The raw identity of a notice (issue 2613, A1)
+
+    /// The cards as the page builds them: the answer parsed for display, and the answer as sent for the identity.
+    private static func keyed(_ json: String, language: String = "ko-KR") throws -> [WarningCard] {
+        let list = try JSONValue.parse(json)
+        return WarningCards.cards(Warnings.parse(list, languageTag: language, timeZoneId: "Asia/Seoul"), source: list)
+    }
+
+    /// One bulletin with one section and one line; each argument is JSON text.
+    private static func notice(type: String = "1", announcement: String = "\"2026-11-07T15:00:00.000Z\"",
+                               weather: String = "5", level: String = "1", location: String = "\"강원도\"") -> String {
+        """
+        [{"name":"기상특보","type":\(type),"announcement":\(announcement),"comment":"c","situationList":[
+          {"weather":\(weather),"level":\(level),"weatherStr":"건조","levelStr":"주의보",
+           "info":[{"timeStr":"11월 06일","location":\(location)}]}]}]
+        """
+    }
+
+    private static func section(_ json: String) throws -> WarningSituation {
+        try #require(try keyed(json).first?.situations.first)
+    }
+
+    @Test func aSectionCarriesItsRawFieldsWhateverTheLanguage() throws {
+        let special = try Corpus.read("inputs/special.json")
+        func cards(_ language: String, keyed: Bool = true) -> [WarningCard] {
+            let parsed = Warnings.parse(special, languageTag: language, timeZoneId: "Asia/Seoul")
+            return keyed ? WarningCards.cards(parsed, source: special) : WarningCards.cards(parsed)
+        }
+        let ko = cards("ko-KR"), en = cards("en-US")
+        // The heading shows the announcement in the language's format; the identity keeps it as sent.
+        #expect(ko.map(\.heading) != en.map(\.heading))
+        #expect(ko.map { $0.situations.map(\.source) } == en.map { $0.situations.map(\.source) })
+        #expect(ko.map { $0.situations.map(\.rawLocations) } == en.map { $0.situations.map(\.rawLocations) })
+        let first = try #require(ko.first?.situations.first)
+        #expect(first.source == WarningSource(type: 1, announcement: "2026-11-07T15:00:00.000Z", weather: 5, level: 1))
+        let sent = try #require(special.arrayValue?.first?["situationList"]?.arrayValue?.first?["info"]?.arrayValue?.first?["location"])
+        #expect(first.rawLocations == [.name(try #require(sent.stringValue))])
+        #expect(ko.allSatisfy { $0.situations.allSatisfy { $0.source != nil && !$0.rawLocations.contains(nil) } })
+        // What the page shows is what it showed without the identity.
+        let plain = cards("ko-KR", keyed: false)
+        #expect(ko.map(\.heading) == plain.map(\.heading))
+        #expect(ko.map(\.imageUrl) == plain.map(\.imageUrl))
+        #expect(ko.map(\.note) == plain.map(\.note))
+        #expect(ko.map(\.comment) == plain.map(\.comment))
+        #expect(ko.map { $0.situations.map(\.title) } == plain.map { $0.situations.map(\.title) })
+        #expect(ko.map { $0.situations.map(\.lines) } == plain.map { $0.situations.map(\.lines) })
+        #expect(ko.map { $0.situations.map(\.locations) } == plain.map { $0.situations.map(\.locations) })
+        // The formatted list alone proves nothing: its announcement is display text.
+        #expect(plain.allSatisfy { $0.situations.allSatisfy { $0.source == nil && $0.rawLocations.allSatisfy { $0 == nil } } })
+    }
+
+    @Test func everyCodeTheServerDefinesIsAnIdentity() throws {
+        for type in 1...4 {
+            for weather in 1...13 {
+                for level in 1...4 {
+                    let source = try Self.section(Self.notice(type: "\(type)", weather: "\(weather)", level: "\(level)")).source
+                    #expect(source == WarningSource(type: type, announcement: "2026-11-07T15:00:00.000Z", weather: weather, level: level))
+                }
+            }
+        }
+        // JSON has one number type: 1.0 is the code 1.
+        #expect(try Self.section(Self.notice(type: "1.0", weather: "5.0", level: "1.0")).source
+                == WarningSource(type: 1, announcement: "2026-11-07T15:00:00.000Z", weather: 5, level: 1))
+    }
+
+    /// server/models/modelKmaSpecialWeatherSituation.js: hazard 0 is both 없음 and an unrecognized hazard, level 0 is
+    /// none and -1 is an unparsed line, so none of them says which notice this is.
+    @Test(arguments: ["0", "5", "-1", "1.5", "\"1\"", "null", "true", "[1]"])
+    func aBulletinTypeOutsideOneToFourIsNoIdentity(_ type: String) throws {
+        let section = try Self.section(Self.notice(type: type))
+        #expect(section.source == nil)
+        #expect(section.rawLocations == [nil])
+        #expect(section.lines == ["11월 06일 강원도"], "the row stays readable")
+    }
+
+    @Test(arguments: ["0", "14", "-1", "2.5", "\"5\"", "null", "false"])
+    func aHazardOutsideOneToThirteenIsNoIdentity(_ weather: String) throws {
+        let section = try Self.section(Self.notice(weather: weather))
+        #expect(section.source == nil)
+        #expect(section.title == "건조주의보" && section.lines == ["11월 06일 강원도"], "the row stays readable")
+    }
+
+    @Test(arguments: ["0", "5", "-1", "1.5", "\"1\"", "null"])
+    func aLevelOutsideOneToFourIsNoIdentity(_ level: String) throws {
+        let section = try Self.section(Self.notice(level: level))
+        #expect(section.source == nil)
+        #expect(section.title == "건조주의보" && section.lines == ["11월 06일 강원도"], "the row stays readable")
+    }
+
+    @Test func aMissingCodeIsNoIdentity() throws {
+        let legacy = """
+            [{"name":"기상특보","announcement":"2026-11-07T15:00:00.000Z","comment":"c","situationList":[
+              {"weatherStr":"건조","levelStr":"주의보","info":[{"timeStr":"11월 06일","location":"강원도"}]}]}]
+            """
+        let section = try #require(try Self.keyed(legacy).first?.situations.first)
+        #expect(section.source == nil)
+        #expect(section.rawLocations == [nil])
+        #expect(section.lines == ["11월 06일 강원도"])
+        // The raw answer has to be the list the cards were parsed from.
+        let list = try JSONValue.parse(Self.notice())
+        let parsed = Warnings.parse(list, languageTag: "ko-KR", timeZoneId: "Asia/Seoul")
+        for other in [JSONValue.null, .array([]), .array([list.arrayValue![0], list.arrayValue![0]]), .string("x")] {
+            #expect(WarningCards.cards(parsed, source: other).first?.situations.first?.source == nil)
+        }
+    }
+
+    @Test(arguments: [
+        "\"2026-11-07T15:00:00.000Z\"", "\"2026-11-07T15:00:00Z\"", "\"2026-11-07T15:00Z\"",
+        "\"2026-11-08T00:00:00+09:00\"", "\"2026-11-07T10:30:00.5-04:30\"", "\"2024-02-29T23:59:59Z\"",
+    ])
+    func anInstantAsTheServerWritesItIsAnIdentity(_ announcement: String) throws {
+        let sent = try #require(try JSONValue.parse(announcement).stringValue)
+        #expect(try Self.section(Self.notice(announcement: announcement)).source?.announcement == sent)
+    }
+
+    @Test(arguments: [
+        "1762527600000", "null", "\"\"", "\"Invalid Date\"", "\"2026-11-07\"", "\"2026-11-07T15:00:00\"",
+        "\"2026-11-07T15:00:00+0900\"", "\"2026-11-07 15:00:00Z\"", "\"2026-11-07T15:00:00z\"",
+        "\"2026-13-07T15:00:00Z\"", "\"2026-00-07T15:00:00Z\"", "\"2026-11-31T15:00:00Z\"", "\"2026-02-29T15:00:00Z\"",
+        "\"2026-11-07T24:00:00Z\"", "\"2026-11-07T25:00:00Z\"", "\"2026-11-07T15:60:00Z\"", "\"2026-11-07T15:00:60Z\"",
+        "\"2026-11-07T15:00:00+24:00\"", "\"2026-11-07T15:00:00.Z\"", "\" 2026-11-07T15:00:00Z\"",
+        "\"2026-11-07T15:00:00Z\\n\"", "\"２０２６-11-07T15:00:00Z\"",
+    ])
+    func anAnnouncementThatIsNotAnInstantIsNoIdentity(_ announcement: String) throws {
+        let section = try Self.section(Self.notice(announcement: announcement))
+        #expect(section.source == nil)
+        #expect(section.lines == ["11월 06일 강원도"], "the row stays readable")
+    }
+
+    @Test func aLocationIsOneNameOrAListOfNames() throws {
+        func raw(_ location: String) throws -> [WarningLocation?] { try Self.section(Self.notice(location: location)).rawLocations }
+        #expect(try raw("\"강원도(동해평지, 삼척평지)\"") == [.name("강원도(동해평지, 삼척평지)")])
+        #expect(try raw("[\"동해평지\",\"삼척평지\"]") == [.names(["동해평지", "삼척평지"])])
+        // A list never equals one name that reads the same.
+        #expect(WarningLocation.names(["동해평지, 삼척평지"]) != .name("동해평지, 삼척평지"))
+        #expect(WarningLocation.names(["a", "b"]) != .name("a, b"))
+        #expect(try raw("\" 강원도 \"") == [.name(" 강원도 ")], "kept as sent")
+        for blank in ["\"\"", "\"   \"", "\"\\t\\n\"", "\"\\u00a0\\u3000\"", "null", "7", "true", "{}", "[]", "[\"동해평지\",\"\"]",
+                      "[\"동해평지\",\" \"]", "[\"동해평지\",3]", "[[\"동해평지\"]]"] {
+            let section = try Self.section(Self.notice(location: blank))
+            #expect(section.rawLocations == [nil], "\(blank)")
+            #expect(section.source != nil, "\(blank): the section is still the notice's")
+            #expect(section.lines.count == 1, "\(blank): the line stays")
+        }
     }
 
     @Test func numericEntitiesDecodeAsTheHtmlParserDoes() {

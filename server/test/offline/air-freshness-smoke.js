@@ -18,7 +18,8 @@ app.get('/air/:mode', (req, res, next) => {
     const stamp = req.params.mode === 'fresh' ? '2026-09-29 07:00' : '2026-09-29 05:00';
     const row = observation(stamp, req.params.mode);
     req.current = {};
-    req.arpltnList = [row]; req.arpltnStnList = [[row]];
+    const rows = req.params.mode === 'fresh' ? [row, observation('2026-09-29 05:00', 'fresh')] : [row];
+    req.arpltnList = rows; req.arpltnStnList = [rows];
     next();
 }, detail.makeAirInfo, detail.makeAirInfoList, (req, res) => res.json({airInfo: req.airInfo, airInfoList: req.airInfoList}));
 town._getTownInfo = (r, c, t, cb) => setImmediate(() => cb(null, {gCoord: {lat: 37.5665, lon: 126.978}}));
@@ -46,6 +47,10 @@ function get(port, path) {
             assert.equal(hourly.length, 25);
             assert.deepEqual(hourly.filter(x => x.val !== undefined).map(x => [x.date, x.val]),
                 [['2026-03-08 02:00', 20], ['2026-03-08 05:00', 20]]);
+        }
+        for (const air of [good.airInfo, good.airInfoList[0]]) {
+            assert.deepEqual(air.pollutants.pm10.hourly.filter(x => x.val !== undefined).map(x => x.date),
+                ['2026-09-29 05:00', '2026-09-29 07:00']);
         }
         console.log('PASS real loopback HTTP: fresh detail served, stale detail omitted, asynchronous store error continued, KST chart retains spring DST hour. TZ=' + process.env.TZ + ' Node=' + process.version);
     } finally { await new Promise(resolve => server.close(resolve)); }

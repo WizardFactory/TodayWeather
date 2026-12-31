@@ -55,7 +55,38 @@ describe("browser persistence and request identities", () => {
 import { validateSnapshot } from "../src/state";
 import { normalizeWeather } from "@todayweather/core";
 import fixture from "../../docs/rewrite/examples/screenshot-weather.json";
+import kma from "../../docs/rewrite/examples/client-kma-response.json";
 describe("untrusted persisted weather", () => {
+  it("validates optional ranked rows against the v4 snapshot context without losing forecast data", () => {
+    const now = Date.parse("2026-09-24T00:00:00Z");
+    const base = normalizeWeather(kma.response, { fetchedAt: new Date(now).toISOString() });
+    const location = base.location;
+    const key = weatherKey(location, base.units, "ko");
+    const meta = { kind: "air", id: "air", validFrom: now / 1000, expiresAt: now / 1000 + 60 };
+    const rankedSummary = { first: { text: "미세먼지 나쁨", meta } };
+    const sample = { savedAt: now, weather: { ...base, location, rankedSummary } };
+    expect(validateSnapshot(sample, key, now)?.rankedSummary).toEqual(rankedSummary);
+    const expired = validateSnapshot(sample, key, now + 60000);
+    expect(expired?.current).toEqual(base.current);
+    expect(expired?.rankedSummary).toBeUndefined();
+    expect(validateSnapshot(sample, weatherKey(location, base.units, "en"), now)?.rankedSummary).toBeUndefined();
+    expect(validateSnapshot(sample, weatherKey({ ...location, lon: location.lon + 1 }, base.units, "ko"), now)).toBeUndefined();
+    expect(validateSnapshot(sample, weatherKey(location, { ...base.units, temperatureUnit: "F" }, "ko"), now)).toBeUndefined();
+    for (const weather of [
+      { ...sample.weather, rankedSummary: { first: { text: "미세먼지", meta: { ...meta, expiresAt: String(meta.expiresAt) } } } },
+      { ...sample.weather, source: "VC" },
+      { ...sample.weather, mode: "demo" },
+      { ...sample.weather, location: { ...location, country: "JP" } },
+    ]) {
+      const restored = validateSnapshot({ ...sample, weather }, key, now);
+      expect(restored?.current).toEqual(base.current);
+      expect(restored?.rankedSummary).toBeUndefined();
+    }
+    expect(validateSnapshot({ ...sample, weather: {
+      ...sample.weather, rankedSummary: { ...rankedSummary, second: rankedSummary.first },
+    } }, key, now)?.rankedSummary).toEqual(rankedSummary);
+  });
+
   it("requires bounded timestamps, matching identity and the complete render shape", () => {
     const now = Date.parse("2026-09-24T00:00:00Z");
     const w = normalizeWeather(fixture, {

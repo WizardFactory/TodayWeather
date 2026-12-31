@@ -2,7 +2,6 @@
  * Loads real modules under server/ in a shared VM context, resolving their relative requires
  * from disk, while externals (axios, mongoose models, config) are replaced by the caller.
  * No production config, network, Mongo or timers are reachable unless the caller injects them.
- * Keep to Node 10 syntax: the Node 10.15.3 check reuses this file.
  */
 'use strict';
 var fs = require('fs');

@@ -9,6 +9,9 @@ var alertPushSchema = new mongoose.Schema({
     type: String, //ios, android, windows, amazon ..
     registrationId: String,
     fcmToken: String,
+    navVersion: String,
+    placeKey: String,
+    currentLocationVersion: String,
     cityIndex: Number, //index of city in client
     id: Number,                 //city안의 id임
     startTime: Number,          //UTChours*60*60 + UTCMinutes*60

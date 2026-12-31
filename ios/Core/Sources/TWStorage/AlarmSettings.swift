@@ -77,7 +77,7 @@ public enum PushRecords {
         record["enable"]?.boolValue == true
     }
 
-    private static func integer(_ value: JSONValue?) -> Int? {
+    static func integer(_ value: JSONValue?) -> Int? {
         guard let d = value?.numberValue?.double, d.isFinite, d.rounded() == d, abs(d) < 2_147_483_648 else { return nil }
         return Int(d)
     }

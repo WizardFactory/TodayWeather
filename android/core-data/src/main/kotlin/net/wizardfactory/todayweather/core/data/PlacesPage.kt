@@ -17,6 +17,7 @@ import net.wizardfactory.todayweather.core.domain.places.SearchQuery
 import net.wizardfactory.todayweather.core.domain.start.RetryButton
 import net.wizardfactory.todayweather.core.domain.start.Town
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.pushSlot
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.PlaceList
 
@@ -28,9 +29,8 @@ import net.wizardfactory.todayweather.core.storage.PlaceList
  * - [delete] and [setCurrentPosition]: with the row's bell on, the place's alarms go first (`DELETE /push`, no other
  *   record renumbered, A24); turning the current position on the first time, while it has no temperature, finds it,
  *   names it from the geocode and loads it, a weather failure silent;
- * - [findByLocation] and a chosen search result, one at a time behind the overlay. A result is not saved (#3180): it
- *   goes to [openPlace], which shows it as the selected place without saving it, and [opened] follows; the star of the
- *   weather header saves it. A failed lookup ends in O03 of type `search` ([popup]), whose OK finds by location again
+ * - [findByLocation] and a chosen search result, one at a time behind the overlay. Favorites saves in place.
+ *   Header search previews the result (#3180). A failed lookup ends in O03 of type `search` ([popup]), whose OK finds by location again
  *   (A26); a prediction whose geocode failed opens nothing.
  */
 class PlacesPage(
@@ -94,9 +94,12 @@ class PlacesPage(
     fun delete(index: Int) {
         val s = state.current() ?: return
         if (s.places.getOrNull(index)?.currentPosition != false) return
-        if (bells.value.getOrElse(index) { false }) scope.launch { removeAlarms(index) }
+        val wasOn = bells.value.getOrElse(index) { false }
         bells.value = bells.value.filterIndexed { i, _ -> i != index }
         state.change { PlaceList.remove(it, index) }
+        s.pushSlot(index)?.takeIf { wasOn && s.pushPlaces == null }?.let { slot ->
+            scope.launch { removeAlarms(slot) }
+        }
         telemetry.track("favorite_change", mapOf("action" to "remove"))
     }
 
@@ -106,7 +109,7 @@ class PlacesPage(
         val current = s.places.firstOrNull()?.takeIf { it.currentPosition } ?: return
         state.change { PlaceList.disableCurrent(it, !on) }
         if (!on) {
-            if (bells.value.firstOrNull() == true) scope.launch { removeAlarms(0) }
+            if (s.pushPlaces == null && bells.value.firstOrNull() == true) scope.launch { removeAlarms(0) }
         } else if (!hasTemperature(current)) {
             perform {
                 when (val located = flow.locate { loadingNow.value = it }) {
@@ -131,23 +134,42 @@ class PlacesPage(
     }
 
     /** A bundled town (`OnSelectResult`). */
-    fun openTown(town: Town) = perform { show(flow.townPlace(town)) }
+    fun openTown(town: Town, save: Boolean = false) = perform { show(flow.townPlace(town), save) }
 
     /** A Places prediction, geocoded by its terms joined with commas. */
-    fun openPrediction(fullText: String, firstMatch: Int?, word: String) =
-        perform { flow.predictionPlace(fullText, firstMatch, word, SearchQuery.of(fullText))?.let(::show) }
+    fun openPrediction(fullText: String, firstMatch: Int?, word: String, save: Boolean = false) =
+        perform { flow.predictionPlace(fullText, firstMatch, word, SearchQuery.of(fullText))?.let { show(it, save) } }
 
     /** The find-by-location row. */
-    fun openFound() {
+    fun openFound(save: Boolean = false) {
         val geoInfo = foundNow.value ?: return
-        foundNow.value = null
-        perform { show(flow.geoInfoPlace(geoInfo)) }
+        if (!save) foundNow.value = null
+        perform { show(flow.geoInfoPlace(geoInfo), save) }
     }
 
     /** Opens [place] unless it has neither usable coordinates nor an address: it could never load (CODEX-3195-4). */
-    private fun show(place: Place) {
+    private fun show(place: Place, save: Boolean) {
         if (!WeatherRequests.usesCoordinates(place) && place.address.isNullOrEmpty()) return
-        openPlace(place)
+        if (save) {
+            val current = state.current() ?: return
+            fun append(to: AppState): AppState? {
+                if (LinkRoutes.nearbySaved(to, place) >= 0) return null
+                val added = PlaceList.add(to, place) ?: return null
+                return if (to.places.getOrNull(to.placeIndex)?.disable == false) added
+                else added.copy(placeIndex = added.places.lastIndex)
+            }
+            if (append(current) == null) {
+                popupNow.value = StartFlow.Outcome.Alert(StartFlow.ALREADY_ADDED)
+                return
+            }
+            // The holder replays pending changes over the latest persisted state.
+            state.change { append(it) ?: it }
+            clearFound()
+            telemetry.track("favorite_change", mapOf("action" to "add"))
+            scope.launch { session.refresh(place) }
+        } else {
+            openPlace(place)
+        }
         openedNow.tryEmit(Unit)
     }
 
@@ -197,7 +219,7 @@ class PlacesPage(
     private companion object {
         /** `Push.hasPushInfo(index)`: an enabled record naming the index. */
         fun hasAlarm(state: AppState, index: Int): Boolean = state.push.records.any { r ->
-            (r["cityIndex"] as? JsonPrimitive)?.intOrNull == index && (r["enable"] as? JsonPrimitive)?.content == "true"
+            (r["cityIndex"] as? JsonPrimitive)?.intOrNull == state.pushSlot(index) && (r["enable"] as? JsonPrimitive)?.content == "true"
         }
     }
 }

@@ -34,7 +34,8 @@ extension HostedShellTests {
         @MainActor final class FixtureBanner: BannerAdapter {
             private(set) var creates = 0
             private(set) var widths: [Int] = []
-            func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+            func create(width: Int, onLoaded: @escaping @MainActor () -> Void,
+                    onFailed: @escaping @MainActor (BannerLoadFailure) -> Void) {
                 creates += 1
                 widths.append(width)
                 onLoaded()

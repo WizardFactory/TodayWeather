@@ -4,11 +4,13 @@ import { warningUnitQuery } from "./warning-preferences";
 import { directApi } from "./direct-api";
 import { readTransportSettings } from "./transport-config";
 import { t } from "./i18n";
+import { requestLocale } from "./locale";
 const settings = readTransportSettings(import.meta.env);
 export async function api<T>(
   path: string,
   signal?: AbortSignal,
   init?: RequestInit,
+  requestLanguage = requestLocale(),
 ): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
@@ -21,7 +23,7 @@ export async function api<T>(
   );
   try {
     if (controller.signal.aborted) throw controller.signal.reason;
-    return (await directApi(path, settings, controller.signal, init)) as T;
+    return (await directApi(path, settings, controller.signal, init, requestLanguage)) as T;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
@@ -69,6 +71,7 @@ export async function fetchWeather(
   units: Units,
   signal: AbortSignal,
   persistSnapshot = true,
+  requestLanguage = requestLocale(),
 ): Promise<{
   weather: Weather;
   snapshot: boolean;
@@ -76,14 +79,17 @@ export async function fetchWeather(
   retryAt?: number;
   notice?: string;
 }> {
-  const key = weatherKey(place, units);
+  const key = weatherKey(place, units, requestLanguage);
   try {
     if (typeof navigator !== "undefined" && navigator.onLine === false)
       throw new Error(t("error.offline"));
     const weather = await api<Weather>(
       `/weather?lat=${place.lat}&lon=${place.lon}&${unitQuery(units)}`,
       signal,
+      undefined,
+      requestLanguage,
     );
+    if (place.country && place.country !== "KR") delete weather.rankedSummary;
     weather.location = {
       ...weather.location,
       ...place,
@@ -97,6 +103,7 @@ export async function fetchWeather(
     if (signal.aborted || !persistSnapshot) throw error;
     const cached = await readAnySnapshot(key);
     if (cached) {
+      if (place.country && place.country !== "KR") delete cached.rankedSummary;
       const wait = (error as { retryAfterMs?: number }).retryAfterMs;
       return wait
         ? {
@@ -124,18 +131,22 @@ export async function readStoredWeather(key: string): Promise<Weather | null> {
  * Prefer the current request locale. Other locale variants can still display
  * the forecast while offline or waiting for the server in the new locale.
  */
-export async function readAnySnapshot(key: string): Promise<Weather | undefined> {
-  const own = await readSnapshot(key);
+export async function readAnySnapshot(
+  key: string,
+  read: (key: string) => Promise<Weather | undefined> = readSnapshot,
+  variant: (key: string) => Promise<Weather | undefined> = readLatestSnapshotVariant,
+): Promise<Weather | undefined> {
+  const own = await read(key);
   if (own) return own;
-  const other = await readLatestSnapshotVariant(key);
-  return other && withoutDaySummary(other);
+  const other = await variant(key);
+  return other && withoutLocalizedSummaries(other);
 }
 /**
- * Weather of one language shown under another: the localized day summary is dropped, the rest is server data in any
+ * Weather of one language shown under another: localized summaries are dropped, the rest is server data in any
  * language (stored snapshots above, and the weather page while an answer in a new language loads, CODEX-3296-4).
  */
-export function withoutDaySummary(weather: Weather): Weather {
-  if (!weather.daySummary) return weather;
-  const { daySummary: ignored, ...rest } = weather;
+export function withoutLocalizedSummaries(weather: Weather): Weather {
+  if (!weather.daySummary && !weather.rankedSummary) return weather;
+  const { daySummary, rankedSummary, ...rest } = weather;
   return rest;
 }

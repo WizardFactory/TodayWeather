@@ -182,6 +182,16 @@ struct UnsavedPlacesTests {
         #expect(other.state == AppState())
     }
 
+    @Test func addingInFavoritesKeepsTheSavedSelectionBehindAPreview() {
+        let holder = Self.holder(Self.started([Self.current, Self.busan], index: 1))
+        let unsaved = UnsavedPlaces(holder: holder)
+        unsaved.show(Self.seoul)
+        unsaved.savedAccess.change { $0 = PlaceList.add($0, Self.london) ?? $0 }
+        #expect(holder.state?.places.last?.name == Self.london.name)
+        #expect(holder.state?.placeIndex == 1)
+        #expect(unsaved.isSelected(unsaved.state!))
+    }
+
     /// CODEX-3190-2: while the unsaved place is selected, S02's deletes keep the saved place selected before it, so the
     /// next start opens that one (#3180). Deleting it falls back to the first enabled saved place, or to none.
     @Test func deletingInS02KeepsTheSavedPlaceToReturnTo() {

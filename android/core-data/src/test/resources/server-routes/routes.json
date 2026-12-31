@@ -207,7 +207,7 @@
    "caseSensitive": true,
    "layers": [
     {
-     "line": 413,
+     "line": 433,
      "kind": "route",
      "method": "GET",
      "path": "/weather/coord/:loc",
@@ -215,7 +215,7 @@
      "ignoreCase": false
     },
     {
-     "line": 414,
+     "line": 434,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000901|v000902|v000903)/coord/:loc",
@@ -223,7 +223,7 @@
      "ignoreCase": false
     },
     {
-     "line": 416,
+     "line": 436,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/air-forecast",
@@ -231,7 +231,7 @@
      "ignoreCase": false
     },
     {
-     "line": 420,
+     "line": 440,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/pollen-forecast",
@@ -239,7 +239,7 @@
      "ignoreCase": false
     },
     {
-     "line": 535,
+     "line": 555,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/warnings",
@@ -247,7 +247,7 @@
      "ignoreCase": false
     },
     {
-     "line": 560,
+     "line": 580,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000903)/coord/:loc",
@@ -255,7 +255,7 @@
      "ignoreCase": false
     },
     {
-     "line": 561,
+     "line": 581,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000901|v000903)/addr/*",
@@ -263,7 +263,7 @@
      "ignoreCase": false
     },
     {
-     "line": 564,
+     "line": 584,
      "kind": "route",
      "method": "ALL",
      "path": "OWN_PATH",
@@ -271,7 +271,7 @@
      "ignoreCase": false
     },
     {
-     "line": 571,
+     "line": 591,
      "kind": "middleware",
      "path": "/",
      "regex": "^\\/?(?=\\/|$)",
@@ -711,7 +711,7 @@
      "ignoreCase": true
     },
     {
-     "line": 95,
+     "line": 92,
      "kind": "route",
      "method": "PUT",
      "path": "/",
@@ -719,7 +719,7 @@
      "ignoreCase": true
     },
     {
-     "line": 144,
+     "line": 140,
      "kind": "route",
      "method": "DELETE",
      "path": "/",
@@ -1391,7 +1391,7 @@
      "arity": 3
     },
     {
-     "line": 81,
+     "line": 78,
      "kind": "route",
      "method": "POST",
      "path": "/",
@@ -1688,8 +1688,8 @@
   },
   {
    "path": "server/routes/gateway.js",
-   "commit": "0eba8e61107b8e9911f454155578e6ea304b34b6",
-   "sha256": "45f67eac7dff53c3edfc5507f6598c49f2f7fa1355b1cd181e860b7dd88ddc4d"
+   "commit": "fc745ea71f3b820693330f0496c9cb090d82d766",
+   "sha256": "3d697d56c6d7eefe998ab881d50528c5830b69ad1fdf31d90213adf11bcc8b67"
   },
   {
    "path": "server/routes/v000001/index.js",
@@ -1718,8 +1718,8 @@
   },
   {
    "path": "server/routes/v000705/routePushNotification.js",
-   "commit": "870242b025114933f27c07c2de27f5bf8a3aecf3",
-   "sha256": "ddc213347461f4d2685779bb3c246438274c98b417d2e937b475d7ea3acf4d17"
+   "commit": "fc745ea71f3b820693330f0496c9cb090d82d766",
+   "sha256": "8f010c45b1ff32c605fd285f8f6143ac2932a25347a84afa53ad34e275559bc7"
   },
   {
    "path": "server/routes/v000705/routeTownForecast.js",
@@ -1783,8 +1783,8 @@
   },
   {
    "path": "server/routes/v000902/route.push.update.list.js",
-   "commit": "44004fc5e54bbcdfa6db2f2f38faeafc3d8b1a64",
-   "sha256": "8eecb1f09bd9382542a234b6230997e46c491a54d39ae75d084853536de5ffc4"
+   "commit": "fc745ea71f3b820693330f0496c9cb090d82d766",
+   "sha256": "d3d86fdd272d088855bdacfc94b196a1bb4d59c8b811b45a8e9d86b3ceefdb19"
   },
   {
    "path": "server/routes/v000903/index.js",

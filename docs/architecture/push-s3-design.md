@@ -156,6 +156,12 @@ Distinct warning revisions can start separate campaigns. A restored job can
 repeat a send whose FCM acceptance was never checkpointed, within the original
 deadline. See [checkpoints and recovery](#9-checkpoints-recovery-and-failures).
 
+### Native notification identity and warning detail
+
+The registry carries the optional v1 place key and the client-owned current-point version through IPC and durable manifests. Full slot replacement clears omitted identity fields. A token-only mutation preserves them. For a moving row, the current-point version in the wire group must agree with the point shared by the stored registrations. The internal location counter still fences queued work.
+
+The coordinator keeps each zone’s original KMA snapshot when it groups warning work or expands an existing campaign with a late zone. Immediately before submission it chooses a matching active zone for the current winning record and uses that zone’s issue time, sequence, type and valid expiry. The end the notification carries is the earlier of the event's `endTime` and `allEndTime`. Each is read as a KST minute and counts only when it is a minute that exists on the calendar, at or after the issue minute; the order of the two fields does not matter. With neither, the optional end is left out. No publication, observation or queue deadline stands in for it, and the rules that decide whether a notice is sent are unchanged. If the first overlapping zone has ended, a second overlapping active zone supplies its own snapshot. The checkpoint stores these per-zone events as `zoneEvents`; startup also reads checkpoints that used the earlier name `zoneSnapshots`. A cancelled campaign with no active match produces no submission. The same queue entry carries a reselection; see the [effective delivery window](#effective-delivery-window-and-reselection-2613). This supplements the persisted campaign and transport rules with the optional server1 wire group. [Registry](../../server/lib/pushCoordinator/registry.js), [campaign selection](../../server/lib/pushCoordinator/engine.js), [delivered end](../../server/lib/pushNavigation.js), [transport contract](push-notifications.md#native-notification-routing-3488).
+
 ### Detection latency
 
 Measure `sourcePublishedAt -> collectorObservedAt -> coordinatorDetectedAt -> FCM acceptedAt -> deviceReceivedAt` separately. The provisional 30-second fan-out target starts at coordinator detection; the existing three-minute collector cannot guarantee 30 seconds from publication. A faster 30-second status poll is only an optional rollout change after checking provider quota and isolating it from slow collector tasks. At that interval status polling alone is 2,880 requests/day, versus 480 at three minutes; detail requests are additional. Existing event readiness and source publication delay remain outside a send-worker optimization.
@@ -185,6 +191,52 @@ and expire if none arrives. Existing Korean source alerts, weather alarms, and
 conditional air/precipitation notifications work independently of readiness.
 There is no registration migration. The existing regional warning mode depends
 on `WARNING_PUSH_ENABLED` and the S3 coordinator.
+
+### Effective delivery window and reselection (#2613)
+
+A warning job belongs to one endpoint in one campaign. The dispatcher reads
+the job's deadline each time it queues, prepares, retries or is about to send.
+That deadline is live: the latest end among the still-active zones of every
+same-catalog saved place of the endpoint, capped by the campaign deadline. It
+reads registry and zone state only and authorizes nothing. A job therefore
+stays queued through the release, cancellation or end of the zone it was
+admitted for while another zone of the endpoint can still be delivered.
+
+The send guard decides what is delivered, and nothing awaits between it and
+the submission. The dispatcher first asks its budget, without taking a token,
+whether a submission is possible at this instant. If it is, the guard reads
+the selected zone's readiness again, so a bundle withdrawn or replaced since
+admission is not sent, however short the interval. A payload that only waits
+for budget skips that read, so a rate-limited queue does not repeat the
+lookup. When the selected zone was released, has ended or has lost its bundle,
+the guard selects another ready live zone: of the same place first, then of
+the endpoint's other same-catalog places. The replacement supplies its own
+issue time, sequence, type, end, text and tap target, and the job's recipient
+reference follows it. Each zone keeps its own end. A submission at the exact
+end of the replacement is too late.
+
+One retry budget covers the endpoint's job across these switches. The queue
+entry keeps its attempt count and backoff. A job admitted again in the same
+process brings the submissions it already used, so the limit of five
+submissions and the first permitted retry time hold across places and across
+translation waits. No guard restarts, renews or polls. An alternative that
+becomes ready during a backoff can miss its own end; that is preferred to
+sending before the backoff allows. The count is process memory and is not
+checkpointed. After a restart it starts again within the campaign's original
+deadline.
+
+**Limitation: an expired job stays expired.** The coordinator does not admit a
+warning job again after its deadline has passed. A zone that is part of the
+campaign before that moment extends the live deadline and stays deliverable.
+A zone first published into the same campaign after a recipient's only job has
+expired is not delivered to that recipient. Same-campaign deduplication keeps
+the terminal outcome, and a new warning revision still starts its own
+campaign. Reviving an expired job would need a persistence protocol that does
+not exist; it is a separate decision.
+
+[Selection and deadline](../../server/lib/pushCoordinator/engine.js),
+[budget query and attempts](../../server/lib/pushCoordinator/dispatcher.js),
+[offline regression](../../server/test/offline/push-s3.test.js).
 
 ### Durable warning readiness (#2612)
 
@@ -275,6 +327,8 @@ Every first attempt and retry consumes the same project budget. Do not assume a 
 
 Implementation note (#2677): weather preparation is retried before FCM submission. A retryable weather failure backs off with jitter, is limited to a count of failed preparations that is checkpointed with the campaign job (so restart and re-admission cannot reset it), and never runs past the campaign deadline; the registration revision and eligibility checks run again before preparing and before sending. Preparation attempts are separate from transport attempts. A running coordinator treats an ambiguous transport outcome as terminal for the original job. Persisted job outcomes use a closed list of reason codes with a `preparation` or `transport` stage; the manifest `summary` counts statuses, `stage:reason` failures and attempts.
 
+Implementation note (#2613): before the send guard runs, the dispatcher asks the project budget what a submission at that instant would get, without taking a token or starting a recovery probe, and tells the guard. The token is taken only after the guard accepts. A warning job admitted again in the same process starts from the submissions it has used; the outcome's `attempts` still counts the submissions of that queue entry only. See the [effective delivery window](#effective-delivery-window-and-reselection-2613).
+
 Provider guidance requires controlled ramp-up, not unbounded bursts. Retry transient failures with jitter and a bounded lifetime; honor Retry-After, use a 60-second fallback for 429 without it, and avoid immediate retry loops. Authentication/payload errors stop the affected campaign/project for diagnosis rather than retrying every token. Invalid tokens disable that endpoint generation. Uncertain timeouts may have been accepted; retries can duplicate a notification. A send timeout/retry policy must remain consistent with current FCM guidance. [FCM scaling guidance](https://firebase.google.com/docs/cloud-messaging/scale-fcm)
 
 A regular backlog does not block the warning queue, but shared provider quotas still do. Capacity reservations cannot bypass FCM limits. [FCM quotas](https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas)
@@ -287,7 +341,7 @@ Each part holds compact recipient references and outcome bitmaps/failed-retry me
 
 On crash, reload registration objects using bounded parallel LIST/GET, rebuild all indexes and token aliases, restore recent campaign checkpoints, reconcile warning releases/revisions, then admit sends. Do not send from a partially rebuilt global recipient index. Health distinguishes alive vs ready; readiness stays false until restored. Missing one corrupt device object is quarantined with a count and degraded readiness report, never silently counted as complete restoration. The default activation policy requires no unaccounted failed objects.
 
-A five-second checkpoint cadence bounds the normal **time interval**, not an absolute duplicate count: possible repeats are approximately accepted rate × uncheckpointed interval plus in-flight requests, and can be larger during S3 outages. Recovery may repeat uncheckpointed sends; exactly-once is not promised. Expired campaigns are recorded as missed/expired, not replayed indefinitely. If the coordinator is unavailable longer than the freshness window, alarms/warnings can be missed. Registration repair tolerance is not a claim that those misses are acceptable at any scale; measure/report them and decide on availability separately.
+A five-second checkpoint cadence bounds the normal **time interval**, not an absolute duplicate count: possible repeats are approximately accepted rate × uncheckpointed interval plus in-flight requests, and can be larger during S3 outages. Recovery may repeat uncheckpointed sends; exactly-once is not promised. Expired campaigns are recorded as missed/expired, not replayed indefinitely. An expired warning job is likewise terminal within its campaign, and the transport attempts a running process has counted for a warning job are not checkpointed ([effective delivery window](#effective-delivery-window-and-reselection-2613)). If the coordinator is unavailable longer than the freshness window, alarms/warnings can be missed. Registration repair tolerance is not a claim that those misses are acceptable at any scale; measure/report them and decide on availability separately.
 
 Cold-start baseline: D device objects require about D GETs plus LIST pages. At an assumed 2,000 successful GET/s, 100k devices take at least 50s and 1m at least 500s, excluding parsing/indexing/retries. These are arithmetic examples, not measured S3 rates. In-memory size is O(registrations + zone memberships + campaign references); measure V8 overhead rather than equating JSON bytes to heap bytes. If recovery misses the agreed readiness budget, add a compressed snapshot plus ordered mutation journal or partitioned coordinators as a separately justified phase. Do not build them before measurements. [S3 performance design patterns](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance-design-patterns.html)
 

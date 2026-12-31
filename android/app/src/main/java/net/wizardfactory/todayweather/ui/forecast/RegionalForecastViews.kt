@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ import net.wizardfactory.todayweather.core.domain.RegionalPollen
 import net.wizardfactory.todayweather.core.domain.Tier1Key
 import net.wizardfactory.todayweather.core.domain.WindKind
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
+import net.wizardfactory.todayweather.core.domain.nation.RegionalReading
 
 private val pillShape = RoundedCornerShape(24.dp)
 private val sectionShape = RoundedCornerShape(12.dp)
@@ -211,9 +213,23 @@ internal fun RegionalWarningDetails(forecast: RegionalForecast, onClose: () -> U
     }
 }
 
+/** The reading of the region that opened this air view (#3486): where it is from, the pollutant, its value and its time. */
 @Composable
-internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, onClose: () -> Unit) {
+internal fun RegionalReadingText(reading: RegionalReading, color: Color, modifier: Modifier = Modifier) {
+    val scope = when (reading.scope) {
+        "province-average" -> stringResource(R.string.regional_province_average)
+        "representative-point" -> stringResource(R.string.regional_representative, reading.city)
+        else -> stringResource(R.string.regional_observation)
+    }
+    val metric = if (reading.metric == "pm25") "PM2.5" else reading.metric.uppercase(java.util.Locale.ROOT)
+    Text(listOfNotNull(reading.region, scope, metric, "${reading.value} ${reading.unit}", reading.observedAt).joinToString(" · "),
+        color = color, modifier = modifier.testTag("regional-air-reading"))
+}
+
+@Composable
+internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, reading: RegionalReading? = null, onClose: () -> Unit) {
     RegionalPopup(R.string.regional_air_details, "regional-air-details", onClose) {
+        reading?.let { RegionalReadingText(it, Color.Black) }
         RegionalAirContent(forecast, code, Color.Black)
     }
 }

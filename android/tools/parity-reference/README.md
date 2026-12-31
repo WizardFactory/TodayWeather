@@ -16,7 +16,7 @@ The older reference directories and all their existing tests remain in place.
 | settings | S07/S08, O10 and S03/S04 dark/old/photo blocks | `SettingsScreenshotTest` |
 | nation | S10/S11/S12, including S11 dark/old | `NationScreenshotTest` |
 | privacy | S06 analytics states and X3 choice | `PrivacyScreenshotTest` |
-| push | S09, dark theme and picker/confirmation/permission/notification popups | `AlarmsScreenshotTest` |
+| push | S09, dark theme, picker, confirmation, permission, and O06 intro | `AlarmsScreenshotTest` |
 | shell | Header, tabs and menu in all four themes; partial/full photo scroll gradient | `ShellScreenshotKoTest`, `ShellScreenshotEnTest` |
 | dialog | Weather retry, both air sources, pollen and exit confirmation | `DialogScreenshotTest` |
 | chart | Hourly/daily chart opening position and both scroll ends | `ChartScreenshotTest` |
@@ -99,15 +99,21 @@ cd android
 python3 tools/parity-reference/check-results.py
 ```
 
-`check.mjs` verifies every declared image and tolerance, captured-file hashes,
-viewport/locale records and one common APK digest. Negative fixtures check missing
-images, modified captures, absent tolerances, wrong nominal metadata and escaping
-paths. CI runs these before the native build and tests. After the tests,
-`check-results.py` requires every declared comparison in successful JUnit reports
-from its named comparator class; a missing execution, failed/skipped test or
-undeclared comparison fails the gate. Its negative fixtures include a passing
-class that omitted its comparison. Pixel comparisons do not
-establish production-server behavior, API24 device coverage or a release.
+`check.mjs` validates all 1,064 references, including images, tolerances,
+captured-file hashes, viewport and locale records, and one common APK digest.
+Negative fixtures check missing images, modified captures, absent tolerances,
+wrong nominal metadata and escaping paths. CI runs these before the native build
+and tests.
+
+After the tests, `check-results.py` requires all 1,056 active comparisons in
+successful JUnit reports from their declared comparator classes. A missing
+execution, failed, errored or skipped test, or undeclared comparison fails the
+gate. Only `push/{lang}/foreground` has `"historical": true` in `coverage.json`.
+The marker keeps the eight Cordova O07 references in the capture checks and
+exempts them from native execution. All eight O06 intro comparisons remain
+required. `NotificationNavigationDeviceTest` covers current foreground system
+presentation, dismissal and opening. Pixel comparisons do not establish
+production-server behavior, API24 device coverage or a release.
 
 ## Native functional smoke
 

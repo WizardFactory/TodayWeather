@@ -41176,7 +41176,6 @@ SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getAppScope()Lkotlinx/corout
 SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getAppState()Lnet/wizardfactory/todayweather/AppStateHolder;
 SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getEntryIntents()Lnet/wizardfactory/todayweather/EntryIntents;
 SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getEntryLinks()Lnet/wizardfactory/todayweather/EntryLinks;
-SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getForeground()Lnet/wizardfactory/todayweather/notify/ForegroundNotifications;
 SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getGeocode()Lnet/wizardfactory/todayweather/core/data/GeocodeClient;
 SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getHandBack()Lnet/wizardfactory/todayweather/HandBackWriter;
 SPLnet/wizardfactory/todayweather/TodayWeatherApp;->getLocation()Lnet/wizardfactory/todayweather/location/AndroidLocationAccess;
@@ -43085,11 +43084,6 @@ SPLnet/wizardfactory/todayweather/notify/AndroidNotificationAccess;-><init>(Land
 SPLnet/wizardfactory/todayweather/notify/AndroidNotificationAccess;->attach(Landroidx/activity/ComponentActivity;)V
 Lnet/wizardfactory/todayweather/notify/AndroidNotificationAccess$$ExternalSyntheticLambda1;
 SPLnet/wizardfactory/todayweather/notify/AndroidNotificationAccess$$ExternalSyntheticLambda1;-><init>(Lnet/wizardfactory/todayweather/notify/AndroidNotificationAccess;)V
-Lnet/wizardfactory/todayweather/notify/ForegroundNotifications;
-SPLnet/wizardfactory/todayweather/notify/ForegroundNotifications;-><clinit>()V
-SPLnet/wizardfactory/todayweather/notify/ForegroundNotifications;-><init>()V
-PLnet/wizardfactory/todayweather/notify/ForegroundNotifications;->getMessages()Lkotlinx/coroutines/flow/SharedFlow;
-SPLnet/wizardfactory/todayweather/notify/ForegroundNotifications;->setResumed(Z)V
 Lnet/wizardfactory/todayweather/notify/NotificationChannels;
 SPLnet/wizardfactory/todayweather/notify/NotificationChannels;-><clinit>()V
 SPLnet/wizardfactory/todayweather/notify/NotificationChannels;-><init>()V

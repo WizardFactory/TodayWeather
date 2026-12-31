@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import kotlinx.serialization.json.JsonArray
+import net.wizardfactory.todayweather.core.domain.nation.RegionalNavigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
@@ -43,6 +45,7 @@ import net.wizardfactory.todayweather.ui.text.CssMetrics
 import net.wizardfactory.todayweather.ui.text.chromeLines
 import net.wizardfactory.todayweather.ui.text.chromeRuns
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +69,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -94,6 +100,7 @@ import net.wizardfactory.todayweather.core.domain.forecast.PollenRow
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.pushSlot
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
 import net.wizardfactory.todayweather.ui.chart.hourLabelFit
@@ -180,7 +187,9 @@ object WeatherTabTags {
 @Composable
 internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme,
                        host: WeatherTabHost, charts: ForecastCharts, images: ForecastChartImages, onAirInfo: (String) -> Unit = {}, onUnits: () -> Unit = {}, applies: Int = 0,
-                       locating: Boolean = false, onNoPlace: () -> Unit = {}, regional: RegionalForecast? = null,
+                       locating: Boolean = false, onNoPlace: () -> Unit = {}, onWarnings: () -> Unit = {},
+                       now: () -> Long = System::currentTimeMillis, regionalDate: String? = null,
+                       onRegionalWarning: ((String?) -> Unit)? = null, regional: RegionalForecast? = null,
                        footerLink: String? = null, onExternal: (String) -> Unit = {}, hourlyMetric: HourlyPill = HourlyPill.WEATHER,
                        onMetric: (HourlyPill) -> Unit = {}): TabContent {
     val type = if (tab == Tab.DAILY) ForecastType.MID else ForecastType.SHORT
@@ -198,38 +207,52 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     LaunchedEffect(place) { place?.let { host.readCache(it) } }
     val entry = place?.let { entries[WeatherRepository.key(it)] }
     val languageTags = languages()
-    val record = remember(place, entry, state.units, languageTags) {
-        place?.let { cityRecord(it, entry, WeatherRepository.summaryRequest(it, state.units, languageTags)) }
-    }
-    val hasPush = remember(state.push, index) { hasPushInfo(state, index) }
+    val request = place?.let { WeatherRepository.summaryRequest(it, state.units, languageTags) }
+    val record = remember(place, entry, request) { place?.let { cityRecord(it, entry, request) } }
+    val hasPush = remember(state.push, state.pushPlaces, index) { hasPushInfo(state, index) }
     // Whether the visit has opened, and whether it found no enabled place when it did.
     val opened = remember(visit) { BooleanArray(2) }
     // The apply is the visit's own state, so it runs while composing, before the page reads it. A load starting applies
     // the place as it is (`applyEvent` "loadWeatherData"), so a theme chosen on S08 shows the saved photo at once (#2915 F2).
     // A photo the feed gave the place alone is `loadWeatherPhotosEvent`: the photo, without an apply (#2915 F4).
     val weather = remember(record) { record?.let { JsonObject(it - "photo") } }
-    var expiredAt by remember(visit) { mutableStateOf<Long?>(null) }
-    val applied = remember(visit, weather, hasPush, applies, expiredAt) {
+    val applied = remember(visit, weather, request, hasPush, applies) {
+        val previous = visit.scrolls
         if (!opened[0]) {
             opened[0] = true
-            opened[1] = !visit.open(record, PlaceIndex.enabledCount(state.places.map { it.disable }), hasPush)
+            opened[1] = !visit.open(record, PlaceIndex.enabledCount(state.places.map { it.disable }), hasPush, now())
         } else {
-            visit.apply(record, hasPush)
+            visit.apply(record, hasPush, now())
         }
-        Any()
+        Any() to (visit.scrolls != previous)
     }
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(visit, visit.summaryExpiresAt, windowFocused) {
-        if (!windowFocused) return@LaunchedEffect
-        val expiry = visit.summaryExpiresAt ?: return@LaunchedEffect
-        delay((expiry - System.currentTimeMillis()).coerceAtLeast(0))
-        expiredAt = expiry
+    var tick by remember(visit) { mutableStateOf(0L) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, visit) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) tick++ }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val summary = remember(applied, weather, request, tick, windowFocused) {
+        if (applied.second && record != null) visit.refreshSummary(record, now())
+        Any()
+    }
+    val boundary = visit.summaryChangesAt
+    LaunchedEffect(visit, request, boundary, windowFocused, tick) {
+        if (!windowFocused || boundary == null) return@LaunchedEffect
+        var remaining = boundary - now()
+        while (remaining > 0) {
+            delay(remaining)
+            remaining = boundary - now()
+        }
+        tick++
     }
     // Runs during composition when the visit or its photo changes, as before; the value is not used.
     //noinspection RememberReturnType
     remember(visit, record?.get("photo")) { visit.photoLoaded(record) }
     val units = state.units
-    val page = remember(applied, units, texts) {
+    val page = remember(applied, summary, units, texts) {
         ForecastPage(visit, PageUnits(units.temperatureUnit, units.windSpeedUnit, units.pressureUnit, units.distanceUnit,
             units.precipitationUnit, units.airUnit), texts)
     }
@@ -260,12 +283,20 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val labelFit = remember(window, layoutDirection, fontFamilyResolver, metrics.bodyWidth, sides) {
         hourLabelFit(window, fontFamilyResolver, layoutDirection, metrics.bodyWidth, sides.toDouble())
     }
-    val content = remember(page, chartPlace, metrics, labelFit) {
+    val content = remember(page, chartPlace, metrics, labelFit, regionalDate) {
         val hourly = if (type == ForecastType.SHORT) {
             charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit, labelFit)
         } else null
         val daily = if (type == ForecastType.MID) charts.daily(chartPlace, metrics, texts, units.precipitationUnit) else null
-        WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls)
+        val rows = if (type == ForecastType.SHORT) chartPlace?.get("timeTable") else {
+            val chart = (chartPlace?.get("dayChart") as? JsonArray)?.firstOrNull() as? JsonObject
+            chart?.get("values")
+        }
+        val column = regionalDate?.let { date ->
+            (rows as? JsonArray)?.indexOfFirst { row -> (row as? JsonObject)?.let(RegionalNavigation::forecastDate) == date }
+                ?.takeIf { it >= 0 }
+        }
+        WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls, regionalDate, column, chartPlace != null)
     }
     var expanded by remember(visit) { mutableStateOf(visit.expand) }
     val scroll = key(tab) { rememberScrollState() }
@@ -285,6 +316,8 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val onAction: (PageAction) -> Unit = { action ->
         when (action) {
             is PageAction.AirInfo -> onAirInfo(action.code)
+            PageAction.Warnings -> if (onRegionalWarning == null) onWarnings() else
+                onRegionalWarning((record?.get("cityName") as? JsonPrimitive)?.content ?: place?.name)
             PageAction.Units -> onUnits()
             is PageAction.AirForecastInfo -> if (action.source == "kaq" || action.source == "airkorea") source = action.source
             is PageAction.Pollen -> pollen = action.rows
@@ -349,7 +382,7 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
 
 /** `Push.hasPushInfo(cityIndex)`: an enabled alarm of the place at [index]. */
 internal fun hasPushInfo(state: AppState, index: Int): Boolean =
-    state.push.records.any { r -> (r["cityIndex"] as? JsonPrimitive)?.intOrNull == index && r["enable"].let { it is JsonPrimitive && it.content == "true" } }
+    state.push.records.any { r -> (r["cityIndex"] as? JsonPrimitive)?.intOrNull == state.pushSlot(index) && r["enable"].let { it is JsonPrimitive && it.content == "true" } }
 
 /**
  * `[photo-url]`: the picture for [url] once it has loaded (with the veil), `img/bg.png` when it fails (without);

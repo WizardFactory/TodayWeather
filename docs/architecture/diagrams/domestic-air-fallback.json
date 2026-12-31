@@ -2,13 +2,14 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
+    "output": "docs/architecture/diagrams/domestic-air-fallback.html",
     "title": "Domestic air: AirKorea and provider fallback",
     "locale": "en",
     "quality_profile": "showcase",
     "column_fit": "spread",
     "viewBox": [
       1080,
-      596
+      616
     ]
   },
   "participants": [
@@ -164,7 +165,7 @@
       "title": "Limits",
       "items": [
         "Free counters reserve 5%; paid admission needs an atomic monthly reservation (deny on store errors). No refunds or double counting.",
-        "AirKorea current/detail: age <8 h. Parsing, hourly slots and 24:00 use KST; stale detail values are omitted."
+        "AirKorea current/detail: age <8 h. Parsing, hourly slots and 24:00 use KST; a stale station is omitted; a current station keeps 24 h of history."
       ]
     }
   ]

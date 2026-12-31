@@ -1,4 +1,4 @@
-import type { AirStation, Pollutant } from "@todayweather/core";
+import type { AirMeasure, AirStation, Pollutant } from "@todayweather/core";
 import { t, type MessageKey } from "./i18n";
 // Mobile WeatherUtil.aqiStandard grade scales (client-data-contracts AQI standard tables).
 const FOUR: MessageKey[] = [
@@ -30,6 +30,13 @@ export function gradeClass(standard: string, grade: number | null) {
   const n = level(standard, grade);
   return n ? `grade-${scale(standard).length}-${n}` : "grade-none";
 }
+/** A grade-only AQI is valid, but a missing pollutant reading has no current grade. */
+export function observedAir(code: Pollutant, measure: AirMeasure) {
+  return code !== "aqi" && measure.value === null
+    ? { ...measure, grade: null, label: "", guide: "" }
+    : measure;
+}
+
 export function pollutantUnit(code: Pollutant | string) {
   return code === "pm25" || code === "pm10"
     ? "㎍/㎥"

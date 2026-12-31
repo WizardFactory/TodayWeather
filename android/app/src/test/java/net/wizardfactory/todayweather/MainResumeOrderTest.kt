@@ -11,6 +11,7 @@ import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenResume
 import net.wizardfactory.todayweather.ads.AppOpenService
 import net.wizardfactory.todayweather.ads.BannerAdapter
+import net.wizardfactory.todayweather.ads.BannerLoadFailure
 import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
 import net.wizardfactory.todayweather.ads.TwAds
 import net.wizardfactory.todayweather.ads.onActivityResumed
@@ -227,7 +228,7 @@ class MainResumeOrderTest {
         var bannerRequests = 0
         var activeEvents: AppOpenEvents? = null
         val adapter = object : BannerAdapter {
-            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: (BannerLoadFailure) -> Unit) {
                 bannerRequests++
                 log += "banner.create($widthDp)"
             }

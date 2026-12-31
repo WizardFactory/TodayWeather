@@ -33,7 +33,7 @@ OPERATIONS[NEARBY] = {service: 'MsrstnInfoInqireSvc', params: {ver: '1.1'}, item
 var INVALID_CREDENTIAL = ['PROVIDER_20', 'PROVIDER_30', 'PROVIDER_31', 'PROVIDER_32',
     'HTTP_401', 'HTTP_403', 'NO_KEY', 'INVALID_KEY_ENCODING'];
 // The key reached its daily request limit (HTTP 429, or code 22 from an envelope, a gateway body or the
-// LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR marker). #2745: the key is skipped until its data.go.kr
+// LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR marker). #2745: the key is skipped for this service until its
 // quota day (KST) ends and the request continues with the next key.
 var QUOTA = ['PROVIDER_22', 'HTTP_429'];
 var DAY_MS = 86400000, KST_MS = 9 * 3600000;
@@ -274,7 +274,7 @@ function create(options) {
     }
     // `deadline` (epoch ms) lets key failover share one budget; it defaults to a fresh budget.
     // `keyed` (key failover only): stop with KEY_EXHAUSTED before any attempt once another request has
-    // marked this key exhausted, so the failover restarts with the next key (#2745 review R-1).
+    // marked this service/key exhausted, so the failover restarts with the next key (#2745 review R-1).
     function query(operation, key, params, cb, deadline, keyed) {
         var spec = Object.prototype.hasOwnProperty.call(OPERATIONS, operation) ? OPERATIONS[operation] : null;
         if (!spec) { return cb(failure('INVALID_OPERATION')); }
@@ -288,7 +288,7 @@ function create(options) {
             catch (err) { return cb(err); }
             function request(retry) {
                 if (Date.now() >= deadline) { return cb(failure('COLLECTION_LIMIT')); }
-                if (keyed && exhausted(key)) { return cb(failure('KEY_EXHAUSTED')); }
+                if (keyed && exhausted(keyState(spec.service), key)) { return cb(failure('KEY_EXHAUSTED')); }
                 calls++;
                 attempt(url, deadline - Date.now(), function (err, payload) {
                     if (err) {
@@ -336,18 +336,22 @@ function create(options) {
             cb(null, result);
         }, deadline, keyed);
     }
-    // Index of the last key that produced a valid response; tried first next time.
-    var preferred = -1;
+    // Operations on the same provider service share a preference and daily quotas (#3448).
+    // Keep key text in memory only, never in logs.
+    var services = new Map();
+    function keyState(service) {
+        if (!services.has(service)) {
+            services.set(service, {preferred: -1, exhaustedUntil: new Map()});
+        }
+        return services.get(service);
+    }
     // Wall clock for quota days; injectable for tests. Budgets and timeouts keep Date.now().
     var now = options.now || Date.now;
-    // Key text -> epoch ms at which its quota day ends (#2745). Shared by every operation of this client,
-    // kept in memory only and never logged.
-    var exhaustedUntil = new Map();
-    function exhausted(key) {
-        var until = exhaustedUntil.get(key);
+    function exhausted(state, key) {
+        var until = state.exhaustedUntil.get(key);
         if (until === undefined) { return false; }
         if (now() < until) { return true; }
-        exhaustedUntil.delete(key);
+        state.exhaustedUntil.delete(key);
         return false;
     }
     // From the remembered key (otherwise the last entry) downward, wrapping once. A credential rejection
@@ -355,11 +359,13 @@ function create(options) {
     // request restarts with the next key, so a key never repeats a page after such a rejection.
     function withKeys(keys, operation, run, cb) {
         if (!Array.isArray(keys) || !keys.length) { return cb(failure('NO_KEY')); }
-        var n = keys.length;
+        if (!Object.prototype.hasOwnProperty.call(OPERATIONS, operation)) { return cb(failure('INVALID_OPERATION')); }
+        var state = keyState(OPERATIONS[operation].service);
+        var preferred = state.preferred, n = keys.length;
         var start = preferred >= 0 && preferred < n ? preferred : n - 1;
         var rejected = [], quota = false, step = 0, deadline = Date.now() + (options.budgetMs || 30000);
         (function attemptKey() {
-            while (step < n && exhausted(keys[(start - step + n) % n])) {
+            while (step < n && exhausted(state, keys[(start - step + n) % n])) {
                 rejected.push('QUOTA_EXHAUSTED');
                 quota = true;
                 step++;
@@ -378,7 +384,7 @@ function create(options) {
                     rejected.push(err.code);
                     quota = true;
                     var until = kstDayEnd(now());
-                    exhaustedUntil.set(keys[current], until);
+                    state.exhaustedUntil.set(keys[current], until);
                     if (options.onKeyExhausted) { options.onKeyExhausted(operation, current, err.code, until); }
                     return attemptKey();
                 }
@@ -393,7 +399,7 @@ function create(options) {
                     if (options.onKeyRejected) { options.onKeyRejected(operation, current, err.code); }
                     return attemptKey();
                 }
-                if (!err) { preferred = current; }
+                if (!err) { state.preferred = current; }
                 cb(err, result);
             });
         })();

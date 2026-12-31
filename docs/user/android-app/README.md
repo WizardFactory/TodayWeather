@@ -35,7 +35,7 @@ configured live services; weather values and warnings are dated examples. Images
 are reduced to 720×1600 and a 256-color palette without replacing screen content.
 The pull-to-refresh page was captured on 30 November 2026 by `PullRefreshDeviceTest` with sample Seoul weather.
 
-[Read the header-search supplement](header-search/README.md) for the search button beside the place name and places shown without being saved (#3180): a search result or a shared `link.todayweather.ai` link opens a place with a star in the bell's position, and the star saves it. The main manual's screenshots of 30 November 2026 show this header: a search result opens unsaved and its star saves it (steps 18–21).
+[Read the header-search supplement](header-search/README.md) for the search button beside the place name. A search from the weather header opens the result on that tab. Tap the star to save it. A search started in Favorites now saves the result directly and keeps the list open. Tap the saved row to view its weather. This changes steps 18–21 of the November 2026 manual, which shows the earlier star action for both searches.
 
 [Read the current-temperature supplement](current-temperature/manual.pdf) for the updated fractional reading in the forecast header. Its [editable source](current-temperature/manual.json) uses a Korean Seoul fixture rendered with the native Android Compose screen under Robolectric SDK 34.
 

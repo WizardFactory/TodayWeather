@@ -2,11 +2,11 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Push Delivery \u2014 S3 Coordinator",
+    "title": "Push Delivery — S3 Coordinator",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "dba20a1f8060d85738dec2cde758dce562d975df",
+      "revision": "d9ca27eabbbc01b7d23c681752909f998fb81ed3",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -28,7 +28,8 @@
           "warnings",
           "coordinator",
           "dispatch",
-          "fcm"
+          "fcm",
+          "detail"
         ]
       },
       {
@@ -60,7 +61,7 @@
       "id": "mobile",
       "type": "frontend",
       "label": "Mobile app",
-      "sublabel": "Settings + location",
+      "sublabel": "Saved key and current version",
       "pos": [
         40,
         280
@@ -68,13 +69,30 @@
       "size": [
         155,
         74
+      ],
+      "sources": [
+        {
+          "path": "ios/Core/Sources/TWStorage/PushRegistration.swift",
+          "line": 195,
+          "end_line": 330
+        },
+        {
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt",
+          "line": 49,
+          "end_line": 65
+        },
+        {
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt",
+          "line": 225,
+          "end_line": 256
+        }
       ]
     },
     {
       "id": "api",
       "type": "backend",
       "label": "Push API",
-      "sublabel": "Existing routes",
+      "sublabel": "Existing routes + optional v1",
       "pos": [
         260,
         280
@@ -82,18 +100,30 @@
       "size": [
         155,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/ipc.js",
+          "line": 103,
+          "end_line": 152
+        },
+        {
+          "path": "server/routes/v000902/route.push.update.list.js",
+          "line": 8,
+          "end_line": 13
+        },
+        {
+          "path": "server/routes/v000705/routePushNotification.js",
+          "line": 9,
+          "end_line": 14
+        }
       ]
     },
     {
       "id": "coordinator",
       "type": "backend",
       "label": "Coordinator",
-      "sublabel": "Latest state + indexes",
-      "sources": [
-        {"path": "server/bin/push-coordinator"},
-        {"path": "server/lib/pushCoordinator/engine.js"},
-        {"path": "server/lib/pushCoordinator/warningReadiness.js"}
-      ],
+      "sublabel": "Registry, index, zone events",
       "tag": "One active process",
       "pos": [
         490,
@@ -102,6 +132,24 @@
       "size": [
         180,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/registry.js",
+          "line": 90,
+          "end_line": 280
+        },
+        {
+          "path": "server/lib/pushCoordinator/engine.js",
+          "line": 252,
+          "end_line": 625,
+          "label": "Zone choice, live deadline, admission, poll"
+        },
+        {
+          "path": "server/lib/pushCoordinator/warningReadiness.js",
+          "line": 62,
+          "end_line": 130
+        }
       ]
     },
     {
@@ -116,13 +164,33 @@
       "size": [
         170,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/dispatcher.js",
+          "line": 74,
+          "end_line": 97,
+          "label": "Enqueue: submissions already used"
+        },
+        {
+          "path": "server/lib/pushCoordinator/dispatcher.js",
+          "line": 122,
+          "end_line": 238,
+          "label": "Budget query, probes, settled sends"
+        },
+        {
+          "path": "server/lib/pushCoordinator/dispatcher.js",
+          "line": 277,
+          "end_line": 496,
+          "label": "Preparation retry, cleanup, guard, send"
+        }
       ]
     },
     {
       "id": "fcm",
       "type": "external",
       "label": "FCM",
-      "sublabel": "Parallel token sends",
+      "sublabel": "Text and optional navigation",
       "pos": [
         1000,
         280
@@ -130,6 +198,53 @@
       "size": [
         165,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/transport.js",
+          "line": 16,
+          "end_line": 45
+        },
+        {
+          "path": "server/lib/pushNavigation.js",
+          "line": 46,
+          "end_line": 83,
+          "label": "Tap target and its earliest valid end"
+        }
+      ]
+    },
+    {
+      "id": "detail",
+      "type": "frontend",
+      "label": "Warning detail",
+      "sublabel": "Snapshot until its known end",
+      "pos": [
+        1000,
+        490
+      ],
+      "size": [
+        165,
+        74
+      ],
+      "sources": [
+        {
+          "path": "ios/Core/Sources/TWData/PushEntry.swift",
+          "line": 9,
+          "end_line": 41,
+          "label": "iOS: delivered reference and end"
+        },
+        {
+          "path": "ios/Core/Sources/TWDomain/Nation/RegionalNavigation.swift",
+          "line": 33,
+          "end_line": 72,
+          "label": "iOS: origin and known end"
+        },
+        {
+          "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/nation/RegionalNavigation.kt",
+          "line": 32,
+          "end_line": 66,
+          "label": "Android: origin and known end"
+        }
       ]
     },
     {
@@ -144,6 +259,13 @@
       "size": [
         180,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/storage.js",
+          "line": 24,
+          "end_line": 94
+        }
       ]
     },
     {
@@ -152,9 +274,21 @@
       "label": "KMA adapter",
       "sublabel": "One feed baseline",
       "sources": [
-        {"path": "server/lib/kmaWarningCollector.js"},
-        {"path": "server/lib/translation/warningPush.js"},
-        {"path": "server/lib/translation/warningPushStore.js"}
+        {
+          "path": "server/lib/kmaWarningCollector.js",
+          "line": 444,
+          "end_line": 522
+        },
+        {
+          "path": "server/lib/translation/warningPush.js",
+          "line": 80,
+          "end_line": 151
+        },
+        {
+          "path": "server/lib/translation/warningPushStore.js",
+          "line": 7,
+          "end_line": 55
+        }
       ],
       "pos": [
         490,
@@ -177,6 +311,13 @@
       "size": [
         170,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/weatherSource.js",
+          "line": 5,
+          "end_line": 111
+        }
       ]
     },
     {
@@ -191,6 +332,18 @@
       "size": [
         175,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/startup.js",
+          "line": 5,
+          "end_line": 34
+        },
+        {
+          "path": "server/bin/push-coordinator",
+          "line": 54,
+          "end_line": 65
+        }
       ]
     }
   ],
@@ -203,7 +356,7 @@
     {
       "from": "api",
       "to": "coordinator",
-      "label": "Local IPC"
+      "label": "Registration IPC"
     },
     {
       "from": "coordinator",
@@ -222,7 +375,7 @@
     {
       "from": "coordinator",
       "to": "dispatch",
-      "label": "Select"
+      "label": "Cause and zone"
     },
     {
       "from": "weather",
@@ -237,6 +390,14 @@
       "to": "fcm",
       "label": "Rate limited",
       "variant": "emphasis"
+    },
+    {
+      "from": "fcm",
+      "to": "detail",
+      "label": "Sent zone",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
     },
     {
       "from": "coordinator",
@@ -283,16 +444,18 @@
       "dot": "amber",
       "title": "Latest received location",
       "items": [
-        "No expiry by location age",
-        "Recheck before provider submission"
+        "Keep the client moving version separate from the location counter.",
+        "Recheck the registration and matched active zone before FCM."
       ]
     },
     {
       "dot": "rose",
       "title": "Burst delivery first",
       "items": [
-        "Reserve capacity for warnings",
-        "Measure acceptance and receipt separately"
+        "Reserve capacity for warnings.",
+        "Each grouped zone retains its own issue and expiry snapshot.",
+        "A tap opens the zone that was sent. Over 3,584 bytes, tap detail is dropped before the warning is rejected.",
+        "Measure acceptance and receipt separately."
       ]
     },
     {
@@ -330,6 +493,18 @@
         "The reader checks source and catalog before caching. Matching places share one campaign job per endpoint.",
         "Recovered jobs can switch places only with a verified catalog. Unknown legacy jobs wait until expiry.",
         "If FCM accepted before the acceptance checkpoint persisted, recovery can submit again before the original deadline."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Delivery window and reselection (#2613)",
+      "items": [
+        "The queue deadline is live: the latest end among the endpoint's active same-catalog zones, capped by the campaign. It authorizes nothing.",
+        "The send guard permits one zone, up to that zone's own end. A released, ended or unready zone gives way to another ready live zone of the endpoint.",
+        "When the budget admits a submission, the guard reads readiness again. The zone that is sent supplies the issue, text and tap target.",
+        "One retry budget follows the job across zones and saved places: five submissions and one backoff, held in process memory and not checkpointed.",
+        "An expired job stays expired. After a restart the count starts again within the campaign's original deadline.",
+        "The app opens a delivered warning as its snapshot until its known end, the event's earliest valid end. No list answer replaces or cancels it."
       ]
     }
   ]

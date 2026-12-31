@@ -11,13 +11,15 @@ final class HeldTransport: PushTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var sent: [PushRequest] = []
     private var held: Bool
+    private let holdMethod: String?
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var counters: [UUID: (Int, CheckedContinuation<Void, Never>)] = [:]
     let status: Int?
 
-    init(status: Int? = 200, held: Bool = false) {
+    init(status: Int? = 200, held: Bool = false, holdMethod: String? = nil) {
         self.status = status
         self.held = held
+        self.holdMethod = holdMethod
     }
 
     var requests: [PushRequest] { lock.withLock { sent } }
@@ -33,8 +35,9 @@ final class HeldTransport: PushTransport, @unchecked Sendable {
         for c in due { c.resume() }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             let wait = lock.withLock {
-                if held { waiting.append(c) }
-                return held
+                let shouldHold = held && (holdMethod == nil || holdMethod == request.method)
+                if shouldHold { waiting.append(c) }
+                return shouldHold
             }
             if !wait { c.resume() }
         }

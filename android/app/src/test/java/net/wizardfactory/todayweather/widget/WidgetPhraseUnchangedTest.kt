@@ -5,6 +5,8 @@ import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.LocaleList
 import android.os.Looper
 import android.view.View
@@ -171,7 +173,8 @@ class WidgetPhraseUnchangedTest {
                         found.none { (text, _) -> text.trim() in phraseTexts || text !in known }
                     if (!fits) continue
                 } else if (key !in golden) continue
-                observed[key] = signature(render(context, kind, data, cell.first, cell.second, layout))
+                val host = render(context, kind, data, cell.first, cell.second, layout)
+                observed[key] = signature(host, if (kind == Kind.AIR) metricTapOverlays(host) else emptySet())
             }
         }
         val out = File(project, "../../reports/verification/android-widgets").apply { mkdirs() }
@@ -273,7 +276,28 @@ class WidgetPhraseUnchangedTest {
     }
 
     /** Every drawn text and image: kind, text, size, accessibility description and bounds. */
-    private fun signature(host: AppWidgetHostView) = host.descendants.filter { it.visibility == View.VISIBLE && (it is TextView || it is ImageView) }
+    /**
+     * The tap overlays of the air widget's pollutants (#3488): Glance's `glance_ripple`, a layer drawable of one ripple that
+     * draws nothing at rest. Every other image stays in the signature. Each overlay must cover exactly one pollutant value;
+     * where a tap goes is checked by `WidgetLayoutTest.theAirPanelOpensTheOverviewAndEachShownPollutantOpensItself`.
+     */
+    private fun metricTapOverlays(host: AppWidgetHostView): Set<View> {
+        fun bounds(view: View) = Rect(0, 0, view.width, view.height).also { host.offsetDescendantRectToMyCoords(view, it) }
+        val overlays = host.descendants.filterIsInstance<ImageView>().filter { view ->
+            val drawable = view.drawable as? LayerDrawable
+            view.contentDescription == null && drawable?.numberOfLayers == 1 && drawable.getDrawable(0) is RippleDrawable &&
+                bounds(view) != Rect(0, 0, host.width, host.height)
+        }.toList()
+        val values = host.descendants.filterIsInstance<TextView>().filter { "㎍/㎥" in it.text }.toList()
+        assertEquals("one tap overlay for each pollutant", values.size, overlays.size)
+        for (overlay in overlays) {
+            assertEquals("a tap overlay covers one pollutant", 1, values.count { bounds(overlay).contains(bounds(it)) })
+        }
+        return overlays.toSet()
+    }
+
+    private fun signature(host: AppWidgetHostView, except: Set<View> = emptySet()) = host.descendants
+        .filter { it.visibility == View.VISIBLE && (it is TextView || it is ImageView) && it !in except }
         .joinToString(" ; ") { view ->
             val bounds = Rect(0, 0, view.width, view.height).also { host.offsetDescendantRectToMyCoords(view, it) }
             val text = when (view) {

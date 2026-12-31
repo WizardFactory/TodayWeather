@@ -2,6 +2,7 @@
 var crypto = require('crypto');
 var EventEmitter = require('events');
 var RegionError = require('./errors').RegionError;
+var navigation = require('../pushNavigation');
 var validTown = require('./region').validTown;
 var UnitConverter = require('../unitConverter');
 var mapLimit = require('./storage').mapLimit;
@@ -177,7 +178,7 @@ class Registry extends EventEmitter {
         return this.command(async function () {
             var changed = new Map();
             rows.forEach(function (input) {
-                var r = copy(input),
+                var r = navigation.cleanRegistration(copy(input)),
                     product = r.package || 'todayWeather';
                 r.category = r.category || 'alarm';
                 var candidates = new Map(self.devices);
@@ -250,18 +251,21 @@ class Registry extends EventEmitter {
                 if (r.cityIndex === 0) {
                     var loc = Object.assign({}, r.location, { town: r.town });
                     var before = d.currentLocation;
-                    if (!before || JSON.stringify(before.value) !== JSON.stringify(loc))
+                    var moved = !before || JSON.stringify(before.value) !== JSON.stringify(loc);
+                    if (moved || before.clientVersion !== r.currentLocationVersion) {
                         d.currentLocation = {
-                            version: before ? before.version + 1 : 1,
+                            version: moved ? (before ? before.version + 1 : 1) : before.version,
                             value: loc,
+                            clientVersion: r.currentLocationVersion,
                             receivedAt: d.updatedAt,
                             acceptedSequence: self.sequence
                         };
+                    }
                 }
                 var key = groupKey(r);
                 var existing = d.registrations[key];
                 if (!existing && r.units === undefined) r.units = UnitConverter.initUnits();
-                d.registrations[key] = Object.assign({}, existing, r);
+                d.registrations[key] = navigation.replaceRegistration(Object.assign({}, existing, r), r);
                 changed.set(id, d);
             });
             await self.persist(
@@ -391,6 +395,9 @@ class Registry extends EventEmitter {
                     zoneIds: [],
                     resolved: false
                 });
+            if (raw.cityIndex === 0 && d.currentLocation && raw.currentLocationVersion !== d.currentLocation.clientVersion) {
+                navigation.fields.forEach(function (name) { delete r[name]; });
+            }
             self.records.set(ref, r);
             self.members.get(d.key).push(ref);
             if (r.category === 'alarm') {

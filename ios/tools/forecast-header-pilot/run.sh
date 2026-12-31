@@ -13,7 +13,8 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$d
   -only-testing:TodayWeatherTests/HostedShellTests/RegionalWeatherTests \
   -only-testing:TodayWeatherTests/HostedShellTests/NativeLocalizationTests \
   '-only-testing:TodayWeatherTests/HostedShellTests/AlarmsScreenTests/savingTheDefaultsRegistersThemOnce()' \
-  '-only-testing:TodayWeatherTests/HostedShellTests/AlarmsScreenTests/aNotificationTapOpensItsPlace()' \
+  '-only-testing:TodayWeatherTests/HostedShellTests/NotificationNavigationScreenTests/coldTapOpensTheSavedTargetOnce()' \
+  '-only-testing:TodayWeatherTests/HostedShellTests/NotificationNavigationScreenTests/staleTargetsOfferChoiceOrGuidance()' \
   '-only-testing:TodayWeatherTests/HostedShellTests/PlacesScreenTests/theListShowsThePlacesAndARowOpensTheStartupPage()' \
   '-only-testing:TodayWeatherTests/HostedShellTests/FoldableContentColumnTests/bookPlacesAndOverlaysAvoidTheEightPointCreaseClearance()' \
   '-only-testing:TodayWeatherTests/HostedShellTests/FoldableContentColumnTests/popupsNoticeAndLoadingOverlaysCenterInContentColumn(_:)' \

@@ -31,8 +31,17 @@ final class WeatherScreens {
     /// The pollutant in the URL (`/tab/air?code=`): set by `goAirInfoPage(code)`, kept while the weather tabs change the
     /// path (`$location.path`), cleared by the Locations tab (`href="#/tab/search"`). The Air tab opens on it.
     private(set) var airLink: String?
+    private var forecastDate: String?
+    private var regionalVisitSequence = 0
+    private(set) var regionalReading: RegionalReading?
+    @ObservationIgnored private var regionalPlace: Location?
+    @ObservationIgnored private var regionalTab: ShellTab?
+    var onWarningSummary: ((String?) -> Void)?
     /// The session's `applyEvent` count the visit last applied (CODEX-IN08-1): only a new one applies the weather again.
     @ObservationIgnored private var appliedEvents = -1
+    @ObservationIgnored private var appliedWeather: JSONObject?
+    @ObservationIgnored private var appliedUnits: UnitSettings?
+    @ObservationIgnored private var canRefreshSummary = false
     /// Page visits opened so far: each is a new chart identity (CODEX-IN08-3).
     private(set) var visits = 0
     @ObservationIgnored private var retryShown = false
@@ -79,9 +88,10 @@ final class WeatherScreens {
         case .launch: session.reload(.initial)
         case .resume:
             regional.synchronize(active: shell.selected != .search, refresh: true)
-            if scope?.summaryExpiresAt != nil { applySelected() }
+            update()
+            refreshSummary()
             session.reload(.resume)
-        case .notification, .link: break
+        case .push, .link: break
         }
     }
 
@@ -100,6 +110,7 @@ final class WeatherScreens {
             _ = session.selected?.photo
             _ = session.selected
             _ = session.repository.weather
+            _ = selectedRecord()
             _ = shell.holder.state?.units
             // The units page's air standard goes to the air visit as it is (`changeAirUnitEvent`).
             _ = shell.holder.state?.units
@@ -120,6 +131,12 @@ final class WeatherScreens {
 
     private func update() {
         let tab = shell.selected
+        if let regionalTab, tab != regionalTab || regionalPlace != session.selected?.location {
+            forecastDate = nil
+            if regionalTab == .air { airScope?.endRegionalVisit() }
+            regionalReading = nil
+            self.regionalTab = nil
+        }
         if tab == .search { airLink = nil }
         if case .start = shell.screen {
             scope = nil
@@ -129,13 +146,14 @@ final class WeatherScreens {
             airScope = nil
             if visitTab != tab || scope == nil {
                 openVisit(tab)
-            } else if session.applies != appliedEvents {
-                applySelected()
-            } else if scope?.summaryExpiresAt != nil,
-                      selectedRecord()?["currentWeather"]?["summary"]?.stringValue != scope?.summary?.stringValue {
-                applySelected()
             } else {
-                photoLoaded()
+                let record = selectedRecord()
+                if session.applies != appliedEvents || record?.removing("photo") != appliedWeather
+                    || session.state?.units != appliedUnits {
+                    applySelected(record)
+                } else {
+                    photoLoaded()
+                }
             }
         } else if tab == .air {
             scope = nil
@@ -165,7 +183,8 @@ final class WeatherScreens {
                              airUnit: state.units.airUnit)
         let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
         // No enabled place: AirCtrl only stops (the Air tab's tap opened O02 before, IN-10).
-        visit.open(selectedRecord(), code: airLink, enabledCount: enabled, hasPush: hasPush(state))
+        visit.open(selectedRecord(), code: airLink, enabledCount: enabled, hasPush: hasPush(state),
+                   retainMetric: regionalTab == .air)
         airApplies = session.applies
         airScope = visit
     }
@@ -191,17 +210,27 @@ final class WeatherScreens {
     }
 
     /// A link's tab (#3097): Hourly, Daily, or Air on its pollutant as a new visit (`goAirInfoPage(code)`).
-    func openLinkTab(_ tab: ShellTab, pollutant: String?) {
-        if tab == .air && !shell.capabilities.hasAirTab {
+    /// Without the Air tab (#2613) an Air link opens Hourly and its air detail.
+    func openLinkTab(_ tab: ShellTab, pollutant: String?, focusDate: String? = nil,
+                     regionalReading: RegionalReading? = nil, regional isRegional: Bool = false) {
+        let inlineAir = tab == .air && !shell.capabilities.hasAirTab
+        forecastDate = focusDate
+        if focusDate != nil {
+            regionalVisitSequence += 1
+            // The date is shown on the weather chart, not on another metric chosen before.
+            regional.choosePill(.weather)
+        }
+        self.regionalReading = regionalReading
+        regionalTab = isRegional ? (inlineAir ? .forecast : tab) : nil
+        regionalPlace = isRegional ? session.selected?.location : nil
+        if inlineAir {
             if shell.selected != .forecast { shell.select(.forecast) }
             update()
             regional.openAir(pollutant: pollutant, fromLink: true)
             return
         }
-        if tab == .air {
-            airLink = pollutant
-            if shell.selected == .air { visitTab = nil }
-        }
+        if tab == .air { airLink = pollutant }
+        if tab == .air || isRegional { visitTab = nil }
         shell.select(tab)
         update()
     }
@@ -232,20 +261,42 @@ final class WeatherScreens {
             expandShortChart: state.expandShortChart)
         let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
         // No enabled place: the start choice O02 instead (IN-10, `CurrentPositionPopups`).
-        if !visit.open(selectedRecord(), enabledCount: enabled, hasPush: hasPush(state)) { session.openStartPopup() }
-        appliedEvents = session.applies
+        let record = selectedRecord()
+        if !visit.open(record, enabledCount: enabled, hasPush: hasPush(state), now: session.now) {
+            session.openStartPopup()
+        }
+        rememberApply(record, units: state.units, complete: visit.scrolls > 0)
         visits += 1
         scope = visit
     }
 
     /// `applyEvent`: the selected place again, with the units and theme as they are now.
-    fileprivate func applySelected() {
+    private func applySelected(_ record: JSONObject?) {
         guard var visit = scope, let state = session.state else { return }
         visit.fahrenheit = state.units.temperatureUnit == "F"
         visit.photoTheme = state.settings.theme == "photo"
-        visit.apply(selectedRecord(), hasPush: hasPush(state))
-        appliedEvents = session.applies
+        let previous = visit.scrolls
+        visit.apply(record, hasPush: hasPush(state), now: session.now)
+        rememberApply(record, units: state.units, complete: visit.scrolls != previous)
         scope = visit
+    }
+
+    private func rememberApply(_ record: JSONObject?, units: UnitSettings, complete: Bool) {
+        appliedWeather = record?.removing("photo")
+        appliedUnits = units
+        appliedEvents = session.applies
+        canRefreshSummary = complete
+    }
+
+    fileprivate func refreshSummary() {
+        guard canRefreshSummary, let current = scope, let record = selectedRecord(),
+              record.removing("photo") == appliedWeather else { return }
+        var visit = current
+        visit.refreshSummary(record, now: session.now)
+        if visit.rankedRows != current.rankedRows || visit.summary != current.summary || visit.summaryAir != current.summaryAir
+            || visit.summaryChangesAt != current.summaryChangesAt || visit.summaryExpiresAt != current.summaryExpiresAt {
+            scope = visit
+        }
     }
 
     /// The page's window has a new size (it opened, rotated or was resized). Recomputes only layout-metric fields in O(1)
@@ -292,8 +343,9 @@ final class WeatherScreens {
 
     /// `Push.hasPushInfo(cityIndex)`: an enabled alert or alarm record of the selected place.
     private func hasPush(_ state: AppState) -> Bool {
-        state.push.records.contains { record in
-            record["cityIndex"]?.numberValue?.double == Double(state.placeIndex) && Js.truthy(record["enable"])
+        guard let slot = state.pushSlot(for: state.placeIndex) else { return false }
+        return state.push.records.contains { record in
+            record["cityIndex"]?.numberValue?.double == Double(slot) && Js.truthy(record["enable"])
         }
     }
 
@@ -327,6 +379,11 @@ final class WeatherScreens {
         let photo = scope.photo?.stringValue.flatMap { URL(string: $0) }
         var content = WeatherPageContent(scope: scope, units: Self.units(state.units), texts: texts, photo: photo)
         content.visit = visits
+        content.targetDate = forecastDate
+        content.regionalForecastVisit = forecastDate.map { _ in regionalVisitSequence }
+        content.regionalTexts = .of(shell.locale.catalog)
+        content.regionalColumn = content.targetColumn(scope)
+        content.regionalLoaded = scope.chartPlace != nil
         return content
     }
 
@@ -344,6 +401,11 @@ final class WeatherScreens {
         let photo = target.photo?.stringValue.flatMap { URL(string: $0) }
         var content = WeatherPageContent(scope: target, units: units, texts: texts, photo: photo)
         content.visit = visits
+        content.targetDate = forecastDate
+        content.regionalForecastVisit = forecastDate.map { _ in regionalVisitSequence }
+        content.regionalTexts = .of(shell.locale.catalog)
+        content.regionalColumn = content.targetColumn(target)
+        content.regionalLoaded = target.chartPlace != nil
         content.windowResize = windowResize
         return content
     }
@@ -486,6 +548,9 @@ final class WeatherScreens {
             if shell.selected == .air { visitTab = nil }
             shell.select(.air)
             update()
+        case .warnings:
+            if let onWarningSummary { onWarningSummary(scope?.chartPlace?["cityName"]?.stringValue ?? scope?.chartPlace?["name"]?.stringValue) }
+            else { shell.onMenuRow(.specialWeather) }
         case .units:
             // `goUnitsPage()`: the units page (IN-12).
             shell.onMenuRow(.units)
@@ -567,12 +632,15 @@ private struct WeatherTabHostView: View {
                                 trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)),
                                 regional: RegionalWeatherPresentation(state: screens.regional, catalog: Catalog(locale: screens.shell.locale),
                                     openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL))
-                    .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
-                        guard let expiry = screens?.scope?.summaryExpiresAt else { return }
-                        do {
-                            try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
-                        } catch { return }
-                        screens?.applySelected()
+                    .task(id: screens.scope?.summaryChangesAt) { [weak screens] in
+                        guard let boundary = screens?.scope?.summaryChangesAt else { return }
+                        while let now = screens?.session.now, now < boundary {
+                            do {
+                                try await Task.sleep(for: .seconds(boundary.timeIntervalSince(now)))
+                            } catch { return }
+                        }
+                        guard !Task.isCancelled else { return }
+                        screens?.refreshSummary()
                     }
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }
@@ -603,7 +671,8 @@ private struct AirTabHostView: View {
             if let content = screens.airContent(size: contentSize) {
                 AirPageView(content: content, theme: theme, actions: actions,
                             trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page),
-                            regional: screens.regional.forecast, regionalCatalog: Catalog(locale: screens.shell.locale))
+                            regional: screens.regional.forecast, regionalCatalog: Catalog(locale: screens.shell.locale),
+                            regionalReading: screens.regionalReading, regionalTexts: .of(screens.shell.locale.catalog))
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }
                         contentSize = size

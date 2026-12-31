@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.PushRegistration
 import net.wizardfactory.todayweather.core.storage.PushRequest
+import net.wizardfactory.todayweather.core.storage.hasDeletionCredential
 
 /**
  * Runs push registrations ([PushRegistration]) one at a time: each reads the stored state, sends its requests
@@ -30,7 +31,9 @@ class PushSync(
     suspend fun onStart(token: suspend () -> String?): Outcome? = lock.withLock {
         val state = store.data.first()
         val ctx = context(state) ?: return null
-        send(state, PushRegistration.onStart(state.push, state.places, token(), ctx))
+        val outcome = send(state, PushRegistration.onStart(state.push, state.places, token(), ctx))
+        val deletions = state.pendingPushDeletes.sorted().mapNotNull { removeRegistration(it) }
+        Outcome(outcome.requests + deletions.flatMap { it.requests }, outcome.statuses + deletions.flatMap { it.statuses })
     }
 
     /** A token FCM delivered (`onNewToken`). */
@@ -76,28 +79,45 @@ class PushSync(
         if (result.state == state.push) return@withLock Outcome(emptyList(), emptyList())
         val statuses = result.requests.map { transport.send(it) }
         // Applied to the records as stored now: an S09 save or an O06 answer saved meanwhile (a page change) stays.
-        save { st -> st.copy(push = st.push.copy(records = PushRegistration.onCityChanged(st.push, st.places, index, ctx).state.records)) }
+        save { st -> st.copy(push = st.push.copy(records = PushRegistration.onCityChanged(st.push, st.places, index,
+            ctx.copy(navigation = ctx.navigation?.let { st })).state.records)) }
         Outcome(result.requests, statuses)
     }
 
     /**
      * `Push.removePushListByCityIndex(index)` (AN-11): the place's records are dropped and saved, then `DELETE /push` is
-     * sent once and its answer ignored; nothing without a token or a registration ID. When the records cannot be saved
-     * (a full disk) nothing is sent and nothing fails (#2925 F1).
+     * sent after saving. Managed slots await acknowledgement before reuse. When the records cannot be saved nothing
+     * is sent (#2925 F1).
      */
-    suspend fun removeCity(index: Int): Outcome? = lock.withLock {
+    suspend fun removeCity(index: Int): Outcome? = lock.withLock { removeRegistration(index) }
+
+    private suspend fun removeRegistration(index: Int): Outcome? {
         val state = try {
             store.updateData { it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@withLock null
+            return null
         }
-        val ctx = context(state) ?: return@withLock null
+        val managed = state.pushPlaces != null
+        if (managed) {
+            if (index !in state.pendingPushDeletes) return null
+            if (!state.push.hasDeletionCredential) {
+                save { it.copy(pendingPushDeletes = it.pendingPushDeletes - index) }
+                return Outcome(emptyList(), emptyList())
+            }
+        }
+        val ctx = context(state) ?: return null
         val result = PushRegistration.onCityRemoved(state.push, index, ctx)
-        if (result.requests.isEmpty()) return@withLock Outcome(emptyList(), emptyList())
-        if (!save { it.copy(push = PushRegistration.onCityRemoved(it.push, index, ctx).state) }) return@withLock null
-        Outcome(result.requests, result.requests.map { transport.send(it) })
+        val requests = if (managed && !state.push.fcmToken.isNullOrEmpty() && !state.push.registrationId.isNullOrEmpty()) {
+            // Pre-FCM rows may still be under registrationId, even once the first FCM token is saved.
+            result.requests + PushRegistration.onCityRemoved(state.push.copy(fcmToken = null), index, ctx).requests
+        } else result.requests
+        if (requests.isEmpty()) return Outcome(emptyList(), emptyList())
+        if (!managed && !save { it.copy(push = PushRegistration.onCityRemoved(it.push, index, ctx).state) }) return null
+        val statuses = requests.map { transport.send(it) }
+        if (managed && statuses.all { it in 200..299 }) save { it.copy(pendingPushDeletes = it.pendingPushDeletes - index) }
+        return Outcome(requests, statuses)
     }
 
     /**
@@ -135,8 +155,18 @@ class PushSync(
     }
 
     private suspend fun send(state: AppState, result: PushRegistration.Result): Outcome {
+        val token = result.state.fcmToken
+        if (state.pushPlaces != null && state.push.fcmToken.isNullOrEmpty() && !token.isNullOrBlank()) {
+            // A retirement before this write is absent from the POST. A retirement after it has a credential to delete.
+            val enrolled = store.updateData { it.copy(push = it.push.copy(fcmToken = token)) }
+            val posts = context(enrolled)?.let {
+                PushRegistration.onStart(enrolled.push, enrolled.places, null, it).requests
+            }.orEmpty()
+            val requests = result.requests.flatMap { if (it.method == "POST") posts else listOf(it) }
+            return Outcome(requests, requests.map { transport.send(it) })
+        }
         val statuses = result.requests.map { transport.send(it) }
-        if (result.state.fcmToken != state.push.fcmToken) {
+        if (token != state.push.fcmToken) {
             store.updateData { it.copy(push = it.push.copy(fcmToken = result.state.fcmToken)) }
         }
         return Outcome(result.requests, statuses)

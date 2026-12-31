@@ -1,0 +1,380 @@
+import type { SiteTree } from "./build.ts";
+import {
+  hreflangVersions, languages, pageFile, siteOrigin,
+  type ManifestPage, type PageVersion, type SiteManifest,
+} from "./manifest.ts";
+
+export const knownSiteAddresses: ReadonlySet<string> = new Set([
+  "/", "/ko/compare/", "/ko/widget/", "/favicon.ico", "/apple-touch-icon.png",
+  ...["privacy", "terms", "support"].flatMap((name) =>
+    ["", ".en", ".ja", ".de", ".fr", ".pt", ".es"].map((suffix) => `/mobile/${name}${suffix}.html`),
+  ),
+]);
+
+const blockedHosts = ["todayweather.wizardfactory.net", "pagead2.googlesyndication.com"];
+const urlAttributes = new Set(["href", "src", "srcset", "action", "formaction", "poster", "data"]);
+const stylesheetPath = /^site-assets\/[0-9a-f]{12}\/site\.css$/;
+const placeholder = /\{\{?\s*[\p{ID_Start}_$][\p{ID_Continue}$]*\s*\}\}?/u;
+
+type Rule = "file" | "head" | "scripts-and-styles" | "links-and-assets" | "hreflang" | "text" | "structured-data" | "not-found";
+
+export interface TreeViolation {
+  address: string;
+  rule: Rule;
+  detail: string;
+}
+
+interface CheckOptions {
+  catalogKeys: readonly string[];
+}
+
+interface Tag {
+  name: string;
+  attributes: { name: string; value: string }[];
+  inHead: boolean;
+  body?: string;
+}
+
+interface HtmlPage {
+  source: string;
+  tags: Tag[];
+  text: string[];
+  ids: Set<string>;
+  emptyHeadings: string[];
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isVersion(value: unknown): value is PageVersion {
+  return isObject(value) && typeof value.language === "string"
+    && languages.some((language) => language === value.language)
+    && typeof value.address === "string" && /^\/(?:404\.html|[a-z0-9-]+(?:\/[a-z0-9-]+)*\/)$/.test(value.address);
+}
+
+function isManifestPage(value: unknown): value is ManifestPage {
+  return isObject(value) && isVersion(value) && typeof value.kind === "string"
+    && typeof value.title === "string" && typeof value.description === "string"
+    && (value.lastmod === null || typeof value.lastmod === "string")
+    && Array.isArray(value.alternates) && value.alternates.every(isVersion);
+}
+
+function readManifest(tree: SiteTree): SiteManifest | undefined {
+  const file = tree.get("manifest.json");
+  if (!file) return undefined;
+  try {
+    const manifest: unknown = JSON.parse(file.toString("utf8"));
+    if (isObject(manifest) && Array.isArray(manifest.pages) && manifest.pages.every(isManifestPage)) {
+      return { pages: manifest.pages };
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+const entities: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
+  colon: ":", sol: "/", period: ".", Tab: "\t", NewLine: "\n",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&#(x[\da-f]+|\d+);?|&([A-Za-z]+);/gi, (raw, numeric, named) => {
+    if (!numeric) return Object.hasOwn(entities, named) ? entities[named] : raw;
+    const point = numeric[0].toLowerCase() === "x" ? Number.parseInt(numeric.slice(1), 16) : Number(numeric);
+    return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff)
+      ? String.fromCodePoint(point)
+      : "\ufffd";
+  });
+}
+
+function attribute(tag: Tag | undefined, name: string): string | undefined {
+  return tag?.attributes.find((candidate) => candidate.name === name)?.value;
+}
+
+// The build emits ordinary HTML tags, escaped text and quoted attributes.
+// Scan tags once so comments, quoted '>' and data inside scripts cannot look like markup.
+function scanHtml(source: string): HtmlPage {
+  const tags: Tag[] = [];
+  const text: string[] = [];
+  const ids = new Set<string>();
+  const emptyHeadings: string[] = [];
+  const markup = /<!--[\s\S]*?(?:-->|$)|<!doctype\s+[^>]*>|<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])([^"'<>]*(?:(?:"[^"]*"|'[^']*')[^"'<>]*)*)>/gi;
+  const attributes = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>\x60=]+)))?/g;
+  let cursor = 0;
+  let inHead = false;
+  let heading: { name: string; content: string } | undefined;
+
+  function addText(raw: string) {
+    if (!raw) return;
+    const value = decodeEntities(raw);
+    text.push(value);
+    if (heading) heading.content += value;
+  }
+
+  function finishHeading() {
+    if (heading && !heading.content.trim()) emptyHeadings.push(heading.name);
+    heading = undefined;
+  }
+
+  for (let match = markup.exec(source); match; match = markup.exec(source)) {
+    addText(source.slice(cursor, match.index));
+    cursor = markup.lastIndex;
+    if (!match[2]) continue;
+    const name = match[2].toLowerCase();
+    if (match[1]) {
+      if (name === "head") inHead = false;
+      if (heading?.name === name) finishHeading();
+      continue;
+    }
+    if (name === "head") inHead = true;
+    if (/^h[1-6]$/.test(name)) {
+      finishHeading();
+      heading = { name, content: "" };
+    }
+    const tag: Tag = {
+      name, inHead,
+      attributes: [...match[3].matchAll(attributes)].map((entry) => ({
+        name: entry[1].toLowerCase(),
+        value: decodeEntities(entry[2] ?? entry[3] ?? entry[4] ?? ""),
+      })),
+    };
+    const id = attribute(tag, "id");
+    if (id !== undefined) ids.add(id);
+    tags.push(tag);
+    if (name === "script" || name === "style" || name === "title" || name === "textarea") {
+      const end = new RegExp(`</${name}\\s*>`, "gi");
+      end.lastIndex = cursor;
+      const close = end.exec(source);
+      tag.body = source.slice(cursor, close?.index ?? source.length);
+      if (name === "title" || name === "textarea") addText(tag.body);
+      if (name === "script" && attribute(tag, "type") === "application/ld+json") text.push(tag.body);
+      cursor = close ? end.lastIndex : source.length;
+      markup.lastIndex = cursor;
+    }
+  }
+  addText(source.slice(cursor));
+  finishHeading();
+  return { source, tags, text, ids, emptyHeadings };
+}
+
+function nonempty(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function validSchemaNode(node: unknown): boolean {
+  if (!isObject(node)) return false;
+  switch (node["@type"]) {
+    case "Organization":
+    case "WebSite":
+      return nonempty(node.name) && nonempty(node.url);
+    case "BreadcrumbList": {
+      const items = node.itemListElement;
+      return Array.isArray(items) && items.length > 0 && items.every((item, index) => {
+        if (!isObject(item) || item["@type"] !== "ListItem" || item.position !== index + 1 || !nonempty(item.name)) return false;
+        if (!Object.hasOwn(item, "item")) return index === items.length - 1;
+        return nonempty(item.item) || isObject(item.item);
+      });
+    }
+    case "FAQPage": {
+      const questions = node.mainEntity;
+      return Array.isArray(questions) && questions.length > 0 && questions.every((question) =>
+        isObject(question) && question["@type"] === "Question" && nonempty(question.name)
+        && isObject(question.acceptedAnswer) && question.acceptedAnswer["@type"] === "Answer" && nonempty(question.acceptedAnswer.text),
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+function validJsonLd(text: string): boolean {
+  try {
+    const document: unknown = JSON.parse(text);
+    if (!isObject(document) || document["@context"] !== "https://schema.org") return false;
+    if (Object.hasOwn(document, "@graph")) {
+      const graph = document["@graph"];
+      return !Object.hasOwn(document, "@type") && Array.isArray(graph) && graph.length > 0 && graph.every(validSchemaNode);
+    }
+    return validSchemaNode(document);
+  } catch {
+    return false;
+  }
+}
+
+function resolveUrl(value: string, canonical: string): URL | undefined {
+  try {
+    return new URL(value, canonical);
+  } catch {
+    return undefined;
+  }
+}
+
+function srcsetUrls(value: string): string[] {
+  const urls: string[] = [];
+  const candidate = /[\t\n\f\r ,]*([^\t\n\f\r ,][^\t\n\f\r ]*)/y;
+  const descriptors = /(?:[^,(]|\([^)]*(?:\)|$))*,?/y;
+  for (let match = candidate.exec(value); match; match = candidate.exec(value)) {
+    // Only trailing commas delimit the URL token. Embedded commas belong to it.
+    const url = match[1].replace(/,+$/, "");
+    urls.push(url);
+    if (url !== match[1]) continue;
+    descriptors.lastIndex = candidate.lastIndex;
+    descriptors.exec(value);
+    candidate.lastIndex = descriptors.lastIndex;
+  }
+  return urls;
+}
+
+function hasFragment(target: HtmlPage, url: URL): boolean {
+  try {
+    return target.ids.has(decodeURIComponent(url.hash.slice(1))) && url.hash.length > 1;
+  } catch {
+    return false;
+  }
+}
+
+function referencesBlockedHost(value: string): boolean {
+  const normalized = value.toLowerCase();
+  return blockedHosts.some((host) => normalized.includes(host));
+}
+
+function matchesAttribute(tag: Tag, key: string, value: string): boolean {
+  return attribute(tag, key)?.toLowerCase() === value;
+}
+
+export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[] {
+  const manifest = readManifest(tree);
+  if (!manifest) return [{ address: "/manifest.json", rule: "file", detail: "Missing or invalid manifest" }];
+
+  const violations: TreeViolation[] = [];
+  const pages = new Map<string, ManifestPage>();
+  const listed = new Set(["manifest.json"]);
+  const html = new Map<string, HtmlPage>();
+  const stylesheets = [...tree.keys()].filter((path) => stylesheetPath.test(path));
+  for (const file of stylesheets) {
+    listed.add(file);
+    if (stylesheets.length > 1) {
+      violations.push({ address: "/" + file, rule: "file", detail: "Expected one site stylesheet" });
+    }
+  }
+  for (const page of manifest.pages) {
+    if (pages.has(page.address)) {
+      violations.push({ address: page.address, rule: "file", detail: "Duplicate manifest address" });
+    }
+    pages.set(page.address, page);
+    const file = pageFile(page.address);
+    listed.add(file);
+    const bytes = tree.get(file);
+    if (!bytes) {
+      violations.push({ address: page.address, rule: "file", detail: `Missing ${file}` });
+      continue;
+    }
+    const document = scanHtml(bytes.toString("utf8"));
+    html.set(page.address, document);
+    html.set("/" + file, document);
+  }
+  for (const file of tree.keys()) {
+    if (!listed.has(file)) violations.push({ address: "/" + file, rule: "file", detail: "Unlisted file" });
+  }
+
+  const keys = options.catalogKeys.map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const catalogKey = keys.length ? new RegExp(`(?<![\\p{ID_Continue}$])(?:${keys.join("|")})(?![\\p{ID_Continue}$])`, "u") : null;
+  for (const page of manifest.pages) {
+    const { address, language } = page;
+    const document = html.get(address);
+    if (!document) continue;
+    const canonical = siteOrigin + address;
+    const report = (rule: Rule, detail: string) => violations.push({ address, rule, detail });
+    const { source, tags, text, emptyHeadings } = document;
+    const head = tags.filter((tag) => tag.inHead);
+
+    if (attribute(tags.find((tag) => tag.name === "html"), "lang") !== language) {
+      report("head", `Expected html lang="${language}"`);
+    }
+    const links = head.filter((tag) => tag.name === "link");
+    const declaredCanonical = links.filter((tag) => matchesAttribute(tag, "rel", "canonical"));
+    if (declaredCanonical.length !== 1 || attribute(declaredCanonical[0], "href") !== canonical) {
+      report("head", `Expected one canonical link to ${canonical}`);
+    }
+    if (!head.some((tag) => tag.name === "title" && nonempty(decodeEntities(tag.body ?? "")))) {
+      report("head", "Missing or empty title");
+    }
+    const metadata = head.filter((tag) => tag.name === "meta");
+    if (!metadata.some((tag) => matchesAttribute(tag, "name", "description") && nonempty(attribute(tag, "content")))) {
+      report("head", "Missing or empty description");
+    }
+
+    const blockedSource = referencesBlockedHost(source);
+    if (blockedSource || text.some(referencesBlockedHost)) report("scripts-and-styles", "Forbidden host");
+    for (const tag of tags) {
+      if (tag.name === "style") report("scripts-and-styles", "Inline style element");
+      if (tag.name === "base") report("scripts-and-styles", "Base element");
+      if (tag.name === "meta" && matchesAttribute(tag, "http-equiv", "refresh")) {
+        report("scripts-and-styles", "Meta refresh");
+      }
+      if (tag.name === "script") {
+        if (attribute(tag, "type") !== "application/ld+json" || attribute(tag, "src") !== undefined) {
+          report("scripts-and-styles", "Script is not an inline JSON-LD block");
+        } else if (!validJsonLd(tag.body ?? "")) {
+          report("structured-data", "Invalid JSON-LD or required properties");
+        }
+      }
+      for (const { name, value } of tag.attributes) {
+        if (name === "style") report("scripts-and-styles", "Inline style attribute");
+        if (name.startsWith("on")) report("scripts-and-styles", `Event handler attribute: ${name}`);
+        if (!blockedSource && referencesBlockedHost(value)) report("scripts-and-styles", "Forbidden host in attribute");
+        if (!urlAttributes.has(name)) continue;
+        for (const candidate of name === "srcset" ? srcsetUrls(value) : [value]) {
+          const url = resolveUrl(candidate, canonical);
+          if (url && blockedHosts.includes(url.hostname.replace(/\.$/, ""))) {
+            report("scripts-and-styles", `Forbidden host in ${name}: ${candidate}`);
+          }
+          if (!url || (url.protocol !== "https:" && url.protocol !== "mailto:")) {
+            report("links-and-assets", `Invalid URL or scheme in ${name}: ${candidate}`);
+            continue;
+          }
+          if (url.origin !== siteOrigin) continue;
+          if (!pages.has(url.pathname) && !tree.has(url.pathname.slice(1)) && !knownSiteAddresses.has(url.pathname)) {
+            report("links-and-assets", `Unknown site path in ${name}: ${url.pathname}`);
+            continue;
+          }
+          const target = html.get(url.pathname);
+          if (target && url.href.includes("#") && !hasFragment(target, url)) {
+            report("links-and-assets", `No target id for ${url.pathname}${url.hash || "#"}`);
+          }
+        }
+      }
+    }
+
+    const versions = hreflangVersions(page);
+    const alternateLinks = tags.filter((tag) => tag.name === "link" && attribute(tag, "hreflang") !== undefined);
+    const expected = versions.map((version) => `${version.language} ${siteOrigin}${version.address}`).sort();
+    const actual = alternateLinks.map((tag) => `${attribute(tag, "hreflang")} ${attribute(tag, "href")}`).sort();
+    if (expected.length !== actual.length || expected.some((pair, index) => pair !== actual[index])
+      || alternateLinks.some((tag) => !tag.inHead || !matchesAttribute(tag, "rel", "alternate"))
+      || (page.alternates.length > 0 && !versions.some((version) => version.language === "x-default"))) {
+      report("hreflang", "Alternate links differ from the manifest");
+    }
+    for (const version of page.alternates) {
+      const alternate = pages.get(version.address);
+      if (alternate?.language !== version.language
+        || !alternate.alternates.some((back) => back.address === address && back.language === language)) {
+        report("hreflang", `Missing reciprocal alternate for ${version.address}`);
+      }
+    }
+
+    const values = tags.flatMap((tag) => tag.attributes.map((entry) => entry.value));
+    if (text.some((value) => /^(?:undefined|NaN)$/.test(value.trim()))
+      || [...text, ...values].some((value) => placeholder.test(value) || catalogKey?.test(value))) {
+      report("text", "Unrendered catalog key, placeholder or value");
+    }
+    for (const heading of emptyHeadings) report("text", `Empty <${heading}> heading`);
+
+    if (page.kind === "not-found" && !metadata.some((tag) => matchesAttribute(tag, "name", "robots")
+      && attribute(tag, "content")?.toLowerCase().split(/[\s,]+/).includes("noindex"))) {
+      report("not-found", "Missing noindex directive");
+    }
+  }
+  return violations;
+}

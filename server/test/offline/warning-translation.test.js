@@ -232,6 +232,12 @@ runner.test('line validator: newline, empty, length, Hangul, thousands, dot-date
     assert.strictEqual(v('- 15시 이후', '- After 15:00'), null, 'bullet hyphen stays positive');
     assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2-5 mm'), null, 'hyphen range stays positive');
     assert.strictEqual(v('강수량 2-5mm', 'Rainfall 2 to 5 mm'), null, 'hyphen range rewritten with "to"');
+    // Literal pairs from the retired Node 10 check: leading dot, spaced sign, non-ASCII digits, squared and per-day units.
+    [
+        ['강수량 5 mm', 'Rain .5 mm'], ['기온 5°C', 'Temperature − 5°C'],
+        ['강풍 10m/s', 'Wind 10m/s, gust ９０ m/s'], ['강풍 10m/s', 'Wind 10m/s, gust ٩٠ m/s'],
+        ['비 5mm', 'Rain 5 mm²'], ['강풍 10m/s', 'Wind 10m/s²'], ['강풍 10m/s', 'Wind 10m/s/day']
+    ].forEach(function (pair) { assert(v(pair[0], pair[1]), pair[0] + ' must reject ' + pair[1]); });
     assert.strictEqual(v('호우', 'Heavy\nrain'), 'line-break');
     assert.strictEqual(v('호우', 'Heavy\rrain'), 'line-break');
     assert.strictEqual(v('호우', '   '), 'empty');
@@ -990,6 +996,23 @@ runner.test('request path: regional tags, English fallback and partial misses ke
     assert.strictEqual(stub.requests.length, outbound);
 });
 
+runner.test('request path: an empty warning list keeps the cache time and varies by language', async function () {
+    reset();
+    var Controller = require('../../controllers/kma.specialweather.controller');
+    var real = Controller.prototype.getCurrent;
+    Controller.prototype.getCurrent = function (res, callback) { callback(null, []); };
+    try {
+        for (var language of ['ko', 'fr']) {
+            var empty = await special(language);
+            assert.strictEqual(empty.status, 200);
+            assert.deepStrictEqual(JSON.parse(empty.body), []);
+            assert.strictEqual(empty.headers['cache-control'], 'max-age=300');
+            assert(/Accept-Language/.test(empty.headers.vary));
+        }
+    }
+    finally { Controller.prototype.getCurrent = real; }
+});
+
 runner.test('request path: cache miss, 300 ms DB timeout, closed connection and no key return Korean normally', async function () {
     reset();
     seed(rich());
@@ -1068,6 +1091,60 @@ runner.test('the key never appears in logs, errors, responses or stored document
     await assert.rejects(provider().translate({target: 'fr', segments: ['호우']}, 2000), function (error) {
         return error.message === 'translation-provider' && String(error.stack).indexOf(SECRET) === -1;
     });
+});
+
+// #2613 DR-10. A client may recognize one notice across responses only by fields that no language changes.
+function sourceIdentity(body) {
+    return JSON.parse(body).map(function (bulletin) {
+        return {type: bulletin.type, announcement: bulletin.announcement,
+            sections: (bulletin.situationList || []).map(function (section) {
+                return {weather: section.weather, level: section.level,
+                    locations: (section.info || []).map(function (row) { return row.location; })};
+            })};
+    });
+}
+runner.test('#2613 DR-10: type, announcement, hazard and level codes and locations are the same in every language', async function () {
+    var fs = require('fs'), path = require('path');
+    var copies = ['ios/Core/Tests/TWDomainTests/Corpus/inputs/special.json',
+        'android/core-domain/src/test/resources/corpus/inputs/special.json'].map(function (file) {
+        return fs.readFileSync(path.resolve(__dirname, '../../..', file), 'utf8');
+    });
+    assert.strictEqual(copies[0], copies[1], 'the iOS and Android corpus inputs are one input');
+    // The corpus is the Korean response. A stored document has no type name and holds KST wall-clock time as UTC.
+    var corpus = JSON.parse(copies[0]).map(function (bulletin) {
+        var doc = Object.assign({}, bulletin, {announcement: KST(bulletin.announcement)});
+        delete doc.name;
+        return doc;
+    });
+    // rich(): an unparsed hazard (weather -1), a free-form time and a catalog time, which translation rewrites.
+    var inputs = {corpus: corpus.concat([old(4)]), rich: rich()};
+    for (var name of Object.keys(inputs)) {
+        reset();
+        seed(inputs[name]);
+        await create().kick();
+        var korean = await special('ko');
+        var expected = sourceIdentity(korean.body);
+        assert(expected.length >= 2 && expected.every(function (bulletin) {
+            return Number.isInteger(bulletin.type) && !isNaN(Date.parse(bulletin.announcement));
+        }), name);
+        if (name === 'corpus') assert.deepStrictEqual(expected, sourceIdentity(copies[0]), 'the route serves the corpus identity');
+        for (var language of ['en', 'de', 'ja', 'es', 'fr', 'pt', 'zh-TW']) {
+            var translated = await special(language);
+            assert.strictEqual(translated.status, 200, name + ' ' + language);
+            assert.deepStrictEqual(sourceIdentity(translated.body), expected, name + ' ' + language);
+            // The comparison is against a response that was in fact localized.
+            var words = function (body) {
+                return JSON.parse(body).map(function (bulletin) {
+                    return [bulletin.name].concat((bulletin.situationList || []).map(function (section) {
+                        return [section.weatherStr, section.levelStr, (section.info || []).map(function (row) {
+                            return row.timeStr;
+                        })];
+                    }));
+                });
+            };
+            assert.notDeepStrictEqual(words(translated.body), words(korean.body), name + ' ' + language);
+        }
+    }
 });
 
 async function main() {

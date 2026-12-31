@@ -26,6 +26,9 @@ public enum AlarmPopup: Equatable, Sendable {
     case saveChanges
     /// O13, `onOkay` with equal hours: an alert without a title.
     case equalHours
+    case registrationPending
+    case repairCurrentRegistration
+    case placeUnavailable
     /// O14 for the alarm at `index` (or the add row at the end): Set, Delete, Close.
     case picker(index: Int, time: TimePicker)
 
@@ -33,7 +36,7 @@ public enum AlarmPopup: Equatable, Sendable {
         switch self {
         case .permission: "Permission"
         case .saveChanges: "Save"
-        case .equalHours, .picker: nil
+        case .equalHours, .registrationPending, .repairCurrentRegistration, .placeUnavailable, .picker: nil
         }
     }
 
@@ -42,6 +45,9 @@ public enum AlarmPopup: Equatable, Sendable {
         case .permission: "LOC_NOTIFICATION_IS_OFF_TURN_ON_NOTIFICATION_FOR_THIS_APP"
         case .saveChanges: "LOC_SAVE_CHANGES"
         case .equalHours: "LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME"
+        case .registrationPending: "LOC_PUSH_DELETE_PENDING"
+        case .repairCurrentRegistration: "LOC_PUSH_REPAIR_CURRENT"
+        case .placeUnavailable: "LOC_PUSH_PLACE_UNAVAILABLE"
         case .picker: nil
         }
     }
@@ -51,7 +57,9 @@ public enum AlarmPopup: Equatable, Sendable {
         switch self {
         case .permission: [("LOC_CLOSE", false), ("LOC_SETTING", true)]
         case .saveChanges: [("LOC_CLOSE", false), ("LOC_SAVE", true)]
-        case .equalHours: [("LOC_CLOSE", false)]
+        case .equalHours, .placeUnavailable: [("LOC_CLOSE", false)]
+        case .registrationPending: [("LOC_CLOSE", false), ("LOC_RETRY", true)]
+        case .repairCurrentRegistration: [("LOC_CLOSE", false), ("LOC_DELETE", true)]
         case .picker: [("LOC_SETTING", false), ("LOC_DELETE", false), ("LOC_CLOSE", false)]
         }
     }
@@ -76,6 +84,7 @@ public final class AlarmPage {
     /// Posts the saved list of the place at an index, after the registrations before it (`PushSync.postPlace`).
     @ObservationIgnored private let post: (Int) -> Void
     @ObservationIgnored private let openSettings: () -> Void
+    @ObservationIgnored private let retryRemoval: (Int) -> Void
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let zone: () -> TimeZone
     @ObservationIgnored private var opened = false
@@ -94,12 +103,14 @@ public final class AlarmPage {
 
     public init(holder: any PlaceState, notifications: any NotificationAccess, post: @escaping (Int) -> Void,
                 openSettings: @escaping () -> Void, now: @escaping () -> Date = Date.init,
-                zone: @escaping () -> TimeZone = { TimeZone.current }, chosen: @escaping () -> Void = {}) {
+                zone: @escaping () -> TimeZone = { TimeZone.current }, retryRemoval: @escaping (Int) -> Void = { _ in },
+                chosen: @escaping () -> Void = {}) {
         self.holder = holder
         self.chosen = chosen
         self.notifications = notifications
         self.post = post
         self.openSettings = openSettings
+        self.retryRemoval = retryRemoval
         self.now = now
         self.zone = zone
     }
@@ -115,9 +126,12 @@ public final class AlarmPage {
         guard let current = holder.state, current.places.indices.contains(current.placeIndex) else { return }
         let index = current.placeIndex
         let city = current.places[index]
+        editorKey = current.pushPlaces?.indices.contains(index) == true ? current.pushPlaces?[index].key : nil
         title = city.name.flatMap { $0.isEmpty ? nil : $0 } ?? AddressFormat.shorten(city.address)
         // The records as the Cordova list in memory had them: repaired by `loadPushInfo` at the start.
-        let records = current.push.records.map { PushRegistration.repair($0, places: current.places) }
+        let records = current.pushPlaces == nil
+            ? current.push.records.map { PushRegistration.repair($0, places: current.places) }
+            : current.editablePushRecords(for: index)
         settings = AlarmSettings.load(records, cityIndex: index, places: current.places, now: now(), zone: zone())
         guard notifications.available else { return }
         let notifications = self.notifications
@@ -126,6 +140,8 @@ public final class AlarmPage {
             if !(await notifications.enabled()) { self?.popup = .permission }
         }
     }
+
+    @ObservationIgnored private var editorKey: String?
 
     private func edit(_ change: (AlarmSettings) -> AlarmSettings) {
         if let s = settings { settings = change(s) }
@@ -178,8 +194,7 @@ public final class AlarmPage {
             return
         }
         guard notifications.available else {
-            persist(s)
-            closed = true
+            closed = persist(s)
             return
         }
         let notifications = self.notifications
@@ -188,21 +203,46 @@ public final class AlarmPage {
             guard let self else { return }
             saving = nil
             if enabled {
-                if let current = settings { persist(current) }
-                closed = true
+                if let current = settings { closed = persist(current) }
             } else {
                 popup = .permission
             }
         }
     }
 
-    private func persist(_ s: AlarmSettings) {
-        guard let list = s.toSave(now: now(), zone: zone()) else { return }
-        holder.change { state in
-            state.push = PushRegistration.onPlaceSaved(state.push, places: state.places, list: list, index: s.cityIndex,
-                                                      context: nil).state
+    private func persist(_ s: AlarmSettings) -> Bool {
+        guard let list = s.toSave(now: now(), zone: zone()) else { return true }
+        guard var state = holder.state else { popup = .placeUnavailable; return false }
+        let index = state.pushPlaces == nil ? s.cityIndex : state.pushPlaces?.firstIndex { $0.key == editorKey }
+        guard let index, state.places.indices.contains(index), !state.places[index].disable else {
+            popup = .placeUnavailable
+            return false
         }
-        post(s.cityIndex)
+        guard let slot = state.bindPushSlot(for: index) else {
+            popup = state.pendingPushDeletes.contains(0) ? .registrationPending : .repairCurrentRegistration
+            return false
+        }
+        let registered = list.map {
+            PushRegistration.repair($0.setting("cityIndex", .number(slot)), places: state.places, navigation: state)
+        }
+        holder.change { live in
+            live.pushPlaces = state.pushPlaces
+            live.push = PushRegistration.onPlaceSaved(live.push, places: live.places, list: registered, index: slot,
+                                                     context: nil, navigation: live).state
+        }
+        post(slot)
+        return true
+    }
+
+    public func answerRegistrationBlock(confirm: Bool) {
+        let blocked = popup
+        popup = nil
+        guard confirm else { return }
+        switch blocked {
+        case .registrationPending: retryRemoval(0)
+        case .repairCurrentRegistration: holder.change { $0.retireUnboundCurrentPushSlot(editorKey: editorKey) }
+        default: break
+        }
     }
 
     /// O11: Settings opens the app's page; either button closes it.
@@ -236,7 +276,7 @@ public enum AlertIntro {
 
     public static func answer(_ holder: AppStateHolder, enable: Bool, post: () -> Void) {
         holder.change { state in
-            state.push = PushRegistration.onAlertIntro(state.push, places: state.places, enable: enable, context: nil).state
+            state.push = PushRegistration.onAlertIntro(state.push, places: state.places, enable: enable, context: nil, navigation: state).state
         }
         if enable { post() }
     }

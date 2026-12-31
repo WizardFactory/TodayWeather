@@ -35,7 +35,7 @@ function pushHarness(options = {}) {
         return deps;
     }
     const deps = Object.assign(dependencies('controllers/controllerPush.js'), credentials,
-        {'../lib/pushProviders': providers,
+        {'../lib/pushNavigation': require('../../lib/pushNavigation'), '../lib/pushProviders': providers,
         'node-gcm': {Sender: function () {}}, '../config/config': config,
         dnscache: () => {}, async: {}, request: {}, i18n: {}});
     const Controller = h.load('controllers/controllerPush.js', deps, globals);
@@ -44,7 +44,8 @@ function pushHarness(options = {}) {
         events.gcm.push(info.registrationId); callback(null, 'legacy-gcm-result');
     };
     const Alert = h.load('controllers/alert.push.controller.js', Object.assign(
-        dependencies('controllers/alert.push.controller.js'), {'./controllerPush': Controller, '../config/config': config}), globals);
+        dependencies('controllers/alert.push.controller.js'), {'./controllerPush': Controller, '../config/config': config,
+            '../lib/pushNavigation': require('../../lib/pushNavigation')}), globals);
     return {events, controller: new Controller(), alert: new Alert()};
 }
 

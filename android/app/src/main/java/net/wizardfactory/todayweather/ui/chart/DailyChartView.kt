@@ -1,5 +1,9 @@
 package net.wizardfactory.todayweather.ui.chart
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -45,6 +49,7 @@ fun DailyChartView(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberOpeningScroll(chart, chart.openingOffset),
     colors: ChartColors = ChartColors.LIGHT,
+    regionalColumn: Int? = null,
 ) {
     val imageCache = rememberForecastChartImages()
     val preparedCache = rememberPreparedChartCache()
@@ -57,6 +62,11 @@ fun DailyChartView(
         Canvas(Modifier.size(chart.width.dp, layout.contentHeight.dp)) {
             for (label in prepared.labels) drawText(label.layout, topLeft = label.topLeft)
             drawSvg(prepared.chartSvg)
+        }
+        if (regionalColumn != null) {
+            Box(Modifier.offset(x = (chart.columnWidth * regionalColumn).dp)
+                .size(chart.columnWidth.dp, 3.dp).background(colors.label)
+                .semantics { selected = true }.testTag("regional-chart-column"))
         }
     }
 }

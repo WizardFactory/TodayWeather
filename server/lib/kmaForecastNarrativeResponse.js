@@ -15,7 +15,7 @@ function addVary(res) {
         res.setHeader('Vary', existing + ', Accept-Language');
     }
 }
-function capCache(res, seconds) {
+function capCache(res, seconds, revalidate) {
     if (!res || !res.setHeader) { return; }
     var current = res.getHeader ? String(res.getHeader('Cache-Control') || '') : '';
     if (/(?:^|,)\s*no-store\s*(?:,|$)/i.test(current)) return;
@@ -24,10 +24,12 @@ function capCache(res, seconds) {
         part = part.trim();
         var age = /^(?:s-maxage|max-age)\s*=\s*"?(\d+)/i.exec(part);
         if (age) { cap = Math.min(cap, Number(age[1])); }
-        else if (part && !/^stale-(?:while-revalidate|if-error)\s*=/i.test(part)) { parts.push(part); }
+        else if (part && !/^stale-(?:while-revalidate|if-error)\s*=/i.test(part) &&
+            !(revalidate && /^must-revalidate$/i.test(part))) { parts.push(part); }
     });
     parts.push('max-age='+cap);
     if (/(?:^|,)\s*s-maxage\s*=/i.test(current)) { parts.push('s-maxage='+cap); }
+    if (revalidate) { parts.push('must-revalidate'); }
     res.setHeader('Cache-Control', parts.join(', '));
 }
 function attach(result, stationId, res, done, reader, translationReader) {

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "AirKorea collector recovery (#2758)",
+    "title": "AirKorea collector recovery (#2758, #3448)",
     "subtitle": "Local repair contract; production rollout requires separate authorization",
     "output": "docs/architecture/diagrams/airkorea-observation-recovery.html",
     "quality_profile": "showcase",
@@ -13,7 +13,7 @@
     "column_fit": "spread",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "c48b29aa900d35ab50da0ca5ccc5392345817cc5",
+      "revision": "00af5b8fd8deb16c42666f8c51e65ce0bea48f01",
       "provider": "github",
       "link_mode": "local-only"
     }
@@ -76,7 +76,7 @@
       "from": "collector",
       "to": "provider",
       "y": 170,
-      "label": "Fetch station pages",
+      "label": "Fetch with service key",
       "variant": "default"
     },
     {
@@ -145,6 +145,14 @@
     }
   ],
   "cards": [
+    {
+      "dot": "amber",
+      "title": "Service quotas (#3448)",
+      "items": [
+        "Remember the last successful key per service. Station observations and forecasts share one service. City statistics use another.",
+        "On HTTP 429 or code 22, skip that service and key until KST midnight. Check before each page and retry. Restart on the next key."
+      ]
+    },
     {
       "dot": "cyan",
       "title": "Explicit unavailable stations",

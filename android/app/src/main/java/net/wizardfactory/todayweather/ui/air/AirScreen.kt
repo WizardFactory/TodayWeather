@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather.ui.air
 
+import net.wizardfactory.todayweather.core.domain.nation.RegionalReading
+import net.wizardfactory.todayweather.ui.forecast.RegionalReadingText
 import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
 import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.compose.foundation.ScrollState
@@ -120,7 +122,8 @@ object AirTags {
 }
 
 /** S05 to draw: its model, the screen sizes, and the hourly series with its standard and `LOC_HOUR` for the chart. */
-class AirContent(val page: AirPage, val metrics: ChartMetrics, val series: AirSeries?, val standard: AirStandard?, val hour: String)
+class AirContent(val page: AirPage, val metrics: ChartMetrics, val series: AirSeries?, val standard: AirStandard?, val hour: String,
+                 val regionalReading: RegionalReading? = null)
 
 /**
  * S05 as tab-air.html draws it (#2888): the first card with the header block (arrows, the main box) and the gauge, then
@@ -154,6 +157,9 @@ fun AirScreen(
         }
         Spacer(Modifier.height(5.dp))
         regionalDetails()
+        content.regionalReading?.let { reading ->
+            RegionalReadingText(reading, colors.page.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
         var block = 2
         val series = content.series
         page.chartTitle?.let { title ->
@@ -226,7 +232,8 @@ private fun MainBox(main: AirMain, metrics: ChartMetrics, theme: Theme, colors: 
         CssText(buildAnnotatedString {
             append(main.value)
             withStyle(SpanStyle(fontSize = 32.sp)) { append(main.unit) }
-        }, plain((if (main.grade) metrics.bigFontSize * 0.55 else metrics.bigFontSize).sp, color), Modifier.fillMaxWidth(), align = TextAlign.Center,
+        }, plain((if (main.grade) metrics.bigFontSize * 0.55 else metrics.bigFontSize).sp, color),
+            Modifier.fillMaxWidth().testTag("air-main-value"), align = TextAlign.Center,
             borrow = true)
         GradeLine(main, color, text)
         WeatherRow(main, theme, text, onWeather)

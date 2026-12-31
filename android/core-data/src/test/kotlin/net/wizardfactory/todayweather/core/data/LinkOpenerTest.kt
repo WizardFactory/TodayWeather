@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
+import net.wizardfactory.todayweather.core.domain.nation.RegionalEntry
 import net.wizardfactory.todayweather.core.domain.share.DeepLinkTarget
 import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import net.wizardfactory.todayweather.core.storage.AppState
@@ -58,6 +59,28 @@ class LinkOpenerTest {
         assertEquals(started, t.saved.flow.value, "nothing saved")
         assertEquals(listOf("unblock", "reload"), t.calls)
         assertEquals(WeatherView.DAILY, (t.opener.requests.value?.route as LinkRoute.Weather).view)
+    }
+
+    /** #3487: a widget's saved place opens its tab like a saved place's link; without a tab the screens keep theirs. */
+    @Test
+    fun aWidgetPlaceOpensItsTabAndTheNewestWidgetTapWins() = runTest {
+        val t = setup(started)
+        t.opener.open(DeepLinkTarget.Coordinate(37.383, 127.119, "분당구", WeatherView.DAILY, null))
+        val link = t.opener.requests.value!!
+        t.opener.openSaved(1, WeatherView.DAILY, "pm10")
+        t.opener.openSaved(1, WeatherView.AIR, "pm10")
+        assertEquals(listOf("unblock", "reload", "unblock", "open 1", "unblock", "open 1"), t.calls)
+        assertEquals(link, t.opener.requests.value, "a link not yet applied is not replaced")
+        t.opener.handled(link.id)
+        val widget = t.opener.requests.value!!
+        assertEquals(LinkRoute.Weather(WeatherView.AIR, "pm10", 1, null), widget.route, "only the newest widget tap is left")
+        assertEquals(true, widget.widget)
+        t.opener.handled(widget.id)
+        assertNull(t.opener.requests.value)
+        t.opener.openSaved(0, null, null)
+        assertEquals(LinkRoute.App, t.opener.requests.value?.route, "the place alone keeps the tab")
+        t.opener.openSaved(0, WeatherView.HOURLY, "pm10")
+        assertEquals(LinkRoute.Weather(WeatherView.HOURLY, null, 0, null), t.opener.requests.value?.route, "a pollutant belongs to Air only")
     }
 
     /** CODEX-3164-12: requests queue, so a link the screens have not applied yet is never replaced by the next. */
@@ -126,6 +149,29 @@ class LinkOpenerTest {
         t.saved.flow.value = started
         link.join()
         assertEquals(listOf("unblock", "open 1"), t.calls)
+    }
+
+    @Test
+    fun onlyTheNewestValidRegionalActionSurvivesRestore() = runTest {
+        val t = setup(null)
+        val earlier = launch { t.opener.openRegional(RegionalEntry.Forecast("부산")) }
+        runCurrent()
+        val expected = RegionalEntry.Forecast("대구", WeatherView.DAILY)
+        val latest = launch { t.opener.openRegional(expected) }
+        runCurrent()
+        val invalid = launch { t.opener.openRegional(RegionalEntry.Air("대구", "bad")) }
+        runCurrent()
+        assertNull(t.opener.requests.value)
+        t.saved.flow.value = started
+        earlier.join()
+        latest.join()
+        invalid.join()
+        assertEquals("대구", t.preview.unsaved.value?.place?.name)
+        val request = t.opener.requests.value!!
+        assertEquals(expected, request.regional)
+        assertEquals(listOf("unblock", "reload"), t.calls)
+        t.opener.handled(request.id)
+        assertNull(t.opener.requests.value)
     }
 
     /**

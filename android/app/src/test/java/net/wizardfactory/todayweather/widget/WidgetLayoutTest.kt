@@ -32,6 +32,7 @@ import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.domain.YesterdayText
+import net.wizardfactory.todayweather.core.domain.share.WeatherView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.After
@@ -80,6 +81,70 @@ class WidgetLayoutTest {
         assertEquals("19,5°", french.compact)
         assertEquals("19,5°", french.hours.single().value)
         assertEquals("7,5 / 19,5°", french.days.single().value)
+    }
+
+    // #3487: each tap target and the tap it starts, decoded as the app decodes it.
+    private fun AppWidgetHostView.taps(): Set<WidgetTarget?> = descendants.filter { it.isClickable }.map { view ->
+        assertTrue(view.performClick())
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(activity.get().application).nextStartedActivity?.let(WidgetOptions::entry)
+    }.toSet()
+
+    private fun target(kind: Kind, view: WeatherView?, metric: String? = null, key: String? = display.placeKey) = WidgetTarget(key, kind, view, metric)
+
+    @Test fun forecastWidgetsOpenTheirConfiguredModeAtTheShownPlaceAlsoBeforeTheWeatherIsCached() {
+        for (daily in listOf(true, false)) {
+            val view = if (daily) WeatherView.DAILY else WeatherView.HOURLY
+            for ((w, h) in listOf(245 to 150, 300 to 270, 100 to 100, 245 to 80)) {
+                val taps = render("tap-forecast-${view.wire}-$w-$h", Kind.FORECAST, display.copy(daily = daily), w, h).taps()
+                assertEquals("forecast ${view.wire} $w×$h", setOf(target(Kind.FORECAST, view)), taps)
+            }
+            // The widget's own projection without a cached reading keeps its configured mode (GEM-5).
+            val waiting = waitingDisplay(WidgetOptions(display.placeKey, daily = daily), display.placeKey!!, display.title)
+            assertEquals(daily, waiting.daily)
+            assertEquals(setOf(target(Kind.FORECAST, view)), render("tap-forecast-uncached-${view.wire}", Kind.FORECAST, waiting, 245, 150).taps())
+        }
+    }
+
+    @Test fun aClockOpensAForecastOnlyWhereItsRowShowsAndItsSecondRowOpensTheOtherMode() {
+        assertEquals(setOf(target(Kind.CLOCK, WeatherView.DAILY)),
+            render("tap-clock-daily", Kind.CLOCK, display.copy(daily = true), 245, 150).taps())
+        assertEquals(setOf(target(Kind.CLOCK, WeatherView.HOURLY), target(Kind.CLOCK, WeatherView.DAILY)),
+            render("tap-clock-two-rows", Kind.CLOCK, display, 300, 270).taps())
+        assertEquals(setOf(target(Kind.CLOCK, WeatherView.DAILY), target(Kind.CLOCK, WeatherView.HOURLY)),
+            render("tap-clock-two-rows-daily", Kind.CLOCK, display.copy(daily = true), 245, 270).taps())
+        for ((w, h) in listOf(200 to 150, 245 to 80, 100 to 100)) {
+            assertEquals("clock without a forecast $w×$h", setOf(target(Kind.CLOCK, null)),
+                render("tap-clock-plain-$w-$h", Kind.CLOCK, display, w, h).taps())
+        }
+        val waiting = Display(display.placeKey, display.title, message = R.string.widget_display_no_weather)
+        assertEquals(setOf(target(Kind.CLOCK, null)), render("tap-clock-uncached", Kind.CLOCK, waiting, 245, 150).taps())
+    }
+
+    @Test fun theAirPanelOpensTheOverviewAndEachShownPollutantOpensItself() {
+        val wide = listOf("pm25", "pm10", "o3").filter { readings.pollutant(it) != null }
+        assertTrue("the fixture shows pollutants", wide.size >= 2)
+        assertEquals(setOf(target(Kind.AIR, WeatherView.AIR)) + wide.map { target(Kind.AIR, WeatherView.AIR, it) },
+            render("tap-air-wide", Kind.AIR, display, 260, 180).taps())
+        val stacked = listOf("pm10", "pm25").filter { readings.pollutant(it) != null }
+        assertEquals(setOf(target(Kind.AIR, WeatherView.AIR)) + stacked.map { target(Kind.AIR, WeatherView.AIR, it) },
+            render("tap-air-stacked", Kind.AIR, display, 172, 200).taps())
+        assertEquals(setOf(target(Kind.AIR, WeatherView.AIR)), render("tap-air-strip", Kind.AIR, display, 245, 50).taps())
+        val waiting = Display(display.placeKey, display.title, message = R.string.widget_display_no_weather)
+        assertEquals(setOf(target(Kind.AIR, WeatherView.AIR)), render("tap-air-uncached", Kind.AIR, waiting, 245, 150).taps())
+    }
+
+    @Test fun currentSetupAndExpiredWidgetsKeepThePlainOpen() {
+        assertEquals(setOf(target(Kind.CURRENT, null)), render("tap-current", Kind.CURRENT, display, 172, 160).taps())
+        val expired = Display(display.placeKey, message = R.string.widget_display_expired)
+        for (kind in Kind.entries) {
+            assertEquals(setOf(target(kind, null)), render("tap-expired-$kind", kind, expired, 172, 224).taps())
+            // A deleted pinned place keeps its key, so the tap offers the saved places; a following widget has none.
+            assertEquals(setOf(target(kind, null, key = "gone")),
+                render("tap-no-place-$kind", kind, missingDisplay(WidgetOptions("gone")), 172, 224).taps())
+            assertEquals(setOf(target(kind, null, key = null)),
+                render("tap-no-selection-$kind", kind, missingDisplay(WidgetOptions(null)), 172, 224).taps())
+        }
     }
 
     @Test fun automaticHeaderShowsWhenTheCachedWeatherWasUpdated() {
@@ -377,7 +442,9 @@ class WidgetLayoutTest {
         host.layout(0, 0, w, h)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         host.draw(Canvas(bitmap))
-        val out = File(project, "../../reports/verification/android-widgets/layout-jvm").apply { mkdirs() }
+        val out = System.getenv("TW_WIDGET_TEST_CAPTURES")?.let(::File)
+            ?: File(project, "../../reports/verification/android-widgets/layout-jvm")
+        out.mkdirs()
         File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
 

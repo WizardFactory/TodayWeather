@@ -286,7 +286,8 @@ t.test('push POST stores the header locale and explicit units, while PUT keeps b
     var controller = new Controller();
     function forecast() {
         return {thisTime: [{}, {dateObj: '2026-09-24T11:00:00Z', pty: 1, t1h: 72.5, rn1: 0.5}],
-            daily: [{dateObj: '2026-09-24T11:00:00Z'}, {dateObj: '2026-09-25T11:00:00Z'}]};
+            // 11Z is before 18:00 in UTC and after it in Seoul, so today and tomorrow both need a following day.
+            daily: ['2026-09-24', '2026-09-25', '2026-09-26'].map(day => ({dateObj: day + 'T11:00:00Z'}))};
     }
     var record = Object.assign({}, loaded(), {lang: 'es', region: 'MX', source: 'VC'});
     var url = new URL(alert._makeRequestUrl(record));
@@ -325,6 +326,29 @@ t.test('S1-003 batch re-registration without units preserves same-key SQLite set
         var created = rows(table).find(row => row.fcmToken === 'units-default');
         assert.deepEqual(created.units, require('../../lib/unitConverter').initUnits());
     }
+});
+
+t.test('units, region and tap identity follow their own rules through update, rotation and reopening', async function () {
+    var placeKey = '0123456789abcdef0123456789abcdef';
+    var preferred = Object.assign(units(), {temperatureUnit: 'F', windSpeedUnit: 'mph'});
+    var base = alarm('mixed-fields', 21, 4620);
+    delete base.units;
+    var post = body => h.send(port, 'POST', '/v000902/push', body, {'Accept-Language': 'fr-CA'});
+    // `rows` reads the file itself, as a restarted worker does.
+    var loaded = token => rows('alarms').find(row => row.fcmToken === token);
+    assert.equal((await post(Object.assign({}, base, {units: preferred, navVersion: '1', placeKey: placeKey}))).status, 200);
+    var saved = loaded('mixed-fields');
+    var kept = saved.units;
+    assert.equal(kept.temperatureUnit, 'F');
+    assert.deepEqual([saved.lang, saved.region, saved.navVersion, saved.placeKey], ['fr', 'CA', '1', placeKey]);
+    assert.equal((await send('PUT', '/v000902/push', {oldToken: 'mixed-fields', newToken: 'mixed-rotated'})).status, 200);
+    saved = loaded('mixed-rotated');
+    assert.deepEqual([saved.region, saved.units, saved.placeKey], ['CA', kept, placeKey]);
+    // A registration without identity clears the tap identity as a group, not the units.
+    base.fcmToken = 'mixed-rotated';
+    assert.equal((await post(base)).status, 200);
+    saved = loaded('mixed-rotated');
+    assert.deepEqual([saved.region, saved.units, saved.placeKey, saved.navVersion], ['CA', kept, undefined, undefined]);
 });
 
 t.test('Mongo store: token change and FCM disabling use multi; cityIndex 0 narrows removal', function () {

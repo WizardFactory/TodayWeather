@@ -39,6 +39,7 @@ public enum PushRegistration {
         public var versionPath: String
         /// `clientConfig.package` of the TodayWeather build.
         public var packageName: String
+        public var navigation: AppState?
 
         public init(deviceId: String, language: String, appVersion: String, units: UnitSettings, now: Date,
                     zone: TimeZone, versionPath: String = "/v000903", packageName: String = "todayWeather") {
@@ -66,7 +67,7 @@ public enum PushRegistration {
     /// repost). `repost: false` gives what a token delivered later does (`onTokenRefresh`).
     public static func onStart(_ push: PushState, places: [Place], token: String?, context: Context,
                                repost: Bool = true) -> Result {
-        let records = push.records.map { repair($0, places: places) }
+        let records = push.records.map { repair($0, places: places, navigation: context.navigation) }
         var state = push
         state.records = records
         state.type = platformType
@@ -94,7 +95,7 @@ public enum PushRegistration {
     /// (`pushList.length > 0`; `_postPushList` stops at "You have to register before post" without a token).
     public static func onUnitsChanged(_ push: PushState, places: [Place], context: Context) -> Result {
         var state = push
-        state.records = push.records.map { repair($0, places: places) }
+        state.records = push.records.map { repair($0, places: places, navigation: context.navigation) }
         state.type = platformType
         guard !state.records.isEmpty, let token = state.fcmToken, !token.isEmpty else {
             return Result(requests: [], state: state)
@@ -133,9 +134,9 @@ public enum PushRegistration {
     /// the Cordova list in memory did), and only `list` is posted (`POST /push-list`; nothing without a token,
     /// `_postPushList`). Without a `context` (no server) the records are replaced and nothing is sent.
     public static func onPlaceSaved(_ push: PushState, places: [Place], list: [JSONObject], index: Int,
-                                    context: Context?) -> Result {
+                                    context: Context?, navigation: AppState? = nil) -> Result {
         var state = push
-        state.records = push.records.map { repair($0, places: places) }.filter { !names($0, index) } + list
+        state.records = push.records.map { repair($0, places: places, navigation: navigation) }.filter { !names($0, index) } + list
         state.type = platformType
         guard let context, let token = state.fcmToken, !token.isEmpty else { return Result(requests: [], state: state) }
         return Result(requests: [post(list, state: state, context: context)], state: state)
@@ -147,7 +148,9 @@ public enum PushRegistration {
     public static func placePost(_ push: PushState, index: Int, context: Context?) -> [PushRequest] {
         var state = push
         state.type = platformType
-        let list = push.records.filter { names($0, index) }
+        let list = push.records.filter { names($0, index) }.map {
+            repair($0, places: context?.navigation?.places ?? [], navigation: context?.navigation)
+        }
         guard let context, !list.isEmpty, let token = state.fcmToken, !token.isEmpty else { return [] }
         return [post(list, state: state, context: context)]
     }
@@ -164,9 +167,9 @@ public enum PushRegistration {
     /// `Push.enableAlertForOldAlarm(enable)`, the answer to O06 (IN-14; the Android `onAlertIntro`): OK (`enable`) turns
     /// every alert on and posts the whole list (with a token); Close changes nothing. Either answer saves the list, which
     /// ends the introduction (`PushState.needsAlertIntro`).
-    public static func onAlertIntro(_ push: PushState, places: [Place], enable: Bool, context: Context?) -> Result {
+    public static func onAlertIntro(_ push: PushState, places: [Place], enable: Bool, context: Context?, navigation: AppState? = nil) -> Result {
         var state = push
-        state.records = push.records.map { repair($0, places: places) }
+        state.records = push.records.map { repair($0, places: places, navigation: navigation) }
         state.needsAlertIntro = false
         state.type = platformType
         guard enable else { return Result(requests: [], state: state) }
@@ -197,7 +200,10 @@ public enum PushRegistration {
     /// `_postPushList(pushList)` with a token.
     public static func postList(_ state: PushState, context: Context) -> PushRequest {
         PushRequest(method: "POST", path: context.versionPath + "/push-list", headers: headers(context, language: true),
-                    body: .array(state.records.map { .object(postObject($0, state: state, context: context)) }))
+                    body: .array(state.records.map {
+                        let record = repair($0, places: context.navigation?.places ?? [], navigation: context.navigation)
+                        return .object(postObject(record, state: state, context: context))
+                    }))
     }
 
     /// The headers of `$http` in `_postPushList` (with `Accept-Language`) and `_updateFcmToken` (without).
@@ -236,7 +242,12 @@ public enum PushRegistration {
     /// `loadPushInfo`: a record of the current position (`cityIndex === 0`), and a record whose `location` has no
     /// `lat` (TW-365), take the place's simple info (`_getSimpleCityInfo`); where the Cordova code throws (no place,
     /// no location and no town) the record stays as it is.
-    public static func repair(_ record: JSONObject, places: [Place]) -> JSONObject {
+    public static func repair(_ record: JSONObject, places: [Place], navigation: AppState? = nil) -> JSONObject {
+        if let rows = navigation?.pushPlaces {
+            guard let slot = PushRecords.cityIndex(record), let index = rows.firstIndex(where: { $0.slot == slot }),
+                  places.indices.contains(index) else { return record }
+            return applyInfo(record, place: places[index], replaceLocation: true)
+        }
         var r = record
         if r["cityIndex"]?.numberValue?.double == 0 { r = applyInfo(r, places: places) }
         if let location = r["location"], truthy(location), location["lat"] == nil || location["lat"]!.isNull {
@@ -260,12 +271,17 @@ public enum PushRegistration {
     /// name or source removes the member (JSON.stringify drops it); a replaced member keeps its position.
     static func applyInfo(_ record: JSONObject, places: [Place]) -> JSONObject {
         guard let index = record["cityIndex"]?.numberValue?.double, index >= 0, index < Double(places.count),
-              index.rounded() == index, let info = CordovaMigration.simpleCityInfo(places[Int(index)]) else {
+              index.rounded() == index else {
             return record
         }
+        return applyInfo(record, place: places[Int(index)])
+    }
+
+    private static func applyInfo(_ record: JSONObject, place: Place, replaceLocation: Bool = false) -> JSONObject {
+        guard let info = CordovaMigration.simpleCityInfo(place) else { return record }
         var out = record
         for key in ["name", "source"] { out[key] = info[key] }
-        for key in ["location", "town"] where info.contains(key) { out[key] = info[key] }
+        for key in ["location", "town"] where replaceLocation || info.contains(key) { out[key] = info[key] }
         return out
     }
 
@@ -277,6 +293,11 @@ public enum PushRegistration {
         o["type"] = .string(state.type)
         for key in ["cityIndex", "id", "category", "enable", "name", "location", "town", "source"] {
             if let value = r[key] { o[key] = value }
+        }
+        if let slot = PushRecords.cityIndex(r), let identity = context.navigation?.pushIdentities?[slot] {
+            o["navVersion"] = .string("1")
+            o["placeKey"] = .string(identity.key)
+            if let version = identity.movingVersion { o["currentLocationVersion"] = .string(version) }
         }
         var units = JSONObject(UnitSettings.keys.map { ($0, .string(context.units.value($0))) })
         units["airForecastSource"] = "kaq"

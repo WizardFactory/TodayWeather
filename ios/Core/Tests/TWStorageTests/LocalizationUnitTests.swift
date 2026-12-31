@@ -37,4 +37,33 @@ struct LocalizationUnitTests {
         #expect(upgrade.units == .defaults(region: "KR"))
     }
 
+    /// #2613 unit choices and #3488 notification identities share one saved state: both survive, a state saved with only
+    /// one of them loads, and a new device region changes only the automatic units.
+    @Test func unitChoicesAndNotificationIdentitiesShareOneState() throws {
+        let seoul = Place(currentPosition: false, disable: false, name: "서울", address: "대한민국 서울특별시",
+                          country: "KR", location: Location(lat: 37.567, long: 126.978))
+        var state = AppState(places: [.currentPositionPlaceholder, seoul], placeIndex: 1,
+                             units: .defaults(region: "CA"), automaticUnitKeys: Set(UnitSettings.keys))
+        state.selectUnit("windSpeedUnit", value: "km/h")
+        state.restorePushPlaces()
+        let slot = state.bindPushSlot(for: 1)
+        state.pendingPushDeletes = [7]
+        let identities = try #require(state.pushPlaces)
+        #expect(slot != nil && identities.count == 2)
+
+        var saved = try AppState(json: state.json)
+        #expect(saved == state)
+        saved.updateAutomaticUnits(region: "US")
+        #expect([saved.units.temperatureUnit, saved.units.windSpeedUnit] == ["F", "km/h"])
+        #expect(saved.pushPlaces == identities && saved.pendingPushDeletes == [7])
+
+        // Saved by a build without notification identities, then by one without unit choices.
+        let whole = try #require(state.json.objectValue)
+        func without(_ keys: Set<String>) -> JSONValue { .object(JSONObject(whole.filter { !keys.contains($0.key) }.map { ($0.key, $0.value) })) }
+        let unitsOnly = try AppState(json: without(["pushPlaces", "pendingPushDeletes"]))
+        #expect(unitsOnly.pushPlaces == nil && unitsOnly.automaticUnitKeys == state.automaticUnitKeys)
+        var identitiesOnly = try AppState(json: without(["automaticUnitKeys"]))
+        identitiesOnly.updateAutomaticUnits(region: "US")
+        #expect(identitiesOnly.units == state.units && identitiesOnly.pushPlaces == identities)
+    }
 }

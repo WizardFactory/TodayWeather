@@ -246,13 +246,15 @@ public final class WeatherRepository {
             // Stored at once on the main actor, so a slower answer of an older request cannot follow a newer one.
             let updated = Self.updatePlace(place, city)
             let country = city["country"]?.stringValue ?? (city["source"]?.stringValue == "KMA" ? "KR" : place.country)
-            let marked = country == "KR" && city["currentWeather"]?.objectValue?.contains("summaryForDate") == true
+            let marked = country == "KR" && city["source"]?.stringValue == "KMA"
+                && city["currentWeather"]?.objectValue.map(hasRequestSummary) == true
             // The current-position slot survives a move. Omitted fields of the next city must not inherit its air or forecast.
             let cachedEntry = place.currentPosition ? regionalEntry(updated) : cached(place)
             let previous = cachedEntry?.requestLanguage == acceptLanguage ? cachedEntry?.weather : nil
             let entry = WeatherEntry(weather: Self.merge(previous, city), loadedAt: clock.now,
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
+                                     // The session saves the response's normalized location for subsequent cache reads.
                                      summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,
                                      viewedCountry: country, viewedLocation: updated.location, isLive: true, requestLanguage: acceptLanguage)
             let newKey = Self.key(updated)
@@ -394,7 +396,7 @@ public final class WeatherRepository {
         return "addr:\(place.address ?? "")"
     }
 
-    // Binds dated prose to the selected coordinates/address, language and units, including offline reads.
+    // Binds request-scoped prose to the selected coordinates/address, language and units, including offline reads.
     public nonisolated static func summaryRequest(_ place: Place, _ units: UnitSettings, _ language: String) -> String? {
         WeatherRequests.url(base: "", lat: place.location?.lat, long: place.location?.long, address: place.address,
                             units: UnitSettings.keys.map { ($0, units.value($0)) }).map { $0 + "\n" + language }
@@ -408,6 +410,10 @@ public final class WeatherRepository {
             if let v = converted[field], Js.truthy(v) { fields[field] = v }
         }
         fields["hourlyDetails"] = converted["hourlyDetails"]
+        if !Js.truthy(converted["currentWeather"]), let current = fields["currentWeather"]?.objectValue,
+           hasRequestSummary(current) {
+            fields["currentWeather"] = .object(withoutRequestSummary(current))
+        }
         return fields
     }
 
@@ -475,14 +481,25 @@ public final class WeatherRepository {
     }
 }
 
+private func hasRequestSummary(_ current: JSONObject) -> Bool {
+    current.contains("summaryForDate") || RankedForecast.keys.contains(where: current.contains)
+}
+
+private func withoutRequestSummary(_ current: JSONObject) -> JSONObject {
+    let stripped = RankedForecast.keys.reduce(current) { $0.removing($1) }
+    return current.contains("summaryForDate") ? stripped.removing("summary") : stripped
+}
+
 /// The weather a place shows: its entry's fields with the place's own (`cities[index]` of the Cordova app).
 public func cityRecord(_ place: Place, _ entry: WeatherEntry?, summaryRequest: String? = nil) -> JSONObject {
     var fields = entry?.weather ?? JSONObject()
-    if let current = fields["currentWeather"]?.objectValue, current.contains("summaryForDate") {
-        if summaryRequest == nil || entry?.summaryRequest != summaryRequest {
-            fields["currentWeather"] = .object(current.removing("summary"))
+    if let current = fields["currentWeather"]?.objectValue, hasRequestSummary(current) {
+        if let summaryRequest, entry?.summaryRequest == summaryRequest,
+           fields["source"]?.stringValue == "KMA",
+           (place.country ?? "KR") == "KR", (fields["country"]?.stringValue ?? "KR") == "KR" {
+            fields["country"] = .string("KR") // A matching domestic response verifies a saved place without a country.
         } else {
-            fields["country"] = .string("KR") // Verified on the matching request; a saved place can lack a country.
+            fields["currentWeather"] = .object(withoutRequestSummary(current))
         }
     }
     if let name = place.name { fields["name"] = .string(name) }
