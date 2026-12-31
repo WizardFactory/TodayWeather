@@ -1,4 +1,5 @@
-import { regionalUnits, type AirProvider } from "@todayweather/core/weather-request";
+import { createHash } from "node:crypto";
+import { AIR_PROVIDERS, regionalUnits, type AirProvider } from "@todayweather/core/weather-request";
 import type { Units } from "@todayweather/core";
 import cityList from "../cities.json" with { type: "json" };
 import { isInstant, type Language } from "../manifest.ts";
@@ -67,15 +68,34 @@ export function requestIdentity({ city, units, airProvider, policyVersion }: Sit
   return { city: slug, lat, lon, language, units, timeZone, airProvider, policyVersion };
 }
 
+/**
+ * The digest a city page carries as `data-request`. It covers the identity without the format of a stored answer, so a
+ * change of that format alone is no new request. The order of the properties is part of it.
+ */
+export function requestDigest(request: SiteRequest): string {
+  return createHash("sha256").update(JSON.stringify(requestIdentity(request)), "utf8").digest("hex");
+}
+
 /** Whether a permission is still valid. An unreadable end counts as ended. */
 export function lasts(until: string, now: number): boolean {
   return isInstant(until) && Date.parse(until) > now;
 }
 
+/** Why a permission to show air cannot be used now. The same rule holds for a new page and for a published one. */
+export function airGrantProblem(value: unknown, now: number): string | undefined {
+  const { source, until, credit, sourceUrl, notices } = (value ?? {}) as Partial<Record<keyof AirGrant, unknown>>;
+  if (source === "none" || !AIR_PROVIDERS.some((name) => name === source) || typeof until !== "string" || !lasts(until, now)) {
+    return "no valid permission";
+  }
+  const filled = (text: unknown) => typeof text === "string" && text.trim() !== "";
+  const linked = typeof sourceUrl === "string" && URL.canParse(sourceUrl) && new URL(sourceUrl).protocol === "https:";
+  return filled(credit) && linked && Array.isArray(notices) && notices.length && notices.every(filled) ? undefined : "incomplete attribution";
+}
+
 export type FailureReason =
   | "network" | "timeout" | "aborted" | "rate-limited" | "unavailable" | "redirect" | "status"
   | "content-type" | "too-large" | "unreadable"
-  | "answer" | "location" | "air-selection" | "temperature" | "data-time" | "unexpected";
+  | "answer" | "location" | "air-selection" | "temperature" | "data-time" | "published-page" | "unexpected";
 
 /** A failure of one city. Its message names no value of the answer. */
 export class CityError extends Error {

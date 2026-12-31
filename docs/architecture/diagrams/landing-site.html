@@ -6293,7 +6293,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <path data-edge-from="check" data-edge-to="job" data-edge-label="passes" data-edge-key="2" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="566.4,119;613.2,119" d="M 566.4 119 L 613.2 119" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="html" data-edge-to="check" data-edge-key="3" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="442.4,119;474.4,119" d="M 442.4 119 L 474.4 119" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="inputs" data-edge-to="manifest" data-edge-key="4" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="140,119;226.39999999999998,119" d="M 140 119 L 226.39999999999998 119" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="job" data-edge-to="bucket" data-edge-label="uploads" data-edge-key="5" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="659.2,145;659.2,341" d="M 659.2 145 L 659.2 341" class="a-dashed" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="job" data-edge-to="bucket" data-edge-label="changed files" data-edge-key="5" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="659.2,145;659.2,341" d="M 659.2 145 L 659.2 341" class="a-dashed" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="manifest" data-edge-to="html" data-edge-key="6" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="318.4,119;350.4,119" d="M 318.4 119 L 350.4 119" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="manifest" data-edge-to="sitemap" data-edge-label="addresses" data-edge-key="7" data-edge-role="" data-composition-points="272.4,145;272.4,166;396.4,166;396.4,217" d="M 272.4 145 L 272.4 158 Q 272.4 166 280.4 166 L 388.4 166 Q 396.4 166 396.4 174 L 396.4 217" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="marketing" data-edge-to="sitemap" data-edge-key="8" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="140,243;350.4,243" d="M 140 243 L 350.4 243" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.4" marker-end="url(#arrowhead)"/>
@@ -6349,15 +6349,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="520.4" y="131" class="t-muted" font-size="7.7" text-anchor="middle">a finding stops it</text>
         </g>
 
-        <g id="node-job" data-node-id="job" data-node-label="Hourly job" tabindex="0" role="button" aria-label="Focus Hourly job, planned (SC-4), Build, check and publish" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="planned (SC-4)" data-node-context="Build, check and publish">
-          <title>Hourly job · planned (SC-4) · Build, check and publish</title>
+        <g id="node-job" data-node-id="job" data-node-label="Hourly job" tabindex="0" role="button" aria-label="Focus Hourly job, schedule is off, Build, check and publish" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="schedule is off" data-node-context="Build, check and publish">
+          <title>Hourly job · schedule is off · Build, check and publish</title>
           <rect x="613.2" y="93" width="92" height="52" rx="8" class="c-mask"/>
           <rect x="613.2" y="93" width="92" height="52" rx="8" class="c-cloud" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(619.2 99) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="665.2" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Hourly job</text>
-          <text data-detail="context" x="659.2" y="131" class="t-muted" font-size="8" text-anchor="middle">planned (SC-4)</text>
+          <text data-detail="context" x="659.2" y="131" class="t-muted" font-size="8" text-anchor="middle">schedule is off</text>
         </g>
 
         <g id="node-marketing" data-node-id="marketing" data-node-label="Marketing list" tabindex="0" role="button" aria-label="Focus Marketing list, 3 addresses, Build the sitemap" aria-pressed="false" data-node-kind="external" data-node-sublabel="3 addresses" data-node-context="Build the sitemap">
@@ -6462,9 +6462,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
 
 
-        <g data-detail="context" data-edge-from="job" data-edge-to="bucket" data-edge-label="uploads" data-edge-key="5">
-          <rect x="637.4000000000001" y="233" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="659.2" y="243" class="t-edge-dashed" font-size="8" text-anchor="middle">uploads</text>
+        <g data-detail="context" data-edge-from="job" data-edge-to="bucket" data-edge-label="changed files" data-edge-key="5">
+          <rect x="623" y="233" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="659.2" y="243" class="t-edge-dashed" font-size="8" text-anchor="middle">changed files</text>
         </g>
 
         <g data-detail="context" data-edge-from="manifest" data-edge-to="sitemap" data-edge-label="addresses" data-edge-key="7">
@@ -6710,12 +6710,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
       <div class="card">
         <div class="card-header">
+          <div class="card-dot violet"></div>
+          <h3>One run of the job</h3>
+        </div>
+        <ul>
+          <li>It stops if a public page shows air without permission</li>
+          <li>A city&#39;s page never goes back to older weather</li>
+          <li>The sitemap is uploaded last</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <div class="card-dot amber"></div>
           <h3>Not public yet</h3>
         </div>
         <ul>
-          <li>The hourly job doesn&#39;t exist and the new rule isn&#39;t deployed</li>
-          <li>Until SC-4, the manual release uploads the checked-in sitemap</li>
+          <li>The job is in the repository but isn&#39;t deployed</li>
+          <li>Until its first build, the last manual sitemap stays public</li>
           <li>The 404 answer needs two error responses (OP-5)</li>
         </ul>
       </div>

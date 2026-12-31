@@ -64,7 +64,7 @@ aws s3api get-bucket-versioning \
 
 # 2. Record current mutable S3 object VersionIds / ETags for rollback
 #    (include any changed landing/root/ files such as robots.txt, favicon.ico, or apple-touch-icon.png)
-for key in index.html ko/compare/index.html ko/widget/index.html sitemap.xml; do
+for key in index.html ko/compare/index.html ko/widget/index.html; do
   if out="$(aws s3api head-object --profile "$AWS_PROFILE" --bucket "$LANDING_BUCKET" --key "$key" 2>&1)"; then
     printf '%s\n' "$out" > "$LANDING_BACKUP_DIR/head-${key//\//_}.json"
   elif printf '%s' "$out" | grep -qE '\(404\)|Not Found|NoSuchKey'; then
@@ -159,13 +159,11 @@ for src_rel, dst_rel in pages:
     out.write_text(final_html, "utf-8")
     print(f"PACKAGED {dst_rel}: {len(final_html)} chars")
 
-# 6. Sitemap
-shutil.copy2(src / "landing/root/sitemap.xml", dist / "sitemap.xml")
 print(f"CSS={css_name} JS={js_name}")
 EOF
 ```
 
-If `og/*.png`, `favicon.ico`, `apple-touch-icon.png`, or `robots.txt` changed in `landing/root/`, include them in the allowlisted upload list with their respective cache headers (`public, max-age=86400` for icons/OG, `public, max-age=3600` for `robots.txt`/`sitemap.xml`).
+If `og/*.png`, `favicon.ico`, `apple-touch-icon.png`, or `robots.txt` changed in `landing/root/`, include them in the allowlisted upload list with their respective cache headers (`public, max-age=86400` for icons/OG, `public, max-age=3600` for `robots.txt`). `sitemap.xml` and the generated pages are not part of the bundle: the hourly job is their one writer ([§10](#10-hourly-publication-of-the-generated-pages)).
 
 ---
 
@@ -180,10 +178,8 @@ Upload immutable assets **before** HTML documents that reference them, and **nev
    - `Cache-Control: public, max-age=0, must-revalidate`
    - `Content-Type: text/html; charset=utf-8`
    - Record every returned `VersionId` and `ETag`.
-3. **Root metadata (`sitemap.xml`)**:
-   - `Cache-Control: public, max-age=3600`
-   - `Content-Type: application/xml; charset=utf-8`
-   - Record returned `VersionId` and `ETag`.
+
+The manual release never uploads `sitemap.xml`, `404.html`, `site-assets/*` or a page under `/{lang}/weather|guide|help|about|updates/`. A bundle packaged under an earlier version of this runbook has a `sitemap.xml`: don't upload that bundle again, package a new one.
 
 Never run `aws s3 sync --delete` against `$LANDING_BUCKET`.
 
@@ -221,7 +217,7 @@ Do this once, before the first publishing build of [#3452](../../plans/issue-345
 
 1. From `distribution-config.json`, list every behavior that serves `/{lang}/weather|guide|help|about|updates` paths, `/404.html` and `/sitemap.xml`.
 2. Read the cache policy of each (`aws cloudfront get-cache-policy`). Its minimum TTL must be `0`: with a higher one, CloudFront keeps an old page although the object says `max-age=0`. A behavior with legacy TTL settings needs `MinTTL` `0`.
-3. This is a check of the policy, not of today's objects. Until the job takes over `sitemap.xml`, the manual release still uploads it with `public, max-age=3600` (§5).
+3. This is a check of the policy, not of today's objects. The published `sitemap.xml` keeps the `public, max-age=3600` of the last manual release until the first publishing build replaces it.
 
 After the first publishing build (OP-5), read the published bytes and headers on the public edge. Also read a page again after a run has changed it: the new content must appear without an invalidation.
 
@@ -245,7 +241,7 @@ Invalidate only changed mutable URLs and rewritten S3 index keys (include any ch
 aws cloudfront create-invalidation \
   --profile "$AWS_PROFILE" \
   --distribution-id "$LANDING_DISTRIBUTION" \
-  --paths "/" "/index.html" "/sitemap.xml" \
+  --paths "/" "/index.html" \
           "/ko/compare/" "/ko/compare/index.html" \
           "/ko/widget/" "/ko/widget/index.html"
 ```
@@ -258,7 +254,7 @@ Confirm every item against `https://todayweather.ai/`:
 
 1. **HTTP status & headers**:
    - `200` on `/`, `/ko/compare/`, `/ko/widget/` — each references `/landing-assets/${RELEASE_SHA}/`, carries `data-measurement-id="$LANDING_GA_ID"`, and returns the GA4 CSP header (`googletagmanager.com`, `google-analytics.com`) plus HSTS and `X-Frame-Options: DENY`.
-   - `200` on `/sitemap.xml` listing all published canonical URLs.
+   - `200` on `/sitemap.xml`, with the three marketing addresses in it. Read it only. A wrong sitemap is a problem of the hourly job (§10), not something to fix with an upload.
    - `301` on `/ko/compare?...` and `/ko/widget?...` redirecting to trailing-slash URLs while preserving all query parameters.
    - An error (not `200`) on `/ko/no-such-page/` and `/ko/`: `403` before the error responses of §6.2 exist, `404` with the not-found page after.
 2. **Protected-path integrity**:
@@ -285,7 +281,7 @@ Keep prior `/landing-assets/<previous-sha>/` objects in S3 so rollback is fast a
      --key "index.html" \
      --metadata-directive COPY
    ```
-   Repeat for `sitemap.xml` and any other previously existing mutable keys that were updated (including sub-page HTML or root files such as `robots.txt`). For newly added sub-page keys that did not exist before the rollout, delete only their new object keys (or remove their route from `route-request.js`) after restoring CloudFront config.
+   Leave `sitemap.xml` as the hourly job wrote it, also when the earlier release still had one. Repeat for any other previously existing mutable keys that were updated (including sub-page HTML or root files such as `robots.txt`). For newly added sub-page keys that did not exist before the rollout, delete only their new object keys (or remove their route from `route-request.js`) after restoring CloudFront config.
 2. **Restore CloudFront configuration (if modified)**:
    - Fetch the current `ETag` and extract the inner `.DistributionConfig` object from the saved `get-distribution-config` wrapper before calling `update-distribution` (passing the full wrapper fails parameter validation because of the top-level `ETag` and `DistributionConfig` keys):
      ```bash
@@ -303,4 +299,170 @@ Keep prior `/landing-assets/<previous-sha>/` objects in S3 so rollback is fast a
      ```
    - If `route-request.js` was updated in place, restore the prior repository version and re-publish `$LANDING_FN_NAME`.
    - Wait for `aws cloudfront wait distribution-deployed`.
-3. **Invalidate** the same mutable paths (`/`, `/index.html`, `/sitemap.xml`, and affected sub-page paths) and re-verify live HTTP responses and protected-path hashes.
+3. **Invalidate** the same mutable paths (`/`, `/index.html`, and affected sub-page paths) and re-verify live HTTP responses and protected-path hashes.
+
+---
+
+## 10. Hourly publication of the generated pages
+
+The job of [#3456](https://github.com/WizardFactory/TodayWeather/issues/3456) builds the city, guide, help, about and updates pages with current weather and writes them with `404.html`, `site-assets/` and `sitemap.xml`. [Landing site build and routing](../architecture/landing-site.md#hourly-publication) explains a run, and the [specification](../../specs/issue-3452.md#hourly-publication-sc-4) has the rules.
+
+**Status on 2027-01-01: proposed and disabled.** The template and the commands are in the repository. No stack exists, no build has run and nothing below was tried on AWS. Every step that changes AWS or publishes needs AK's approval when it is taken.
+
+| File or command | Use |
+| --- | --- |
+| [`infra/landing/site-publish/stack.json`](../../infra/landing/site-publish/stack.json) | CloudFormation template: build project, private state bucket, schedule, roles, two alarms |
+| [`infra/landing/site-publish/landing-lifecycle.json`](../../infra/landing/site-publish/landing-lifecycle.json) | Rules for the landing bucket: noncurrent versions of the job's keys expire after 7 days |
+| `npm run publish:site` | The run itself. Only the build project starts it |
+| `npm run check:site-live` | Reads the public site. Writes nothing |
+| `npm run check:site-copies` | Judges local evidence files. Uses no network |
+
+### 10.1 Before the first build
+
+Stop at the first item that isn't met.
+
+1. **Permission to publish weather (OP-API).** The private release log has the permission to show the weather of KMA and of Visual Crossing on public pages. The job doesn't check this and would publish without it, so don't start a publishing build before the record exists.
+2. **Policy.** `releasePolicy` in the approved commit has `air: {}` and `storage: {}`. Then no page shows air quality and no answer is kept. A storage permission also needs a known limit and a way to enforce it on every copy (10.8).
+3. **Commit.** AK names the full SHA. It is on the first-parent history of `master` and its landing CI passed.
+4. **Distribution (OP-4).** §6 and [§6.1](#61-cache-policy-check-before-generated-pages-are-published) are done.
+5. **Build image.** Read the published contents of `aws/codebuild/standard:7.0`. It needs Git, Node.js 22 and AWS CLI version 2. The template names the image, but nobody has inspected it. If one is missing, change the template in a reviewed pull request. Don't install tools by hand in a build.
+
+### 10.2 Handover check of `sitemap.xml`
+
+From the merge of this runbook version into `master`, the manual release doesn't write `sitemap.xml`. Do this check right before the first publishing build and record the result:
+
+1. This version of the runbook is on `origin/master`.
+2. No manual landing release or rollback that began under an earlier version is still open.
+3. Every bundle packaged before is marked as not to be uploaded again.
+
+Until the first build, the published sitemap stays the one of the last manual release.
+
+### 10.3 Activation (OP-5)
+
+Set these names in addition to those of §2, outside Git:
+
+```bash
+export SITE_STACK="<stack-name>"
+export SITE_COMMIT="<approved full SHA>"
+export SITE_OWNER_EMAIL="<alarm receiver>"
+```
+
+1. **Deploy the template** with the schedule off:
+
+   ```bash
+   aws cloudformation deploy --profile "$AWS_PROFILE" \
+     --stack-name "$SITE_STACK" --template-file infra/landing/site-publish/stack.json \
+     --capabilities CAPABILITY_IAM \
+     --parameter-overrides Mode=activation ScheduleState=DISABLED \
+       ApprovedCommit="$SITE_COMMIT" LandingBucket="$LANDING_BUCKET" OwnerEmail="$SITE_OWNER_EMAIL"
+   ```
+
+   Confirm the e-mail subscription.
+2. **Add the lifecycle rules.** `put-bucket-lifecycle-configuration` replaces the whole configuration of the bucket. Read and save the present one first. "No configuration" is an answer of its own (`NoSuchLifecycleConfiguration`); stop at any other error. Append the rules of `landing-lifecycle.json` to the saved ones, compare the two files, then write the merged file and read it back.
+3. **Simulate the role** with `aws iam simulate-principal-policy`. Expected: `s3:PutObject` is allowed for `ko/weather/seoul/index.html`, `404.html` and `sitemap.xml`. It is denied for `index.html`, `ko/compare/index.html`, `robots.txt`, `ads.txt`, `app-ads.txt`, `mobile/privacy.html` and `landing-assets/x.css`. `s3:DeleteObject` and `cloudfront:CreateInvalidation` are denied everywhere.
+4. **Receive the no-success alarm.** It arrives about three hours after step 1, because no build has succeeded.
+5. **Receive the failed-build alarm.** Start a build that only fails. It clones nothing and writes nothing:
+
+   ```bash
+   aws codebuild start-build --profile "$AWS_PROFILE" --project-name "$SITE_STACK" \
+     --buildspec-override '{"version":"0.2","phases":{"build":{"commands":["exit 1"]}}}'
+   ```
+
+6. **Do the handover check** (10.2) and record the hashes of the protected files (§3, step 3).
+7. **Start the first publishing build** with `aws codebuild start-build --project-name "$SITE_STACK"` and no override. Read the log and the newest `runs/` summary in the state bucket.
+8. **Run the live check** from a clean checkout of the approved commit with its full history and tags (`npm ci --ignore-scripts`, then `npm run check:site-live`). It expects 156 sitemap addresses, all 62 cities, and `/404.html`:
+
+   | Last line | Exit code | Meaning |
+   | --- | --- | --- |
+   | `PASSED` | 0 | Go on. `LATE` lines name pages over 90 minutes, the target. Over six hours is a failure |
+   | `FAILED` | 1 | Don't go on. If a city is missing, start another build |
+   | `TRIAL ONLY` | 2 | Only with `-- --trial-without <city>,<city>`. Not a pass (10.5) |
+
+9. **Add the two error responses** ([§6.2](#62-error-responses-for-missing-pages)). The check above has just read `/404.html`.
+10. **Enable the schedule**: repeat step 1 with `ScheduleState=ENABLED`.
+11. **Read the first build that the schedule started.** Its initiator is the schedule's role, not a person. Compare the hashes of step 6 again, and once more after 24 runs.
+
+### 10.4 Activation record and rolling mode
+
+1. Write the record from the first successful scheduled build to the private release log, with exactly these fields:
+
+   ```json
+   {"version": 1, "host": "todayweather.ai", "runId": "<UUID of the build>", "sourceCommit": "<approved full SHA>", "completedAt": "<UTC time>", "result": "SUCCEEDED"}
+   ```
+
+2. When the record is accepted, review the commits merged since the approved one. They become public with the next run.
+3. Repeat step 1 of 10.3 with `Mode=rolling ScheduleState=ENABLED`. Confirm in the next build's log that it used the current `master`.
+
+From then on, merging a change of the site sources publishes it within about an hour.
+
+### 10.5 Trial with a missing city
+
+If a city stays missing, AK can approve named exceptions. Then the schedule may run in mode `activation` under the same commit. Runs with a missing city still fail and send the alarm. There is no activation record, no rolling mode and no promoted link until all 62 cities are public. If the city stays missing, disable the schedule and start again with a newly approved commit.
+
+An exception covers a missing or old page. It never covers air quality without permission or an ad script.
+
+### 10.6 When a run fails
+
+Read the build log first, then the summary. The summary names the outcome of each city and the keys that were written. It has no cause; the causes are in the log.
+
+| Log line | What to do |
+| --- | --- |
+| `Withdraw the air first.` | Nothing was written. Follow 10.9 for the named addresses |
+| `<city> failed: published-page` | The published page can't be verified. Replace it with a verified version (10.7) or withdraw it. The other cities were published |
+| `<city> is absent` | Its answer is older than its page. The page stays as it is, unlinked. The next newer answer repairs it |
+| `The published stylesheet has other bytes` | Nothing was written. Find out who wrote that key. Never overwrite it: change `site.css`, which gives a new address |
+| `is unchanged but has a wrong type or cache header` | Not a failure. The job doesn't upload equal bytes again. Copy the object onto itself with the right headers and its `content-sha256`, with the schedule disabled |
+| `The run summary was not written` | The pages may be public. Look at the state bucket and its permissions |
+| `Write <key>` | The upload may have reached S3 all the same. Later keys and the sitemap weren't written |
+
+Repeat a run by starting a new build. Don't use "retry build": it repeats the old one.
+
+**Stopping.** Set `ScheduleState=DISABLED`, then stop or wait for a running build. The pages stay public and get older. Leave the no-success alarm on.
+
+### 10.7 Undo, restore and removal
+
+- **Bad change:** revert the merge. The next run renders the pages from the reverted sources.
+- **Restore an earlier version** of a generated page only with the schedule disabled and no build running or waiting. Download the version and its metadata, and check it with the policy of the current `master`:
+
+  ```bash
+  npm run check:site-copies -- restore ko/weather/seoul/index.html <file> <content-sha256>
+  ```
+
+  Upload it only after `ALLOWED`, with its original type, cache header and `content-sha256`. The check refuses other bytes, keys the job doesn't own, and air quality without a permission today. It doesn't judge the age: the next run accepts an answer from the time of the restored page on. Note the date and the keys for the readiness record of SC-8.
+- **Remove a page or city:** change the sources, wait for a successful run, then delete the object with AK's approval. The job deletes nothing.
+
+### 10.8 Storage limit of private weather
+
+This applies as soon as `releasePolicy.storage` has an entry. The bucket's own expiry rule covers `runs/` only, never `answers/`.
+
+1. Know the deadline of every copy: `fetchedAt` plus `maxHours`, or the end of the permission if that is earlier. A failed run, a removed city or a stopped schedule doesn't move it.
+2. List all four places: current objects, kept versions, backups and recovery copies. Record an empty list where there is nothing. Put `complete: false` if a page of a listing is missing.
+3. Remove what is due, note the time, and list all four places again **before the deadline**.
+4. Judge the record:
+
+   ```bash
+   npm run check:site-copies -- storage <evidence.json>
+   ```
+
+   ```json
+   {
+     "inventory": {"listedAt": "2026-09-24T01:00:00Z", "complete": true, "places": {
+       "current": [{"key": "answers/seoul.json", "source": "KMA", "fetchedAt": "2026-09-24T00:00:00Z"}], "versions": [], "backups": [], "recovery": []}},
+     "removals": [{"place": "current", "key": "answers/seoul.json", "source": "KMA", "fetchedAt": "2026-09-24T00:00:00Z", "removedAt": "2026-09-24T05:00:00Z"}],
+     "confirmation": {"listedAt": "2026-09-24T05:30:00Z", "complete": true, "places": {"current": [], "versions": [], "backups": [], "recovery": []}}
+   }
+   ```
+
+   `PENDING` names copies that are still permitted. A removal without a complete listing by the deadline counts as missed. Records that contradict each other fail too, such as two sources for one copy or a removal before the inventory that lists it. Correct them from the original listings, never to fit. Keep the file in the private log; it has no weather in it.
+5. If the evidence can't be given in time, stop the job, store nothing more from that source and keep the case open until every copy is gone.
+
+### 10.9 Withdrawing air
+
+No page shows air quality today. Follow this before a source is changed, before a permission ends, and at once after an unexpected withdrawal. A run that finds air it may not show stops before its first request.
+
+1. **Stop the writer.** Disable the schedule, let a running build end, and confirm that no build, manual release or restore is open. Leave the no-success alarm on.
+2. **List what is affected**: every published city address in all seven languages, also of cities that left the list, with kept versions, caches and recovery copies. An object whose source can't be verified counts.
+3. **Make the direct addresses safe.** Replace each page with a checked one without air, or withdraw the object. The job's role can't delete.
+4. **Repair discovery.** Take withdrawn addresses out of the city index and the sitemap, invalidate them, and remove kept versions as far as the permission requires. Mark the rest as not restorable.
+5. **Verify on the public edge.** Open every affected address. It shows weather without air or answers like a missing page.
+6. **Resume** only when the changed policy is on `master` and step 5 passed for every address. Otherwise the schedule stays off.

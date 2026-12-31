@@ -31,12 +31,19 @@ stored answers in.
 
 The outcome is `accepted`, `stored` (the stored answer is shown), `absent` (the
 answer is older than the published page, and nothing newer is stored) or
-`failed`. What to do with the published page then is up to the publisher.
+`failed`. The publisher ([`../publish.ts`](../publish.ts)) runs these steps every hour
+and decides what happens to the published page
+([hourly publication](../../../docs/architecture/landing-site.md#hourly-publication)).
+
+The `<main>` of a city page carries `data-request`, the digest of what identifies its
+request (`requestDigest`). The next run compares it with the present request. If they
+differ, the time of the old page doesn't hold back the new one. A new field in
+`requestIdentity`, or another order of its fields, changes every digest.
 
 `checkTree` holds each city page against its manifest entry and permission: one
 valid weather time equal to `lastmod`, a declared air source, no air under
 `none`, and the exact credit, link and notices under a permitted source. Pass
-the permissions as `airGrants`.
+the permissions as `airGrants` and the digests of the requests as `cityRequests`.
 
 ## Rules for the data
 
@@ -123,4 +130,5 @@ outside the repository or under `reports/`:
 node --import tsx landing/site/cities/tests/render.ts <output-folder>
 ```
 
-Never publish that folder. No check here contacts the weather service.
+Never publish that folder. No check here contacts the weather service. Don't start
+`npm run publish:site` by hand either: only the build project does.

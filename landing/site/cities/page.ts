@@ -7,7 +7,7 @@ import type { WebCatalog } from "../content/types.ts";
 import type { PageEntry } from "../manifest.ts";
 import { escapeHtml as escape } from "../templates/escape.ts";
 import { amountText, fill, formatsFor, type Formats } from "./format.ts";
-import type { City } from "./policy.ts";
+import { requestDigest, type City, type SiteRequest } from "./policy.ts";
 import type { CityView, CurrentAir, Current, PublicWeather, Row, Sky, Values } from "./weather.ts";
 
 interface Texts {
@@ -169,7 +169,8 @@ function airSection(air: CurrentAir, timeText: (at: string) => string, { catalog
   ].join("\n");
 }
 
-export function cityPage(city: City, { weather, air }: CityView): PageEntry {
+export function cityPage(request: SiteRequest, { weather, air }: CityView): PageEntry {
+  const { city } = request;
   const { language, country, name } = city;
   return {
     address: cityAddress(city),
@@ -178,7 +179,7 @@ export function cityPage(city: City, { weather, air }: CityView): PageEntry {
     title: cityTitle(city),
     description: fill(catalogs[language].cityDescription, { name }),
     lastmod: weather.observedAt,
-    main: { airSource: air?.source ?? "none" },
+    main: { airSource: air?.source ?? "none", request: requestDigest(request) },
     body: ({ catalog }) => {
       const { web } = sitePages[language];
       const formats = formatsFor(language, country);

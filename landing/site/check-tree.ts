@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { AIR_PROVIDERS } from "@todayweather/core/weather-request";
+import { AIR_PROVIDERS, type AirProvider } from "@todayweather/core/weather-request";
 import type { SiteTree } from "./build.ts";
 import type { AirGrant } from "./cities/policy.ts";
 import {
@@ -34,6 +34,8 @@ interface CheckOptions {
   marketingSitemap: string;
   /** Permissions to show the current air of a source. Without one, no page may show air. */
   airGrants?: readonly AirGrant[];
+  /** The digest of each city's request by the address of its page. Without it, only the form of `data-request` is checked. */
+  cityRequests?: ReadonlyMap<string, string>;
 }
 
 interface Tag {
@@ -330,28 +332,58 @@ const airText = /µg\/m³|\bPM(?:10|2\.5)\b/;
 
 const marked = (tags: readonly Tag[], mark: string) => tags.filter((tag) => attribute(tag, mark) !== undefined);
 
-/** Compares what a city page declares about its time and air with what it shows. */
-function cityProblems(page: ManifestPage, { source, tags, text }: HtmlPage, grants: readonly AirGrant[]): string[] {
+/** The value of a mark that occurs once in the page, on its only main element. */
+function mainMark(tags: readonly Tag[], mark: string): string | undefined {
   const mains = tags.filter((tag) => tag.name === "main");
-  if (mains.length !== 1) return ["Expected one main element"];
+  const values = tags.flatMap((tag) => tag.attributes.filter(({ name }) => name === mark).map(({ value }) => ({ tag, value })));
+  return mains.length === 1 && values.length === 1 && values[0].tag === mains[0] ? values[0].value : undefined;
+}
+
+/** The times that a page gives as those of its weather. Undefined stands for a mark that is not a readable time. */
+const weatherTimes = (tags: readonly Tag[]) =>
+  marked(tags, "data-weather").map((tag) => (tag.name === "time" ? attribute(tag, "datetime") : undefined));
+
+const requestDigest = /^[0-9a-f]{64}$/;
+
+/** Compares what a city page declares about its time, request and air with what it shows. */
+function cityProblems(page: ManifestPage, document: HtmlPage, grants: readonly AirGrant[], request: string | undefined): string[] {
+  const { tags } = document;
+  if (tags.filter((tag) => tag.name === "main").length !== 1) return ["Expected one main element"];
   const problems: string[] = [];
-  const times = marked(tags, "data-weather");
-  if (times.length !== 1 || times[0].name !== "time" || attribute(times[0], "datetime") !== page.lastmod) {
-    problems.push("Expected one weather time equal to the manifest");
+  const times = weatherTimes(tags);
+  if (times.length !== 1 || times[0] !== page.lastmod) problems.push("Expected one weather time equal to the manifest");
+  const declared = mainMark(tags, "data-request");
+  if (declared === undefined || !requestDigest.test(declared) || (request !== undefined && declared !== request)) {
+    problems.push("Expected one digest of the city's request");
   }
-  const airSource = attribute(mains[0], "data-air-source");
-  if (!AIR_PROVIDERS.some((name) => name === airSource)) return [...problems, "Missing or unknown air source"];
+  return [...problems, ...airProblems(document, grants)];
+}
+
+/** The air source that a city page declares, if it is readable. */
+function airSourceOf(tags: readonly Tag[]): AirProvider | undefined {
+  const declared = mainMark(tags, "data-air-source");
+  return AIR_PROVIDERS.find((name) => name === declared);
+}
+
+/**
+ * Compares the declared air source with the content. `grants` are the permissions whose exact credit, link and notices
+ * the page has to print. Without them, only the source and the form of the section are compared.
+ */
+function airProblems({ source, tags, text }: HtmlPage, grants?: readonly AirGrant[]): string[] {
+  const problems: string[] = [];
+  const airSource = airSourceOf(tags);
+  if (!airSource) return ["Missing or unknown air source"];
   if (airSource === "none") {
     const links = tags.flatMap((tag) => resolveUrl(attribute(tag, "href") ?? "", siteOrigin)?.hostname ?? []);
     if (airMarks.some((mark) => marked(tags, mark).length) || text.some((value) => airText.test(value))
       || links.some((host) => airHosts.test(host))) problems.push("Air on a page that declares none");
     return problems;
   }
-  const grant = grants.find((candidate) => candidate.source === airSource);
-  if (!grant) return [...problems, `No permission for the air source ${airSource}`];
+  const grant = grants?.find((candidate) => candidate.source === airSource);
+  if (grants && !grant) return [`No permission for the air source ${airSource}`];
   const sections = [...source.matchAll(/<section\b[^>]*\sdata-air-section="([^"]*)"[^>]*>[\s\S]*?<\/section>/g)];
   if (sections.length !== 1 || marked(tags, "data-air-section").length !== 1 || sections[0][1] !== airSource) {
-    return [...problems, "Expected one air section of the declared source"];
+    return ["Expected one air section of the declared source"];
   }
   const section = scanHtml(sections[0][0]);
   if (section.tags.some((tag) => ["hidden", "aria-hidden"].some((name) => attribute(tag, name) !== undefined))) {
@@ -365,6 +397,7 @@ function cityProblems(page: ManifestPage, { source, tags, text }: HtmlPage, gran
   if (!values.length || !values.every((value) => /^\d[\d.,\s]* µg\/m³$/.test(value))) problems.push("Missing air value");
   const observed = marked(section.tags, "data-air-time");
   if (observed.length !== 1 || !isInstant(attribute(observed[0], "datetime") ?? null)) problems.push("Expected one air observation time");
+  if (!grant) return problems;
   const credits = marked(section.tags, "data-air-credit");
   if (credits.length !== 1 || attribute(credits[0], "href") !== grant.sourceUrl || contents("data-air-credit")[0] !== grant.credit) {
     problems.push("Air credit differs from the permission");
@@ -374,6 +407,38 @@ function cityProblems(page: ManifestPage, { source, tags, text }: HtmlPage, gran
     problems.push("Air notices differ from the permission");
   }
   return problems;
+}
+
+/** What a published city page says about itself. Its weather is not among it. */
+export interface CityMarks {
+  /** Undefined when the page has none, several or an unknown one. */
+  airSource?: AirProvider;
+  /** Whether the content has air of the declared source, and of no other. */
+  airAgrees: boolean;
+  /** `data-request` as it stands on the page. Undefined when it is missing or repeated. */
+  request?: string;
+  /** Every time marked as the one of the weather. Undefined stands for a mark without a time. */
+  weatherTimes: (string | undefined)[];
+}
+
+export function readCityMarks(html: string): CityMarks {
+  const document = scanHtml(html);
+  return {
+    airSource: airSourceOf(document.tags),
+    airAgrees: airProblems(document).length === 0,
+    request: mainMark(document.tags, "data-request"),
+    weatherTimes: weatherTimes(document.tags),
+  };
+}
+
+/** What the live check reads from any public page. */
+export function readPageMarks(html: string): { headings: string[]; noindex: boolean } {
+  const { tags } = scanHtml(html);
+  return {
+    headings: tags.filter((tag) => tag.name === "h1").map((tag) => layout(tag.content)),
+    noindex: tags.some((tag) => tag.name === "meta" && tag.inHead && matchesAttribute(tag, "name", "robots")
+      && (attribute(tag, "content") ?? "").toLowerCase().split(/[\s,]+/).includes("noindex")),
+  };
 }
 
 export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[] {
@@ -510,10 +575,10 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
       report(page.kind === "not-found" ? "not-found" : page.kind === "city" || page.kind === "city-index" ? "city" : "file", "Invalid lastmod");
     }
     if (page.kind === "city") {
-      for (const problem of cityProblems(page, document, options.airGrants ?? [])) report("city", problem);
+      for (const problem of cityProblems(page, document, options.airGrants ?? [], options.cityRequests?.get(address))) report("city", problem);
       const index = html.get(`/${language}/weather/`);
       if (!index?.tags.some((tag) => tag.name === "a" && attribute(tag, "href") === address)) report("city", "City index does not list the page");
-    } else if (["data-air-source", "data-weather", ...airMarks].some((mark) => marked(tags, mark).length)) {
+    } else if (["data-air-source", "data-request", "data-weather", ...airMarks].some((mark) => marked(tags, mark).length)) {
       report("city", "City data on another kind of page");
     }
 

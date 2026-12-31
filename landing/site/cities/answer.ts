@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { normalizeWeather, type Weather } from "@todayweather/core";
 import type { Fetched } from "./fetch.ts";
-import { CityError, lasts, requestIdentity, type SitePolicy, type SiteRequest } from "./policy.ts";
+import { airGrantProblem, CityError, lasts, requestIdentity, type SitePolicy, type SiteRequest } from "./policy.ts";
 import { assertNotAhead, inTimeZone, isoInstant } from "./time.ts";
 import { copyWeather, publicWeather, record, type CityView, type CurrentAir, type Json, type PublicWeather } from "./weather.ts";
 
@@ -39,10 +39,9 @@ class AirFault extends Error {}
 function readAir(offered: Json, found: unknown, { city, airProvider }: SiteRequest, policy: SitePolicy, now: number): CurrentAir {
   if (airProvider === "none") throw new AirFault("the request asked for none");
   const grant = policy.air[city.country];
-  if (grant?.source !== airProvider || !lasts(grant.until, now)) throw new AirFault("no valid permission");
+  const problem = grant?.source === airProvider ? airGrantProblem(grant, now) : "no valid permission";
+  if (problem) throw new AirFault(problem);
   const { source, credit, sourceUrl, notices } = grant;
-  if (!credit.trim() || !URL.canParse(sourceUrl) || new URL(sourceUrl).protocol !== "https:"
-    || !notices.length || !notices.every((notice) => notice.trim())) throw new AirFault("incomplete attribution");
   if (found !== source || offered.source !== source) throw new AirFault("another source");
   const observed = isoInstant(offered.observedAt);
   if (observed === undefined) throw new AirFault("invalid observation time");

@@ -111,6 +111,9 @@ const cityInputs = [
 // The edge function that serves the generated addresses, and its test (SC-5b, #3457).
 const routeInputs = ["infra/landing/**", "scripts/verification/landing-edge.test.mjs"];
 
+// The test of the hourly job's template (SC-4, #3456). The template is under infra/landing/.
+const publishInputs = ["scripts/verification/landing-site-publish.test.mjs", "docs/operations/landing-deploy.md"];
+
 for (const path of [
   "server/lib/aqi.converter.js",
   "server/controllers/lifeIndexKmaController.js",
@@ -118,6 +121,7 @@ for (const path of [
   ...cityInputs,
   ...linkGuardInputs,
   ...routeInputs,
+  ...publishInputs,
 ]) {
   test(`the landing workflow check detects ${path} missing from one or both lists`, () => {
     assert.deepEqual(checkWorkflowPaths(workflow.replace(`'${path}', `, "")), ["pull_request and push path lists differ"]);
@@ -132,9 +136,16 @@ test("the landing workflow runs the link guard tests before it installs packages
   assert.ok(guard < commands.indexOf("npm ci --ignore-scripts"), "The link guard tests need no packages");
 });
 
+test("npm run test:site runs the tests of the job's template", () => {
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.match(scripts["test:site"], /tsx --test [^&]*scripts\/verification\/landing-site-publish\.test\.mjs/);
+  assert.doesNotMatch(workflow, /publish:site|check:site-live|check:site-copies|schedule:/);
+});
+
 const requiredInputs = [
   ...cityInputs,
   ...routeInputs,
+  ...publishInputs,
   ...linkGuardInputs,
   "landing/**",
   "packages/design-tokens/**",

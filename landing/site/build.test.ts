@@ -97,14 +97,14 @@ describe("buildSite", () => {
   });
 
   it("marks only the main element of a city page with its air source and escapes it", () => {
-    const seoul = { ...cities[0], main: { airSource: "none" as const } };
+    const seoul = { ...cities[0], main: { airSource: "none" as const, request: "0a1b" } };
     const tree = buildSite({ ...inputs, providers: [() => [cityIndexPage("ko", cityLinks.slice(0, 1)), help, seoul]] });
-    expect(html(tree, "/ko/weather/seoul/")).toContain('<main id="main" class="site-inner site-main" data-air-source="none">');
-    for (const address of ["/ko/weather/", "/ko/help/"]) expect(html(tree, address)).not.toContain("data-air-source");
+    expect(html(tree, "/ko/weather/seoul/")).toContain('<main id="main" class="site-inner site-main" data-air-source="none" data-request="0a1b">');
+    for (const address of ["/ko/weather/", "/ko/help/"]) expect(html(tree, address)).not.toMatch(/data-air-source|data-request/);
     expect(tree.get("manifest.json")!.toString()).not.toContain("airSource");
     const manifest = createManifest([seoul]);
-    const hostile = renderShell(manifest.pages[0], manifest, catalogs.ko, "/s.css", "", { airSource: '"><b>' as "none" });
-    expect(hostile).toContain('data-air-source="&quot;&gt;&lt;b&gt;">');
+    const hostile = renderShell(manifest.pages[0], manifest, catalogs.ko, "/s.css", "", { airSource: '"><b>' as "none", request: '"><i>' });
+    expect(hostile).toContain('data-air-source="&quot;&gt;&lt;b&gt;" data-request="&quot;&gt;&lt;i&gt;">');
   });
 
   it("lists only the index language's cities in input order", () => {

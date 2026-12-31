@@ -131,8 +131,10 @@ Register page providers in [`site/pages.ts`](site/pages.ts). Providers supply
 page data and a body renderer. The build supplies the shared shell, navigation
 and language links from the manifest. Run
 [`checkTree`](site/check-tree.ts) on the exact tree intended for publication.
-If validation fails, SC-4 withholds stored answers and public site files and
-records the run summary.
+The hourly publisher ([`site/publish.ts`](site/publish.ts)) does that before it
+writes. If validation fails, it writes no answer and no public file, only the run
+summary. The [runbook](../docs/operations/landing-deploy.md#10-hourly-publication-of-the-generated-pages)
+says how the job is started, checked and stopped.
 
 [Landing site build and routing](../docs/architecture/landing-site.md) shows how
 the build, the checks and the public routes fit together.

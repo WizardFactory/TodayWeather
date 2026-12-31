@@ -21,7 +21,7 @@
     { "id": "check", "lane": "pages", "col": 3, "type": "security", "label": "Tree check", "sublabel": "a finding stops it" },
     { "id": "marketing", "lane": "sitemap_lane", "col": 0, "type": "external", "label": "Marketing list", "sublabel": "3 addresses" },
     { "id": "sitemap", "lane": "sitemap_lane", "col": 2, "type": "backend", "label": "sitemap.xml", "sublabel": "all but the 404" },
-    { "id": "job", "lane": "pages", "col": 4, "type": "cloud", "label": "Hourly job", "sublabel": "planned (SC-4)" },
+    { "id": "job", "lane": "pages", "col": 4, "type": "cloud", "label": "Hourly job", "sublabel": "schedule is off" },
     { "id": "reader", "lane": "edge", "col": 0, "type": "external", "label": "Reader", "sublabel": "browser or crawler" },
     { "id": "route", "lane": "edge", "col": 1, "type": "security", "label": "Routing function", "sublabel": "path form only" },
     { "id": "bucket", "lane": "edge", "col": 4, "type": "database", "label": "S3 bucket", "sublabel": "pages and 404.html" },
@@ -36,7 +36,7 @@
     { "from": "marketing", "to": "sitemap" },
     { "from": "sitemap", "to": "check", "fromSide": "right", "toSide": "bottom" },
     { "from": "check", "to": "job", "label": "passes" },
-    { "from": "job", "to": "bucket", "label": "uploads", "variant": "dashed" },
+    { "from": "job", "to": "bucket", "label": "changed files", "variant": "dashed" },
     { "from": "reader", "to": "route" },
     { "from": "route", "to": "reader", "label": "no slash: 301", "role": "return", "variant": "dashed" },
     { "from": "route", "to": "bucket", "label": "index.html" },
@@ -46,6 +46,7 @@
   "cards": [
     { "dot": "emerald", "title": "One list of pages", "items": ["Navigation, sitemap and breadcrumbs read the manifest", "A city without weather is missing from all three", "With all 62 cities the sitemap has 156 addresses"] },
     { "dot": "cyan", "title": "Routing", "items": ["The function rewrites a page address to its index.html", "It doesn't know which pages exist", "Marketing and protected files behave as before"] },
-    { "dot": "amber", "title": "Not public yet", "items": ["The hourly job doesn't exist and the new rule isn't deployed", "Until SC-4, the manual release uploads the checked-in sitemap", "The 404 answer needs two error responses (OP-5)"] }
+    { "dot": "violet", "title": "One run of the job", "items": ["It stops if a public page shows air without permission", "A city's page never goes back to older weather", "The sitemap is uploaded last"] },
+    { "dot": "amber", "title": "Not public yet", "items": ["The job is in the repository but isn't deployed", "Until its first build, the last manual sitemap stays public", "The 404 answer needs two error responses (OP-5)"] }
   ]
 }
