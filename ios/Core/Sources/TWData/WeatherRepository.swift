@@ -29,14 +29,17 @@ public struct WeatherEntry: Sendable, Equatable {
     public let weather: JSONObject
     public let loadedAt: Date
     public let summaryRequest: String?
+    /// In-memory provenance for the movable current-position cache slot.
+    public let currentPositionLocation: Location?
     public let coordinateAirForecastAvailable: Bool
     public let coordinatePollenForecastAvailable: Bool
     public let timeZoneId: String?
 
     public init(weather: JSONObject, loadedAt: Date, coordinateAirForecastAvailable: Bool = false,
                 coordinatePollenForecastAvailable: Bool = false, timeZoneId: String? = nil,
-                summaryRequest: String? = nil) {
+                summaryRequest: String? = nil, currentPositionLocation: Location? = nil) {
         self.summaryRequest = summaryRequest
+        self.currentPositionLocation = currentPositionLocation
         self.weather = weather
         self.loadedAt = loadedAt
         self.coordinateAirForecastAvailable = coordinateAirForecastAvailable
@@ -227,7 +230,8 @@ public final class WeatherRepository {
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
                                      // The session saves the response's normalized location for subsequent cache reads.
-                                     summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil)
+                                     summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,
+                                     currentPositionLocation: updated.currentPosition ? updated.location : nil)
             let newKey = Self.key(updated)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.

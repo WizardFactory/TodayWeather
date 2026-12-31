@@ -229,6 +229,30 @@ class ForecastScope(
         else -> Js.display(value)
     }
 
+    val showsChart: Boolean get() = type == ForecastType.MID || timeWidth.let { it != null && it != 0.0 && !it.isNaN() }
+
+    /** Temperatures used by this page's hero or chart. The caller also requires a complete apply. */
+    fun hasUsableWeather(): Boolean {
+        if (validTemperature((currentWeather as? JsonObject)?.get("t1h"))) return true
+        if (!showsChart) return false
+        return if (type == ForecastType.SHORT) {
+            val today = ((timeChart as? JsonArray)?.getOrNull(1) as? JsonObject)?.get("values") as? JsonArray
+            today?.drop(1)?.any { row ->
+                validTemperature(((row as? JsonObject)?.get("value") as? JsonObject)?.get("t3h"))
+            } == true
+        } else {
+            dayValues()?.any { row ->
+                val day = row as? JsonObject
+                validTemperature(day?.get("tmn")) && validTemperature(day?.get("tmx"))
+            } == true
+        }
+    }
+
+    private fun validTemperature(value: JsonElement?): Boolean {
+        val degrees = (value as? JsonPrimitive)?.content?.toDoubleOrNull() ?: return false
+        return degrees.isFinite() && degrees != -999.0
+    }
+
     /** `showHourlyAqiForecast()`: more than one row. */
     fun showHourlyAqiForecast(): Boolean = (hourlyAqiForecast?.size ?: 0) > 1
 

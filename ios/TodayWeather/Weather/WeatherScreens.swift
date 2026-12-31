@@ -19,6 +19,7 @@ final class WeatherScreens {
     let shell: ShellModel
     @ObservationIgnored private let catalog: Catalog
     @ObservationIgnored let texts: ChartTexts
+    @ObservationIgnored var trackWeatherDisplay: () -> Bool = { false }
     /// The scope of the weather page shown now (ForecastCtrl, not cached: a new visit each time the tab opens).
     private(set) var scope: ForecastScope?
     /// The tab whose visit `scope` or `airScope` is.
@@ -41,6 +42,7 @@ final class WeatherScreens {
     @ObservationIgnored private var appliedWeather: JSONObject?
     @ObservationIgnored private var appliedUnits: UnitSettings?
     @ObservationIgnored private var canRefreshSummary = false
+    @ObservationIgnored private var appliedPage: ShellModel.PageVisit?
     /// Page visits opened so far: each is a new chart identity (CODEX-IN08-3).
     private(set) var visits = 0
     @ObservationIgnored private var retryShown = false
@@ -257,6 +259,23 @@ final class WeatherScreens {
         appliedUnits = units
         appliedEvents = session.applies
         canRefreshSummary = complete
+        appliedPage = complete ? shell.pageVisit : nil
+    }
+
+    func displayVisit(for tab: ShellTab, showChart: Bool) -> ShellModel.PageVisit? {
+        let page = shell.pageVisit
+        guard case .tab = shell.screen, shell.selected == tab, visitTab == tab, let appliedPage,
+              appliedPage.place == page.place, appliedPage.location == page.location, appliedPage.address == page.address,
+              shell.analyticsAllowed, !shell.menuOpen, shell.popups.isEmpty,
+              let place = session.selected, !place.disable,
+              let entry = session.repository.weather[WeatherRepository.key(place)],
+              scope?.hasUsableWeather(showChart: showChart) == true,
+              session.applies == appliedEvents, session.state?.units == appliedUnits,
+              selectedRecord()?.removing("photo") == appliedWeather else { return nil }
+        if place.currentPosition {
+            guard let origin = entry.currentPositionLocation, origin == place.location else { return nil }
+        }
+        return page
     }
 
     fileprivate func refreshSummary() {
@@ -588,12 +607,37 @@ private struct WeatherTabHostView: View {
     @State private var windowID = UUID()
     @State private var contentSize: CGSize?
     @State private var localResize = 0
+    @Environment(\.shellTabCovered) private var covered
+    @Environment(\.weatherExternalCover) private var externalCover
+    @State private var attachedWindow = WindowReference()
+    @State private var windowFocused = false
+    @State private var sceneActive = false
+    @State private var sent: ShellModel.PageVisit?
+
+    private final class WindowReference {
+        weak var value: UIWindow?
+    }
+
+    private var window: UIWindow? { attachedWindow.value }
+
+    private struct Display: Equatable {
+        let visible: Bool
+        let visit: ShellModel.PageVisit?
+    }
+
+    private var windowVisible: Bool {
+        windowFocused && window?.isKeyWindow == true && window?.isHidden == false && window?.windowScene?.activationState == .foregroundActive &&
+            window?.rootViewController?.presentedViewController == nil
+    }
+
 
     var body: some View {
         let screens = self.screens
         let theme = Theme.of(screens.session.state?.settings.theme ?? "light")
         Group {
             if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
+                let display = Display(visible: sceneActive && windowVisible && !covered && !externalCover(),
+                                      visit: screens.displayVisit(for: tab, showChart: content.page.showChart))
                 WeatherPageView(content: content, theme: theme, actions: actions,
                                 trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
                     .task(id: screens.scope?.summaryChangesAt) { [weak screens] in
@@ -615,10 +659,63 @@ private struct WeatherTabHostView: View {
                         }
                         screens.windowChanged(size, for: windowID)
                     })
+                    .background(WeatherDisplayWindowReader { attached in
+                        attachedWindow.value = attached
+                        windowFocused = attached?.isKeyWindow == true
+                        sceneActive = attached?.windowScene?.activationState == .foregroundActive
+                    })
+                    .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) {
+                        if $0.object as? UIWindow === window { windowFocused = true }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIWindow.didResignKeyNotification)) {
+                        if $0.object as? UIWindow === window { windowFocused = false }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) {
+                        if $0.object as? UIWindowScene === window?.windowScene { sceneActive = true }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) {
+                        if $0.object as? UIWindowScene === window?.windowScene { sceneActive = false }
+                    }
+                    .task(id: display) {
+                        guard display.visible else { sent = nil; return }
+                        guard let visit = display.visit, visit != sent else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled, sceneActive, windowVisible, !covered, !externalCover(),
+                              screens.displayVisit(for: tab, showChart: content.page.showChart) == visit else { return }
+                        if screens.trackWeatherDisplay() { sent = visit }
+                    }
                     .accessibilityIdentifier("forecast-page-\(tab.rawValue)")
             }
         }
         .onDisappear { screens.windowClosed(windowID) }
+    }
+}
+
+/// Observe the forecast's own window, including detach, without drawing or intercepting input.
+private struct WeatherDisplayWindowReader: UIViewRepresentable {
+    let attached: (UIWindow?) -> Void
+
+    final class Probe: UIView {
+        var attached: (UIWindow?) -> Void = { _ in }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                attached(window)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        probe.attached = attached
+        return probe
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.attached = attached
     }
 }
 

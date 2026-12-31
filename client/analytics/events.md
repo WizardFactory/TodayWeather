@@ -1,6 +1,7 @@
 # TodayWeather measurement contract v1
 
-Only the allowlist in `service.monetization.js` is emitted. Custom events carry
+Cordova uses the allowlist in `service.monetization.js`. Native iOS and Android
+use their own `AnalyticsSchema` allowlists. Custom events carry
 `measurement_version=1` and `traffic_type=development|production|internal`. Development
 means debug mode or Google test-ad-unit configuration. Firebase native automatic
 events do not carry these custom fields; exclude developer installations/builds
@@ -17,6 +18,7 @@ queries also exclude installations that ran a version before its release
 | `screen_view` | Ionic state change via `Util.ga.trackView` | `screen_name` fixed route, `screen_class=Cordova` | Consecutive same-route calls deduplicated; returning counts again. Native Activity/ViewController automatic reporting disabled. |
 | `weather_fetch` | `WeatherUtil.getWeatherByGeoInfo` | `outcome=success|network_error|invalid_input`, `duration_ms` | One logical request result, after existing retries. Success is HTTP completion, not parser correctness. Startup/search/tab consumers share it. |
 | `weather_load` | Tab `updateWeatherData` | `outcome=success|network_error|invalid_response`, `duration_ms` | Tab parse/application result; local input errors are invalid_response, HTTP rejections are network_error. Not a second request counter. |
+| `weather_display` | Native iOS and Android Hourly/Daily presentation | No event-specific fields | Usable selected weather presented in an active, uncovered window while collection is enabled. A visible cached result or a successful retry qualifies. A continuous presentation emits at most once. A distinct visible visit may emit again. |
 | `favorite_change` | `WeatherInfo.addCity/removeCity` after persistence invocation | `action=add|remove` | New saved city or removal. Current-position initialization is excluded. Does not certify async persistence completion. |
 | `location_permission` | Existing diagnostic authorization check | `outcome=granted|denied|unknown` | Authorization observation, not a count of permission dialogs. No provider/location payload. |
 | `ad_lifecycle` | AdMob emi adapter; the native 2.x apps' ad code | `action=request|loaded|failed|impression|show|hide|consent_failed`, `ad_format=banner`. Native apps also: `native` and `interstitial` from Android 2.0.0 to before #3262 and from iOS #3059 to before #3263 (iOS 2.1.0 and earlier); Android builds with #3262 and iOS builds with #3263 (2.2.0 on both) no longer send them and their schemas drop them. `app_open`, with `action=show_failed`, from Android #3258 and iOS #3260 (no iOS release before 2.2.0 carries it). `consent_failed` carries `ad_format=banner` on Android and `ad_format=consent` (allowed with `consent_failed` only) on iOS. Queries keep every value: older builds still send theirs | Diagnostic lifecycle, never revenue. `impression` is logged from the SDK impression callback and is the impression count in the BigQuery queries; their rates divide by reporting installations: active installations (`is_active_user`) that sent at least one event carrying `measurement_version` that day. Installations with automatic events only, such as Cordova builds before 1.1, are active but can never report `ad_lifecycle`, so counting them would understate impressions per installation. SDK refresh may create more loaded/impression events than app load requests. |
@@ -50,3 +52,71 @@ Firebase native event collection and Crashlytics collection settings are still
 the existing build defaults. This change does not add a consent UI or infer a
 new consent policy. Review the applicable collection settings/disclosures before
 release; SDK presence is not privacy validation.
+
+
+## Native first-session weather display (#3542)
+
+The rate is **linked-displayed / eligible installations**, with eligible
+installations equal to linked-displayed plus linked-missing. Missing means no
+observed signal. An empty denominator yields an undefined rate. The apps record
+a local SDK handoff after a qualifying presentation. Delivery and export
+coverage depend on the SDK. Occlusion is scoped to the app's own covering pages,
+dialogs and observable window/presentation state. The event does not measure attention.
+Current-position cache qualifies only when it can be associated with the selected
+position. Older entries without this provenance may render as usual.
+
+Use a pinned GA4 daily export snapshot, a reporting period in Asia/Seoul, and
+an explicit platform/version allowlist verified for public builds with
+`weather_display`. No public build is presumed to contain the event.
+Map `app_info.id`, `platform`, `stream_id` and `user_pseudo_id` to the
+installation key K. Use only `net.wizardfactory.todayweather` and `ANDROID`
+or `IOS`. Read `event_name`, `event_timestamp` (microseconds), `event_date`
+and `app_info.version`. Extract named values from repeated `event_params`
+using the GA4 integer, string, float and double fields. Preserve repeated
+values for conflict detection. Booleans in the offline fixture represent
+normalized facts. Keep installation and session keys inside the calculation.
+
+1. Pin local as-of date A. Require gap-free daily coverage from export start
+   through A−4 inclusive and withhold a truncated snapshot. Exclude intraday
+   tables. Build the installation-wide team exclusion over **all** daily
+   tables in the pinned snapshot, including newer dates and dates outside the
+   cohort. Reuse [retention.sql](retention.sql)'s `excluded` and
+   `release_dates` conventions for internal/development, debug and prerelease
+   traffic. Only mature tables through A−4 supply anchors and session activity.
+2. Select the earliest automatic `first_open` for each K before applying the
+   cohort period or public-build filter. Count missing-key opens separately.
+   Collapse equal facts. Conflicting eligibility facts at the earliest timestamp
+   are ambiguous. A later open cannot replace an excluded anchor.
+3. On the anchor, interpret `update_with_analytics` and
+   `updated_with_analytics` as one optional flag, with 0/false and 1/true as
+   the accepted values. Conflicting or malformed aliases/repeats are ambiguous.
+   A positive update, positive nonnegative-integer `previous_first_open_count`,
+   or nonzero code/nonempty `reset_analytics_cause` excludes the installation.
+   Missing optional markers mean unknown coverage. Report their counts and
+   independent exclusion reasons. Available fields may not identify all
+   upgrades, resets, reinstalls or previous use.
+4. Link a positive integer `ga_session_id` on the anchor. If absent, use only
+   one independent `session_start` under K with a positive ID,
+   `ga_session_number=1` and the same exact timestamp. Reject conflicting IDs or numbers. A
+   slightly earlier start for the same ID and number 1 is consistent with a
+   linked first session. An earlier different ID or higher number is prior use.
+   A valid later ID with number above 1 is allowed. A display never establishes
+   linkage. Count ambiguous and unlinked installations separately.
+5. Require at least the full calendar day after the cohort date and strictly
+   more than 30 minutes between last linked activity and the exclusive cutoff
+   (midnight after A−4). Apply both requirements with or without a display.
+   Report incomplete sessions separately. Check for `weather_display` at or
+   after the anchor within the same K and ID, across midnight. Count presence
+   once, and put a later-session-only display in linked-missing.
+6. Among eligible installations only, count `deferred_analytics_collection`
+   once per anchor as positive, negative, missing or malformed (including
+   conflicting repeats or ties). The four counts sum to the denominator.
+   Deferred is a diagnostic and cannot exclude or rescue an installation.
+   Collection can begin after startup, so the first observable session may
+   be later than the first physical launch.
+
+The offline fixture runs with `node --test client/test/monetization.test.cjs`.
+On each platform, two closed, linked deferred-positive installations with one
+display give 1/2. An additional deferred-positive installation with independent
+prior-open evidence stays excluded. Reports include the numerator, denominator,
+mutually exclusive outcome counts and separate diagnostic counts.

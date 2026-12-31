@@ -628,3 +628,193 @@ test('reporting queries exclude development, internal and pre-release installati
         else assert.match(docRow.when, /^not released/, `${row.platform} ${row.version}: NULL in the queries`);
     }
 });
+
+test('the analytics contract documents native first-session weather display', () => {
+    const contract = read('analytics/events.md');
+    assert.match(contract, /\| `weather_display` \| Native iOS and Android/);
+    assert.match(contract, /linked-displayed \/ eligible installations/);
+});
+
+const {summarizeFirstWeather} = require('./first-weather-display.cjs');
+const us = timestamp => Date.parse(timestamp) * 1000;
+const start = us('2027-01-02T08:00:00+09:00');
+const rawParam = (key, value) => ({
+    key, value: {[typeof value === 'boolean' ? 'boolean_value' : typeof value === 'number' ? 'int_value' : 'string_value']: value},
+});
+function fact(user_pseudo_id, event_name, {platform = 'IOS', t = start, id = 7, number, params = [], ...overrides} = {}) {
+    return {
+        app_info: {id: 'net.wizardfactory.todayweather', version: '99.1'},
+        stream_id: 'fixture-stream', platform, user_pseudo_id, event_name, event_timestamp: t,
+        event_date: new Date((t / 1000) + 9 * 3_600_000).toISOString().slice(0, 10).replace(/-/g, ''),
+        event_params: [
+            ...(id == null ? [] : [rawParam('ga_session_id', id)]),
+            ...(number == null ? [] : [rawParam('ga_session_number', number)]),
+            ...params,
+        ],
+        ...overrides,
+    };
+}
+function firstWeather(rows, overrides = {}) {
+    const dailyTables = new Map(['2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05']
+        .map(day => [day, []]));
+    for (const row of rows) {
+        const day = row.event_date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+        if (!dailyTables.has(day)) dailyTables.set(day, []);
+        dailyTables.get(day).push(row);
+    }
+    const releaseDates = new Map([...read('analytics/retention.sql').matchAll(
+        /SELECT '(ANDROID|IOS)'(?: AS platform)?, '([^']+)'(?: AS version)?, (?:TIMESTAMP '([^']+)'|CAST\(NULL AS TIMESTAMP\))/g,
+    )].map(([, platform, version, timestamp]) => [platform + '/' + version, timestamp ? us(timestamp) : null]));
+    const supported = new Set(['IOS/99.1', 'ANDROID/99.1']);
+    for (const build of supported) releaseDates.set(build, us('2027-01-01T00:00:00+09:00'));
+    releaseDates.set('IOS/99.2', null);
+    return summarizeFirstWeather({dailyTables, releaseDates, supported, exportStart: '2027-01-01',
+        reportStart: '2027-01-02', reportEnd: '2027-01-05', asOf: '2027-01-09', ...overrides});
+}
+
+test('first weather display retains a deferred-only closed pair on each platform', () => {
+    for (const platform of ['IOS', 'ANDROID']) {
+        const params = [rawParam('deferred_analytics_collection', 1)];
+        const result = firstWeather([
+            fact('a', 'first_open', {platform, params}), fact('a', 'weather_display', {platform, t: start + 1}),
+            fact('b', 'first_open', {platform, params}),
+            fact('prior', 'first_open', {platform, params: [...params, rawParam('previous_first_open_count', 1)]}),
+        ]);
+        assert.equal(result.rate, 1 / 2);
+        assert.equal(result.numerator, 1);
+        assert.equal(result.denominator, 2);
+        assert.equal(result.buckets.missing, 1);
+        assert.equal(result.reasons.prior, 1);
+        assert.deepEqual(result.deferred, {positive: 2, negative: 0, missing: 0, malformed: 0});
+    }
+});
+
+test('first weather display scans newer daily tables for team evidence only', () => {
+    const newer = us('2027-01-06T00:00:00+09:00');
+    const result = firstWeather([
+        fact('team', 'first_open'), fact('team', 'weather_display', {t: start + 1}),
+        fact('team', 'screen_view', {t: newer, params: [rawParam('traffic_type', 'internal')]}),
+        fact('missing', 'first_open'), fact('missing', 'weather_display', {t: newer}),
+        fact('new-open', 'first_open', {t: newer}),
+        fact('intraday', 'first_open'),
+        fact('intraday', 'screen_view', {t: newer, params: [rawParam('debug_mode', 1)], event_date: 'intraday_20270106'}),
+    ]);
+    assert.equal(result.buckets.team, 1);
+    assert.equal(result.buckets.missing, 2);
+    assert.equal(result.denominator, 2);
+    assert.equal(result.rate, 0);
+});
+
+test('first weather deferred diagnostics partition the denominator without changing it', () => {
+    const deferred = value => [rawParam('deferred_analytics_collection', value)];
+    function summarize(deferredValues) {
+        return firstWeather([
+            fact('positive', 'first_open', {params: [...deferred(1), ...deferred(true)]}),
+            fact('positive', 'weather_display'),
+            fact('negative', 'first_open', {params: [...deferred(0), ...deferred(false)]}),
+            fact('absent', 'first_open'),
+            ...deferredValues.map(params => fact('malformed', 'first_open', {params})),
+        ]);
+    }
+    for (const values of [[deferred(2)], [deferred('1')], [[...deferred(1), ...deferred(0)]],
+        [deferred(1), deferred(0)]]) {
+        const result = summarize(values);
+        assert.deepEqual(result.deferred, {positive: 1, negative: 1, missing: 1, malformed: 1});
+        assert.equal(Object.values(result.deferred).reduce((a, b) => a + b), result.denominator);
+        assert.equal(result.rate, 1 / 4);
+    }
+    const equal = summarize([deferred(1), deferred(true)]);
+    assert.equal(equal.deferred.positive, 2);
+    assert.equal(equal.rate, 1 / 4);
+});
+
+test('first weather cohort excludes acquisitions and uses the earliest open before cohort and build filters', () => {
+    function open(user, ...parameters) {
+        return fact(user, 'first_open', {params: parameters.map(([key, value]) => rawParam(key, value))});
+    }
+    const result = firstWeather([
+        open('sdk-spelling', ['update_with_analytics', 1]),
+        open('help-spelling', ['updated_with_analytics', 1]),
+        open('equal', ['update_with_analytics', true], ['updated_with_analytics', 1]),
+        open('negative', ['updated_with_analytics', false], ['updated_with_analytics', 0]),
+        open('conflict', ['update_with_analytics', 1], ['updated_with_analytics', 0]),
+        open('duplicate-conflict', ['update_with_analytics', 1], ['update_with_analytics', 0]),
+        open('bad-key-value', ['update_with_analytics', '1']),
+        open('prior', ['previous_first_open_count', 2]),
+        open('reset', ['reset_analytics_cause', 'fixture-reset']),
+        open('multi', ['reset_analytics_cause', 2], ['previous_first_open_count', 1]),
+        open('unknown'),
+        fact('outside', 'first_open', {t: start - 86_400_000_000}),
+        open('outside'),
+        fact('unknown-build', 'first_open', {t: start - 1, app_info: {id: 'net.wizardfactory.todayweather', version: '96.0'}}),
+        open('unknown-build'),
+        fact('prerelease', 'first_open', {app_info: {id: 'net.wizardfactory.todayweather', version: '99.2'}}),
+        fact('known-public-old', 'first_open', {app_info: {id: 'net.wizardfactory.todayweather', version: '2.2.1'}}),
+        fact('wrong-app', 'first_open', {app_info: {id: 'other.fixture', version: '99.1'}}),
+        fact('wrong-platform', 'first_open', {platform: 'WEB'}),
+        fact('missing-stream', 'first_open', {stream_id: undefined}),
+        fact(undefined, 'first_open'),
+    ]);
+    assert.deepEqual(result.buckets, {displayed: 0, missing: 2, team: 1, unsupported: 2, outside: 1, flagged: 6,
+        ambiguous: 3, unlinked: 0, incomplete: 0});
+    assert.deepEqual(result.reasons, {update: 3, prior: 2, reset: 2});
+    assert.equal(result.unknown.reset, 6);
+    assert.equal(result.missingKeyOpens, 2);
+});
+
+test('first weather uses exact first-session linkage and matching installation keys across midnight', () => {
+    const nextDay = us('2027-01-03T00:01:00+09:00');
+    const anchor = fact('direct', 'first_open');
+    const result = firstWeather([
+        anchor, anchor, fact('direct', 'session_start', {t: start - 1000, number: 1}),
+        fact('direct', 'weather_display', {t: nextDay}), fact('direct', 'weather_display', {t: nextDay + 1}),
+        fact('earlier-other', 'first_open'), fact('earlier-other', 'session_start', {id: 6, t: start - 1000}),
+        fact('linked', 'first_open', {id: null}), fact('linked', 'session_start', {number: 1}),
+        fact('linked', 'session_start', {number: 1}), fact('linked', 'weather_display', {t: start + 1}),
+        ...[1, 30_000_000].flatMap(delta => [
+            fact('offset-' + delta, 'first_open', {id: null}), fact('offset-' + delta, 'session_start', {number: 1, t: start + delta}),
+        ]),
+        fact('competing', 'first_open', {id: null}), fact('competing', 'session_start', {number: 1}),
+        fact('competing', 'session_start', {id: 8, number: 1}),
+        fact('direct-conflict', 'first_open'), fact('direct-conflict', 'session_start', {id: 8, number: 1}),
+        fact('linked-conflict', 'first_open'), fact('linked-conflict', 'weather_display', {number: 2}),
+        fact('tied', 'first_open'), fact('tied', 'first_open', {id: 8}),
+        fact('invalid', 'first_open', {id: 0}),
+        fact('later-only', 'first_open'), fact('later-only', 'session_start', {id: 9, number: 2, t: start + 1000}),
+        fact('later-only', 'weather_display', {id: 9, number: 2, t: start + 1001}),
+        fact('wrong-key', 'first_open'), fact('wrong-key', 'weather_display', {stream_id: 'other'}),
+        fact('wrong-key', 'weather_display', {platform: 'ANDROID'}),
+        fact('wrong-key', 'weather_display', {t: start - 1}),
+    ]);
+    assert.equal(result.buckets.displayed, 2);
+    assert.equal(result.buckets.missing, 2);
+    assert.equal(result.buckets.unlinked, 2);
+    assert.equal(result.buckets.ambiguous, 5);
+    assert.equal(result.reasons.prior, 1);
+    assert.equal(result.rate, 1 / 2);
+});
+
+test('first weather requires a complete KST next day and strict inactivity for successes and misses', () => {
+    const cutoff = us('2027-01-06T00:00:00+09:00');
+    const lastDay = us('2027-01-05T12:00:00+09:00');
+    const lastActivity = cutoff - 30 * 60 * 1_000_000;
+    const rows = [];
+    for (const displayed of [true, false]) {
+        for (const offset of [-1, 0, 1]) {
+            const user = displayed + '/' + offset;
+            rows.push(fact(user, 'first_open'));
+            if (displayed) rows.push(fact(user, 'weather_display', {t: start + 1}));
+            rows.push(fact(user, 'screen_view', {t: lastActivity + offset}));
+        }
+    }
+    rows.push(fact('no-next-day', 'first_open', {t: lastDay}));
+    rows.push(fact('no-next-day', 'weather_display', {t: lastDay + 1}));
+    const result = firstWeather(rows);
+    assert.equal(result.buckets.incomplete, 5);
+    assert.equal(result.numerator, 1);
+    assert.equal(result.denominator, 2);
+    assert.equal(result.rate, 1 / 2);
+    assert.equal(firstWeather([], {dailyTables: new Map()}).withheld, 'daily-gap');
+    assert.equal(firstWeather([], {reportStart: '2026-12-31'}).withheld, 'truncated');
+    assert.equal(firstWeather([]).rate, null);
+});

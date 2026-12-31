@@ -61,6 +61,20 @@ class AnalyticsTest {
     private val fetch = mapOf("outcome" to "success", "duration_ms" to 120)
 
     @Test
+    fun weatherDisplayRequiresConsentAndStripsExtras() {
+        val sdk = Sdk()
+        val a = analytics(sdk)
+        assertFalse(a.track("weather_display", emptyMap()))
+        assertTrue(sdk.events.isEmpty())
+        assertTrue(a.setCollectionEnabled(true))
+        assertTrue(a.track("weather_display", mapOf("city" to "fixture", "lat" to 0, "traffic_type" to "forged")))
+        assertEquals(listOf("weather_display" to mapOf<String, Any>("measurement_version" to 1L, "traffic_type" to "development")), sdk.events)
+        assertTrue(a.setCollectionEnabled(false))
+        assertFalse(a.track("weather_display", emptyMap()))
+        assertEquals(1, sdk.events.size)
+    }
+
+    @Test
     fun aFreshInstallCollectsNothing() {
         val sdk = Sdk()
         val a = analytics(sdk)

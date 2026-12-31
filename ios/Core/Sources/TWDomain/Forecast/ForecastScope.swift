@@ -278,6 +278,27 @@ public struct ForecastScope: Sendable {
         return Js.display(value)
     }
 
+    /// Temperatures used by this page's hero or visible chart. The caller also requires a complete apply.
+    public func hasUsableWeather(showChart: Bool) -> Bool {
+        if Self.validTemperature(currentWeather?.objectValue?["t1h"]) { return true }
+        guard showChart else { return false }
+        if type == .short {
+            let today = timeChart?.arrayValue.flatMap { $0.count > 1 ? $0[1] : nil }
+            return today?.objectValue?["values"]?.arrayValue?.dropFirst().contains {
+                Self.validTemperature($0.objectValue?["value"]?.objectValue?["t3h"])
+            } == true
+        }
+        return dayValues()?.contains {
+            let day = $0.objectValue
+            return Self.validTemperature(day?["tmn"]) && Self.validTemperature(day?["tmx"])
+        } == true
+    }
+
+    private static func validTemperature(_ value: JSONValue?) -> Bool {
+        guard let degrees = value?.numberValue?.double ?? value?.stringValue.flatMap(Double.init) else { return false }
+        return degrees.isFinite && degrees != -999
+    }
+
     /// `showHourlyAqiForecast()`: more than one row.
     public func showHourlyAqiForecast() -> Bool { (hourlyAqiForecast?.count ?? 0) > 1 }
 

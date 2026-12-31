@@ -32,6 +32,25 @@ class ForecastScopeTest {
     private val golden = Json.parseToJsonElement(File(corpus, "forecast.json").readText()).jsonObject
 
     @Test
+    fun chartOnlyDisplayRequiresAVisibleChart() {
+        val record = Json.parseToJsonElement("""{
+            "dayChart":[{"values":[]}],"timeTable":[],
+            "timeChart":[{},{"values":[{},{"value":{"t3h":2}}]}],
+            "currentWeather":{"t1h":-999}
+        }""").jsonObject
+        val scope = ForecastScope(ForecastType.SHORT, ChartMetrics(320.0, 600.0), false, false, yesterday("values-ko"), false)
+        scope.apply(record, false)
+        assertEquals(1, scope.scrolls)
+        assertEquals(false, scope.hasUsableWeather(), "a hidden chart cannot make the page usable")
+        val table = JsonArray(listOf(JsonObject(emptyMap())))
+        scope.apply(JsonObject(record + ("timeTable" to table)), false)
+        assertTrue(scope.hasUsableWeather())
+        val zero = JsonObject(mapOf("t1h" to JsonPrimitive(0)))
+        scope.apply(JsonObject(record + ("currentWeather" to zero)), false)
+        assertTrue(scope.hasUsableWeather(), "zero is a meaningful displayed reading")
+    }
+
+    @Test
     fun rankedSummaryExpiresAtSeoulMidnight() {
         val record = Json.parseToJsonElement("""{"country":"KR","source":"KMA","dayChart":[{"values":[]}],"timeTable":[],"currentWeather":{"summary":"최저 -3도, 최고 6도, 입춘","summaryForDate":"2026-02-04","summaryWeather":"weather","summaryAir":"air"}}""").jsonObject
         val scope = ForecastScope(ForecastType.MID, ChartMetrics(320.0, 600.0), false, false, yesterday("values-ko"), false)
