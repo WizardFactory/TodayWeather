@@ -13,8 +13,9 @@ Outputs (paths relative to ios/):
   Core/Tests/TWDomainTests/DeepLink/places.json            the web catalog's PLACES rows, in order
   provenance/deeplink-golden.json                          source path, last commit and SHA-256 of source and output
 
-Usage: python3 ios/tools/import_deeplink_golden.py   (from anywhere inside the repository; needs full Git history)
+Usage: python3 ios/tools/import_deeplink_golden.py [--check]   (needs full Git history)
 """
+import argparse
 import hashlib
 import json
 import re
@@ -47,13 +48,13 @@ def commit_of(path: Path) -> str:
     return commit
 
 
-def record(source: Path, output: Path) -> dict:
+def record(source: Path, output: Path, contents: bytes) -> dict:
     return {
         "source": source.relative_to(ROOT).as_posix(),
         "commit": commit_of(source),
         "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "output": output.relative_to(IOS).as_posix(),
-        "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+        "output_sha256": hashlib.sha256(contents).hexdigest(),
     }
 
 
@@ -76,14 +77,27 @@ def places() -> list:
 
 
 def main():
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_bytes(SOURCE.read_bytes())
-    PLACES_OUTPUT.write_text(json.dumps(places(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    PROVENANCE.write_text(json.dumps({
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="verify the outputs without writing files")
+    args = parser.parse_args()
+    vectors = SOURCE.read_bytes()
+    catalog = (json.dumps(places(), ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    provenance = (json.dumps({
         "tool": "ios/tools/import_deeplink_golden.py",
         "license": "Same repository and license as specs/ and packages/ (TodayWeather, WizardFactory)",
-        "files": [record(SOURCE, OUTPUT), record(PLACES_SOURCE, PLACES_OUTPUT)],
-    }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        "files": [record(SOURCE, OUTPUT, vectors), record(PLACES_SOURCE, PLACES_OUTPUT, catalog)],
+    }, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    outputs = {OUTPUT: vectors, PLACES_OUTPUT: catalog, PROVENANCE: provenance}
+    if args.check:
+        stale = [str(path.relative_to(ROOT)) for path, data in outputs.items()
+                 if not path.is_file() or path.read_bytes() != data]
+        if stale:
+            sys.exit("Re-run ios/tools/import_deeplink_golden.py to refresh: " + ", ".join(stale))
+        print("Deep link vectors, catalog and provenance are current")
+        return
+    for path, data in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     print(f"copied the deep link vectors and the catalog; provenance in {PROVENANCE.relative_to(ROOT)}")
 
 

@@ -9,14 +9,16 @@ import kotlin.math.abs
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
-import net.wizardfactory.todayweather.core.model.PlaceWeather
 
 private const val HOUR = 3600L
 private val kst = ZoneId.of("Asia/Seoul")
-private val credits = mapOf(
-    "KMA" to "Korea Meteorological Administration", "VC" to "Visual Crossing",
-    "MFDS" to "Ministry of Food and Drug Safety", "airkorea" to "AirKorea", "kaq" to "Korean air quality forecast",
+private const val KMA_CREDIT = "Korea Meteorological Administration"
+private val kmaStationSources = setOf("KMA_ASOS", "KMA_STATION_HOURLY", "KMA_STATION_LIVE")
+private val credits = kmaStationSources.associateWith { KMA_CREDIT } + mapOf(
+    "KMA" to KMA_CREDIT, "VC" to "Visual Crossing",
+    "MFDS" to "Ministry of Food and Drug Safety", "airkorea" to "AirKorea", "kaq" to "KAQ",
     "google" to "Google Air Quality", "openweather" to "OpenWeather", "visualcrossing" to "Visual Crossing",
 )
 
@@ -37,10 +39,13 @@ class AssistantEvidence(
             return ReadEvidence(emptyList(), listOf(AssistantGap("coverage_mismatch")))
         }
         val zone = verifiedZone(target.zone) ?: return ReadEvidence(emptyList(), listOf(AssistantGap("unknown_zone")))
+        val wireTimezone = raw.obj("timezone")
+        val hasWireZone = "timezoneId" in wireTimezone
         if (source == "KMA" && zone != kst ||
-            source == "VC" && verifiedZone(raw.obj("timezone").text("timezoneId"))?.rules != zone.rules) {
+            source == "VC" && hasWireZone && verifiedZone(wireTimezone.text("timezoneId"))?.rules != zone.rules) {
             return ReadEvidence(emptyList(), listOf(AssistantGap("unknown_zone")))
         }
+        val civilZone = zone.takeIf { source == "KMA" || hasWireZone }
         val collector = EvidenceCollector(at, window, wanted, approvals)
         with(collector) {
             val units = raw.obj("units")
@@ -53,43 +58,19 @@ class AssistantEvidence(
             if (!precipOk) gap("coverage_mismatch", "precipitation_amount")
             val now = request.time?.kind == "now"
             val daily = request.selection in setOf("daily", "life")
-            val anchor = wall(raw.obj("pubDate").text("VC"), zone)?.takeIf { it <= at }?.plusSeconds(6 * HOUR)
+            val issueText = raw.obj("pubDate").text("VC")
+            val anchor = wall(issueText, civilZone)?.takeIf { it <= at }?.plusSeconds(6 * HOUR)
             if (now && !daily && request.operation != ReadOperation.PRECIPITATION) {
-                val current = if (source == "KMA") raw.obj("current") else raw.rows("thisTime").lastOrNull() ?: JsonObject(emptyMap())
-                val stamp = if (source == "KMA") slot(current, zone)?.takeIf { it == wall(raw.text("currentPubDate"), zone) }
-                    else wall(current.text("stnDateTime") ?: current.text("dateObj"), zone)
-                val obsExpiry = stamp?.plusSeconds(if (source == "KMA") 3 * HOUR else 900)
-                if (stamp == null || stamp > at) {
-                    listOf("temperature", "feels_like", "wind", "sky").forEach { gap("unknown_observation", it) }
-                } else {
-                    if (tempOk) {
-                        number(source, "temperature", temperature(current, "t1h", source), "C", stamp, expires = obsExpiry, observed = stamp)
-                        number(source, "feels_like", temperature(current, "sensorytem", source), "C", stamp, expires = obsExpiry, observed = stamp)
-                        val yesterday = current.obj("yesterday")
-                        val prior = temperature(yesterday, "t1h", source)
-                        val latest = temperature(current, "t1h", source)
-                        if (source == "KMA" && prior != null && latest != null && yesterday.flag("comparisonAvailable") &&
-                            !yesterday.flag("missing") && slot(yesterday, zone) == stamp.minusSeconds(24 * HOUR) &&
-                            current.obj("fieldObservations").isEmpty() && yesterday.obj("fieldObservations").isEmpty()) {
-                            number(source, "yesterday_delta", latest - prior, "C", stamp, expires = obsExpiry, observed = stamp)
-                        }
-                    }
-                    if (windOk) number(source, "wind", current.nonnegative("wsd"), "m/s", stamp, expires = obsExpiry, observed = stamp)
-                    val sky = if (source == "KMA") kmaSky(current) else current.number("cloud")?.takeIf { it in 0.0..100.0 }?.let {
-                        when {
-                            it <= 20 -> "clear"
-                            it <= 50 -> "partly_cloudy"
-                            it <= 80 -> "mostly_cloudy"
-                            else -> "overcast"
-                        }
-                    }
-                    text(source, "sky", sky, stamp, expires = obsExpiry, observed = stamp)
-                }
+                readCurrent(raw, source, civilZone, tempOk, windOk)
             }
             if (!daily && (!now || request.operation in setOf(ReadOperation.PRECIPITATION, ReadOperation.ADVICE) || request.selection == "hourly")) {
                 if (source == "VC") {
-                    val world = WeatherConverter.convert(raw)?.let(::PlaceWeather)
-                    for (hour in world?.hourlyDetails.orEmpty()) {
+                    val hours = WeatherConverter.readHourlyDetails(raw)
+                    if (hours.isNotEmpty() && civilZone == null && isCivilStamp(issueText)) {
+                        listOf("temperature", "feels_like", "uv", "precipitation_amount", "precipitation_probability")
+                            .forEach { gap("unknown_zone", it) }
+                    }
+                    for (hour in hours) {
                         val start = parseInstant(hour.at) ?: continue
                         number(source, "temperature", hour.temperatureC?.takeIf { it in -90.0..60.0 }, "C", start, expires = anchor)
                         number(source, "feels_like", hour.feelsLikeC?.takeIf { it in -273.15..90.0 }, "C", start, expires = anchor)
@@ -128,7 +109,12 @@ class AssistantEvidence(
                     }
                 }
             }
-            if (daily || request.selection == "briefing") {
+            val readsDaily = daily || request.selection == "briefing"
+            if (readsDaily && civilZone == null) {
+                if (request.selection == "daily") gap("unknown_zone", "temperature")
+                gap("unknown_zone", "uv")
+            }
+            if (readsDaily && civilZone != null) {
                 val mid = raw.obj("midData")
                 val days = if (source == "VC") raw.rows("daily") else mid.rows("dailyData")
                 val today = at.atZone(zone).toLocalDate()
@@ -185,7 +171,7 @@ class AssistantEvidence(
                     }
                 }
             }
-            if (wanted.any { it in pollutants }) readAir(raw, source, zone, request, airOk, now)
+            if (wanted.any { it in pollutants }) readAir(raw, source, civilZone, request, airOk, now)
         }
         return collector.result(request.units)
     }
@@ -205,8 +191,10 @@ private class EvidenceCollector(
         source: String, metric: String, value: Double?, unit: String, from: Instant, until: Instant = from,
         expires: Instant?, issue: Instant? = null, observed: Instant? = null, statistic: String? = null,
         aggregate: Boolean = statistic != null, standard: String? = null, pollutant: String? = null,
+        stationId: String? = null, basis: String = if (observed == null) "forecast" else "observed",
     ) {
-        if (value != null) add(source, metric, unit, from, until, expires, issue, observed, statistic, aggregate, value, null, standard, pollutant = pollutant)
+        if (value != null) add(source, metric, unit, from, until, expires, issue, observed, statistic, aggregate,
+            value, null, standard, pollutant = pollutant, stationId = stationId, basis = basis)
     }
 
     fun text(
@@ -220,22 +208,98 @@ private class EvidenceCollector(
     private fun add(
         source: String, metric: String, unit: String, from: Instant, until: Instant, expires: Instant?, issue: Instant?,
         observed: Instant?, statistic: String?, aggregate: Boolean, value: Double?, text: String?, standard: String?,
-        allowPriorDry: Boolean = false, pollutant: String? = null,
+        allowPriorDry: Boolean = false, pollutant: String? = null, stationId: String? = null,
+        basis: String = if (observed == null) "forecast" else "observed",
     ) {
         if (metric !in wanted || from > until) return
         val coverage = if (aggregate) "aggregate" else if (from == until) "instant" else "period"
         val overlaps = if (coverage == "instant") window.contains(from) else from < window.until && until > window.from
         if (!overlaps && observed == null && !(allowPriorDry && until == window.from)) return
         if (source !in approvals || source !in credits) return gap("approval_missing", metric)
-        if (expires == null || expires < from && observed != null) return gap("missing_validity", metric)
+        if (expires == null) return gap("missing_validity", metric)
         if (expires <= at) return gap("expired", metric)
+        if (expires < from && observed != null) return gap("missing_validity", metric)
         if (issue == null && observed == null) gap("unknown_issue", metric, essential = false)
         facts += AssistantFact(metric, unit, coverage, source, credits.getValue(source),
-            if (observed == null) "forecast" else "observed", from, until, at, expires, issue, observed,
-            value, text, standard, statistic, pollutant = pollutant)
+            basis, from, until, at, expires, issue, observed, value, text, standard, statistic,
+            pollutant = pollutant, stationId = stationId)
     }
 
-    fun readAir(raw: JsonObject, primary: String, zone: ZoneId, request: AssistantRead, unitOk: Boolean, now: Boolean) {
+    fun readCurrent(raw: JsonObject, source: String, civilZone: ZoneId?, tempOk: Boolean, windOk: Boolean) {
+        val domestic = source == "KMA"
+        val current = if (domestic) raw.obj("current") else raw.rows("thisTime").lastOrNull() ?: JsonObject(emptyMap())
+        val stationTime = current.text("stnDateTime")
+        val rowTime = current.text("dateObj")
+        val primaryStamp = when {
+            domestic -> slot(current, kst)?.takeIf { it == wall(raw.text("currentPubDate"), kst) }
+            civilZone != null -> wall(stationTime ?: rowTime, civilZone)
+            else -> parseInstant(stationTime) ?: parseInstant(rowTime)
+        }
+        val observationGap = if (primaryStamp == null && civilZone == null && (isCivilStamp(stationTime) || isCivilStamp(rowTime))) {
+            "unknown_zone"
+        } else "unknown_observation"
+        val maxAge = if (domestic) 3 * HOUR else 900L
+
+        fun origin(row: JsonObject, field: String, fallback: Instant?): ObservationOrigin? {
+            val fields = row.obj("fieldObservations")
+            if (domestic && field in fields) {
+                val evidence = fields.obj(field)
+                val name = evidence.text("source")?.takeIf { it in kmaStationSources } ?: return null
+                val station = (evidence["stationId"] as? JsonPrimitive)?.takeIf {
+                    it.isString || it.doubleOrNull?.isFinite() == true
+                }?.content?.takeIf(String::isNotBlank) ?: return null
+                val stamp = wall(evidence.text("key"), kst)?.takeIf { it <= at } ?: return null
+                return ObservationOrigin(name, stamp, station)
+            }
+            return fallback?.takeIf { it <= at }?.let { ObservationOrigin(source, it) }
+        }
+
+        fun observation(metric: String, reading: Double?, unit: String, field: ObservationOrigin?) {
+            if (field == null) {
+                gap(observationGap, metric)
+                return
+            }
+            number(field.source, metric, reading, unit, field.stamp, expires = field.stamp.plusSeconds(maxAge),
+                observed = field.stamp, stationId = field.stationId)
+        }
+
+        if (tempOk) {
+            val latest = origin(current, "t1h", primaryStamp)
+            val currentValue = temperature(current, "t1h", source)
+            observation("temperature", currentValue, "C", latest)
+            observation("feels_like", temperature(current, "sensorytem", source), "C", latest)
+            if (domestic && "yesterday_delta" in wanted) {
+                val yesterday = current.obj("yesterday")
+                val prior = origin(yesterday, "t1h", slot(yesterday, kst))
+                val priorValue = temperature(yesterday, "t1h", source)
+                if (latest != null && prior != null && currentValue != null && priorValue != null &&
+                    yesterday.flag("comparisonAvailable") && !yesterday.flag("missing") &&
+                    latest.source == prior.source && latest.stationId == prior.stationId &&
+                    latest.stamp == prior.stamp.plusSeconds(24 * HOUR) &&
+                    latest.stamp.atZone(kst).toLocalDate() == at.atZone(kst).toLocalDate()) {
+                    number(latest.source, "yesterday_delta", currentValue - priorValue, "C", window.from,
+                        expires = latest.stamp.plusSeconds(maxAge), observed = latest.stamp,
+                        stationId = latest.stationId, basis = "derived")
+                }
+            }
+        }
+        if (windOk) observation("wind", current.nonnegative("wsd"), "m/s", origin(current, "wsd", primaryStamp))
+        if (primaryStamp == null || primaryStamp > at) {
+            gap(observationGap, "sky")
+        } else {
+            val sky = if (domestic) kmaSky(current) else current.number("cloud")?.takeIf { it in 0.0..100.0 }?.let {
+                when {
+                    it <= 20 -> "clear"
+                    it <= 50 -> "partly_cloudy"
+                    it <= 80 -> "mostly_cloudy"
+                    else -> "overcast"
+                }
+            }
+            text(source, "sky", sky, primaryStamp, expires = primaryStamp.plusSeconds(maxAge), observed = primaryStamp)
+        }
+    }
+
+    fun readAir(raw: JsonObject, primary: String, zone: ZoneId?, request: AssistantRead, unitOk: Boolean, now: Boolean) {
         val row = raw.rows("airInfoList").firstOrNull() ?: raw.obj("airInfo")
         val last = row.obj("last")
         val source = last.text("source") ?: row.text("source")
@@ -245,9 +309,16 @@ private class EvidenceCollector(
             val unit = when (metric) { "pm25", "pm10" -> "µg/m³"; "aqi" -> "index"; else -> "ppm" }
             if (now && source != null && (row.text("source") == null || row.text("source") == source) &&
                 (metric != "aqi" || unitOk)) {
-                val observed = wall(last.text("observedAt") ?: last.text("dataTime"), zone)?.takeIf { it <= at }
-                if (observed == null) gap("unknown_observation", metric)
-                else if (source in credits) {
+                val observationTime = last.text("observedAt")
+                val rowTime = last.text("dataTime")
+                val observed = if (zone == null) parseInstant(observationTime) ?: parseInstant(rowTime)
+                    else wall(observationTime ?: rowTime, zone)
+                if (observed == null || observed > at) {
+                    val reason = if (observed == null && zone == null && (isCivilStamp(observationTime) || isCivilStamp(rowTime))) {
+                        "unknown_zone"
+                    } else "unknown_observation"
+                    gap(reason, metric)
+                } else if (source in credits) {
                     val expires = observed.plusSeconds(8 * HOUR)
                     val value = last.nonnegative(metric + "Value")
                     number(source, metric, value, unit, observed, expires = expires, observed = observed,
@@ -267,7 +338,8 @@ private class EvidenceCollector(
                     continue
                 }
                 val expires = minOf(issue.plusSeconds(if (forecast == "kaq") 15 * HOUR else 9 * HOUR), from.plusSeconds(HOUR))
-                number(checkNotNull(forecast), metric, hour.nonnegative("val"), unit, from, expires = expires, issue = issue)
+                val concentration = hour.nonnegative("val") ?: continue
+                number(checkNotNull(forecast), metric, concentration, unit, from, expires = expires, issue = issue)
                 if (unitOk) number(forecast, "air_grade", grade(hour, "grade", range), "grade", from,
                     expires = expires, issue = issue, standard = request.units.air, pollutant = metric)
             }
@@ -292,6 +364,8 @@ private class EvidenceCollector(
         }, gaps.distinct())
     }
 }
+
+private data class ObservationOrigin(val source: String, val stamp: Instant, val stationId: String? = null)
 
 private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull == true
 private fun JsonObject.nonnegative(key: String) = number(key)?.takeIf { it >= 0 }
@@ -328,8 +402,11 @@ private fun slot(row: JsonObject, zone: ZoneId): Instant? {
 }
 
 private val wallPattern = Regex("""(\d{4})[.-]?(\d{2})[.-]?(\d{2})[ T]?(\d{2}):?(\d{2})""")
-private fun wall(value: String?, zone: ZoneId): Instant? {
+private fun isCivilStamp(value: String?) = value?.let(wallPattern::matches) == true
+
+private fun wall(value: String?, zone: ZoneId?): Instant? {
     parseInstant(value)?.let { return it }
+    if (zone == null) return null
     val (year, month, day, hour, minute) = value?.let(wallPattern::matchEntire)?.destructured ?: return null
     val date = date("$year-$month-$day") ?: return null
     return localInstant(date, hour.toInt(), minute.toInt(), zone)

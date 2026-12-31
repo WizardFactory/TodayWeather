@@ -1,9 +1,12 @@
 import { presentationCatalogs } from '../presentation/catalog.js';
 import { localizedDisplay, skyCodes } from '../presentation/format.js';
+import { cityDetailUrlPattern } from '../schema.js';
 
 const cardPhrases = Object.fromEntries(Object.entries(presentationCatalogs).map(([language, phrases]) => [language, {
   metrics: phrases.metrics, statistics: phrases.statistics, basis: phrases.basis, reasons: phrases.reasons,
-  statuses: phrases.statuses, wetTypes: phrases.wetTypes, choices: phrases.labels.choices,
+  statuses: phrases.statuses, wetTypes: phrases.wetTypes, actions: phrases.actions, labels: {
+    choices: phrases.labels.choices, recommend: phrases.labels.recommend, tie: phrases.labels.tie,
+  },
 }]));
 
 export const cardUri = 'ui://todayweather/brief-v1.html';
@@ -65,7 +68,9 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
 <header><span aria-hidden="true">☀</span>TodayWeather</header>
 <h1 hidden></h1>
 <p id="status" role="status"></p>
+<p id="decision" hidden></p>
 <ol class="candidates" hidden></ol>
+<ul id="time-choices" class="candidates" hidden></ul>
 <table hidden><thead><tr></tr></thead><tbody></tbody></table>
 <details hidden>
 <summary></summary>
@@ -88,8 +93,11 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
   const phrasesFor = ${JSON.stringify(cardPhrases).replace(/</g, '\\u003c')};
   const displayFor = ${JSON.stringify(localizedDisplay)};
   const sky = ${JSON.stringify(skyCodes)};
+  const cityPreview = new RegExp(${JSON.stringify(cityDetailUrlPattern)});
   const heading = document.querySelector('h1');
   const status = document.querySelector('#status');
+  const decisionText = document.querySelector('#decision');
+  const timeChoices = document.querySelector('#time-choices');
   const summary = document.querySelector('#summary');
   const details = document.querySelector('details');
   const choices = document.querySelector('.candidates');
@@ -99,6 +107,15 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
   const notes = document.querySelector('.details-list');
   const button = document.querySelector('#details');
   let hostOrigin, links = false, initialized = false, detail, nextId = 1;
+  const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const text = value => typeof value === 'string' ? value.slice(0, 2048) : '';
+  const phrase = (labels, key) => typeof key === 'string' && Object.hasOwn(labels, key) ? labels[key] : '';
+  function records(value, limit) {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.length > limit || !value.every(isRecord)) throw new TypeError('Invalid card data');
+    return value;
+  }
+
   function append(parent, tag, text, style) {
     const element = document.createElement(tag);
     if (typeof text === 'string') element.textContent = text;
@@ -110,33 +127,55 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
   function send(method, params, id) {
     window.parent.postMessage({ jsonrpc: '2.0', method, params, ...(id === undefined ? {} : { id }) }, targetOrigin());
   }
-  function canonical(url) {
-    return typeof url === 'string' &&
-      /^https:\\/\\/link\\.todayweather\\.ai\\/(?:place\\/[a-z0-9-]{1,64}(?:\\?view=daily)?|air\\/[a-z0-9-]{1,64}(?:\\?pollutant=(?:pm10|pm25|o3|no2|so2|co))?)$/.test(url);
-  }
   function render(result) {
-    const language = Object.hasOwn(meta, result?.language) ? result.language : 'en';
+    detail = undefined;
+    button.hidden = true;
+    if (result !== undefined && !isRecord(result)) throw new TypeError('Invalid card result');
+    const language = typeof result?.language === 'string' && Object.hasOwn(meta, result.language) ? result.language : 'en';
     document.documentElement.lang = language;
-    const label = result?.places?.[0]?.label;
-    heading.textContent = result?.places?.length === 1 && typeof label === 'string' ? label : '';
+    const places = records(result?.places, 5);
+    const facts = records(result?.facts, 1000);
+    const candidates = records(result?.choices, 25);
+    const folds = records(result?.timeChoices, 5);
+    const notices = records(result?.gaps, 1000);
+    heading.textContent = places.length === 1 ? text(places[0].label) : '';
     heading.hidden = !heading.textContent;
     const [detailLabel, fallback, summaryLabel, ...columns] = meta[language];
     const phrases = phrasesFor[language];
-    const placeById = new Map((result?.places || []).map(site => [site.id, site]));
-    const facts = result?.facts || [];
-    const candidates = result?.choices || [];
+    const placeById = new Map(places.map(site => [site.id, site]));
     status.textContent = (candidates.length ? phrases.statuses.needs_location :
-      (result?.status === 'ok' && heading.textContent ? '' : phrases.statuses[result?.status])) ||
+      (result?.status === 'ok' && heading.textContent ? '' : phrase(phrases.statuses, result?.status))) ||
       (result?.status === 'ok' ? '' : fallback);
     status.hidden = !status.textContent;
+    const decision = result?.decision;
+    const winner = decision?.kind === 'recommend' && text(placeById.get(decision.site)?.label);
+    const action = decision?.kind === 'recommend' || decision?.kind === 'abstain' ? phrase(phrases.actions, decision.action) : '';
+    decisionText.textContent = decision?.kind === 'tie' ? phrases.labels.tie
+      : [winner && phrases.labels.recommend + ' · ' + winner, action].filter(Boolean).join(' · ');
+    decisionText.hidden = !decisionText.textContent;
+
     choices.replaceChildren();
     choices.hidden = candidates.length === 0;
     const groups = new Set(candidates.map(candidate => candidate.inputIndex));
     for (const candidate of candidates) {
       const row = append(choices, 'li');
-      append(row, 'strong', candidate.label);
+      append(row, 'strong', text(candidate.label));
       const group = groups.size > 1 || candidate.inputIndex > 0 ? [displayFor[language][0] + ' ' + (candidate.inputIndex + 1)] : [];
-      append(row, 'small', [...group, candidate.locality, candidate.country].filter(Boolean).join(' · '));
+      append(row, 'small', [...group, text(candidate.locality), text(candidate.country)].filter(Boolean).join(' · '));
+    }
+
+    timeChoices.replaceChildren();
+    timeChoices.hidden = folds.length === 0;
+    timeChoices.setAttribute('aria-label', phrases.labels.choices);
+    for (const fold of folds) {
+      const row = append(timeChoices, 'li');
+      const site = places.find(place => place.inputIndex === fold.inputIndex) ?? (places.length === 1 ? places[0] : undefined);
+      append(row, 'strong', [text(site?.label), text(fold.localDate), text(fold.zone)].filter(Boolean).join(' · '));
+      const options = append(row, 'ul');
+      for (const option of records(fold.options, 2)) {
+        const time = append(append(options, 'li'), 'time', text(fold.clock) + ' (' + text(option.offset) + ')');
+        time.dateTime = text(option.at);
+      }
     }
     header.replaceChildren();
     for (const [index, label] of columns.entries()) append(header, 'th', label, index === 1 ? 'value' : '').scope = 'col';
@@ -154,56 +193,64 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
     const listed = new Set();
     for (const fact of facts) {
       const item = placeById.get(fact.site);
-      const key = [fact.site, fact.metric, fact.statistic, fact.standard, fact.pollutant].join('/');
-      if (listed.has(key) || listed.size >= 10) continue;
+      if (listed.size >= 10) break;
+      const key = JSON.stringify([fact.site, fact.metric, fact.statistic, fact.standard, fact.pollutant,
+        fact.basis, fact.coverage, fact.from, fact.until]);
+      if (listed.has(key)) continue;
       listed.add(key);
       const row = append(rows, 'tr');
-      const name = [phrases.metrics[fact.metric], phrases.statistics[fact.statistic]].filter(Boolean).join(' · ');
+      const name = [phrase(phrases.metrics, fact.metric), phrase(phrases.statistics, fact.statistic)].filter(Boolean).join(' · ');
       const measurement = append(row, 'th', name);
       measurement.scope = 'row';
-      append(measurement, 'small', [result.places?.length > 1 ? item?.label : undefined, phrases.basis[fact.basis],
-        fact.standard].filter(Boolean).join(' · '));
+      append(measurement, 'small', [places.length > 1 ? text(item?.label) : '', phrase(phrases.basis, fact.basis),
+        text(fact.standard)].filter(Boolean).join(' · '));
       const value = typeof fact.value === 'number' ? number.format(fact.value)
-        : fact.metric === 'sky' && Object.hasOwn(sky, fact.value) ? displayFor[language][sky[fact.value]]
-          : fact.metric === 'precipitation_type' ? phrases.wetTypes[fact.value] || fact.value : fact.value;
-      append(row, 'td', [value, units(fact.unit)].filter(Boolean).join(' '), typeof fact.value === 'number' ? 'value number' : 'value');
+        : fact.metric === 'sky' && phrase(sky, fact.value) !== '' ? displayFor[language][sky[fact.value]]
+          : fact.metric === 'precipitation_type' ? phrase(phrases.wetTypes, fact.value) || text(fact.value) : text(fact.value);
+      append(row, 'td', [value, units(text(fact.unit))].filter(Boolean).join(' '), typeof fact.value === 'number' ? 'value number' : 'value');
       const time = append(append(row, 'td'), 'time', span(fact.from, fact.until, item));
       time.dateTime = fact.from;
     }
 
-    summary.textContent = typeof result?.summary === 'string' ? result.summary : fallback;
+    summary.textContent = text(result?.summary) || fallback;
     details.querySelector('summary').textContent = summaryLabel;
     details.hidden = !result;
     notes.replaceChildren();
-    const credits = facts.map(fact => [fact.source, fact.credit === fact.source ? undefined : fact.credit].filter(Boolean).join(' / '));
-    const notices = result?.gaps || [];
+    const credits = facts.map(fact => [text(fact.source), fact.credit === fact.source ? '' : text(fact.credit)].filter(Boolean).join(' / '));
     const gapKey = gap => JSON.stringify([gap.site, gap.field, gap.reason]);
     const hasSpan = gap => Boolean(gap.from && gap.until);
     const scoped = new Set(notices.filter(hasSpan).map(gapKey));
     const gaps = notices.filter(gap => hasSpan(gap) || !scoped.has(gapKey(gap))).map(gap => {
       const item = placeById.get(gap.site);
-      return [item?.label, phrases.metrics[gap.field], phrases.reasons[gap.reason],
+      return [text(item?.label), phrase(phrases.metrics, gap.field), phrase(phrases.reasons, gap.reason),
         gap.from && gap.until ? span(gap.from, gap.until, item) : undefined].filter(Boolean).join(' · ');
     });
-    for (const note of new Set([...credits, ...gaps])) append(notes, 'li', note);
-    detail = links && canonical(result?.detailUrl) ? result.detailUrl : undefined;
+    for (const note of new Set([...credits, ...gaps].filter(Boolean))) append(notes, 'li', note);
+    detail = links && typeof result?.detailUrl === 'string' && cityPreview.test(result.detailUrl) ? result.detailUrl : undefined;
     button.textContent = detailLabel;
     button.hidden = !detail;
   }
   window.addEventListener('message', (event) => {
-    if (event.source !== window.parent || (hostOrigin && hostOrigin !== event.origin)) return;
+    if (window.parent === window || event.source !== window.parent || (initialized && hostOrigin !== event.origin)) return;
     const data = event.data;
-    if (data?.jsonrpc !== '2.0') return;
-    if (!initialized && data.id === 1 && data.result?.hostInfo && data.result?.protocolVersion) {
+    if (!isRecord(data) || data.jsonrpc !== '2.0') return;
+    if (!initialized && data.id === 1 && data.method === undefined &&
+      isRecord(data.result?.hostInfo) && typeof data.result.hostInfo.name === 'string' &&
+      typeof data.result.protocolVersion === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(data.result.protocolVersion)) {
       hostOrigin = event.origin;
       initialized = true;
-      links = Boolean(data.result.hostCapabilities?.openLinks);
+      links = isRecord(data.result.hostCapabilities?.openLinks);
       send('ui/notifications/initialized', {});
     } else if (initialized && data.method === 'ui/notifications/tool-result') {
-      render(data.params?.structuredContent);
+      try {
+        render(data.params?.structuredContent);
+      } catch {
+        render(undefined);
+      }
     } else if (initialized && data.method === 'ui/notifications/tool-cancelled') {
       render(undefined);
     } else if (initialized && data.method === 'ui/resource-teardown') {
+      render(undefined);
       window.parent.postMessage({ jsonrpc: '2.0', id: data.id, result: {} }, targetOrigin());
     }
   });

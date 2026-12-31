@@ -11,7 +11,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -117,7 +116,9 @@ class AssistantContractTest {
         val landmark = engine.read(base.copy(places = listOf(AssistantPlace(name = "Disneyland", country = "JP"))))
         assertEquals("ok", landmark.status)
         assertTrue(landmark.detailUrl.orEmpty().startsWith("https://link.todayweather.ai/loc?"))
-        assertEquals("unsupported", engine.read(base.copy(places = listOf(AssistantPlace(name = "우리집")))).status)
+        val alias = engine.read(base.copy(places = listOf(AssistantPlace(name = "우리집"))))
+        assertEquals("needs_location", alias.status)
+        assertEquals("unknown_name", alias.gaps.single().reason)
         assertEquals("permission_required", engine.read(base.copy(places = listOf(AssistantPlace(device = "saved")))).status)
         val compare = base.copy(operation = ReadOperation.COMPARE, places = listOf(AssistantPlace(name = "Seoul"), AssistantPlace(name = "Gwangju")),
             time = AssistantTime("now"), selection = "temperature", direction = "lower")
@@ -181,7 +182,7 @@ class AssistantContractTest {
             as TimeResolution.Window
         val rain = reader.read(raw, target, base.copy(operation = ReadOperation.PRECIPITATION, selection = null),
             range, setOf("precipitation_type", "precipitation_amount", "precipitation_probability"), at)
-        assertEquals(Instant.parse(fixture.obj("expected").text("koreaOnset")), precipitationState(rain.facts, range).onsetAt)
+        assertEquals(Instant.parse(fixture.obj("expected").text("koreaOnset")), precipitationEvidence(rain.facts, range).first.onsetAt)
         assertTrue(rain.facts.any { it.metric == "precipitation_probability" && it.value == 0.0 && it.from == range.from })
         assertTrue(AssistantEvidence(emptySet()).read(raw, target, base, now, setOf("temperature"), at).facts.isEmpty())
     }
@@ -199,9 +200,9 @@ class AssistantContractTest {
         assertTrue(evidence.facts.any { it.metric == "temperature" && it.value == -17.77777777777778 })
         assertEquals(listOf(3.175, 0.0), evidence.facts.filter { it.metric == "precipitation_amount" }.map { it.value })
         assertTrue(evidence.facts.all { it.issuedAt == null && it.expiresAt == Instant.parse("2026-11-01T10:31:00Z") })
-        val rain = precipitationState(evidence.facts, window)
-        assertEquals("wet", rain.state)
-        assertNotNull(rain.firstWetAt)
+        val rain = precipitationEvidence(evidence.facts, window).first
+        assertEquals("unknown", rain.state)
+        assertNull(rain.firstWetAt)
         assertNull(rain.onsetAt)
     }
 

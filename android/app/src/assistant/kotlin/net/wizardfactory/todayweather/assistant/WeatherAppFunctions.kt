@@ -60,13 +60,13 @@ abstract class WeatherAppFunctions : AppFunctionService() {
      * Reads independently supported precipitation type, amount and probability for the requested time.
      *
      * Examples
-     * - en — Will it rain in Tokyo today?
-     * - es — ¿Lloverá hoy en Tokio?
-     * - ja — 今日の東京は雨が降る？
-     * - de — Regnet es heute in Tokio?
-     * - pt — Vai chover em Tóquio hoje?
-     * - fr — Va-t-il pleuvoir à Tokyo aujourd’hui ?
-     * - ko — 오늘 도쿄에 비 와?
+     * - en — Will it rain in Tokyo tomorrow?
+     * - es — ¿Lloverá mañana en Tokio?
+     * - ja — 明日の東京は雨が降る？
+     * - de — Regnet es morgen in Tokio?
+     * - pt — Vai chover em Tóquio amanhã?
+     * - fr — Va-t-il pleuvoir à Tokyo demain ?
+     * - ko — 내일 도쿄에 비 와?
      *
      * @param language en, es, ja, de, pt, fr or ko.
      */
@@ -99,13 +99,13 @@ abstract class WeatherAppFunctions : AppFunctionService() {
      * Reads weather for an activity and returns an approved action or a reason for abstaining.
      *
      * Examples
-     * - en — Do I need an umbrella in Seoul today?
-     * - es — ¿Necesito paraguas hoy en Seúl?
-     * - ja — 今日のソウルは傘がいる？
-     * - de — Brauche ich heute in Seoul einen Schirm?
-     * - pt — Preciso de guarda-chuva em Seul hoje?
-     * - fr — Faut-il un parapluie à Séoul aujourd’hui ?
-     * - ko — 오늘 서울에서 우산 챙겨야 해?
+     * - en — Do I need an umbrella in Seoul tomorrow?
+     * - es — ¿Necesito paraguas mañana en Seúl?
+     * - ja — 明日のソウルでは傘がいる？
+     * - de — Brauche ich morgen in Seoul einen Schirm?
+     * - pt — Preciso de guarda-chuva em Seul amanhã?
+     * - fr — Faut-il un parapluie à Séoul demain ?
+     * - ko — 내일 서울에서 우산 챙겨야 해?
      *
      * @param language en, es, ja, de, pt, fr or ko.
      * @param activity umbrella, clothing, outdoors, travel, hiking, camping, golf, laundry or car_wash.
@@ -119,13 +119,13 @@ abstract class WeatherAppFunctions : AppFunctionService() {
      * Compares weather for two to five places using a shared time request.
      *
      * Examples
-     * - en — Is Seoul warmer than Tokyo today?
-     * - es — ¿Hace más calor hoy en Seúl que en Tokio?
-     * - ja — 今日はソウルと東京、どっちが暖かい？
-     * - de — Ist Seoul heute wärmer als Tokio?
-     * - pt — Seul está mais quente que Tóquio hoje?
-     * - fr — Fait-il plus chaud à Séoul qu’à Tokyo ?
-     * - ko — 오늘 서울이 도쿄보다 따뜻해?
+     * - en — Will Seoul be warmer than Tokyo tomorrow?
+     * - es — ¿Hará más calor mañana en Seúl que en Tokio?
+     * - ja — 明日はソウルと東京、どっちが暖かい？
+     * - de — Ist Seoul morgen wärmer als Tokio?
+     * - pt — Seul estará mais quente que Tóquio amanhã?
+     * - fr — Fera-t-il plus chaud demain à Séoul qu’à Tokyo ?
+     * - ko — 내일 서울이 도쿄보다 따뜻해?
      *
      * @param language en, es, ja, de, pt, fr or ko.
      * @param criterion temperature, precipitation, air_quality or an activity.

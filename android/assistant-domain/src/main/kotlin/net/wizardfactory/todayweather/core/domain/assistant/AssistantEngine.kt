@@ -85,12 +85,16 @@ data class AssistantFact(
     val inputIndex: Int = 0,
     val id: String = "",
     val pollutant: String? = null,
+    internal val stationId: String? = null,
 ) {
     internal fun overlaps(window: TimeResolution.Window) =
         if (coverage == "instant") window.contains(from) else from < window.until && until > window.from
 }
 
-data class AssistantGap(val reason: String, val metric: String? = null, val inputIndex: Int? = null, val essential: Boolean = true)
+data class AssistantGap(
+    val reason: String, val metric: String? = null, val inputIndex: Int? = null, val essential: Boolean = true,
+    val from: Instant? = null, val until: Instant? = null,
+)
 data class AssistantSite(
     val inputIndex: Int,
     val label: String,
@@ -152,6 +156,12 @@ class AssistantEngine(
 
     private suspend fun execute(request: AssistantRead, authorizedTarget: (suspend () -> AssistantTarget?)?): AssistantAnswer {
         if (!request.valid()) return failure(request, "unsupported", "insufficient")
+        val aliasGaps = request.places.mapIndexedNotNull { index, place ->
+            if (place.name?.let(::isPrivateAlias) == true || place.locality?.let(::isPrivateAlias) == true) {
+                AssistantGap("unknown_name", inputIndex = index)
+            } else null
+        }
+        if (aliasGaps.isNotEmpty()) return failure(request, "needs_location", "unknown_name").copy(gaps = aliasGaps)
         val now = clock()
         val targets = mutableListOf<AssistantTarget>()
         val choices = mutableListOf<IndexedChoice>()
@@ -209,7 +219,10 @@ class AssistantEngine(
         val gaps = mutableListOf<AssistantGap>()
         data.forEachIndexed { index, result ->
             gaps += result.gaps.map { it.copy(inputIndex = index) }
+            val window = checkNotNull(sites[index].window)
             val usable = result.facts.filter {
+                if (it.basis == "forecast" && !it.overlaps(window) &&
+                    !(request.operation == ReadOperation.PRECIPITATION && it.isPrecedingDry(window))) return@filter false
                 if (it.expiresAt > completedAt) true else {
                     gaps += AssistantGap("expired", it.metric, index)
                     false
@@ -219,6 +232,13 @@ class AssistantEngine(
             if (usable.size > remaining) gaps += AssistantGap("budget", inputIndex = index)
             facts += usable.take(remaining).mapIndexed { i, fact -> fact.copy(id = "fact_${index}_${i}", inputIndex = index) }
         }
+        val precipitation = if (request.operation == ReadOperation.PRECIPITATION) {
+            val window = checkNotNull(sites.single().window)
+            val (state, coverageGaps) = precipitationEvidence(facts, window)
+            gaps += coverageGaps
+            if (state.onsetAt == null) facts.removeAll { it.isPrecedingDry(window) }
+            state
+        } else null
         val decision = if (request.operation == ReadOperation.ADVICE || request.operation == ReadOperation.COMPARE) {
             policy.evaluate(request, sites, facts, gaps, now)
         } else null
@@ -228,9 +248,6 @@ class AssistantEngine(
             gaps.isNotEmpty() -> "partial"
             else -> "ok"
         }
-        val precipitation = if (request.operation == ReadOperation.PRECIPITATION) {
-            precipitationState(facts, checkNotNull(sites.single().window))
-        } else null
         return AssistantAnswer(status, sites, facts, gaps.distinct(), decision = decision,
             policyVersion = decision?.let { policy.version }, precipitation = precipitation,
             detailUrl = targets.singleOrNull()?.let { detailUrl(it, request.operation.wire, request.selection) })
@@ -245,25 +262,4 @@ class AssistantEngine(
         } else null
         return AssistantAnswer(status, gaps = listOf(AssistantGap(reason)), decision = decision, policyVersion = decision?.let { policy.version })
     }
-}
-
-internal fun precipitationState(facts: List<AssistantFact>, window: TimeResolution.Window): PrecipitationState {
-    val types = facts.filter { it.metric == "precipitation_type" && it.coverage == "period" }.sortedBy { it.from }
-    val wet = types.firstOrNull { it.text in setOf("rain", "snow", "sleet", "ice") && it.overlaps(window) }
-    val amounts = facts.filter { it.metric == "precipitation_amount" && it.coverage == "period" }.sortedBy { it.from }
-    val wetAmount = amounts.firstOrNull { (it.value ?: 0.0) > 0 && it.overlaps(window) }
-    if (wet != null || wetAmount != null) {
-        val first = listOfNotNull(wet, wetAmount).minBy { it.from }
-        val onset = wet?.takeIf { candidate ->
-            candidate.from == first.from && candidate.from >= window.from && candidate.issuedAt != null &&
-                types.any { it.text == "dry" && it.until == candidate.from && it.source == candidate.source &&
-                    it.issuedAt == candidate.issuedAt && it.expiresAt == candidate.expiresAt }
-        }?.from
-        return PrecipitationState("wet", first.from, onset)
-    }
-    var covered = window.from
-    for (dry in types.filter { it.text == "dry" }) {
-        if (dry.from <= covered && dry.until > covered) covered = dry.until
-    }
-    return PrecipitationState(if (covered >= window.until) "dry" else "unknown")
 }

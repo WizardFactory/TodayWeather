@@ -150,6 +150,7 @@ test('discovery examples cover every operation and locale on both profiles', asy
     get_activity_advice: /umbrella/,
     compare_locations: /warmer.*Seoul.*Busan/i,
   };
+  const tomorrow = [/\btomorrow\b/i, /\bmañana\b/i, /明日/, /\bmorgen\b/i, /amanhã/i, /\bdemain\b/i, /내일/];
   for (const { name, description } of listed) {
     assert.ok(Buffer.byteLength(description) <= 512, name + ' description length');
     const [purpose, ...examples] = description.split('\n');
@@ -158,6 +159,9 @@ test('discovery examples cover every operation and locale on both profiles', asy
     assert.ok(entries.every(Boolean), name + ' nonempty labeled examples');
     assert.deepEqual(entries.map(([, locale]) => locale), locales, name);
     assert.equal(new Set(entries.map(([, , example]) => example)).size, locales.length, name);
+    if (name === 'get_activity_advice' || name === 'compare_locations') {
+      entries.forEach(([, locale, example], index) => assert.match(example, tomorrow[index], name + ' ' + locale));
+    }
     assert.match(entries[0][2], englishTopics[name], name);
     assert.match(entries[2][2], /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, name);
     assert.match(entries[6][2], /\p{Script=Hangul}/u, name);

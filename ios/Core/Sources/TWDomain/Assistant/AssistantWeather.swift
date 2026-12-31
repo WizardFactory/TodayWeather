@@ -62,7 +62,7 @@ public struct AssistantWeatherReader {
 
     public static func read(_ raw: JSONValue, pollen: JSONValue? = nil, warnings: JSONValue? = nil,
                             point: Point, query: AssistantWeatherQuery, window: AssistantWindow,
-                            at now: Date, approvedSources: Set<String>) -> AssistantEvidence {
+                            at now: Date, approvedSources: Set<String>, siteZone: String? = nil) -> AssistantEvidence {
         var reader = Builder(query: query, window: window, now: now, approved: approvedSources)
         guard pointMatches(raw["location"], point, rounded: raw["source"]?.stringValue == "VC") else {
             reader.evidence.addGap(nil, .coverageMismatch)
@@ -72,21 +72,27 @@ public struct AssistantWeatherReader {
             reader.evidence.addGap(nil, .providerUnavailable)
             return reader.evidence
         }
-        guard (source == "KMA" && window.zone == Builder.kst && (point.country == nil || point.country == "KR"))
-            || (source == "VC" && point.country != "KR"
-                && raw["timezone"]?["timezoneId"]?.stringValue.flatMap(AssistantWindow.calendar)?.timeZone
-                    == AssistantWindow.calendar(window.zone)?.timeZone) else {
+        let wireZone = raw["timezone"]?["timezoneId"]
+        let zone = siteZone ?? window.zone
+        guard let siteTimeZone = AssistantWindow.calendar(zone)?.timeZone,
+              (source == "KMA" && zone == Builder.kst && (point.country == nil || point.country == "KR"))
+                || (source == "VC" && point.country != "KR" && (wireZone == nil
+                    || wireZone?.stringValue.flatMap(AssistantWindow.calendar)?.timeZone == siteTimeZone)) else {
             reader.evidence.addGap(nil, .coverageMismatch)
             return reader.evidence
         }
+        let civilZone = source == "KMA" || wireZone != nil ? zone : nil
         if approvedSources.contains(source) {
-            reader.primary(raw, source: source)
+            reader.primary(raw, source: source, civilZone: civilZone)
         } else {
             reader.evidence.addGap(nil, .approvalMissing)
         }
-        reader.air(raw)
+        reader.air(raw, civilZone: civilZone)
         if let pollen { reader.pollen(pollen, country: point.country) }
         if let warnings { reader.warnings(warnings, point: point) }
+        if query.operation == .precipitation {
+            reader.evidence = reader.evidence.forPrecipitation(in: window)
+        }
         for metric in query.metrics where !reader.evidence.facts.contains(where: { $0.metric == metric })
             && !reader.evidence.gaps.contains(where: { $0.metric == metric }) {
             reader.evidence.addGap(metric, .missingField)
@@ -182,30 +188,45 @@ public struct AssistantWeatherReader {
             return try? AssistantWindow.resolve(.civil(day: day), at: now, zone: zone)
         }
 
-        mutating func primary(_ raw: JSONValue, source: String) {
-            guard let converted = try? WeatherConverter.convert(raw) else {
+        func worldStamp(_ value: String?, civilZone: String?) -> Date? {
+            guard let value else { return nil }
+            let iso = /([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-5][0-9]:[0-5][0-9])(?:\.[0-9]{1,9})?(?:Z|([+-])([01][0-9]|2[0-3]):([0-5][0-9]))/
+            if let parts = value.wholeMatch(of: iso), let instant = AssistantClock.instant(value) {
+                let hours = parts.3.flatMap { Int($0) } ?? 0
+                let minutes = parts.4.flatMap { Int($0) } ?? 0
+                let offset = (parts.2 == "-" ? -1 : 1) * (hours * 3600 + minutes * 60)
+                // Foundation normalizes overflowing calendar dates. Round-trip the wire's clock components.
+                let local = instant.addingTimeInterval(Double(offset))
+                return Date.ISO8601FormatStyle().format(local).dropLast() == parts.1 ? instant : nil
+            }
+            return civilZone.flatMap { AssistantWindow.localStamp(value, zone: $0) }
+        }
+
+        mutating func primary(_ raw: JSONValue, source: String, civilZone: String?) {
+            let kma = source == "KMA"
+            // KMA briefing uses the legacy converted model. VC UTC rows do not depend on civil arrays.
+            let converted = kma ? try? WeatherConverter.convert(raw) : nil
+            if kma && converted == nil {
                 evidence.addGap(nil, .providerUnavailable)
                 return
             }
-            let model = PlaceWeather(json: converted)
-            let kma = source == "KMA"
-            let zone = window.zone
             let units = raw["units"]
             let celsius = units?["temperatureUnit"]?.stringValue == "C"
             let mps = units?["windSpeedUnit"]?.stringValue == "m/s"
             let mm = units?["precipitationUnit"]?.stringValue == "mm"
-            let worldAnchor = timely(AssistantClock.instant(raw["pubDate"]?["VC"]?.stringValue)
-                ?? AssistantWindow.localStamp(raw["pubDate"]?["VC"]?.stringValue, zone: zone))
+            let worldAnchor = timely(worldStamp(raw["pubDate"]?["VC"]?.stringValue, civilZone: civilZone))
             let worldExpiry = worldAnchor?.addingTimeInterval(6 * Self.hour)
             if window.isNow {
                 let current = (kma ? raw["current"] : raw["thisTime"]?.arrayValue?.last) ?? .null
-                observed(current, raw: raw, source: source, celsius: celsius, mps: mps, model: model)
+                observed(current, raw: raw, source: source, celsius: celsius, mps: mps,
+                         converted: converted, civilZone: civilZone)
             }
             if kma {
                 koreanHours(raw, celsius: celsius, mps: mps, mm: mm)
             } else {
-                // Read the converted payload before the normal repository merge drops hourlyDetails.
-                for row in model.hourlyDetails {
+                let details = WeatherConverter.hourlyDetails(raw["hourlyDetails"]?.arrayValue ?? [])
+                for detail in details.compactMap(\.objectValue) {
+                    let row = HourlyDetails(json: detail)
                     guard let at = AssistantClock.instant(row.at) else { continue }
                     let credit = "Visual Crossing Weather"
                     for (metric, reading, unit) in [(AssistantMetric.temperature, row.temperatureC, "C"),
@@ -224,17 +245,33 @@ public struct AssistantWeatherReader {
                     }
                 }
             }
-            daily(raw, source: source, celsius: celsius, worldExpiry: worldExpiry)
+            if let civilZone {
+                daily(raw, source: source, celsius: celsius, worldExpiry: worldExpiry, zone: civilZone)
+            } else {
+                if query.metrics.contains(.temperature) && query.operation == .weather && (query.view == .daily || window.isNow) {
+                    evidence.addGap(.temperature, .unknownZone)
+                }
+                if query.metrics.contains(.uv) {
+                    evidence.addGap(.uv, .unknownZone)
+                }
+            }
         }
 
         mutating func observed(_ row: JSONValue, raw: JSONValue, source: String, celsius: Bool,
-                               mps: Bool, model: PlaceWeather) {
+                               mps: Bool, converted: JSONObject?, civilZone: String?) {
             let kma = source == "KMA"
             let credit = kma ? "Korea Meteorological Administration" : "Visual Crossing Weather"
-            let grid = slot(row)
-            let published = AssistantWindow.localStamp(raw["currentPubDate"]?.stringValue, zone: Self.kst)
-            let stamp = kma ? (grid == published ? grid : nil) : AssistantWindow.localStamp(
-                (row["stnDateTime"] ?? row["dateObj"])?.stringValue, zone: window.zone)
+            let wireStamp = (row["stnDateTime"] ?? row["dateObj"])?.stringValue
+            let stamp: Date?
+            if kma {
+                let grid = slot(row)
+                let published = AssistantWindow.localStamp(raw["currentPubDate"]?.stringValue, zone: Self.kst)
+                stamp = grid == published ? grid : nil
+            } else {
+                stamp = worldStamp(wireStamp, civilZone: civilZone)
+            }
+            let missingTime: AssistantReason = !kma && civilZone == nil && wireStamp != nil && stamp == nil
+                ? .unknownZone : .unknownObservation
             let maxAge = kma ? 3 * Self.hour : 900
             func field(_ key: String, row: JSONValue, fallback: Date?) -> (source: String, station: String?, at: Date)? {
                 if kma, let provenance = row["fieldObservations"]?[key] {
@@ -253,7 +290,7 @@ public struct AssistantWeatherReader {
                 (.feelsLike, celsius ? temperature(row["sensorytem"], source: source) : nil, "C", "t1h"),
                 (.wind, mps ? value(row["wsd"]) : nil, "m/s", "wsd")] where query.metrics.contains(metric) {
                 guard let origin = field(key, row: row, fallback: stamp) else {
-                    evidence.addGap(metric, .unknownObservation)
+                    evidence.addGap(metric, missingTime)
                     continue
                 }
                 add(metric, reading, unit, source: origin.source, credit: credit, basis: .observed,
@@ -269,6 +306,8 @@ public struct AssistantWeatherReader {
                     add(.sky, sky.map(AssistantValue.category), "category", source: source, credit: credit,
                         basis: .observed, from: stamp, expires: stamp.addingTimeInterval(maxAge), observed: stamp)
                 }
+            } else if !kma, query.metrics.contains(.sky), row["cloud"]?.numberValue != nil {
+                evidence.addGap(.sky, missingTime)
             }
             let yesterday = row["yesterday"] ?? .null
             if kma, yesterday["comparisonAvailable"] == .bool(true), yesterday["missing"] != .bool(true),
@@ -280,8 +319,7 @@ public struct AssistantWeatherReader {
                 add(.yesterdayDelta, .number(current - past), "C", source: latest.source, credit: credit,
                     basis: .derived, from: window.from, expires: latest.at.addingTimeInterval(maxAge), observed: latest.at)
             }
-            if kma {
-                var city = model.json
+            if var city = converted {
                 city["country"] = .string("KR")
                 let summary = RankedForecast.select(city, now: now)
                 if let validFrom = row["summary1stMeta"]?["validFrom"]?.numberValue?.double {
@@ -315,6 +353,7 @@ public struct AssistantWeatherReader {
                 }
                 add(.precipitationType, type.map(AssistantValue.category), "category", source: source, credit: credit,
                     coverage: .period, from: at, until: end, expires: expiry, issued: issued,
+                    variant: query.operation == .precipitation ? (type ?? "") : "",
                     antecedent: query.operation == .precipitation && type == "dry" && end == window.from)
                 add(.precipitationProbability, value(row["pop"], max: 100), "%", source: source, credit: credit,
                     coverage: .period, from: at, until: end, expires: expiry, issued: issued)
@@ -330,17 +369,17 @@ public struct AssistantWeatherReader {
             }
         }
 
-        mutating func daily(_ raw: JSONValue, source: String, celsius: Bool, worldExpiry: Date?) {
+        mutating func daily(_ raw: JSONValue, source: String, celsius: Bool, worldExpiry: Date?, zone: String) {
             let kma = source == "KMA"
             let mid = raw["midData"]
             let rows = (kma ? mid?["dailyData"] : raw["daily"])?.arrayValue ?? []
             let credit = kma ? "Korea Meteorological Administration" : "Visual Crossing Weather"
-            guard let calendar = AssistantWindow.calendar(window.zone) else { return }
+            guard let calendar = AssistantWindow.calendar(zone) else { return }
             let dates = Dictionary(grouping: rows) { $0["date"]?.stringValue }
             let unavailable = Set(mid?["dailyStatus"]?["unavailableDates"]?.arrayValue?.compactMap(\.stringValue) ?? [])
             for row in rows {
                 let key = row["date"]?.stringValue
-                guard let day = day(key, zone: window.zone), day.until > now, day.from < window.until,
+                guard let day = day(key, zone: zone), day.until > now, day.from < window.until,
                       window.from < day.until else { continue }
                 let anchors = [(raw["shortPubDate"], 24.0, 0, 4), (raw["shortRssPubDate"], 24.0, 0, 4),
                                (mid?["tempPubDate"], 36.0, 3, 10)]
@@ -386,18 +425,19 @@ public struct AssistantWeatherReader {
             return .number(number)
         }
 
-        mutating func air(_ raw: JSONValue) {
+        mutating func air(_ raw: JSONValue, civilZone: String?) {
             let metrics = query.metrics.intersection(AssistantWeatherQuery.pollutants)
             guard !metrics.isEmpty else { return }
             let selected = raw["airInfoList"]?.arrayValue?.first ?? raw["airInfo"] ?? .null
             let last = selected["last"] ?? .null
             let source = (last["source"] ?? selected["source"])?.stringValue
             let standardMatches = raw["units"]?["airUnit"]?.stringValue == query.air.rawValue
+            let gradeMax: Double = query.air == .airkorea || query.air == .who ? 4 : 6
             let credit = text(last["attribution"] ?? selected["attribution"]) ?? (source == "airkorea" ? "AirKorea" : nil)
             if let source, ["airkorea", "airnow", "waqi", "aqicn"].contains(source), approved.contains(source),
                last["source"] == nil || selected["source"] == nil || last["source"] == selected["source"],
-               let credit, let at = timely(AssistantClock.instant(last["observedAt"]?.stringValue)
-                ?? AssistantWindow.localStamp(last["dataTime"]?.stringValue, zone: window.zone)) {
+               let credit, let at = timely(worldStamp(last["observedAt"]?.stringValue, civilZone: nil)
+                ?? worldStamp(last["dataTime"]?.stringValue, civilZone: civilZone)) {
                 let expiry = at.addingTimeInterval(8 * Self.hour)
                 for metric in metrics.sorted(by: { $0.rawValue < $1.rawValue }) {
                     let key = metric.rawValue
@@ -407,7 +447,7 @@ public struct AssistantWeatherReader {
                     add(metric, reading, unit, source: source, credit: credit, basis: .observed,
                         from: at, expires: expiry, observed: at, standard: metric == .aqi ? query.air : nil)
                     guard reading != nil, standardMatches else { continue }
-                    add(.airGrade, grade(last[key + "Grade"], min: 1, max: query.air.rawValue.hasPrefix("airkorea") ? 4 : 6),
+                    add(.airGrade, grade(last[key + "Grade"], min: 1, max: gradeMax),
                         "grade", source: source, credit: credit, basis: .observed, from: at, expires: expiry,
                         observed: at, standard: query.air, pollutant: metric, variant: key)
                 }
@@ -415,18 +455,30 @@ public struct AssistantWeatherReader {
             guard !window.isNow, raw["source"]?.stringValue == "KMA", let provider = selected["forecastSource"]?.stringValue,
                   ["kaq", "airkorea"].contains(provider), approved.contains(provider),
                   text(selected["forecastStationName"]) != nil else { return }
+            let forecastCredit = provider == "kaq" ? "KAQ" : "AirKorea"
+            let lease = (provider == "kaq" ? 15.0 : 9.0) * Self.hour
             for metric in [AssistantMetric.pm25, .pm10] where metrics.contains(metric) {
                 for row in selected["pollutants"]?[metric.rawValue]?["hourly"]?.arrayValue ?? [] {
                     guard let hour = AssistantWindow.localStamp(row["date"]?.stringValue, zone: Self.kst),
                           now <= hour, let issued = timely(AssistantWindow.localStamp(row["pubDate"]?.stringValue, zone: Self.kst)),
-                          issued <= hour else { continue }
-                    let expires = issued.addingTimeInterval(24 * Self.hour)
-                    add(metric, value(row["val"]), "µg/m³", source: provider, from: hour, expires: expires, issued: issued)
+                          issued <= hour, let concentration = value(row["val"]) else { continue }
+                    let expires = min(issued.addingTimeInterval(lease), hour.addingTimeInterval(Self.hour))
+                    add(metric, concentration, "µg/m³", source: provider, credit: forecastCredit,
+                        from: hour, expires: expires, issued: issued)
                     if standardMatches {
-                        add(.airGrade, grade(row["grade"], min: 1, max: 4), "grade", source: provider,
+                        add(.airGrade, grade(row["grade"], min: 1, max: gradeMax), "grade", source: provider, credit: forecastCredit,
                             from: hour, expires: expires, issued: issued, standard: query.air, pollutant: metric,
                             variant: metric.rawValue)
                     }
+                }
+            }
+            // A duplicate conflicting concentration or the fact budget can remove its row independently.
+            let concentrations = evidence.facts.filter { metrics.contains($0.metric) && $0.basis == .forecast }
+            evidence.facts.removeAll { fact in
+                fact.metric == .airGrade && fact.basis == .forecast && !concentrations.contains { reading in
+                    reading.metric == fact.pollutant && reading.from == fact.from && reading.until == fact.until
+                        && reading.source == fact.source && reading.credit == fact.credit
+                        && reading.issuedAt == fact.issuedAt && reading.expiresAt == fact.expiresAt
                 }
             }
         }

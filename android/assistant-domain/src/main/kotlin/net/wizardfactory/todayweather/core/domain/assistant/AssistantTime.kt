@@ -75,7 +75,10 @@ fun resolveTime(
     time: AssistantTime,
     siteZone: String,
     requestAt: Instant,
-    weekendZones: Set<String> = setOf("Asia/Seoul", "Asia/Tokyo", "Asia/Singapore", "America/New_York", "Europe/London", "Europe/Berlin"),
+    weekendZones: Set<String> = setOf(
+        "Asia/Seoul", "Asia/Tokyo", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Shanghai",
+        "America/New_York", "America/Los_Angeles", "Europe/London", "Europe/Paris", "Europe/Berlin",
+    ),
 ): TimeResolution {
     if (!time.validShape()) return TimeResolution.Invalid
     val site = verifiedZone(siteZone) ?: return TimeResolution.Clarification("unknown_zone")

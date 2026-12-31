@@ -39,6 +39,25 @@ class NativePublicPlacesTest {
     }
 
     @Test
+    fun privateAliasesClarifyBeforeAnyExternalLookup() = runTest {
+        val client = NativePublicPlaces(origin, { error("Alias must not load an external lookup grant") },
+            NativePlacesTransport { _, _, _ -> error("Alias must not reach external lookup") }, { true }, { now })
+        val engine = engine(client)
+        for (alias in listOf("home", "ＨＯＭＥ", "우리집", "우리 집")) {
+            val answer = engine.read(request.copy(places = listOf(AssistantPlace(name = alias))))
+            assertEquals("needs_location", answer.status)
+            assertEquals(AssistantGap("unknown_name", inputIndex = 0), answer.gaps.single())
+            assertTrue(answer.sites.isEmpty())
+            assertTrue(answer.choices.isEmpty())
+        }
+        val comparison = engine.read(AssistantRead(ReadOperation.COMPARE, "en",
+            listOf(AssistantPlace(name = "Unlisted place"), AssistantPlace(name = "home")),
+            AssistantTime("now"), "temperature", direction = "higher", units = request.units))
+        assertEquals("needs_location", comparison.status)
+        assertEquals(AssistantGap("unknown_name", inputIndex = 1), comparison.gaps.single())
+    }
+
+    @Test
     fun localCatalogWinsAndOnlyAnExplicitPublicResolveCanSendAName() = runTest {
         val noExchange = NativePlacesTransport { _, _, _ -> throw AssertionError("Must not send a name or reference") }
         val client = NativePublicPlaces(origin, { grant() }, noExchange, { true }, { now })

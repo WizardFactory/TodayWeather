@@ -203,6 +203,163 @@ extension WeatherAssistantTests {
         }
     }
 
+    func testForecastAirGradeRequiresMatchingConcentrationCreditScaleAndValidity() throws {
+        let primary = try XCTUnwrap(vector("weather-wire")["korea"]?.objectValue)
+        let point = AssistantWeatherReader.Point(lat: 37.5, lon: 127, country: "KR")
+        let at = try date(.string("2026-12-31T07:00:00Z"))
+        let before = at.addingTimeInterval(-60)
+        let end = at.addingTimeInterval(3600)
+        let window = try AssistantWindow.resolve(.interval(at, end), at: before, zone: "Asia/Seoul")
+
+        func read(_ source: String, issue: String, values: [JSONValue?], grade: Double = 2,
+                  standard: AssistantAirStandard = .airkorea, now: Date) -> AssistantEvidence {
+            let rows = values.map { value in
+                var row = JSONObject([("date", .string("2026-12-31 16:00")), ("pubDate", .string(issue)),
+                                      ("grade", .number(JSONNumber(grade)))])
+                row["val"] = value
+                return JSONValue.object(row)
+            }
+            let pollutants = JSONValue.object(JSONObject([("pm25", .object(JSONObject([("hourly", .array(rows))])))]))
+            let forecast = JSONValue.object(JSONObject([("forecastSource", .string(source)),
+                ("forecastStationName", .string("Synthetic station")), ("pollutants", pollutants)]))
+            var units = primary["units"]?.objectValue ?? JSONObject()
+            units["airUnit"] = .string(standard.rawValue)
+            let raw = primary.setting("airInfoList", .array([forecast])).setting("units", .object(units))
+            return AssistantWeatherReader.read(.object(raw), point: point, query: .init(.air, pollutant: .pm25, air: standard),
+                window: window, at: now, approvedSources: ["KMA", source])
+        }
+
+        for (source, issue, credit) in [("kaq", "2026-12-31 01:00", "KAQ"),
+                                         ("airkorea", "2026-12-31 07:00", "AirKorea")] {
+            for concentration: JSONValue? in [.null, nil, .number(JSONNumber(-1))] {
+                let missing = read(source, issue: issue, values: [concentration], now: before)
+                XCTAssertTrue(missing.facts.isEmpty, source)
+                XCTAssertTrue(missing.gaps.contains { $0.metric == .pm25 && $0.reason == .missingField }, source)
+            }
+            let valid = read(source, issue: issue, values: [.number(JSONNumber(0))], now: before)
+            XCTAssertEqual(valid.facts.map(\.value), [.number(0), .number(2)], source)
+            XCTAssertEqual(valid.facts.map(\.credit), [credit, credit])
+            XCTAssertEqual(valid.facts.map(\.expiresAt), [at, at])
+            XCTAssertTrue(read(source, issue: issue, values: [.number(JSONNumber(12))], now: at).facts.isEmpty, source)
+            let clipped = read(source, issue: "2026-12-31 15:00", values: [.number(JSONNumber(12))], now: before)
+            XCTAssertEqual(clipped.facts.map(\.expiresAt), [end, end])
+            XCTAssertTrue(clipped.fresh(at: end).facts.isEmpty)
+        }
+
+        let zero = JSONValue.number(JSONNumber(0))
+        XCTAssertTrue(read("kaq", issue: "2026-12-31 15:00", values: [zero, .number(JSONNumber(12))],
+                           now: before).facts.isEmpty)
+        for (standard, maxGrade) in [(AssistantAirStandard.airkorea, 4.0), (.who, 4), (.airnow, 6), (.aqicn, 6)] {
+            let allowed = read("kaq", issue: "2026-12-31 15:00", values: [zero], grade: maxGrade,
+                               standard: standard, now: before)
+            XCTAssertEqual(allowed.facts.first { $0.metric == .airGrade }?.value, .number(maxGrade))
+            let outOfScale = read("kaq", issue: "2026-12-31 15:00", values: [zero], grade: maxGrade + 1,
+                                  standard: standard, now: before)
+            XCTAssertEqual(outOfScale.facts.map(\.metric), [.pm25])
+        }
+    }
+
+    func testVCMissingZoneKeepsQualifiedAbsoluteEvidence() throws {
+        let vectors = try fixture("server/test/offline/fixtures/overseas-hourly-evidence.json")
+        let payload = try XCTUnwrap(vectors["fractionalOffset"]?.objectValue)
+        let point = AssistantWeatherReader.Point(lat: 27.71, lon: 85.32, country: "NP")
+        let now = try date(.string("2026-11-01T04:05:00Z"))
+        let start = try date(.string("2026-11-01T04:01:00Z"))
+        let end = try date(.string("2026-11-01T06:00:00Z"))
+        let zone = "Asia/Kathmandu"
+        let window = try AssistantWindow.resolve(.interval(start, end), at: now, zone: zone)
+        let current = try AssistantWindow.resolve(.now, at: now, zone: zone)
+        func read(_ raw: JSONObject, window: AssistantWindow, view: WeatherView = .hourly) -> AssistantEvidence {
+            AssistantWeatherReader.read(.object(raw), point: point,
+                query: .init(.weather, view: view, metrics: [.temperature, .precipitationAmount]),
+                window: window, at: now, approvedSources: ["VC"], siteZone: zone)
+        }
+        let expected = read(payload, window: window)
+        XCTAssertFalse(expected.facts.isEmpty)
+        let commonWindow = try AssistantWindow.resolve(.interval(start, end), at: now, zone: "UTC")
+        XCTAssertEqual(read(payload, window: commonWindow).facts, expected.facts)
+        let missingZones = [payload.removing("timezone"),
+                            payload.setting("timezone", .object(JSONObject([("min", .number(JSONNumber(345)))])))]
+        for missingZone in missingZones {
+            XCTAssertEqual(read(missingZone, window: window).facts, expected.facts)
+        }
+        for invalid in [JSONValue.null, .number(JSONNumber(345)), .string("not-a-zone"), .string("Asia/Seoul")] {
+            let rejected = read(payload.setting("timezone", .object(JSONObject([("timezoneId", invalid)]))), window: window)
+            XCTAssertTrue(rejected.facts.isEmpty)
+            XCTAssertTrue(rejected.gaps.contains { $0.reason == .coverageMismatch })
+        }
+
+        let missing = missingZones[0]
+        let utcOnly = missing.removing("daily").removing("thisTime")
+        XCTAssertEqual(read(utcOnly, window: window).facts, expected.facts)
+        let daily = read(missing, window: window, view: .daily)
+        XCTAssertFalse(daily.facts.contains { $0.coverage == .aggregate })
+        XCTAssertTrue(daily.gaps.contains { $0.reason == .unknownZone && $0.metric == .temperature })
+
+        let row = try XCTUnwrap(missing["thisTime"]?.arrayValue?.last?.objectValue)
+        for (timestamp, observed) in [("2026.11.01 09:46", false), ("2026-11-01T09:46:00", false),
+                                      ("2026-11-01T09:46:00+05:45junk", false),
+                                      ("2026-10-31T28:01:00Z", false),
+                                      ("2026-11-01T09:46:00+05:45", true)] {
+            let raw = missing.setting("thisTime", .array([.object(row.setting("stnDateTime", .string(timestamp)))]))
+            let evidence = read(raw, window: current)
+            let fact = evidence.facts.first { $0.metric == .temperature && $0.basis == .observed }
+            XCTAssertEqual(fact != nil, observed, timestamp)
+            if observed { XCTAssertEqual(fact?.observedAt, start) }
+            else { XCTAssertTrue(evidence.gaps.contains { $0.reason == .unknownZone && $0.metric == .temperature }) }
+        }
+    }
+
+    func testRainCoverageClippingConflictsAndPriorDry() throws {
+        let primary = try XCTUnwrap(vector("weather-wire")["korea"]?.objectValue)
+        let rows = try XCTUnwrap(primary["shortest"]?.arrayValue)
+        let dry = rows[0]
+        let wet = rows[1]
+        let amount = try XCTUnwrap(rows[2].objectValue).removing("pty")
+        let now = try date(.string("2026-12-31T04:00:00Z"))
+        let point = AssistantWeatherReader.Point(lat: 37.5, lon: 127, country: "KR")
+        let start = try date(.string("2026-12-31T05:00:00Z"))
+        func read(_ rows: [JSONValue], from: Double, to: Double) throws -> (AssistantEvidence, AssistantWindow) {
+            let window = try AssistantWindow.resolve(.interval(start.addingTimeInterval(from * 3600),
+                start.addingTimeInterval(to * 3600)), at: now, zone: "Asia/Seoul")
+            return (AssistantWeatherReader.read(.object(primary.setting("shortest", .array(rows))),
+                point: point, query: .init(.precipitation), window: window, at: now, approvedSources: ["KMA"]), window)
+        }
+        let (dryWithHole, dryWindow) = try read([dry], from: 0, to: 2)
+        XCTAssertEqual(AssistantPresentation.precipitationTiming(dryWithHole, window: dryWindow).state, .unknown)
+        XCTAssertTrue(dryWithHole.gaps.contains {
+            $0.metric == .precipitationType && $0.reason == .gap && $0.period == start.addingTimeInterval(3600)..<dryWindow.until
+        })
+        let (wetWithHole, wetWindow) = try read([wet], from: 0, to: 2)
+        XCTAssertEqual(AssistantPresentation.precipitationTiming(wetWithHole, window: wetWindow).state, .wet)
+        XCTAssertNil(AssistantPresentation.precipitationTiming(wetWithHole, window: wetWindow).onset)
+        XCTAssertTrue(wetWithHole.gaps.contains {
+            $0.metric == .precipitationType && $0.reason == .gap && $0.period == wetWindow.from..<start.addingTimeInterval(3600)
+        })
+        XCTAssertEqual(wetWithHole.facts.first?.credit, "Korea Meteorological Administration")
+
+        let (priorOnly, _) = try read([dry], from: 1, to: 2)
+        XCTAssertTrue(priorOnly.facts.isEmpty)
+        let (amountOnly, amountWindow) = try read([dry, .object(amount)], from: 1, to: 2)
+        XCTAssertEqual(amountOnly.facts.map(\.metric), [.precipitationAmount])
+        XCTAssertEqual(AssistantPresentation.precipitationTiming(amountOnly, window: amountWindow).state, .unknown)
+
+        let (transition, transitionWindow) = try read([dry, wet], from: 1, to: 2)
+        XCTAssertEqual(AssistantPresentation.precipitationTiming(transition, window: transitionWindow).onset, transitionWindow.from)
+        var changedCycle = transition
+        let priorIndex = try XCTUnwrap(changedCycle.facts.firstIndex { $0.value == .category("dry") })
+        changedCycle.facts[priorIndex].issuedAt = now
+        XCTAssertNil(AssistantPresentation.precipitationTiming(changedCycle, window: transitionWindow).onset)
+        let (clipped, clippedWindow) = try read([dry, wet], from: 1.5, to: 2)
+        XCTAssertEqual(AssistantPresentation.precipitationTiming(clipped, window: clippedWindow).firstWet, clippedWindow.from)
+        XCTAssertNil(AssistantPresentation.precipitationTiming(clipped, window: clippedWindow).onset)
+
+        let conflictRow = try XCTUnwrap(wet.objectValue).setting("pty", .number(JSONNumber(0)))
+        let (conflicting, conflictWindow) = try read([dry, wet, .object(conflictRow), rows[2]], from: 1, to: 3)
+        XCTAssertEqual(AssistantPresentation.precipitationTiming(conflicting, window: conflictWindow).state, .unknown)
+        XCTAssertTrue(conflicting.gaps.contains { $0.metric == .precipitationType && $0.reason == .coverageMismatch })
+    }
+
     func testPublicLookupAndExactPreview() throws {
         let fixtures = try vector("locations")
         let fake = try XCTUnwrap(fixtures["publicCatalog"])

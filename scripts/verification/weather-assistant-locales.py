@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[2]
 LANGUAGES = ("en", "ko", "ja", "es", "pt", "de", "fr")
 STRINGS = re.compile(r'^\s*"((?:[^"\\]|\\.)+)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;', re.MULTILINE)
-IOS = ROOT / "ios/TodayWeather"
+IOS = ROOT / "ios/Support/AssistantLocalizations"
 ANDROID = ROOT / "android/app/src/assistant/res"
 
 

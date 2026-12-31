@@ -68,9 +68,11 @@ internal class AndroidAssistant(
         }
         val at = clock()
         val time = request.time
+        val savedZone = if (!place.currentPosition && WeatherRequests.usesCoordinates(place)) {
+            app.weather.cached(place)?.timeZoneId
+        } else null
         if (time?.kind == "civil") {
-            val cachedZone = if (place.currentPosition) null else app.weather.cached(place)?.timeZoneId
-            val civilZone = time.zone ?: "Asia/Seoul".takeIf { place.country == "KR" } ?: cachedZone
+            val civilZone = time.zone ?: "Asia/Seoul".takeIf { place.country == "KR" } ?: savedZone
                 ?: return AssistantAnswer("needs_time", gaps = listOf(AssistantGap("unknown_zone")))
             when (val resolved = resolveTime(time, civilZone, at)) {
                 is TimeResolution.Clarification -> return AssistantAnswer("needs_time", gaps = listOf(AssistantGap(resolved.reason)),
@@ -91,7 +93,7 @@ internal class AndroidAssistant(
         val lon = (wirePoint?.string("lon") ?: wirePoint?.string("long"))?.toDoubleOrNull()
         if (lat == null || lon == null || !lat.isFinite() || !lon.isFinite() ||
             kotlin.math.abs(lat - point.lat) > 0.005001 || kotlin.math.abs(lon - point.long) > 0.005001) return denied()
-        val zone = if (domestic) "Asia/Seoul" else (raw["timezone"] as? JsonObject)?.string("timezoneId")
+        val zone = if (domestic) "Asia/Seoul" else savedZone ?: (raw["timezone"] as? JsonObject)?.string("timezoneId")
         if (zone == null || zone !in java.time.ZoneId.getAvailableZoneIds()) {
             return AssistantAnswer("needs_time", gaps = listOf(AssistantGap("unknown_zone")))
         }

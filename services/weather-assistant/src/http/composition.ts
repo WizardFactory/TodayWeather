@@ -4,7 +4,7 @@ import type { LocationAdapterOptions, TrustedLocationContext, WeatherTarget } fr
 import { createDecisionEvaluator, createTimeResolver } from '../policy/index.js';
 import type { PolicyApproval, TimeResolverOptions } from '../policy/index.js';
 import { createPresentation } from '../presentation/index.js';
-import type { PresentationPreferences } from '../presentation/index.js';
+import type { PresentationOptions, PresentationPreferences } from '../presentation/index.js';
 import { createWeatherAssistant } from '../service.js';
 import { createWeatherReader, WEATHER_API_ORIGIN } from '../weather/index.js';
 import type { WeatherFetch, WeatherReaderOptions } from '../weather/index.js';
@@ -14,8 +14,9 @@ export interface CompositionOptions<Evidence> {
   clock?: () => string;
   locations?: Omit<LocationAdapterOptions<Evidence>, 'clock'>;
   /** Source rights and the transport must both be supplied by the operator. */
-  weather?: Omit<WeatherReaderOptions, 'clock'> & { enabled: () => boolean };
+  weather?: Omit<WeatherReaderOptions, 'clock' | 'fetch'> & { enabled: () => boolean; fetch: WeatherFetch };
   time?: TimeResolverOptions<ExecutionContext<Evidence>>;
+  approvedPublicPoint?: PresentationOptions<TrustedLocationContext<Evidence>>['approvedPublicPoint'];
   /** This policy revision contains conformance thresholds. Available only to fixture runners. */
   fixturePolicy?: PolicyApproval;
   mode?: 'fixture';
@@ -36,6 +37,18 @@ function allowedWeatherUrl(value: string) {
     /^\/weather\/v000903\/coord\/-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?(?:\/(?:air-forecast|pollen-forecast|warnings))?$/.test(url.pathname);
 }
 
+const maxPauseSeconds = 60;
+const httpDate = /^(?:[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4}|[A-Z][a-z]+, \d{2}-[A-Z][a-z]{2}-\d{2}) \d{2}:\d{2}:\d{2} GMT$/;
+const asctimeDate = /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/;
+
+function retryDelayMs(header: string | null, clock: () => string) {
+  if (!header) return maxPauseSeconds * 1000;
+  const deadline = httpDate.test(header) ? header : asctimeDate.test(header) ? header + ' GMT' : undefined;
+  const seconds = /^\d+$/.test(header) ? Number(header)
+    : deadline ? (Date.parse(deadline) - Date.parse(clock())) / 1000 : NaN;
+  return (Number.isNaN(seconds) ? maxPauseSeconds : Math.min(maxPauseSeconds, Math.max(1, seconds))) * 1000;
+}
+
 export function composeWeather<Evidence>(options: CompositionOptions<Evidence>) {
   const clock = options.clock ?? (() => new Date().toISOString());
   const catalog = options.locations?.catalog ?? builtInCatalog;
@@ -46,14 +59,15 @@ export function composeWeather<Evidence>(options: CompositionOptions<Evidence>) 
   const globalBudget = minuteBudget(integer(options.upstreamRequestsPerMinute ?? 120, 600));
   const callerBudget = minuteBudget(integer(options.upstreamPerCallerPerMinute ?? 30, 120));
   let upstreamPending = 0;
-  let pausedUntil = 0;
+  const pausedUntil = new Map<string, number>();
 
   function readerFor(caller: string, signal: AbortSignal, active: () => boolean) {
     let attempts = 0;
-    const fetcher: WeatherFetch = async (url, init) => {
+    const fetcher: WeatherReaderOptions['fetch'] = async (url, init, { endpoint, country }) => {
       if (!allowedWeatherUrl(url) || !weather || signal.aborted || !active() ||
         weather.enabled() !== true) return new Response(null, { status: 403 });
-      if (performance.now() < pausedUntil) return new Response(null, { status: 429 });
+      const bucket = endpoint || (country === 'KR' ? 'KR' : country ? 'other' : 'unknown');
+      if (performance.now() < (pausedUntil.get(bucket) ?? 0)) return new Response(null, { status: 429 });
       if (upstreamPending >= 16 || attempts >= 25 || !callerBudget(caller) || !globalBudget('weather')) {
         return new Response(null, { status: 429 });
       }
@@ -61,11 +75,10 @@ export function composeWeather<Evidence>(options: CompositionOptions<Evidence>) 
       upstreamPending++;
       try {
         const reply = await weather.fetch(url, { ...init, signal: AbortSignal.any([init.signal, signal]) });
-        if (reply.status === 429 || reply.status === 503 && reply.headers.has('retry-after')) {
-          const header = reply.headers.get('retry-after');
-          const parsed = header && /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header ?? '') - Date.now();
-          const delay = Number.isFinite(parsed) ? Math.max(1_000, Number(parsed)) : 60_000;
-          pausedUntil = Math.max(pausedUntil, performance.now() + delay);
+        const retryAfter = reply.headers.get('retry-after');
+        if (reply.status === 429 || (reply.status === 503 && retryAfter !== null)) {
+          const deadline = performance.now() + retryDelayMs(retryAfter, clock);
+          pausedUntil.set(bucket, Math.max(pausedUntil.get(bucket) ?? 0, deadline));
         }
         return reply;
       } finally {
@@ -82,6 +95,7 @@ export function composeWeather<Evidence>(options: CompositionOptions<Evidence>) 
 
   const presentation = createPresentation<ExecutionContext<Evidence>>({
     catalog: catalog.flatMap(({ slug, lat, lon }) => slug ? [{ id: slug, lat, lon }] : []),
+    ...(options.approvedPublicPoint && { approvedPublicPoint: options.approvedPublicPoint }),
     preferences: context => context?.preferences ?? {},
   });
   const assistant = createWeatherAssistant<ExecutionContext<Evidence>, WeatherTarget>({

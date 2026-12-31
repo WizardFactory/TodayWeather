@@ -2,7 +2,7 @@ import { compareInstant } from '../instants.js';
 import { pollutants } from '../schema.js';
 import type { AirStandard, Fact, FactMetric } from '../schema.js';
 import { overlaps } from '../validation.js';
-import { add, calendarSpan, day, earlier, hour, KST, label, number, pointMatches, record, rows, stamp, wall } from './evidence.js';
+import { add, calendarSpan, day, earlier, hour, isCivilStamp, KST, label, number, pointMatches, record, rows, stamp, wall } from './evidence.js';
 import type { Evidence, WeatherSource, WeatherTarget, Wire } from './evidence.js';
 
 export type Pollutant = typeof pollutants[number];
@@ -29,7 +29,7 @@ function pollutantNeeded(e: Evidence, code: Pollutant) {
   return e.wants(code) && (query.name !== 'get_air_quality' || query.arguments.pollutant === code);
 }
 
-export function readBaseAir(e: Evidence, raw: Wire, standard: AirStandard, forecastNeeded: boolean) {
+export function readBaseAir(e: Evidence, raw: Wire, standard: AirStandard, forecastNeeded: boolean, civilZone: string | undefined) {
   const selected = rows(raw.airInfoList)[0] ?? record(raw.airInfo);
   const unitsValid = record(raw.units).airUnit === standard;
   if (!unitsValid) e.gap('coverage_mismatch', 'air_grade');
@@ -56,9 +56,9 @@ export function readBaseAir(e: Evidence, raw: Wire, standard: AirStandard, forec
     if (reading !== undefined && (code === 'aqi' ? unitsValid : concentrationsVerified)) {
       const at = raw.source === 'KMA' && provider === 'airkorea'
         ? wall(last.dataTime, KST)
-        : stamp(last.observedAt) ?? wall(last.dataTime, raw.source === 'KMA' ? KST : e.zone);
+        : stamp(last.observedAt) ?? wall(last.dataTime, raw.source === 'KMA' ? KST : civilZone);
       if (!at || compareInstant(at, e.at) > 0) {
-        e.gap('unknown_observation', code);
+        e.gap(!at && raw.source === 'VC' && !civilZone && isCivilStamp(last.dataTime) ? 'unknown_zone' : 'unknown_observation', code);
       } else if (provider === 'waqi' && !credit) {
         e.gap('approval_missing', code);
       } else {

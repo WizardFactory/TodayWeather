@@ -110,11 +110,17 @@ export function calendarSpan(value: unknown, zone: string): Span | undefined {
   return compareInstant(from, until) < 0 ? { from, until } : undefined;
 }
 
-export function wall(value: unknown, zone: string): string | undefined {
+const civilTimePattern = /^(\d{4})[.-]?(\d{2})[.-]?(\d{2})[ T]?(\d{2}):?(\d{2})$/;
+
+export function isCivilStamp(value: unknown): boolean {
+  return typeof value === 'string' && civilTimePattern.test(value);
+}
+
+export function wall(value: unknown, zone: string | undefined): string | undefined {
   const iso = stamp(value);
   if (iso) return iso;
-  if (typeof value !== 'string') return;
-  const match = /^(\d{4})[.-]?(\d{2})[.-]?(\d{2})[ T]?(\d{2}):?(\d{2})$/.exec(value);
+  if (!zone || typeof value !== 'string') return;
+  const match = civilTimePattern.exec(value);
   if (!match) return;
   const date = calendarDate(match[1] + '-' + match[2] + '-' + match[3]);
   if (!date) return;

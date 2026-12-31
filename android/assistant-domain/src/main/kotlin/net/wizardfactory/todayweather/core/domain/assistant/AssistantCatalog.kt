@@ -33,7 +33,8 @@ data class AssistantPlace(
     internal fun valid(): Boolean = when {
         device != null -> device in setOf("current", "saved") && listOf(name, country, locality, ref).all { it == null }
         ref != null -> Regex("[A-Za-z0-9_-]{8,128}").matches(ref) && listOf(name, country, locality).all { it == null }
-        name != null -> isPublicName(name) && (locality == null || isPublicName(locality)) &&
+        name != null -> (isPrivateAlias(name) || isPublicName(name)) &&
+            (locality == null || isPrivateAlias(locality) || isPublicName(locality)) &&
             (country == null || Regex("[A-Z]{2}").matches(country))
         else -> false
     }
@@ -73,6 +74,8 @@ private val privateAliases = setOf(
     "chez moi", "mon domicile", "mon travail", "ici",
 )
 private val unsafe = Regex("""[\p{Cc}\p{Cf}]|:|[?=&]|\d\s*°|[+-]?\d+(?:\.\d+)?\s*[,;]\s*[+-]?\d+(?:\.\d+)?""")
+
+internal fun isPrivateAlias(text: String): Boolean = normalized(text) in privateAliases
 
 internal fun isPublicName(text: String): Boolean {
     val name = normalized(text)

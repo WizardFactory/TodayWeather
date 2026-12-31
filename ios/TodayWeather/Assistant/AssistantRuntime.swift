@@ -278,7 +278,10 @@ final class AssistantRuntime {
             return failure(.permissionRequired, .noPermission, format)
         }
         let finished = clock()
-        evidence = evidence.map { $0.fresh(at: finished) }
+        evidence = zip(evidence, windows).map { evidence, window in
+            let fresh = evidence.fresh(at: finished)
+            return query.operation == .precipitation ? fresh.forPrecipitation(in: window) : fresh
+        }
         let usable = evidence.contains { !$0.facts.isEmpty }
         let reasoning = [.advice, .compare].contains(query.operation)
         let decision = reasoning ? AssistantPolicy.evaluate(query, sites: zip(targets, windows).enumerated().map {
@@ -327,7 +330,7 @@ final class AssistantRuntime {
                         guard !Task.isCancelled, await self.allowed(target) else { throw AssistantReason.noPermission }
                         let wire = try await reader(target.point, query, language, sources)
                         return (index, AssistantWeatherReader.read(wire.primary, pollen: wire.pollen, warnings: wire.warnings,
-                            point: target.point, query: query, window: window, at: now, approvedSources: sources))
+                            point: target.point, query: query, window: window, at: now, approvedSources: sources, siteZone: target.zone))
                     } catch {
                         var evidence = AssistantEvidence()
                         evidence.record(error as? AssistantReason ?? .providerUnavailable)

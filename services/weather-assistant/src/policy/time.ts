@@ -10,6 +10,13 @@ export interface TimeResolverOptions<Context> {
 
 type CivilTime = Extract<Time, { kind: 'civil' }>;
 
+const saturdaySundayZones = new Set([
+  'Asia/Seoul', 'Asia/Tokyo', 'Asia/Singapore', 'Asia/Hong_Kong', 'Asia/Shanghai',
+  'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Paris', 'Europe/Berlin',
+]);
+
+const defaultWeekendConvention = (zone: string) => saturdaySundayZones.has(zone) ? 'saturday-sunday' : undefined;
+
 function calendarDate(day: NonNullable<CivilTime['endDay']>, today: Temporal.PlainDate): Temporal.PlainDate {
   if (day === 'today') return today;
   if (day === 'tomorrow') return today.add({ days: 1 });
@@ -44,6 +51,7 @@ function clarifyClock(day: string, clock: string, zone: string, candidates: Temp
 export function createTimeResolver<Context = unknown>(
   options: TimeResolverOptions<Context> = {},
 ): WeatherAssistantDependencies<Context>['resolveTime'] {
+  const weekendConvention = options.weekendConvention ?? defaultWeekendConvention;
   return (time, site, requestAt, context) => {
     const zone = time.kind === 'civil' ? time.zone ?? site.zone : site.zone;
     if (!validZone(zone) || !validZone(site.zone)) return { status: 'needs_time', reason: 'unknown_zone' };
@@ -53,7 +61,7 @@ export function createTimeResolver<Context = unknown>(
       const at = asInstant(time.kind === 'now' ? requestAt : time.at);
       return windowFor(site, at, at.add({ milliseconds: 1 }));
     }
-    if (time.day === 'weekend' && options.weekendConvention?.(zone, context) !== 'saturday-sunday') {
+    if (time.day === 'weekend' && weekendConvention(zone, context) !== 'saturday-sunday') {
       return { status: 'needs_time', reason: 'weekend_convention' };
     }
     const today = asInstant(requestAt).toZonedDateTimeISO(zone).toPlainDate();

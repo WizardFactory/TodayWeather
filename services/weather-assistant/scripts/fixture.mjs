@@ -5,7 +5,6 @@ import { cardMime, currentVersion, legacyVersion, listenWeatherAssistant, mcpPat
 export const clockAt = '2026-12-31T04:00:00Z';
 const expiry = '2026-12-31T04:04:00Z';
 const { korea } = JSON.parse(readFileSync(new URL('../fixtures/weather-wire.json', import.meta.url)));
-const { weekendZones } = JSON.parse(readFileSync(new URL('../fixtures/policy-time.json', import.meta.url)));
 const permit = { dataUse: true, attribution: true };
 
 export const reference = {
@@ -31,7 +30,6 @@ export async function startFixture(overrides = {}) {
     ...(fixturePolicy && { fixturePolicy: {
       policyVersion: policyTable.version, scope: policyTable.scope, criteria: ['umbrella', 'temperature'],
     } }),
-    time: { weekendConvention: (zone) => weekendZones.includes(zone) ? 'saturday-sunday' : undefined },
     ...options,
     mcp: {
       enabled: () => true, googleEnabled: () => true, cards: true,

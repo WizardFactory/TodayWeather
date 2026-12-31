@@ -104,6 +104,7 @@ public struct AssistantEvidence: Sendable {
     public struct Gap: Hashable, Sendable {
         public let metric: AssistantMetric?
         public let reason: AssistantReason
+        public let period: Range<Date>?
     }
     public internal(set) var facts: [AssistantFact] = []
     public internal(set) var gaps: Set<Gap> = []
@@ -112,8 +113,8 @@ public struct AssistantEvidence: Sendable {
 
     public mutating func record(_ reason: AssistantReason) { addGap(nil, reason) }
 
-    mutating func addGap(_ metric: AssistantMetric?, _ reason: AssistantReason) {
-        gaps.insert(.init(metric: metric, reason: reason))
+    mutating func addGap(_ metric: AssistantMetric?, _ reason: AssistantReason, period: Range<Date>? = nil) {
+        gaps.insert(.init(metric: metric, reason: reason, period: period))
     }
 
     public func fresh(at now: Date) -> AssistantEvidence {

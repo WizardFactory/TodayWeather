@@ -111,7 +111,6 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - run: sdkmanager 'platforms;android-37.0'
       - name: Lint of the release variant
         working-directory: android
         run: ./gradlew lintRelease
@@ -166,7 +165,6 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - run: sdkmanager 'platforms;android-37.0'
       - name: Debug and test APKs
         working-directory: android
         run: ./gradlew assembleDebug assembleDebugAndroidTest

@@ -17,8 +17,10 @@ civil times in the destination zone or the explicitly requested common zone.
 Successful windows disclose the resulting UTC span and each destination's local
 dates. Point reads occupy one millisecond. A clock without an explicit end
 covers one elapsed hour. A date without a clock covers its full civil day.
-The weekend convention callback returns `saturday-sunday` for known conventions
-and `undefined` for unknown ones. An ambiguous start returns two offset-bearing
+The default Saturday–Sunday convention covers Seoul, Tokyo, Singapore, Hong Kong,
+Shanghai, New York, Los Angeles, London, Paris and Berlin. An explicit
+`weekendConvention` callback can return `saturday-sunday` or ask for dates by
+returning `undefined`. An ambiguous start returns two offset-bearing
 choices. The caller can select `earlier` or `later` in the repeated zone.
 After clarifying an ambiguous end, the caller can express both bounds as an
 absolute interval. A multi-site civil comparison with a fold at only some

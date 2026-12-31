@@ -350,5 +350,28 @@ final class WeatherAssistantRuntimeTests: XCTestCase {
         XCTAssertEqual(Set(requested), [.weather, .precipitation, .air, .advice, .compare])
         XCTAssertEqual(requested.filter { $0 == .compare }.count, 2)
     }
+
+    func testRainStatusRequiresInWindowTypeCoverage() async {
+        let runtime = runtime(Access()) { point, _, _, _ in
+            let data = """
+              {"source":"KMA","location":{"lat":\(point.lat),"long":\(point.lon)},
+                "units":{"precipitationUnit":"mm"},
+                "shortestPubDate":"202612311230","shortest":[
+                  {"date":"20261231","time":"1400","pty":0,"pop":0},
+                  {"date":"20261231","time":"1500","rn1":0,"rn1Hours":1,"rn1Approx":false}]}
+              """
+            return (try JSONValue.parse(Data(data.utf8)), nil, nil)
+        }
+        let start = now.addingTimeInterval(1800)
+        let end = now.addingTimeInterval(7200)
+        let place = AssistantPlaceInput.selection("public:seoul")
+        let partial = await runtime.run(.init(.precipitation), places: [place], time: .interval(start, end))
+        XCTAssertEqual(partial.status, .partial)
+        XCTAssertTrue(partial.evidence.first?.gaps.contains { $0.reason == .gap } == true)
+        let unavailable = await runtime.run(.init(.precipitation), places: [place],
+                                            time: .interval(end, end.addingTimeInterval(3600)))
+        XCTAssertEqual(unavailable.status, .unavailable)
+        XCTAssertTrue(unavailable.evidence.first?.facts.isEmpty == true)
+    }
 }
 #endif

@@ -94,7 +94,10 @@ data class FunctionFact(
 )
 
 @AppFunctionSerializable(isDescribedByKDoc = false)
-data class FunctionGap(val reason: String, val essential: Boolean, val metric: String? = null, val inputIndex: Int? = null)
+data class FunctionGap(
+    val reason: String, val essential: Boolean, val metric: String? = null, val inputIndex: Int? = null,
+    val from: String? = null, val until: String? = null,
+)
 
 @AppFunctionSerializable(isDescribedByKDoc = false)
 data class FunctionDecision(
@@ -135,7 +138,7 @@ internal fun net.wizardfactory.todayweather.core.domain.assistant.AssistantAnswe
     facts.map { FunctionFact(it.id, it.inputIndex, it.metric, it.unit, it.coverage, it.source, it.credit, it.basis,
         it.from.toString(), it.until.toString(), it.retrievedAt.toString(), it.expiresAt.toString(), it.issuedAt?.toString(),
         it.observedAt?.toString(), it.value, it.text, it.standard, it.statistic, it.pollutant) },
-    gaps.map { FunctionGap(it.reason, it.essential, it.metric, it.inputIndex) },
+    gaps.map { FunctionGap(it.reason, it.essential, it.metric, it.inputIndex, it.from?.toString(), it.until?.toString()) },
     choices.map { FunctionChoice(it.inputIndex, it.value.label, it.value.ref, it.value.expiresAt.toString(), it.value.country, it.value.locality) },
     timeChoices.map { choice ->
         val value = choice.value

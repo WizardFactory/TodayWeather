@@ -137,31 +137,7 @@ public struct AssistantPresentation: Sendable {
 
     public static func precipitationTiming(_ evidence: AssistantEvidence, window: AssistantWindow)
         -> (state: PrecipitationState, firstWet: Date?, onset: Date?) {
-        let types = evidence.facts.filter {
-            $0.metric == .precipitationType && $0.coverage == .period && $0.basis == .forecast
-        }.sorted { $0.from < $1.from }
-        let intersecting = types.filter { $0.until > window.from && $0.from < window.until }
-        for (index, period) in intersecting.enumerated() {
-            if intersecting.dropFirst(index + 1).contains(where: { $0.from < period.until && $0.value != period.value }) {
-                return (.unknown, nil, nil)
-            }
-        }
-        guard let wet = intersecting.first(where: { $0.value != .category("dry") }) else {
-            var cursor = window.from
-            for period in intersecting {
-                guard period.from <= cursor else { return (.unknown, nil, nil) }
-                cursor = max(cursor, period.until)
-            }
-            return (cursor >= window.until ? .dry : .unknown, nil, nil)
-        }
-        let firstWet = max(wet.from, window.from)
-        let preceding = types.filter { $0.until == wet.from }
-        guard preceding.count == 1, let prior = preceding.first, wet.from >= window.from, let issue = wet.issuedAt
-        else { return (.wet, firstWet, nil) }
-        let confirmed = prior.value == .category("dry") && prior.issuedAt == issue
-            && prior.source == wet.source && prior.credit == wet.credit
-            && prior.until.timeIntervalSince(prior.from) == wet.until.timeIntervalSince(wet.from)
-        return (.wet, firstWet, confirmed ? wet.from : nil)
+        AssistantPrecipitation.evaluate(evidence.facts, in: window).timing
     }
 
     private func stamp(_ date: Date, zone: String) -> String {

@@ -83,7 +83,6 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
       - name: Build and inspect both package gates
         shell: bash
         run: |
@@ -96,7 +95,6 @@ jobs:
           android/gradlew -p android :app:assembleDebug -PtwWeatherAppFunctions=false
           cp android/app/build/outputs/apk/debug/app-debug.apk "$evidence/default.apk"
           python3 scripts/verification/weather-assistant-apk.py \
-            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
             --enabled "$evidence/enabled.apk" --default "$evidence/default.apk" | tee "$evidence/verdict.txt"
       - uses: actions/upload-artifact@v4
         if: always()

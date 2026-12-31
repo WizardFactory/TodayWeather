@@ -2,6 +2,7 @@
 """Verify the opt-in and default APKs without installing either artifact."""
 import argparse
 from hashlib import sha256
+import os
 from pathlib import Path
 import subprocess
 from xml.etree import ElementTree
@@ -20,7 +21,12 @@ INVENTORIES = {
     "assets/todayweather_functions.xml": ("id", "enabledByDefault"),
     "assets/app_functions.xml": ("function_id", "enabled_by_default"),
 }
-BUNDLED_DATA = {"tw-assistant/catalog.json", "tw-assistant/phrases.json", "tw-assistant/policy-v1.json"}
+BUNDLED_DATA = {
+    "tw-assistant/android-summary-phrases.json",
+    "tw-assistant/catalog.json",
+    "tw-assistant/phrases.json",
+    "tw-assistant/policy-v1.json",
+}
 INVENTORY_FILES = set(INVENTORIES) | {"assets/app_functions_schema.xsd"}
 ASSISTANT_MANIFEST = {
     "WeatherAppFunctionService",
@@ -34,6 +40,18 @@ ASSISTANT_MANIFEST = {
 def require(condition, message):
     if not condition:
         raise SystemExit(message)
+
+
+def find_aapt():
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    require(sdk, "Set ANDROID_HOME or ANDROID_SDK_ROOT, or pass --aapt")
+    tools = [tool for tool in Path(sdk).glob("build-tools/*/aapt")
+             if tool.is_file() and os.access(tool, os.X_OK)]
+    require(tools, f"No executable build-tools/*/aapt found under {sdk}; pass --aapt to specify one")
+    stable = [tool for tool in tools if all(part.isdecimal() for part in tool.parent.name.split("."))]
+    if stable:
+        return max(stable, key=lambda tool: tuple(map(int, tool.parent.name.split("."))))
+    return max(tools)
 
 
 def inspect(aapt, apk, enabled):
@@ -70,12 +88,13 @@ def inspect(aapt, apk, enabled):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--aapt", required=True, type=Path)
+    parser.add_argument("--aapt", type=Path, help="path to aapt (defaults to an installed SDK build tool)")
     parser.add_argument("--enabled", required=True, type=Path)
     parser.add_argument("--default", required=True, type=Path)
     args = parser.parse_args()
-    inspect(args.aapt, args.enabled, True)
-    inspect(args.aapt, args.default, False)
+    aapt = args.aapt or find_aapt()
+    inspect(aapt, args.enabled, True)
+    inspect(aapt, args.default, False)
 
 
 if __name__ == "__main__":

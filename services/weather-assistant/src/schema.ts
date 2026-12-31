@@ -222,9 +222,12 @@ const precipitation = object({
 const pollutantQuery = '(?:pm25|pm10|aqi|o3|co|no2|so2)';
 const viewQuery = '(?:hourly|daily|air(?:&pollutant=' + pollutantQuery + ')?)';
 const pointPart = '-?(?:0|[1-9][0-9]{0,2})(?:\\.[0-9]{1,3})?';
-export const detailUrlPattern = '^https://link\\.todayweather\\.ai/(?:' +
+const previewOriginPattern = '^https://link\\.todayweather\\.ai/';
+const cityPreviewPattern =
   'place/[a-z0-9-]{1,64}(?:\\?view=' + viewQuery + ')?|' +
-  'air/[a-z0-9-]{1,64}(?:\\?pollutant=' + pollutantQuery + ')?|' +
+  'air/[a-z0-9-]{1,64}(?:\\?pollutant=' + pollutantQuery + ')?';
+export const cityDetailUrlPattern = previewOriginPattern + '(?:' + cityPreviewPattern + ')(?![\\s\\S])';
+export const detailUrlPattern = previewOriginPattern + '(?:' + cityPreviewPattern + '|' +
   'loc\\?lat=' + pointPart + '&lon=' + pointPart + '(?:&view=' + viewQuery + ')?)' +
   '(?![\\s\\S])';
 

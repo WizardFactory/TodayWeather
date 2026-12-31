@@ -45,15 +45,12 @@ build '-D TW_WEATHER_ASSISTANT -D TW_WEATHER_ASSISTANT_FIXTURES' build-for-testi
 jq -e '.actions.WeatherReadIntent.authenticationPolicy == 2
   and .actions.OpenLatestAssistantDetailIntent.authenticationPolicy == 2
   and .entities.AssistantPlaceEntity != null' "$metadata"
-for lang in en es ja de pt fr ko; do
-  test -s "$app/$lang.lproj/AppShortcuts.strings"
-  test -s "$app/$lang.lproj/Localizable.strings"
-done
+swift ios/tools/check_assistant_bundle.swift "$app" enabled ios > "$out/enabled-localizations.log"
 cp "$metadata" "$out/enabled.actionsdata"
 check_offline_bundle
 jq '.korea | .location = {lat: 37.567, long: 126.978}' \
   services/weather-assistant/fixtures/weather-wire.json > "$app/AssistantSyntheticWeather.json"
-run_hosted WeatherAssistantRuntimeTests hosted 1
+run_hosted WeatherAssistantRuntimeTests hosted 9
 
 # Enable registration without the fixture define or a server URL. Two approval
 # tests are compiled only in this configuration.
@@ -62,6 +59,7 @@ build '-D TW_WEATHER_ASSISTANT' build-for-testing \
   -only-testing:TodayWeatherTests/AssistantSourceApprovalTests > "$out/approval-build.log" 2>&1
 app="$build_dir/Build/Products/Debug-iphonesimulator/TodayWeather.app"
 check_offline_bundle
+swift ios/tools/check_assistant_bundle.swift "$app" enabled ios > "$out/approval-localizations.log"
 test ! -e "$app/AssistantSyntheticWeather.json"
 run_hosted AssistantSourceApprovalTests approval 4
 
@@ -71,6 +69,7 @@ build '' build > "$out/default.log" 2>&1
 app="$build_dir/Build/Products/Debug-iphonesimulator/TodayWeather.app"
 test -d "$app"
 check_offline_bundle
+swift ios/tools/check_assistant_bundle.swift "$app" disabled ios > "$out/default-localizations.log"
 metadata="$app/Metadata.appintents/extract.actionsdata"
 if [[ -f "$metadata" ]]; then
   jq -e '.actions.WeatherReadIntent == null

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
+import net.wizardfactory.todayweather.core.model.HourlyDetails
 
 /**
  * Port of `WeatherUtil.convertWeatherData` (client/www/js/service.weatherutil.js): turns a v000903
@@ -73,11 +74,15 @@ object WeatherConverter {
                 if (pubDate is JsonObject && "VC" in pubDate) put("source", JsonPrimitive("VC"))
             }
             putAir(obj)
-            (obj["hourlyDetails"] as? JsonArray)?.let { put("hourlyDetails", hourlyDetails(it)) }
+            (obj["hourlyDetails"] as? JsonArray)?.let { put("hourlyDetails", JsonArray(hourlyDetails(it))) }
         }
     }
 
-    private fun hourlyDetails(rows: JsonArray): JsonArray {
+    /** Read the UTC supplemental hours without requiring legacy chart or current rows. */
+    fun readHourlyDetails(response: JsonObject): List<HourlyDetails> =
+        (response["hourlyDetails"] as? JsonArray)?.let(::hourlyDetails).orEmpty().map(::HourlyDetails)
+
+    private fun hourlyDetails(rows: JsonArray): List<JsonObject> {
         val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply {
             timeZone = TimeZone.getTimeZone("UTC")
             isLenient = false
@@ -89,7 +94,7 @@ object WeatherConverter {
             return date.time.takeIf { formatter.format(date) == canonical }
         }
 
-        return JsonArray(rows.mapNotNull { value ->
+        return rows.mapNotNull { value ->
             val row = value as? JsonObject ?: return@mapNotNull null
             fun text(key: String) = (row[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
             val at = text("at") ?: return@mapNotNull null
@@ -119,7 +124,7 @@ object WeatherConverter {
                 }
             }
             JsonObject(detail).takeIf { detail.size > 1 }
-        })
+        }
     }
 
     private fun kotlinx.serialization.json.JsonObjectBuilder.putAir(weather: JsonObject) {

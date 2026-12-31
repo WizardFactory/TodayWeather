@@ -1,9 +1,9 @@
 import { readKmaPrecipitationType } from '../evidence.js';
-import { compareInstant, localDate, validZone } from '../instants.js';
+import { compareInstant, localDate } from '../instants.js';
 import type { Fact, FactMetric } from '../schema.js';
 import { overlaps } from '../validation.js';
 import {
-  add, calendarSpan, day, earlier, hour, KST, label, number, record, rows,
+  add, calendarSpan, day, earlier, hour, isCivilStamp, KST, label, number, record, rows,
   secondsStamp, slot, stamp, wall,
 } from './evidence.js';
 import type { Evidence, Span, WeatherSource, Wire } from './evidence.js';
@@ -76,13 +76,16 @@ function sourceForKma(row: Wire, field: string, assumedAt: string | undefined) {
     ? { name, station, at } : undefined;
 }
 
-function observedWeather(e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits) {
+function observedWeather(e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits, civilZone: string | undefined) {
   const world = rows(raw.thisTime);
   // World wire is ordered with the selected current row last.
   const current = source === 'KMA' ? record(raw.current) : world.at(-1) ?? {};
   const primaryAt = source === 'KMA'
     ? slot(current, KST)
-    : wall(current.stnDateTime ?? current.dateObj, e.zone);
+    : civilZone ? wall(current.stnDateTime ?? current.dateObj, civilZone)
+      : stamp(current.stnDateTime) ?? stamp(current.dateObj);
+  const missingTime = source === 'VC' && !civilZone && [current.stnDateTime, current.dateObj].some(isCivilStamp)
+    ? 'unknown_zone' : 'unknown_observation';
   const publication = source === 'KMA' ? wall(raw.currentPubDate, KST) : undefined;
   const knownGridAt = primaryAt && primaryAt === publication ? primaryAt : undefined;
   const observationAge = source === 'KMA' ? 3 * hour : 15 * 60;
@@ -94,7 +97,7 @@ function observedWeather(e: Evidence, raw: Wire, source: PrimarySource, units: W
     const input = source === 'KMA'
       ? sourceForKma(current, field, knownGridAt)
       : primaryAt && { name: 'VC', at: primaryAt, station: undefined };
-    if (!input || !timely(input.at, e)) return e.gap('unknown_observation', metric);
+    if (!input || !timely(input.at, e)) return e.gap(input ? 'unknown_observation' : missingTime, metric);
     const expiresAt = add(input.at, observationAge);
     e.add(source, {
       metric, value, unit, basis: 'observed', coverage: 'instant', source: input.name,
@@ -223,15 +226,15 @@ function asMinute(at: string) {
   return at.slice(14, 16);
 }
 
-function worldFreshness(e: Evidence, raw: Wire) {
+function worldFreshness(e: Evidence, raw: Wire, civilZone: string | undefined) {
   // Despite its name, the server's pubDate.VC carries record/current time.
   // The overseas API can serve stored records for up to six hours.
-  const anchor = stamp(record(raw.pubDate).VC) ?? wall(record(raw.pubDate).VC, e.zone);
+  const anchor = wall(record(raw.pubDate).VC, civilZone);
   return timely(anchor, e) ? add(anchor, 6 * hour) : undefined;
 }
 
-function worldHours(e: Evidence, raw: Wire) {
-  const expires = worldFreshness(e, raw);
+function worldHours(e: Evidence, raw: Wire, civilZone: string | undefined) {
+  const expires = worldFreshness(e, raw, civilZone);
   for (const row of rows(raw.hourlyDetails)) {
     const at = stamp(row.at);
     if (!at) continue;
@@ -290,14 +293,16 @@ function extrema(
   }
 }
 
-function daily(e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits, includeExtrema: boolean) {
-  const domainZone = source === 'KMA' ? KST : e.zone;
-  const wireZone = record(raw.timezone).timezoneId;
-  if (source === 'VC' && (typeof wireZone !== 'string' || !validZone(wireZone) ||
-    new Intl.DateTimeFormat('en', { timeZone: wireZone }).resolvedOptions().timeZone !==
-    new Intl.DateTimeFormat('en', { timeZone: domainZone }).resolvedOptions().timeZone)) {
+function daily(
+  e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits, includeExtrema: boolean, civilZone: string | undefined,
+) {
+  const domainZone = source === 'KMA' ? KST : civilZone;
+  if (!domainZone) {
     if (includeExtrema && e.wants('temperature')) e.gap('unknown_zone', 'temperature');
     if (e.wants('uv')) e.gap('unknown_zone', 'uv');
+    if (e.wants('wind') && e.request.query.name === 'get_weather' && e.request.query.arguments.view !== 'briefing') {
+      e.gap('unknown_zone', 'wind');
+    }
     return;
   }
   const currentDay = localDate(e.at, domainZone);
@@ -316,11 +321,11 @@ function daily(e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits, 
       if ((dateCounts.get(row.date) ?? 0) > 1 || missingDates.includes(row.date)) {
         e.gap('coverage_mismatch', 'temperature', span);
       } else {
-        extrema(e, row, source, span, units, source === 'KMA' ? domesticDailyExpiry(e, raw, span) : worldFreshness(e, raw));
+        extrema(e, row, source, span, units, source === 'KMA' ? domesticDailyExpiry(e, raw, span) : worldFreshness(e, raw, civilZone));
       }
     }
     const uv = number(source === 'KMA' ? row.ultrv : row.uvIndex);
-    const expires = source === 'KMA' ? span.until : worldFreshness(e, raw);
+    const expires = source === 'KMA' ? span.until : worldFreshness(e, raw, civilZone);
     forecast(e, source, 'uv', uv, 'index', span, 'aggregate', expires);
 
     if (source !== 'KMA') {
@@ -345,19 +350,19 @@ function daily(e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits, 
   }
 }
 
-export function readPrimary(e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits) {
+export function readPrimary(e: Evidence, raw: Wire, source: PrimarySource, units: WireUnits, civilZone: string | undefined) {
   const { query } = e.request;
   const { time } = query.arguments;
   const isWeather = query.name === 'get_weather';
   const dailyOnly = isWeather && (query.arguments.view === 'daily' || query.arguments.view === 'life');
   const briefing = isWeather && query.arguments.view === 'briefing';
-  if (time.kind === 'now' && !dailyOnly && query.name !== 'get_precipitation') observedWeather(e, raw, source, units);
+  if (time.kind === 'now' && !dailyOnly && query.name !== 'get_precipitation') observedWeather(e, raw, source, units, civilZone);
   if (time.kind !== 'now' || query.name === 'get_precipitation' || query.name === 'get_activity_advice' ||
     (isWeather && query.arguments.view === 'hourly')) {
     if (!dailyOnly && source === 'KMA') kmaHours(e, raw, units);
-    if (!dailyOnly && source === 'VC') worldHours(e, raw);
+    if (!dailyOnly && source === 'VC') worldHours(e, raw, civilZone);
   }
-  if (dailyOnly || briefing) daily(e, raw, source, units, isWeather && query.arguments.view === 'daily');
+  if (dailyOnly || briefing) daily(e, raw, source, units, isWeather && query.arguments.view === 'daily', civilZone);
   if (source === 'KMA' && briefing && time.kind === 'now' && !query.arguments.metrics) ranked(e, record(raw.current));
   if (source === 'KMA' && e.wants('warning')) {
     const hasWarnings = rows(record(raw.current).specialInfo).length > 0;

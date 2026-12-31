@@ -643,3 +643,61 @@ test('overseas current temperature and sky use the current sample time', async (
   ]);
   assert.ok(result.facts.every(fact => fact.retrievedAt === currentAt));
 });
+
+test('VC zone validation distinguishes matching, absent, malformed and conflicting identifiers', async () => {
+  const payload = structuredClone(w1.default);
+  const reader = createWeatherReader({
+    approvals: { VC: approved },
+    clock: () => at,
+    fetch: async () => Response.json(payload),
+  });
+  const hourly = { ...request, query: { ...request.query, arguments: {
+    ...request.query.arguments, metrics: ['temperature'],
+  } } };
+  const matching = await reader(hourly);
+  assert.ok(matching.facts.some(fact => fact.metric === 'temperature'));
+
+  delete payload.timezone.timezoneId;
+  const absent = await reader(hourly);
+  assert.deepEqual(absent.facts, matching.facts);
+
+  for (const [zone, reason] of [[null, 'unknown_zone'], ['', 'unknown_zone'],
+    ['Not/A_Zone', 'unknown_zone'], ['Europe/Paris', 'coverage_mismatch']]) {
+    payload.timezone.timezoneId = zone;
+    const rejected = await reader(hourly);
+    assert.deepEqual(rejected.facts, [], String(zone));
+    assert.ok(rejected.gaps.some(gap => gap.reason === reason), String(zone));
+  }
+});
+
+test('VC with no zone keeps offset observations and declines naive and daily evidence', async () => {
+  const payload = structuredClone(w1.default);
+  delete payload.timezone.timezoneId;
+  const current = payload.thisTime.at(-1);
+  const reader = createWeatherReader({
+    approvals: { VC: approved },
+    clock: () => at,
+    fetch: async () => Response.json(payload),
+  });
+  const weather = (view, time) => reader({
+    ...request,
+    site: { ...site, window: time.kind === 'now' ? nowWindow(at, site.zone) : site.window },
+    query: { name: 'get_weather', arguments: { language: 'en', time, view, metrics: ['temperature'] } },
+  });
+  const naive = await weather('briefing', { kind: 'now' });
+  assert.deepEqual(naive.facts, []);
+  assert.ok(naive.gaps.some(gap => gap.field === 'temperature' && gap.reason === 'unknown_zone'));
+  current.stnDateTime = '2026-11-01T00:31:00-04:00';
+  const offset = await weather('briefing', { kind: 'now' });
+  assert.deepEqual(offset.facts.map(({ observedAt, value }) => [observedAt, value]), [[at, 10]]);
+
+  delete current.stnDateTime;
+  delete current.dateObj;
+  const missing = await weather('briefing', { kind: 'now' });
+  assert.deepEqual(missing.facts, []);
+  assert.ok(missing.gaps.some(gap => gap.field === 'temperature' && gap.reason === 'unknown_observation'));
+
+  const daily = await weather('daily', request.query.arguments.time);
+  assert.deepEqual(daily.facts, []);
+  assert.ok(daily.gaps.some(gap => gap.field === 'temperature' && gap.reason === 'unknown_zone'));
+});

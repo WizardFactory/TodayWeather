@@ -245,6 +245,7 @@ export function createWeatherAssistantHttp<Evidence = unknown>(options: WeatherA
     const headers = new Headers(response.headers);
     for (const [name, value] of Object.entries(guardHeaders)) headers.set(name, value);
     if (headers.get('content-type')?.startsWith('application/json')) {
+      headers.delete('content-length');
       const body = record(await response.json());
       const error = record(body.error);
       if (typeof error.code === 'number') {

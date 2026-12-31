@@ -72,7 +72,7 @@ public enum WeatherConverter {
         return out
     }
 
-    private static func hourlyDetails(_ rows: [JSONValue]) -> [JSONValue] {
+    static func hourlyDetails(_ rows: [JSONValue]) -> [JSONValue] {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions.insert(.withFractionalSeconds)
         func utcMilliseconds(_ text: String) -> Double? {

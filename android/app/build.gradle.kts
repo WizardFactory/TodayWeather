@@ -13,7 +13,10 @@ plugins {
 // Keep both the registration and generated metadata out of default builds.
 val weatherAppFunctions = providers.gradleProperty("twWeatherAppFunctions").map(String::toBooleanStrict).orElse(false).get()
 val weatherAppFunctionSources = providers.gradleProperty("twWeatherAppFunctionSources").orElse("").get()
-val approvedWeatherSources = setOf("KMA", "VC", "MFDS", "airkorea", "kaq", "google", "openweather", "visualcrossing")
+val approvedWeatherSources = setOf(
+    "KMA", "KMA_ASOS", "KMA_STATION_HOURLY", "KMA_STATION_LIVE",
+    "VC", "MFDS", "airkorea", "kaq", "google", "openweather", "visualcrossing",
+)
 require(weatherAppFunctionSources.split(',').all { it.isEmpty() || it in approvedWeatherSources }) {
     "twWeatherAppFunctionSources contains an unknown source"
 }
