@@ -43,6 +43,8 @@ interface Tag {
   attributes: { name: string; value: string }[];
   inHead: boolean;
   region: string;
+  /** The class of the section element of the main element around the tag. Undefined outside of one. */
+  section?: string;
   body?: string;
   /** Text of a link, main or section heading or paragraph. */
   content: string;
@@ -55,7 +57,7 @@ interface HtmlPage {
   tags: Tag[];
   text: string[];
   /** The text of the main element without its h1. An h2 starts a part, and the end of a section element starts one without a heading. */
-  parts: { heading: string; text: string }[];
+  parts: { section?: string; heading: string; text: string }[];
   ids: Set<string>;
   emptyHeadings: string[];
 }
@@ -114,7 +116,7 @@ function attribute(tag: Tag | undefined, name: string): string | undefined {
 function scanHtml(source: string): HtmlPage {
   const tags: Tag[] = [];
   const text: string[] = [];
-  const parts = [{ heading: "", text: "" }];
+  const parts: HtmlPage["parts"] = [{ heading: "", text: "" }];
   const ids = new Set<string>();
   const emptyHeadings: string[] = [];
   const markup = /<!--[\s\S]*?(?:-->|$)|<!doctype\s+[^>]*>|<(\/?)([a-z][a-z0-9:-]*)(?=[\s/>])([^"'<>]*(?:(?:"[^"]*"|'[^']*')[^"'<>]*)*)>/gi;
@@ -122,6 +124,7 @@ function scanHtml(source: string): HtmlPage {
   let cursor = 0;
   let inHead = false;
   let region = "";
+  let section: string | undefined;
   let heading: { name: string; content: string } | undefined;
   const open: Tag[] = [];
 
@@ -152,6 +155,7 @@ function scanHtml(source: string): HtmlPage {
       if (name === "head") inHead = false;
       if (name === region) region = "";
       if (name === "section" && region === "main") parts.push({ heading: "", text: "" });
+      if (name === "section" || name === "main") section = undefined;
       const start = open.map((tag) => tag.name).lastIndexOf(name);
       if (start !== -1) open.splice(start);
       if (heading?.name === name) finishHeading();
@@ -162,10 +166,10 @@ function scanHtml(source: string): HtmlPage {
     if (/^h[1-6]$/.test(name)) {
       finishHeading();
       heading = { name, content: "" };
-      if (name === "h2" && region === "main") parts.push({ heading: "", text: "" });
+      if (name === "h2" && region === "main") parts.push({ section, heading: "", text: "" });
     }
     const tag: Tag = {
-      name, inHead, region, content: "", prose: "",
+      name, inHead, region, section, content: "", prose: "",
       attributes: [...match[3].matchAll(attributes)].map((entry) => ({
         name: entry[1].toLowerCase(),
         value: decodeEntities(entry[2] ?? entry[3] ?? entry[4] ?? ""),
@@ -174,6 +178,7 @@ function scanHtml(source: string): HtmlPage {
     const id = attribute(tag, "id");
     if (id !== undefined) ids.add(id);
     tags.push(tag);
+    if (name === "section" && region === "main") section = attribute(tag, "class") ?? "";
     if (/^(?:a|h1|h2|p)$/.test(name)) open.push(tag);
     if (name === "script" || name === "style" || name === "title" || name === "textarea") {
       const end = new RegExp(`</${name}\\s*>`, "gi");
@@ -447,11 +452,13 @@ export interface PageMarks {
   language?: string;
   canonical?: string;
   /** The parts of the main element in their order, and whether each has text below its h2. Those without an h2 have an empty heading. */
-  parts: { heading: string; filled: boolean }[];
+  parts: { section?: string; heading: string; filled: boolean }[];
   /** The classes of the section elements in the main element. */
   sectionClasses: string[];
-  /** The targets of the links in the main element. */
-  links: string[];
+  /** The links in the main element, with the class of the section element around them. */
+  links: { href: string; text: string; section?: string }[];
+  /** The lines of the current temperature in the main element. */
+  temperatures: { text: string; section?: string }[];
   /** Whether the main element has one well-formed digest of a request. */
   hasRequest: boolean;
 }
@@ -461,7 +468,7 @@ export function readPageMarks(html: string): PageMarks {
   const named = (name: string) => tags.filter((tag) => tag.name === name);
   const titles = named("title").filter((tag) => tag.inHead);
   const canonicals = named("link").filter((tag) => tag.inHead && matchesAttribute(tag, "rel", "canonical"));
-  const inMain = (name: string, key: string) => named(name).filter(({ region }) => region === "main").map((tag) => attribute(tag, key) ?? "");
+  const inMain = (name: string) => named(name).filter(({ region }) => region === "main");
   return {
     incomplete: [
       ...["html", "header", "main", "footer"].filter((name) => named(name).length !== 1),
@@ -470,9 +477,11 @@ export function readPageMarks(html: string): PageMarks {
     ],
     language: attribute(named("html")[0], "lang"),
     canonical: canonicals.length === 1 ? attribute(canonicals[0], "href") : undefined,
-    parts: parts.map(({ heading, text }) => ({ heading: layout(heading), filled: nonempty(text) })),
-    sectionClasses: inMain("section", "class"),
-    links: inMain("a", "href"),
+    parts: parts.map(({ section, heading, text }) => ({ section, heading: layout(heading), filled: nonempty(text) })),
+    sectionClasses: inMain("section").map((tag) => attribute(tag, "class") ?? ""),
+    links: inMain("a").map((tag) => ({ href: attribute(tag, "href") ?? "", text: layout(tag.content), section: tag.section })),
+    temperatures: inMain("p").filter((tag) => attribute(tag, "class") === "city-temperature")
+      .map((tag) => ({ text: layout(tag.content), section: tag.section })),
     hasRequest: requestDigest.test(mainMark(tags, "data-request") ?? ""),
     headings: tags.filter((tag) => tag.name === "h1").map((tag) => layout(tag.content)),
     noindex: tags.some((tag) => tag.name === "meta" && tag.inHead && matchesAttribute(tag, "name", "robots")

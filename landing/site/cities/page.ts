@@ -22,7 +22,7 @@ const snowNames = { KMA: "metric.snowDepth", VC: "metric.snowfall" } as const sa
  * The credit follows the source of the answer. Visual Crossing's is the exact English text that the WebApp links
  * (web/src/Weather.tsx). The WebApp's name for the source says "overseas", which is wrong on the page of a city there.
  */
-const credits: Record<Weather["source"], (web: WebCatalog) => string> = {
+export const credits: Record<Weather["source"], (web: WebCatalog) => string> = {
   KMA: (web) => `<a href="${escape(sourceUrls.kma)}">${escape(web["weather.source.kma"])}</a>`,
   VC: (web) => `<a lang="en" href="${escape(sourceUrls.visualCrossing)}">Weather Data Provided by Visual Crossing</a>`
     + `<p>${escape(web["nav.weather"])} · Visual Crossing</p>`,

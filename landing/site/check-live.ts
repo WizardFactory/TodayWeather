@@ -1,13 +1,15 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { regionalUnits } from "@todayweather/core/weather-request";
 import { buildSite } from "./build.ts";
 import { readCityMarks, readPageMarks, type PageMarks } from "./check-tree.ts";
 import type { Transport } from "./cities/fetch.ts";
-import { cityAddress, cityTitle } from "./cities/page.ts";
+import { cityAddress, cityTitle, credits } from "./cities/page.ts";
 import { cities as cityList, releasePolicy, type City, type SitePolicy } from "./cities/policy.ts";
 import { cityProvider } from "./cities/provider.ts";
 import { assertNotAhead, isoInstant } from "./cities/time.ts";
-import { pageFile, siteOrigin, type SiteManifest } from "./manifest.ts";
+import { sitePages } from "./content/index.ts";
+import { pageFile, siteOrigin, type Language, type SiteManifest } from "./manifest.ts";
 import { contentProviders, pageProviders } from "./pages.ts";
 import { airRefusal } from "./published-page.ts";
 import { weatherPrefixes } from "./publish-keys.ts";
@@ -82,7 +84,11 @@ export function expectedPages(sources: SiteSources, cities: readonly City[]): Ex
 /** An error whose text was chosen for the report. */
 class CheckError extends Error {}
 /** The answer of a page that is not there: 403 before the error responses of the distribution are added, 404 after. */
-class MissingPage extends CheckError {}
+class MissingPage extends CheckError {
+  constructor(message: string, readonly hasAds: boolean) {
+    super(message);
+  }
+}
 
 async function readBody(address: string, type: keyof typeof types, transport: Transport, signal: AbortSignal): Promise<string> {
   // Joined and not resolved, so a path that starts with two slashes stays on the site.
@@ -92,17 +98,20 @@ async function readBody(address: string, type: keyof typeof types, transport: Tr
   });
   const reader = response.body?.getReader();
   try {
-    if (response.status !== 200) {
-      const problem = `answered ${response.status}`;
-      throw [403, 404].includes(response.status) ? new MissingPage(problem) : new CheckError(problem);
-    }
-    if (!types[type].test(response.headers.get("Content-Type") ?? "")) throw new CheckError(`is not ${type} in UTF-8`);
+    const missing = [403, 404].includes(response.status);
+    if (response.status !== 200 && !missing) throw new CheckError(`answered ${response.status}`);
+    if (!missing && !types[type].test(response.headers.get("Content-Type") ?? "")) throw new CheckError(`is not ${type} in UTF-8`);
     const chunks: Uint8Array[] = [];
     let length = 0;
     for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
       length += part.value.length;
       if (length > maxBytes) throw new CheckError("is too large");
       chunks.push(part.value);
+    }
+    if (missing) {
+      // An error page can have any type and encoding. The names of the ad scripts are ASCII, also between the zero bytes of UTF-16.
+      const body = Buffer.concat(chunks).toString("latin1").replaceAll("\0", "");
+      throw new MissingPage(`answered ${response.status}`, adScript.test(body));
     }
     try {
       return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
@@ -141,6 +150,31 @@ interface Finding {
   late: boolean;
 }
 
+/** The link of each weather credit. Any of them can be right, because the credit follows the source of the answer. */
+const weatherCredits = (language: Language) =>
+  Object.values(credits).map((credit) => readPageMarks(`<main>${credit(sitePages[language].web)}</main>`).links[0]);
+
+/** The required content of a city page that is not in its place. An answer without a temperature or a source has no page. */
+function cityGaps({ parts, sectionClasses, temperatures, links }: PageMarks, { language, country }: City): string[] {
+  // An optional section may be absent, but not empty. No section stands twice, not even once empty beside the complete one.
+  const own = sectionClasses.map((name) => parts.filter(({ section }) => section === name));
+  const complete = ["city-now", "city-sources"].every((name) => sectionClasses.includes(name))
+    && new Set(sectionClasses).size === sectionClasses.length
+    && own.every((headed) => headed.length === 1 && headed[0].heading && headed[0].filled)
+    && !parts.some(({ heading, filled }) => heading && !filled);
+  // One decimal and either sign, with the separator of the language. The value is not compared.
+  const degrees = new RegExp(`^[-\u2212]?\\d{1,3}(?:[.,]\\d)?°${regionalUnits(country).temperatureUnit}(?: |$)`);
+  const hasTemperature = temperatures.length === 1 && temperatures[0].section === "city-now" && degrees.test(temperatures[0].text);
+  const known = weatherCredits(language);
+  const shown = links.filter(({ section, href, text }) =>
+    section === "city-sources" && known.some((credit) => credit.href === href && credit.text === text));
+  return [
+    ...(complete ? [] : ["sections"]),
+    ...(hasTemperature ? [] : ["temperature"]),
+    ...(shown.length === 1 ? [] : ["weather credit"]),
+  ];
+}
+
 /**
  * What a generated page lacks. Its prose, the values of its weather and its request are not compared, because an
  * earlier page or one without forecasts is complete too. `linked` are the cities that the index of their language has to name.
@@ -153,8 +187,7 @@ function incompleteParts(marks: PageMarks, { address, city, local }: ExpectedPag
     ...(marks.canonical === siteOrigin + address ? [] : ["own address"]),
   ];
   if (city) {
-    const present = ["city-now", "city-sources"].every((name) => marks.sectionClasses.filter((value) => value === name).length === 1);
-    if (!present || marks.parts.some(({ heading, filled }) => heading && !filled)) incomplete.push("sections");
+    incomplete.push(...cityGaps(marks, city));
     if (!marks.hasRequest) incomplete.push("request");
     return incomplete;
   }
@@ -164,10 +197,10 @@ function incompleteParts(marks: PageMarks, { address, city, local }: ExpectedPag
   // The other links stand in prose. An index page and the not-found page consist of theirs.
   const isIndex = parts.every(({ heading }) => !heading);
   const links = [
-    ...(isIndex ? local?.links ?? [] : []),
+    ...(isIndex ? local?.links ?? [] : []).map(({ href }) => href),
     ...linked.map(cityAddress).filter((target) => target.startsWith(address)),
   ];
-  if (links.some((target) => !marks.links.includes(target))) incomplete.push("links");
+  if (links.some((target) => !marks.links.some(({ href }) => href === target))) incomplete.push("links");
   return incomplete;
 }
 
@@ -235,8 +268,9 @@ export async function checkLive(options: LiveOptions): Promise<LiveReport> {
         findings[index] = judge(await readPage(page.address, "HTML", options), page, linked, options);
       } catch (error) {
         const { message } = error as Error;
-        const missing = error instanceof MissingPage;
-        findings[index] = { problems: missing ? [] : [message], missingOrOld: missing ? [message] : [], late: false };
+        findings[index] = error instanceof MissingPage
+          ? { problems: error.hasAds ? ["has an ad script"] : [], missingOrOld: [message], late: false }
+          : { problems: [message], missingOrOld: [], late: false };
       }
     }
   }));

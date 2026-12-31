@@ -207,6 +207,68 @@ describe("the live check", () => {
       }
     });
 
+    const newYork = "/en/weather/new-york/";
+    const [now, sources, hourly] = ["city-now", "city-sources", "city-hourly"].map((name) => new RegExp(`(<section class="${name}">)([\\s\\S]*?)(</section>)`));
+    const heading = /<h2>[^<]*<\/h2>/;
+    const [temperature, credit] = [/ *<p class="city-temperature">.*<\/p>\n/, /<a href="[^"]*">[^<]*<\/a>/];
+    const change = (html: string, section: RegExp, edit: (body: string) => string) => html.replace(section, (_all, start, body, end) => start + edit(body) + end);
+    const degrees = (text: string) => city.replace(/(<p class="city-temperature"><strong>)[^<]*/, `$1${text}`);
+    const page = htmlOf(newYork);
+    it.each<[string, string, string, string]>([
+      [seoul, "both required sections empty", change(change(city, now, () => ""), sources, () => ""), "sections, temperature, weather credit"],
+      [seoul, "an empty present weather", change(city, now, () => " \n"), "sections, temperature"],
+      [seoul, "empty sources", change(city, sources, () => " \n"), "sections, weather credit"],
+      [seoul, "an empty forecast", change(city, hourly, () => ""), "sections"],
+      [seoul, "no heading of the present weather", change(city, now, (body) => body.replace(heading, "")), "sections"],
+      [seoul, "an empty heading of the present weather", change(city, now, (body) => body.replace(heading, "<h2> </h2>")), "sections"],
+      [seoul, "the heading of the present weather in front of its section", change(city.replace('<section class="city-now">', '<h2>현재 날씨</h2><section class="city-now">'), now, (body) => body.replace(heading, "")), "sections"],
+      [seoul, "no heading of the sources", change(city, sources, (body) => body.replace(heading, "")), "sections"],
+      [seoul, "only headings", change(change(city, now, (body) => body.match(heading)![0]), sources, (body) => body.match(heading)![0]), "sections, temperature, weather credit"],
+      [seoul, "two sections of the present weather", city.replace(now, "$&$&"), "sections, temperature"],
+      ...["city-now", "city-sources", "city-hourly"].flatMap((name) => {
+        const [empty, valid] = [`<section class="${name}"></section>`, city.match(new RegExp(`<section class="${name}">[\\s\\S]*?</section>`))![0]];
+        return ([["in front of", empty + valid], ["behind", valid + empty]] as const).map(([place, both]): [string, string, string, string] =>
+          [seoul, `an empty second ${name} ${place} the valid one`, city.replace(valid, both), "sections"]);
+      }),
+      [seoul, "no section of the present weather", city.replace(now, ""), "sections, temperature"],
+      [seoul, "no section of the sources", city.replace(sources, ""), "sections, weather credit"],
+      [seoul, "only a heading in the present weather and text behind it", change(city, now, (body) => body.match(heading)![0]).replace(/ *<section class="city-(?:hourly|daily)">[\s\S]*?<\/section>\n/g, ""), "sections, temperature"],
+      [seoul, "the temperature behind its section", city.replace(temperature, "").replace(now, '$&<p class="city-temperature">21°C</p>'), "temperature"],
+      [seoul, "the weather credit behind its section", change(city, sources, (body) => body.replace(credit, "")).replace(sources, `$&${city.match(sources)![2].match(credit)![0]}`), "weather credit"],
+      [seoul, "no temperature", city.replace(temperature, ""), "temperature"],
+      [seoul, "an empty temperature", degrees(""), "temperature"],
+      [seoul, "a dash as its temperature", degrees("-"), "temperature"],
+      [seoul, "a unit without a number", degrees("°C"), "temperature"],
+      [seoul, "a number without a unit", degrees("21"), "temperature"],
+      [seoul, "the unit of another country", degrees("21°F"), "temperature"],
+      [newYork, "the unit of another country", page.replace(/(<p class="city-temperature"><strong>[^<]*)°F/, "$1°C"), "temperature"],
+      [seoul, "words as its temperature", degrees("NaN°C"), "temperature"],
+      [seoul, "a feels-like temperature only", degrees("").replace("<dd>", "<dd>21°C "), "temperature"],
+      [seoul, "the temperature in front of its section", city.replace(temperature, "").replace('<section class="city-now">', '<p class="city-temperature">21°C</p><section class="city-now">'), "temperature"],
+      [seoul, "no weather credit", change(city, sources, (body) => body.replace(credit, "")), "weather credit"],
+      [seoul, "a weather credit with another link", change(city, sources, (body) => body.replace(/href="[^"]*"/, 'href="https://example.invalid/"')), "weather credit"],
+      [seoul, "a weather credit with another text", change(city, sources, (body) => body.replace(credit, (link) => link.replace(/>[^<]*</, ">Weather<"))), "weather credit"],
+      [newYork, "a weather credit without its text", page.replace("Weather Data Provided by Visual Crossing", ""), "weather credit"],
+      [seoul, "the weather credit in front of its section", change(city, sources, (body) => body.replace(credit, "")).replace('<section class="city-sources">', `${city.match(sources)![2].match(credit)![0]}<section class="city-sources">`), "weather credit"],
+      [seoul, "the weather credit in a comment", change(city, sources, (body) => body.replace(credit, "<!-- $& -->")), "weather credit"],
+    ])("fails for %s with %s, also in a trial and when it is old", async (path, _name, html, parts) => {
+      expect(html).not.toBe(htmlOf(path));
+      for (const options of [{}, { exceptions: ["seoul", "new-york"] }, { now: () => observed + 6 * 3_600_000 + 1, exceptions: cities.map(({ slug }) => slug) }]) {
+        const report = await check({ [path]: reply(html) }, options);
+        expect(report).toMatchObject({ result: "failed", failures: [`${path}: is not a complete page: ${parts}`] });
+      }
+    });
+
+    it("takes every temperature the generator can write, and either weather credit whatever the country", async () => {
+      for (const text of ["-3.5°C", "\u22123.5°C", "-3,5°C", "0°C", "7.3°C", "41°C"]) {
+        expect((await check({ [seoul]: reply(degrees(text)) })).failures, text).toEqual([]);
+      }
+      expect((await check({ [newYork]: reply(page.replace(/(<p class="city-temperature"><strong>)[^<]*/, "$1104°F")) })).failures).toEqual([]);
+      const other = change(city, sources, (body) => body.replace(credit, '<a lang="en" href="https://www.visualcrossing.com/">Weather Data Provided by Visual Crossing</a>'));
+      expect(other).not.toBe(city);
+      expect((await check({ [seoul]: reply(other) })).failures).toEqual([]);
+    });
+
     it("takes other prose, an earlier request and a page without forecasts as complete", async () => {
       const prose = help.replace(/(<main[\s\S]*?<p[^>]*>)[^<]*/, "$1Other words.");
       const partial = city.replace(/ *<section class="city-(?:hourly|daily)">[\s\S]*?<\/section>\n/g, "").replace(/ data-request="[^"]*"/, ` data-request="${"0".repeat(64)}"`);
@@ -305,6 +367,45 @@ describe("a named exception", () => {
     const report = await check({ [seoul]: reply(withAir) }, { policy, exceptions: ["seoul"] });
     expect(report.result).toBe("failed");
     expect(report.text).toContain("may not stay public: its content differs from its permission");
+  });
+
+  const ad = '<!doctype html><html><head><script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script></head><body>secret text</body></html>';
+  it.each<[string, string | Buffer, string]>([
+    ["HTML", ad, "text/html; charset=utf-8"],
+    ["HTML without a charset", ad, "text/html"],
+    ["HTML in capitals", ad.replaceAll("adsbygoogle", "AdsByGoogle").replace("googlesyndication", "GOOGLESYNDICATION"), "Text/HTML; charset=UTF-8"],
+    ["a body without a type", ad, ""],
+    ["XML", ad, "application/xml"],
+    ["HTML that is not UTF-8", Buffer.concat([Buffer.from([0xff]), Buffer.from(ad)]), "text/html; charset=euc-kr"],
+    ["HTML in UTF-16", Buffer.from(ad, "utf16le"), "text/html; charset=utf-16"],
+    ["HTML with the script at its end", " ".repeat(2_000_000 - ad.length) + ad, "text/html"],
+  ])("does not cover an ad script in a missing page of %s", async (_name, body, type) => {
+    for (const status of [403, 404]) {
+      const answers = { ...listing(withoutSeoul), ...unlinked, [seoul]: reply(body, { status, type }) };
+      const report = await check(answers, { exceptions: ["seoul"] });
+      expect(report).toMatchObject({ result: "failed", failures: [`${seoul}: has an ad script`], excepted: [`${seoul}: missing in the sitemap`, `${seoul}: answered ${status}`] });
+      expect(report.requested).toHaveLength(158);
+      expect(reportLines(report).join()).not.toContain("secret");
+      expect((await check({ [seoul]: reply(body, { status, type }) })).failures).toEqual([`${seoul}: has an ad script`, `${seoul}: answered ${status}`]);
+    }
+  });
+
+  it("does not cover a missing page whose body cannot be read to its end", async () => {
+    const endless = () => new Response(new ReadableStream({ start: (stream) => stream.enqueue(new Uint8Array(1)) }), { status: 404 });
+    const broken = () => new Response(new ReadableStream({ start: (stream) => stream.error(new Error("secret socket text")) }), { status: 404 });
+    for (const [answer, reason] of [[reply(" ".repeat(2_000_001), { status: 404 }), "is too large"], [endless, "no answer in time"], [broken, "no answer"]] as const) {
+      const report = await check({ [seoul]: answer }, { exceptions: ["seoul"], timeoutMs: 200 });
+      expect(report).toMatchObject({ result: "failed", failures: [`${seoul}: ${reason}`], excepted: [] });
+    }
+  });
+
+  it("covers a missing page with a clean body: the error of the bucket, the not-found page or nothing", async () => {
+    const error = '<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>';
+    for (const answer of [reply(error, { status: 403, type: "application/xml" }), reply(htmlOf("/404.html"), { status: 404 }), reply(htmlOf("/404.html"), { status: 404, type: "text/html" }), () => new Response(null, { status: 404 })]) {
+      const report = await check({ ...listing(withoutSeoul), ...unlinked, [seoul]: answer }, { exceptions: ["seoul"] });
+      expect(report).toMatchObject({ result: "trial", failures: [] });
+      expect(report.excepted).toHaveLength(2);
+    }
   });
 
   it("covers neither another city, air nor an ad script", async () => {

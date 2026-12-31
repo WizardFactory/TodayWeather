@@ -415,7 +415,7 @@ From then on, merging a change of the site sources publishes it within about an 
 
 If a city stays missing, AK can approve named exceptions. Then the schedule may run in mode `activation` under the same commit. Runs with a missing city still fail and send the alarm. There is no activation record, no rolling mode and no promoted link until all 62 cities are public. If the city stays missing, disable the schedule and start again with a newly approved commit.
 
-An exception covers a missing or old page of the named city and nothing else: the address is not in the sitemap, the page answers `403` or `404`, or its data time is over six hours old. The index of its language may leave it out. Everything else stays a failure, for that city too: a redirect or another status, another type, an incomplete page or the page of another city, a missing or future data time, air quality without permission, an ad script.
+An exception covers a missing or old page of the named city and nothing else: the address is not in the sitemap, the page answers `403` or `404`, or its data time is over six hours old. The index of its language may leave it out. Everything else stays a failure, for that city too: a redirect or another status, another type, an incomplete page or the page of another city, a missing or future data time, air quality without permission, an ad script, also one in the body of a `403` or `404`.
 
 ### 10.6 When a run fails
 
