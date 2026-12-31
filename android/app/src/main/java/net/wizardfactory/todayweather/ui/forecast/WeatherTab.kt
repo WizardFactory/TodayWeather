@@ -16,6 +16,10 @@ import android.content.Intent
 import android.graphics.Point
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -43,6 +47,8 @@ import net.wizardfactory.todayweather.ui.text.chromeLines
 import net.wizardfactory.todayweather.ui.text.chromeRuns
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +63,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +109,7 @@ import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
 import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.Glyphs
+import net.wizardfactory.todayweather.ui.shell.LocalModalFocus
 import net.wizardfactory.todayweather.ui.shell.Icon
 import net.wizardfactory.todayweather.ui.shell.OutlinedText
 import net.wizardfactory.todayweather.ui.shell.TabContent
@@ -183,7 +191,9 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                        host: WeatherTabHost, charts: ForecastCharts, images: ForecastChartImages, onAirInfo: (String) -> Unit = {}, onUnits: () -> Unit = {}, applies: Int = 0,
                        locating: Boolean = false, onNoPlace: () -> Unit = {}, onWarnings: () -> Unit = {},
                        now: () -> Long = System::currentTimeMillis, regionalDate: String? = null,
-                       onRegionalWarning: ((String?) -> Unit)? = null): TabContent {
+                       onRegionalWarning: ((String?) -> Unit)? = null,
+                       weatherDisplayVisible: Boolean = false, weatherDisplayAllowed: Boolean = false,
+                       onWeatherDisplay: () -> Boolean = { false }): TabContent {
     val type = if (tab == Tab.DAILY) ForecastType.MID else ForecastType.SHORT
     val metrics = rememberScreenMetrics()
     val texts = host.texts
@@ -218,7 +228,8 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         }
         Any() to (visit.scrolls != previous)
     }
-    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val windowInfo = LocalWindowInfo.current
+    val windowFocused = windowInfo.isWindowFocused
     var tick by remember(visit) { mutableStateOf(0L) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, visit) {
@@ -319,6 +330,30 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         actions = { colors -> HeaderActions(colors, host, page.hasPush) },
         scrolled = { scroll.value / density },
         page = {
+            val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+            val modalFocus = LocalModalFocus.current
+            val visible = weatherDisplayVisible && windowFocused && lifecycleState == Lifecycle.State.RESUMED &&
+                pollen == null && source == null && modalFocus?.hasAny != true
+            val usable = remember(applied) { applied.second && visit.hasUsableWeather() }
+            val currentLocationKey = entry?.normalizedCurrentLocationKey ?: entry?.currentLocationKey
+            val samePlace = place != null && !place.disable && entry != null &&
+                (!place.currentPosition || currentLocationKey == WeatherRepository.locationKey(place))
+            val eligible = visible && weatherDisplayAllowed && samePlace && usable
+            var sent by remember(visit, index, place?.location, place?.address) { mutableStateOf(false) }
+            val stillEligible by rememberUpdatedState(eligible)
+            val track by rememberUpdatedState(onWeatherDisplay)
+            val view = LocalView.current
+            DisposableEffect(view, visit, visible, eligible, index, place?.location, place?.address) {
+                if (!visible) sent = false
+                val observation = if (eligible && !sent) WeatherDisplayDraw(view) {
+                    if (stillEligible && view.isShown && windowInfo.isWindowFocused &&
+                        lifecycle.currentState == Lifecycle.State.RESUMED &&
+                        pollen == null && source == null && modalFocus?.hasAny != true) {
+                        sent = track()
+                    }
+                } else null
+                onDispose { observation?.cancel() }
+            }
             CompositionLocalProvider(LocalForecastChartImages provides images) {
                 WeatherPage(content, theme, photo?.first, photo?.second == true, expanded,
                     onToggleExpanded = {
@@ -334,6 +369,45 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
             source?.let { s -> SourceDialog(s, texts) { source = null } }
         },
     )
+}
+
+/** Observe one real frame of an eligible visit, independent of the image preloader's idle timeout. */
+internal class WeatherDisplayDraw(private val view: View, private val deliver: () -> Unit) :
+    ViewTreeObserver.OnDrawListener, View.OnAttachStateChangeListener, Runnable {
+    private val handler = Handler(Looper.getMainLooper())
+    private val observer = view.viewTreeObserver
+    private var posted = false
+    private var active = true
+
+    init {
+        view.addOnAttachStateChangeListener(this)
+        observer.addOnDrawListener(this)
+        view.invalidate()
+    }
+
+    override fun onDraw() {
+        if (!active || posted) return
+        posted = true
+        // Neither listener removal nor delivery is safe during the draw traversal.
+        handler.post(this)
+    }
+
+    override fun run() {
+        if (!active) return
+        cancel()
+        if (view.isAttachedToWindow) deliver()
+    }
+
+    override fun onViewAttachedToWindow(v: View) = Unit
+    override fun onViewDetachedFromWindow(v: View) = cancel()
+
+    fun cancel() {
+        if (!active) return
+        active = false
+        handler.removeCallbacks(this)
+        view.removeOnAttachStateChangeListener(this)
+        if (observer.isAlive) observer.removeOnDrawListener(this)
+    }
 }
 
 /** `Push.hasPushInfo(cityIndex)`: an enabled alarm of the place at [index]. */

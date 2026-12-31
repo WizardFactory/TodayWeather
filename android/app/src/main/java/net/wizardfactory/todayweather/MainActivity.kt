@@ -138,6 +138,7 @@ import net.wizardfactory.todayweather.ui.chart.LocalPreparedCharts
 import net.wizardfactory.todayweather.ui.chart.PreparedChartCache
 import net.wizardfactory.todayweather.ui.forecast.ForecastCharts
 import net.wizardfactory.todayweather.ui.forecast.rememberWeatherTab
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.ui.nation.IonicLoading
 import net.wizardfactory.todayweather.ui.nation.NationLoads
 import net.wizardfactory.todayweather.ui.nation.NationRoutes
@@ -346,6 +347,7 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch { Handoff.openLink(this@MainActivity, withContext(Dispatchers.Default) { Handoff.feedbackMail(this@MainActivity) }) }
                     })
                 }
+                val collecting by app.analytics.collecting.collectAsState()
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
                 // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
@@ -368,7 +370,9 @@ class MainActivity : ComponentActivity() {
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
                     share = weatherShare::share, forecastNow = app::forecastNow, onInteraction = ::interacted,
-                    onReviewOverlayChanged = { reviewOverlayBlocked = it })
+                    onReviewOverlayChanged = { reviewOverlayBlocked = it },
+                    weatherDisplayAllowed = collecting,
+                    onWeatherDisplay = { app.analytics.track("weather_display", emptyMap()) })
             }
         }
         // An accessibility service's action makes no touch and no key event here (PR-1, E-8, CODEX-3348-5).
@@ -567,6 +571,8 @@ fun AppContent(
     onInteraction: () -> Unit = {},
     /** Reports whether an in-app Compose overlay, drawer, popup, or non-weather modal blocks in-app review (#3412). */
     onReviewOverlayChanged: (Boolean) -> Unit = {},
+    weatherDisplayAllowed: Boolean = false,
+    onWeatherDisplay: () -> Boolean = { false },
 ) {
     val theme = Theme.of(state.settings.theme)
     val forecastCharts = remember { ForecastCharts() }
@@ -821,6 +827,19 @@ fun AppContent(
         placesLoading ||
         placesPopup != null
     LaunchedEffect(reviewOverlayBlocked) { onReviewOverlayChanged(reviewOverlayBlocked) }
+    val fullScreen = banner?.presentation
+    var fullScreenCovered by remember(fullScreen) { mutableStateOf(fullScreen?.presenting == true) }
+    DisposableEffect(fullScreen) {
+        val listener = object : FullScreenPresentation.Listener {
+            override fun presentationStarted() { fullScreenCovered = true }
+            override fun presentationEnded() { fullScreenCovered = false }
+        }
+        fullScreen?.addListener(listener)
+        fullScreenCovered = fullScreen?.presenting == true
+        onDispose { fullScreen?.removeListener(listener) }
+    }
+    val forecastCovered = reviewOverlayBlocked || widgetPrompt != null || fullScreenCovered
+
     val texts = host.texts
     val openUnits = { open(SettingsRoutes.UNITS) }
     CompositionLocalProvider(
@@ -1008,6 +1027,11 @@ fun AppContent(
                 }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup,
                     onWarnings = { openNation(NationRoutes.WARNINGS) }, now = forecastNow,
                     regionalDate = focusDate.takeIf { regionalTab == tab },
+                    weatherDisplayVisible = !forecastCovered && navigation.selected == tab,
+                    weatherDisplayAllowed = weatherDisplayAllowed,
+                    onWeatherDisplay = {
+                        navigation.selected == tab && !navigation.menuOpen && fullScreen?.presenting != true && onWeatherDisplay()
+                    },
                     onRegionalWarning = { area -> openNation(NationRoutes.WARNINGS, area) }) }
                 Tab.AIR -> key(airLinks) {
                     rememberAirTab(state, entries, loading, theme, bellHost, airCode, applies, onWeather = { navigation.selected = Tab.HOURLY },
