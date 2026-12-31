@@ -6,6 +6,10 @@ See the [product lifecycle](service-overview.md#product-lifecycle) for AK’s 20
 
 ## Reading order
 
+[Forecast information](forecast-information.md) maps each weather question to
+its screen, time basis and level of detail. It distinguishes the pre-integration
+app from the regional presentation in #3374.
+
 Proposed replacement origin: [server2 memory and S3 design](server2.md), with
 [overview diagram](diagrams/server2.html) and [editable source](diagrams/server2.json).
 This is a 2026-10-06 design amendment to #2614, not deployed behavior.
