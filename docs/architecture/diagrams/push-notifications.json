@@ -12,7 +12,7 @@
     "output": "docs/architecture/diagrams/push-notifications.html",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "fc745ea71f3b820693330f0496c9cb090d82d766",
+      "revision": "a5cfd50ebeaaf6ee1493ab4cee4347b07c46f166",
       "provider": "github",
       "link_mode": "local-only"
     }
@@ -316,7 +316,7 @@
         "Alarms use UTC schedule and local weekday.",
         "Alerts retain trigger windows and repeat guards.",
         "Weather and pollutant navigation reflect the send decision. Regional warnings need the S3 path.",
-        "The OS presents eligible foreground alerts. A tap routes the entry."
+        "The OS presents eligible foreground alerts. A tap routes the entry. A delivered warning opens as its snapshot until its known end."
       ]
     },
     {

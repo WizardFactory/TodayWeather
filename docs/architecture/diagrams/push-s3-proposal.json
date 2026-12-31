@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "fc745ea71f3b820693330f0496c9cb090d82d766",
+      "revision": "a5cfd50ebeaaf6ee1493ab4cee4347b07c46f166",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -28,7 +28,8 @@
           "warnings",
           "coordinator",
           "dispatch",
-          "fcm"
+          "fcm",
+          "detail"
         ]
       },
       {
@@ -140,8 +141,9 @@
         },
         {
           "path": "server/lib/pushCoordinator/engine.js",
-          "line": 250,
-          "end_line": 580
+          "line": 252,
+          "end_line": 625,
+          "label": "Zone choice, live deadline, admission, poll"
         },
         {
           "path": "server/lib/pushCoordinator/warningReadiness.js",
@@ -166,18 +168,21 @@
       "sources": [
         {
           "path": "server/lib/pushCoordinator/dispatcher.js",
-          "line": 118,
-          "end_line": 168
+          "line": 74,
+          "end_line": 97,
+          "label": "Enqueue: submissions already used"
         },
         {
           "path": "server/lib/pushCoordinator/dispatcher.js",
-          "line": 184,
-          "end_line": 231
+          "line": 122,
+          "end_line": 238,
+          "label": "Budget query, probes, settled sends"
         },
         {
           "path": "server/lib/pushCoordinator/dispatcher.js",
-          "line": 272,
-          "end_line": 325
+          "line": 277,
+          "end_line": 496,
+          "label": "Preparation retry, cleanup, guard, send"
         }
       ]
     },
@@ -204,6 +209,40 @@
           "path": "server/lib/pushNavigation.js",
           "line": 46,
           "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "detail",
+      "type": "frontend",
+      "label": "Warning detail",
+      "sublabel": "Snapshot until its known end",
+      "pos": [
+        1000,
+        490
+      ],
+      "size": [
+        165,
+        74
+      ],
+      "sources": [
+        {
+          "path": "ios/Core/Sources/TWData/PushEntry.swift",
+          "line": 9,
+          "end_line": 41,
+          "label": "iOS: delivered reference and end"
+        },
+        {
+          "path": "ios/Core/Sources/TWDomain/Nation/RegionalNavigation.swift",
+          "line": 33,
+          "end_line": 72,
+          "label": "iOS: origin and known end"
+        },
+        {
+          "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/nation/RegionalNavigation.kt",
+          "line": 32,
+          "end_line": 66,
+          "label": "Android: origin and known end"
         }
       ]
     },
@@ -352,6 +391,14 @@
       "variant": "emphasis"
     },
     {
+      "from": "fcm",
+      "to": "detail",
+      "label": "Sent zone",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
       "from": "coordinator",
       "to": "origin",
       "label": "Wait for origin",
@@ -445,6 +492,18 @@
         "The reader checks source and catalog before caching. Matching places share one campaign job per endpoint.",
         "Recovered jobs can switch places only with a verified catalog. Unknown legacy jobs wait until expiry.",
         "If FCM accepted before the acceptance checkpoint persisted, recovery can submit again before the original deadline."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Delivery window and reselection (#2613)",
+      "items": [
+        "The queue deadline is live: the latest end among the endpoint's active same-catalog zones, capped by the campaign. It authorizes nothing.",
+        "The send guard permits one zone, up to that zone's own end. A released, ended or unready zone gives way to another ready live zone of the endpoint.",
+        "When the budget admits a submission, the guard reads readiness again. The zone that is sent supplies the issue, text and tap target.",
+        "One retry budget follows the job across zones and saved places: five submissions and one backoff, held in process memory and not checkpointed.",
+        "An expired job stays expired. After a restart the count starts again within the campaign's original deadline.",
+        "The app opens a delivered warning as its snapshot until its known end. No list answer replaces or cancels it."
       ]
     }
   ]

@@ -1169,7 +1169,7 @@ at cycle hour plus one in KST; each pollutant uses its own decoded frame count.
 Later original publications can reuse images without relabelling their dates.
 Malformed or uncharacterized cycle times are rejected during collection. The app's default KAQ selection and KAQ writer
 are unchanged. Local decoder/storage replay is not public API or device recovery.
-See [collection](weather-collection.md#airkorea-image-derived-hourly-recovery-2756)
+See [collection](weather-collection.md#airkorea-image-derived-hourly-recovery-2756-3384)
 and [operations](../operations/airkorea-image-forecast.md).
 
 ## Newly geocoded town coordinates (#2782)
