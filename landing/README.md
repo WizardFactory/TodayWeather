@@ -117,6 +117,15 @@ the build, runs its unit tests and checks the generated tree and landing
 workflow. The marketing pages still use `npm run test:landing`.
 The source build also gives an empty Korean city index, without any request.
 
+The WebApp may link to `/ko/weather/` only, or to none of the new sections. The
+marketing pages link to `/ko/weather/`, `/ko/guide/` and `/ko/help/` together,
+or to none of them. Any other combination is refused. Before such a link is
+published, `scripts/site-target-check.mjs` requests the page and compares its
+canonical address and heading with the fixed list in `scripts/site-links.mjs`.
+If you change one of these headings, change that list too: `npm run test:site`
+compares it with the built pages, and the landing workflow runs the offline
+tests of the check before it installs packages.
+
 Register page providers in [`site/pages.ts`](site/pages.ts). Providers supply
 page data and a body renderer. The build supplies the shared shell, navigation
 and language links from the manifest. Run

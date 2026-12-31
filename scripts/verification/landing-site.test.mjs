@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { readTree } from "../../landing/site/build.ts";
 import { catalogKeys, webCatalogKeys } from "../../landing/site/catalogs/index.ts";
 import { checkTree } from "../../landing/site/check-tree.ts";
+import { TARGETS } from "../site-links.mjs";
+import { checkTargets } from "../site-target-check.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const allKeys = [...catalogKeys, ...webCatalogKeys];
@@ -33,6 +35,18 @@ test("the built tree check reports leaked site and WebApp catalog keys", () => {
   }
 });
 
+test("the built pages the WebApp and the marketing pages may link to pass the live check", async () => {
+  const tree = readTree(join(root, "site-dist"));
+  const fetcher = async (url) =>
+    new Response(tree.get(new URL(url).pathname.slice(1) + "index.html"), { headers: { "content-type": "text/html" } });
+  for (const address of Object.keys(TARGETS)) {
+    // Until SC-2 builds the city index, site-target-pages.test.mjs checks its template.
+    if (address === "/ko/weather/" && !tree.has("ko/weather/index.html")) continue;
+    assert.ok(tree.has(address.slice(1) + "index.html"), `The source build must include ${address}`);
+    await checkTargets([address], { fetcher });
+  }
+});
+
 test("the site source adds no HTML indexes to the marketing check", () => {
   const siteFiles = readdirSync(join(root, "landing/site"), { recursive: true });
   assert.equal(siteFiles.some((file) => /(^|[/\\])index\.html$/.test(file)), false);
@@ -54,10 +68,18 @@ test("the landing workflow check detects a required input removed from both list
   assert.deepEqual(checkWorkflowPaths(changed), ["Missing required path: web/public/theme.js"]);
 });
 
+// The activation record and target check of a link to the site (SC-7b, #3459).
+const linkGuardTests = ["site-activation", "site-links", "site-target-check", "site-target-pages"]
+  .map((name) => `scripts/verification/${name}.test.mjs`);
+const linkGuardInputs = [
+  "scripts/site-activation.mjs", "scripts/site-links.mjs", "scripts/site-target-check.mjs", "web/index.html", ...linkGuardTests,
+];
+
 for (const path of [
   "server/lib/aqi.converter.js",
   "server/controllers/lifeIndexKmaController.js",
   "server/lib/VC/vcConverter.js",
+  ...linkGuardInputs,
 ]) {
   test(`the landing workflow check detects ${path} missing from one or both lists`, () => {
     assert.deepEqual(checkWorkflowPaths(workflow.replace(`'${path}', `, "")), ["pull_request and push path lists differ"]);
@@ -65,7 +87,15 @@ for (const path of [
   });
 }
 
+test("the landing workflow runs the link guard tests before it installs packages", () => {
+  const commands = [...workflow.matchAll(/^      - run: (.+)$/gm)].map((match) => match[1]);
+  const guard = commands.indexOf(`node --test ${linkGuardTests.join(" ")}`);
+  assert.notEqual(guard, -1, "The workflow must run the link guard tests");
+  assert.ok(guard < commands.indexOf("npm ci --ignore-scripts"), "The link guard tests need no packages");
+});
+
 const requiredInputs = [
+  ...linkGuardInputs,
   "landing/**",
   "packages/design-tokens/**",
   "packages/weather-core/**",

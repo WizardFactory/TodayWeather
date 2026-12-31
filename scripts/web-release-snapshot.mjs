@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { preflightHosting } from "./deploy-web-static.mjs";
+import { awsEnvironment, preflightHosting } from "./deploy-web-static.mjs";
 const check = (ok, message) => {
   if (!ok) throw Error(message);
 };
@@ -279,8 +279,9 @@ export async function snapshot(run, config) {
     await writeFile(file, JSON.stringify(contents, null, 2));
     // Completion manifest is written LAST. No manifest means incomplete backup.
     await put(file, "snapshot.json");
+    const digest = createHash("sha256").update(await readFile(file)).digest("hex");
     console.log(
-      `Private rollback snapshot ${snapshotId} complete (${objects.length} objects)`,
+      `Private rollback snapshot ${snapshotId} complete (${objects.length} objects); snapshot.json SHA-256 ${digest}`,
     );
     return contents;
   } finally {
@@ -291,7 +292,7 @@ export async function main() {
   const run = (args) => {
     const result = spawnSync(process.env.AWS_CLI ?? "aws", args, {
       encoding: "utf8",
-      env: { ...process.env, AWS_PAGER: "" },
+      env: awsEnvironment(),
     });
     if (result.error || result.status !== 0)
       throw Error(
