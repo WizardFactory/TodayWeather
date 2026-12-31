@@ -5,7 +5,8 @@ import { cities, releasePolicy, requestDigest, siteRequest, type City, type Site
 import { answerFor, cityOf, dataTime, runAt, syntheticPolicy, type Answer } from "./cities/tests/fixtures.ts";
 import { publication, sha256, testSources, type MemoryStore, type RunOptions } from "./cities/tests/publication.ts";
 import { languages } from "./manifest.ts";
-import { publishFromCheckout } from "./publish.ts";
+import { linkPage } from "../../scripts/landing-links.mjs";
+import { checkoutSources, publishFromCheckout } from "./publish.ts";
 
 const [seoul, busan, newYork, tokyo] = ["seoul", "busan", "new-york", "tokyo"].map(cityOf);
 const some = [seoul, busan, newYork];
@@ -246,7 +247,8 @@ describe("the floor of a city", () => {
     const english = { ...seoul, language: "en" as const, name: "Seoul" };
     const world = await published(11);
     const old = world.site.text(file(seoul));
-    const result = await world.run({ cities: [english], now: noon, answers: { seoul: seoulAt(10) } });
+    // Busan keeps the Korean index, which the marketing pages link to.
+    const result = await world.run({ cities: [english, busan], now: noon, answers: { seoul: seoulAt(10) } });
     expect([result.ok, pageTime(world.site, english), world.site.text(file(seoul))]).toEqual([true, timeOf(10), old]);
   });
 
@@ -394,7 +396,7 @@ describe("stored answers and failure", () => {
     const world = publication();
     const answer = answerFor(newYork);
     Object.assign(answer.thisTime[1], { date: "20261101", time: 1, stnDateTime: "2026.11.01 01:30", dateObj: "2026.11.01 01:30" });
-    const result = await world.run({ cities: [newYork], now: Date.parse("2026-11-01T05:45:00Z"), policy: storing, answers: { "new-york": answer } });
+    const result = await world.run({ cities: [newYork, seoul], now: Date.parse("2026-11-01T05:45:00Z"), policy: storing, answers: { "new-york": answer } });
     const instant = "2026-11-01T01:30:00-04:00";
     expect(result.log).toEqual(expect.any(Array));
     expect([pageTime(world.site, newYork), lastmod(world.site, newYork), JSON.parse(world.state.text("answers/new-york.json")!).weather.observedAt, outcomes(result.summary)["new-york"][1]])
@@ -619,6 +621,35 @@ describe("a failure", () => {
     expect(world.site.objects.has("sitemap.xml")).toBe(true);
     expect(result.log.join("\n")).toContain("summary");
   });
+});
+
+describe("the way from the marketing pages", () => {
+  const checkedIn = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+
+  it.each<[string, (html: string) => string, string]>([
+    // The Korean city index still leads to the guides, but those of the other languages are then four links away.
+    ["the guide link", (html) => html.replace('href="/ko/guide/"', 'href="/ko/widget/"'), "/en/guide/uv-index/"],
+    ["every new link", (html) => html.replaceAll(/href="\/ko\/(?:weather|guide|help)\/"/g, 'href="/ko/widget/"'), "/ko/weather/"],
+  ])("stops a run before it writes a page or an answer when the marketing pages lose %s", async (_name, change, lost) => {
+    const sources = () => {
+      const all = testSources();
+      return { ...all, marketingPages: new Map([...all.marketingPages].map(([address, html]) => [address, change(html)])) };
+    };
+    const world = publication();
+    const stopped = await world.run({ cities: [seoul], now: runAt, policy: storing, sources });
+    expect([stopped.ok, stopped.pages, stopped.answers]).toEqual([false, [], []]);
+    expect(stopped.summary).toMatchObject({ written: [] });
+    expect(stopped.log.join("\n")).toContain(`${lost} (reachability)`);
+  });
+
+  it("uses the same linked pages as the manual release, and writes none of them", async () => {
+    const { marketingPages } = checkoutSources(fileURLToPath(new URL("../../", import.meta.url)));
+    expect([...marketingPages]).toEqual([
+      ["/", "landing/ko/index.html"], ["/ko/compare/", "landing/ko/compare/index.html"], ["/ko/widget/", "landing/ko/widget/index.html"],
+    ].map(([address, path]) => [address, linkPage(checkedIn(path), address)]));
+    const { pages } = await publication().run({ cities: [seoul], now: runAt });
+    expect(pages.filter((key) => ["index.html", "ko/compare/index.html", "ko/widget/index.html"].includes(key) || key.startsWith("landing-assets/"))).toEqual([]);
+  }, 60_000);
 });
 
 describe("the run summary and the log", () => {

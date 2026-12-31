@@ -20,7 +20,7 @@ const urlAttributes = new Set(["href", "src", "srcset", "action", "formaction", 
 const stylesheetPath = /^site-assets\/[0-9a-f]{12}\/site\.css$/;
 const placeholder = /\{\{?\s*[\p{ID_Start}_$][\p{ID_Continue}$]*\s*\}\}?/u;
 
-type Rule = "file" | "head" | "scripts-and-styles" | "links-and-assets" | "hreflang" | "text" | "structured-data" | "sitemap" | "not-found" | "city";
+type Rule = "file" | "head" | "scripts-and-styles" | "links-and-assets" | "hreflang" | "text" | "structured-data" | "sitemap" | "reachability" | "not-found" | "city";
 
 export interface TreeViolation {
   address: string;
@@ -32,6 +32,11 @@ interface CheckOptions {
   catalogKeys: readonly string[];
   /** The text of `landing/root/sitemap.xml` that the tree was built with. */
   marketingSitemap: string;
+  /**
+   * The three marketing pages by address, in the form that links to the new pages. With them, every page of the
+   * sitemap has to be within three links of the home page. Every complete site is checked with them.
+   */
+  marketingPages?: ReadonlyMap<string, string>;
   /** Permissions to show the current air of a source. Without one, no page may show air. */
   airGrants?: readonly AirGrant[];
   /** The digest of each city's request by the address of its page. Without it, only the form of `data-request` is checked. */
@@ -304,6 +309,60 @@ function resolveUrl(value: string, canonical: string): URL | undefined {
   }
 }
 
+const maxLinks = 3;
+
+/** The addresses of this site that the links of a document lead to. */
+function linkedAddresses(document: HtmlPage, address: string): string[] {
+  return document.tags.flatMap((tag) => {
+    const href = tag.name === "a" ? attribute(tag, "href") : undefined;
+    const url = href === undefined ? undefined : resolveUrl(href, siteOrigin + address);
+    return url?.origin === siteOrigin ? [url.pathname] : [];
+  });
+}
+
+/** Follows the links from the home page, as a reader without the sitemap would. The not-found page leads nowhere. */
+function reachabilityProblems(
+  manifest: SiteManifest, documents: ReadonlyMap<string, HtmlPage>, marketingPages: ReadonlyMap<string, string>, marketingSitemap: string,
+): TreeViolation[] {
+  let addresses: string[];
+  try {
+    addresses = sitemapEntries(manifest, marketingSitemap).map(({ address }) => address);
+  } catch {
+    return []; // Reported with the sitemap.
+  }
+  const marketing = new Map([...marketingPages].map(([address, source]) => [address, scanHtml(source)]));
+  const generated = manifest.pages.filter(({ kind }) => kind !== "not-found").map(({ address }) => address);
+  const pages = new Map(marketing);
+  for (const address of generated) {
+    const document = documents.get(address);
+    if (document) pages.set(address, document);
+  }
+  const problems: TreeViolation[] = [];
+  for (const [address, document] of marketing) {
+    for (const target of new Set(linkedAddresses(document, address))) {
+      if (!pages.has(target) && !knownSiteAddresses.has(target)) {
+        problems.push({ address, rule: "links-and-assets", detail: `Unknown site path in href: ${target}` });
+      }
+    }
+  }
+  const reached = new Set(["/"]);
+  let last = ["/"];
+  for (let links = 1; links <= maxLinks; links++) {
+    const next = last.flatMap((address) => {
+      const document = pages.get(address);
+      return document ? linkedAddresses(document, address) : [];
+    });
+    last = [...new Set(next)].filter((address) => !reached.has(address));
+    for (const address of last) reached.add(address);
+  }
+  for (const address of addresses) {
+    if (!reached.has(address) || !pages.has(address)) {
+      problems.push({ address, rule: "reachability", detail: `Not within ${maxLinks} links of the home page` });
+    }
+  }
+  return problems;
+}
+
 function srcsetUrls(value: string): string[] {
   const urls: string[] = [];
   const candidate = /[\t\n\f\r ,]*([^\t\n\f\r ,][^\t\n\f\r ]*)/y;
@@ -526,6 +585,9 @@ export function checkTree(tree: SiteTree, options: CheckOptions): TreeViolation[
 
   for (const detail of sitemapProblems(tree, manifest, options.marketingSitemap)) {
     violations.push({ address: "/sitemap.xml", rule: "sitemap", detail });
+  }
+  if (options.marketingPages) {
+    violations.push(...reachabilityProblems(manifest, html, options.marketingPages, options.marketingSitemap));
   }
 
   const keys = options.catalogKeys.map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));

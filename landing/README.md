@@ -20,14 +20,50 @@ these two sub-pages and the addresses of the [generated pages](#static-site-buil
 to their `index.html` objects and redirects trailing-slash-free aliases (`301`)
 while preserving query strings. A page that doesn't exist stays an error
 (`403`/`404`).
-Release packaging rewrites only the relative asset paths.
+Release packaging rewrites the relative asset paths. For the linked form it also
+adds the links below.
+
+## Release forms
+
+The checked-in pages never link to the generated pages. The release tool adds the
+links when it is asked for the `linked` form, so the pages can also be released
+without them:
+
+| Form | Difference from the checked-in text |
+| --- | --- |
+| `unlinked` | None |
+| `linked` | Three links at the end of the page menu: `/ko/weather/`, `/ko/guide/`, `/ko/help/`. `Organization` and `WebSite` JSON-LD on the home page |
+
+[`landing-links.mjs`](../scripts/landing-links.mjs) holds the change,
+[`landing-package.mjs`](../scripts/landing-package.mjs) the files and headers of a
+package, and [`landing-release.mjs`](../scripts/landing-release.mjs) the commands.
+To see a form, run this from the repository root. It needs no network:
+
+```bash
+LANDING_GA_ID="" node scripts/landing-release.mjs preview --commit "$(git rev-parse HEAD)" --form linked --out /tmp/landing-preview
+python3 -m http.server 8080 --bind 127.0.0.1 --directory /tmp/landing-preview/site
+```
+
+In the linked form the menu takes one more row on phones (two more on the home page).
+At 360 × 800 and 1280 × 800 the main button stays visible and usable on all three
+pages. At 320 × 640 the open consent panel covers it until the reader scrolls or
+answers; without links that happens on `/ko/widget/` only. All menu links stay
+visible at the top, and a scroll of 160 px uncovers the whole button. Moving the
+button above the panel would need a smaller hero or panel, not only another menu
+layout.
+
+The commit only names the asset folder here; the preview uses the files on disk.
+Upload and restore follow the [runbook](../docs/operations/landing-deploy.md).
 
 ## Font
 
 `assets/landing-sans.woff2` holds only the characters the pages render, about
-80 KB against 2 MB for the full variable font. After editing page copy, run
-`python3 scripts/landing-font-subset.py` (needs `fonttools` and `brotli`; the
-committed font was built with fonttools 4.60.2). Pretendard reserves its name
+90 KB against 2 MB for the full variable font. It covers both release forms.
+After editing page copy or the added links, run
+`python3 scripts/landing-font-subset.py` with Node.js 22 on the PATH. It needs
+`fonttools` 4.60.2 and `brotli` 1.2.0, as in the
+[landing workflow](../.github/workflows/landing.yml): that workflow builds the font
+again and compares its bytes. Pretendard reserves its name
 under the SIL OFL 1.1, so the subset is named TW Landing Sans. The script
 copies the license to `assets/landing-sans-OFL.txt`, which is published beside
 the font. Image alternative text is not part of the subset: it shows only when
@@ -82,11 +118,9 @@ The hero and Seoul forecast links use the [public link contract](../specs/deepli
 
 ## Landing measurement
 
-For the consented Korean release, rewrite the static asset URLs for the release
-first, then render the document with
-`node landing/src/analytics/render.mjs < packaged.html > index.html`.
-Set `LANDING_GA_ID` in the build environment to select the landing web stream.
-Publish the script beside the app icon. With an empty ID the render omits the
+The release tool rewrites the asset URLs and renders each page with
+[`render.mjs`](src/analytics/render.mjs). Set `LANDING_GA_ID` in its environment to
+select the landing web stream. With an empty ID the render omits the
 preferences and script. The consent notice and controls render in a single
 language (`ko`, `en`, or `ja`) selected from browser preferences (falling back
 to `<html lang>` / Korean). Every region requires an explicit grant.
@@ -104,9 +138,8 @@ The first rollout and its verification are tracked in [#3288](https://github.com
 - `root/og/ko-d785e0ab.png` and `assets/ios-hourly.webp` stay evergreen so reverting after winter is straightforward:
   1. In `ko/index.html`, restore the full hero `<section class="hero wrap">` intro and `<figure class="forecast">` card from baseline commit `324f92c3fe190188a7f446e36549744f9b6db890` (`git checkout 324f92c3fe190188a7f446e36549744f9b6db890 -- landing/ko/index.html`, or restore `<h1 id="intro">`, supporting `<p>`, `<div class="reading">` to `11.5°` / `구름많음` / `어제보다 +3°`, and `<img class="chart" width="720" height="492" src="../assets/ios-hourly.webp" alt="오늘 11월 17일 자정을 지나는 시간별 차트. 오전 6시는 오늘 11도, 어제 9도입니다. 파란색은 당일, 회색은 전일 기온입니다.">`). Do not swap `src` alone, or winter temperatures, dimensions (`486` vs `492`), and alt text would remain stale.
   2. In `scripts/verification/landing-page.test.mjs`, remove or replace the December winter assertion block (`'the Korean landing hero shows the December winter glove campaign while retaining evergreen assets'`) to match the restored evergreen copy/image.
-  3. Regenerate `assets/landing-sans.woff2` (`python3 scripts/landing-font-subset.py`), then run `npm run generate:tokens && npm run test:landing` (`0` failures) before packaging via `landing/src/analytics/render.mjs`.
+  3. Regenerate `assets/landing-sans.woff2` (`python3 scripts/landing-font-subset.py`), then run `npm run generate:tokens && npm run test:landing` (`0` failures) before a release.
 - For the full step-by-step operator deployment, CloudFront `viewer-request` / CSP behavior, live verification, and rollback procedure, follow the [landing deployment runbook](../docs/operations/landing-deploy.md).
-- Before production S3/CloudFront deployment, render each HTML document through `landing/src/analytics/render.mjs` with `LANDING_GA_ID`, hash-publish `landing.css` and `landing-analytics.js` alongside static assets under `/landing-assets/<release>/`, record prior mutable S3 `VersionId`s and CloudFront `DistributionConfig` for rollback, and invalidate changed mutable routes.
 
 ## Static site build
 

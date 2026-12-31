@@ -6,13 +6,15 @@ import { fileURLToPath } from "node:url";
 import { readTree } from "../../landing/site/build.ts";
 import { catalogKeys, webCatalogKeys } from "../../landing/site/catalogs/index.ts";
 import { checkTree } from "../../landing/site/check-tree.ts";
+import { linkedPages } from "../landing-links.mjs";
 import { TARGETS } from "../site-links.mjs";
 import { checkTargets } from "../site-target-check.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const allKeys = [...catalogKeys, ...webCatalogKeys];
 const marketingSitemap = readFileSync(join(root, "landing/root/sitemap.xml"), "utf8");
-const inspect = (tree) => checkTree(tree, { catalogKeys: allKeys, marketingSitemap });
+const marketingPages = linkedPages((path) => readFileSync(join(root, path), "utf8"));
+const inspect = (tree) => checkTree(tree, { catalogKeys: allKeys, marketingSitemap, marketingPages });
 const workflow = readFileSync(join(root, ".github/workflows/landing.yml"), "utf8");
 
 test("the built source tree passes the site checks", () => {
@@ -26,6 +28,22 @@ test("the built source tree passes the site checks", () => {
   const index = tree.get("ko/weather/index.html").toString("utf8");
   assert.match(index, /<h1>도시별 날씨<\/h1>/);
   assert.ok(index.includes('<link rel="canonical" href="https://todayweather.ai/ko/weather/">'));
+});
+
+test("every page of the built sitemap is within three links of the linked home page", () => {
+  const built = readTree(join(root, "site-dist"));
+  for (const address of Object.keys(TARGETS)) {
+    assert.ok(built.has(`${address.slice(1)}index.html`), `${address} is a built page`);
+    for (const [page, html] of marketingPages) assert.ok(html.includes(`href="${address}"`), `${page} links to ${address}`);
+  }
+  // The three links are the only way in: without them every generated page is lost.
+  const unlinked = new Map([...marketingPages].map(([page, html]) => [page, Object.keys(TARGETS).reduce((text, address) => text.replace(`href="${address}"`, 'href="/"'), html)]));
+  const lost = checkTree(built, { catalogKeys: allKeys, marketingSitemap, marketingPages: unlinked });
+  assert.equal(lost.length, 91);
+  assert.ok(lost.every(({ rule }) => rule === "reachability"));
+  const removed = new Map(built);
+  removed.delete("ko/help/index.html");
+  assert.ok(inspect(removed).some(({ address }) => address === "/ko/help/"));
 });
 
 test("the built sitemap has 94 addresses: 91 pages of the sources and the three marketing pages", () => {
@@ -114,6 +132,24 @@ const routeInputs = ["infra/landing/**", "scripts/verification/landing-edge.test
 // The test of the hourly job's template (SC-4, #3456). The template is under infra/landing/.
 const publishInputs = ["scripts/verification/landing-site-publish.test.mjs", "docs/operations/landing-deploy.md"];
 
+// The guarded release of the marketing pages, and the one font of both forms (SC-5c, #3457).
+const releaseTests = ["scripts/verification/landing-package.test.mjs", "scripts/verification/landing-release.test.mjs"];
+const fontTest = "scripts/verification/landing-font.test.mjs";
+const releaseInputs = [
+  "scripts/landing-links.mjs",
+  "scripts/landing-links.d.mts",
+  "scripts/landing-package.mjs",
+  "scripts/landing-release.mjs",
+  "scripts/web-provenance.mjs",
+  "scripts/landing-font-subset.py",
+  "web/src/assets/PretendardVariable.woff2",
+  "web/src/assets/Pretendard-OFL.txt",
+  ...releaseTests,
+  fontTest,
+  "scripts/verification/fixtures/landing-release.mjs",
+  "scripts/verification/landing-release-smoke.mjs",
+];
+
 for (const path of [
   "server/lib/aqi.converter.js",
   "server/controllers/lifeIndexKmaController.js",
@@ -122,6 +158,7 @@ for (const path of [
   ...linkGuardInputs,
   ...routeInputs,
   ...publishInputs,
+  ...releaseInputs,
 ]) {
   test(`the landing workflow check detects ${path} missing from one or both lists`, () => {
     assert.deepEqual(checkWorkflowPaths(workflow.replace(`'${path}', `, "")), ["pull_request and push path lists differ"]);
@@ -136,6 +173,29 @@ test("the landing workflow runs the link guard tests before it installs packages
   assert.ok(guard < commands.indexOf("npm ci --ignore-scripts"), "The link guard tests need no packages");
 });
 
+test("the landing workflow runs the release tests before it installs packages, and releases nothing", () => {
+  const commands = [...workflow.matchAll(/^      - run: (.+)$/gm)].map((match) => match[1]);
+  const release = commands.indexOf(`node --test ${releaseTests.join(" ")}`);
+  assert.notEqual(release, -1, "The workflow must run the release tests");
+  assert.ok(release < commands.indexOf("npm ci --ignore-scripts"), "The release tests need no packages");
+  assert.doesNotMatch(workflow, /node [^\n]*landing-release\.mjs|LANDING_(?:APPROVED|GA_ID)|\baws\b|secrets\./);
+});
+
+test("the landing workflow checks the font with pinned tools in an environment of their own", () => {
+  const commands = [...workflow.matchAll(/^      - run: (.+)$/gm)].map((match) => match[1]);
+  const [create, install, check] = [
+    "python -m venv $RUNNER_TEMP/landing-font",
+    "$RUNNER_TEMP/landing-font/bin/python -m pip install --only-binary=:all: --no-deps fonttools==4.60.2 brotli==1.2.0",
+    `LANDING_FONT_PYTHON=$RUNNER_TEMP/landing-font/bin/python node --test ${fontTest}`,
+  ].map((command) => commands.indexOf(command));
+  assert.ok(create >= 0 && create < install && install < check, `Commands at ${create}, ${install} and ${check}`);
+  assert.match(workflow, /uses: actions\/setup-python@v5\n        with:\n          python-version: '3\.11'/);
+  assert.equal(commands.filter((command) => /\bpip3? /.test(command)).length, 1, "Nothing else installs a Python package");
+  // The pages' own test stays free of packages and Python.
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.equal(scripts["test:landing"], "node --test scripts/verification/landing-page.test.mjs scripts/verification/landing-edge.test.mjs");
+});
+
 test("npm run test:site runs the tests of the job's template", () => {
   const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   assert.match(scripts["test:site"], /tsx --test [^&]*scripts\/verification\/landing-site-publish\.test\.mjs/);
@@ -147,6 +207,7 @@ const requiredInputs = [
   ...routeInputs,
   ...publishInputs,
   ...linkGuardInputs,
+  ...releaseInputs,
   "landing/**",
   "packages/design-tokens/**",
   "packages/weather-core/**",

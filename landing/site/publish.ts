@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { linkedPages } from "../../scripts/landing-links.mjs";
 import { buildSite, type BuildInputs, type SiteTree } from "./build.ts";
 import { catalogKeys, webCatalogKeys } from "./catalogs/index.ts";
 import { checkTree } from "./check-tree.ts";
@@ -26,7 +27,13 @@ import { awsRunner, limitStore, s3Store, type ObjectInfo, type ObjectStore, type
  * whole site, checks it, and only then writes, in a fixed order. It deletes nothing.
  */
 
-export type SiteSources = Omit<BuildInputs, "providers">;
+export interface SiteSources extends Omit<BuildInputs, "providers"> {
+  /**
+   * The marketing pages by address, in the form that the manual release links with. The run only checks the way to
+   * its pages with them. It publishes none of them, and what is public now can still be the form without links.
+   */
+  marketingPages: ReadonlyMap<string, string>;
+}
 
 export interface Publication {
   /** The landing bucket. */
@@ -217,7 +224,8 @@ export async function publishSite(publication: Publication): Promise<boolean> {
 
     const tree = build(views);
     const problems = checkTree(tree, {
-      catalogKeys: [...catalogKeys, ...webCatalogKeys], marketingSitemap: sources.marketingSitemap, airGrants: Object.values(policy.air),
+      catalogKeys: [...catalogKeys, ...webCatalogKeys], marketingSitemap: sources.marketingSitemap,
+      marketingPages: sources.marketingPages, airGrants: Object.values(policy.air),
       cityRequests: new Map(cities.map((city) => [cityAddress(city), requestDigest(requests.get(city.slug)!)])),
     });
     if (problems.length) throw new RunError(`The tree fails its checks. ${problems.map(({ address, rule }) => `${address} (${rule})`).join(", ")}`);
@@ -269,6 +277,7 @@ export function checkoutSources(root: string): SiteSources {
     tokenStylesheet: read("packages/design-tokens/generated/tokens.css"),
     siteStylesheet: read("landing/site/styles/site.css"),
     marketingSitemap: read("landing/root/sitemap.xml"),
+    marketingPages: linkedPages(read),
     gitFacts: collectGitFacts(root, contentSourcePaths),
   };
 }

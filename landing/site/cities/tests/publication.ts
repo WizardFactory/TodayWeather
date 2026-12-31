@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { linkedPages } from "../../../../scripts/landing-links.mjs";
 import { contentSourcePaths } from "../../content-pages.ts";
-import type { BuildInputs } from "../../build.ts";
-import { publishSite } from "../../publish.ts";
+import { publishSite, type SiteSources } from "../../publish.ts";
 import type { ObjectInfo, ObjectStore, WriteOptions } from "../../stores.ts";
 import { requestUrl } from "../fetch.ts";
 import { releasePolicy, siteRequest, type City, type SitePolicy } from "../policy.ts";
@@ -53,10 +53,11 @@ export class MemoryStore implements ObjectStore {
   writes = () => this.calls.filter((call) => call.startsWith("write ")).map((call) => call.slice(6));
 }
 
-export const testSources = (): Omit<BuildInputs, "providers"> => ({
+export const testSources = (): SiteSources => ({
   tokenStylesheet: ":root { --test: 1; }",
   siteStylesheet: readFileSync(new URL("../../styles/site.css", import.meta.url), "utf8"),
   marketingSitemap,
+  marketingPages: linkedPages((path) => readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf8")),
   gitFacts: {
     sourceInstants: Object.fromEntries(contentSourcePaths.map((path) => [path, "2026-09-01T00:00:00Z"])),
     finalTags: [{ name: "android/v2.1.0", instant: "2026-09-02T00:00:00Z" }],
@@ -69,7 +70,7 @@ export interface RunOptions {
   policy?: SitePolicy;
   /** The answer of a city, or the HTTP status it fails with. Without an entry it is the sample answer. */
   answers?: Record<string, Answer | number>;
-  sources?: () => Omit<BuildInputs, "providers">;
+  sources?: () => SiteSources;
   clock?: () => number;
 }
 

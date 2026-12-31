@@ -25,7 +25,7 @@ Checks run in two tiers. **PR CI** answers "may this change merge?" within minut
 
 A check that needs a private input, a physical device or store access belongs to neither tier. It is a manual gate of the target's runbook, with its evidence referenced in the release notes.
 
-The landing site has two such commands: `npm run check:site-live` reads the public site, and `npm run check:site-copies` judges the operator's evidence files. Its hourly publisher runs in AWS CodeBuild, not in Actions. PR CI ([Landing page](../../.github/workflows/landing.yml)) tests all three offline with `npm run test:site`, together with the job's template. There is no release CI for it: a merge into `master` is the release once the job runs in rolling mode ([runbook](../operations/landing-deploy.md#10-hourly-publication-of-the-generated-pages)).
+The landing site has two such commands: `npm run check:site-live` reads the public site, and `npm run check:site-copies` judges the operator's evidence files. Its hourly publisher runs in AWS CodeBuild, not in Actions. PR CI ([Landing page](../../.github/workflows/landing.yml)) tests all three offline with `npm run test:site`, together with the job's template. The [marketing release tool](../architecture/landing-site.md#marketing-release) runs by hand too; PR CI tests it with a local Git origin and a bucket in memory, and rebuilds the landing font with pinned tools. There is no release CI for the site: a merge into `master` is the release once the job runs in rolling mode ([runbook](../operations/landing-deploy.md#10-hourly-publication-of-the-generated-pages)).
 
 ## Merge, nightly and release decisions
 

@@ -2,20 +2,25 @@
 
 Inputs: [Landing specification](../../specs/landing.md) · [Landing README](../../landing/README.md) · [Edge routing function](../../infra/landing/route-request.js) · [Target-specific GitHub Releases](github-releases.md) · [WebApp ads.txt](monetization.md#webapp-ads-3277).
 
-This runbook covers routine production deployments and rollbacks for the static brand landing site at `https://todayweather.ai/`. It replaces ad-hoc CLI notes until the automated uploader in [plans/landing.md](../../plans/landing.md) (`LP-01` / `LP-06`) ships.
+This runbook covers routine production deployments and rollbacks for the static brand landing site at `https://todayweather.ai/`. [`scripts/landing-release.mjs`](../../scripts/landing-release.mjs) builds, uploads and restores the marketing pages. An operator starts each command; no workflow does. CloudFront changes stay manual.
+
+**Status on 2027-01-01.** The commands were tested only with a local Git origin, a bucket in memory and synthetic pages. No release was made with them yet, and no AWS command below was tried for this version.
 
 ---
 
 ## 1. Versioning and Release Scope
 
 - **No GitHub Release or Git tag:** `landing` is not a release scope in [github-releases.md](github-releases.md). Do not create a Git tag or GitHub Release for landing deployments.
-- **Immutable release identifier:** Use the 12-character commit SHA from clean `origin/master` (`RELEASE_SHA=$(git rev-parse --short=12 origin/master)`) as the immutable asset prefix `/landing-assets/${RELEASE_SHA}/`.
-- **Content-hashed CSS and JS:** Hash the packaged CSS (`landing-<sha256[:12]>.css`) and analytics script (`landing-analytics-<sha256[:12]>.js`) inside `/landing-assets/${RELEASE_SHA}/` so browsers and CDNs can cache them immutably for one year.
+- **Release identifier:** the full commit SHA on `master` that AK approved. Its first 12 characters name the asset folder, `/landing-assets/<12 characters>/`. The stylesheet and the consent script also have a content hash in their names, so browsers and CDNs can keep the folder for one year.
+- **Two forms of one commit:** `linked` adds the links to `/ko/weather/`, `/ko/guide/` and `/ko/help/` to the menu of the three pages, and structured data to the home page. `unlinked` is the checked-in text. Both use the same assets. The checked-in HTML never has the links.
+- **When `linked` is allowed:** after an accepted [activation record](#104-activation-record-and-rolling-mode) and while all three pages answer correctly.
+- **Link-free recovery comes first.** Before these commands are used for a public release, AK approves one complete `unlinked` package (all 26 files and its receipt), and its recovery is rehearsed without public writes. Record the receipt digest, the approval and the result of the rehearsal in the private release log, and keep the package. It can be uploaded with the [guarded upload](#5-upload-order-s3) while a linked page is down. An earlier public `unlinked` release with its receipt and backup serves as well, but publishing one only for this purpose isn't required.
 - **Co-located protected paths (never modify or delete):**
   - `/app-ads.txt` (owned by store release procedure)
   - `/ads.txt` (owned by [monetization.md](monetization.md#webapp-ads-3277))
   - `/mobile/*` (owned by policy upload workflow)
   - `/naver<token>.html` at the bucket root (Naver Search Advisor ownership file, uploaded 2026-12-13 for #3453; the exact name is in the operator's record). Releases and cleanups never emit, rewrite or delete it.
+  - `/sitemap.xml` and the generated pages (owned by the [hourly job](#10-hourly-publication-of-the-generated-pages))
   - Prior `/landing-assets/<previous-sha>/` directories (retained for rollback and cached HTML references)
 
 ---
@@ -30,8 +35,32 @@ export LANDING_BUCKET="<verified-s3-bucket-name>"
 export LANDING_DISTRIBUTION="<verified-cloudfront-distribution-id>"
 export LANDING_GA_ID="<GA4-web-stream-measurement-id>" # e.g. G-XXXXXXXXXX
 export LANDING_FN_NAME="todayweather-ai-landing-navigation-v1"
-export LANDING_BACKUP_DIR="/tmp/tw-landing-backup-$(date -u +%Y%m%dT%H%M%SZ)"
+export LANDING_BACKUP_DIR="<private-release-log>/landing-$(date -u +%Y%m%dT%H%M%SZ)" # kept, outside Git
 ```
+
+The release commands also read approvals from the environment. Copy each one from the approval or the private release log, never from the file that it approves:
+
+| Variable | Value |
+| --- | --- |
+| `LANDING_APPROVED_COMMIT` | Full commit SHA that AK approved |
+| `LANDING_APPROVED_RECEIPT_SHA256` | Digest of `receipt.json`, as recorded when the package was approved |
+| `LANDING_APPROVED_SNAPSHOT_SHA256` | Digest of `snapshot.json`, for a restore only |
+| `LANDING_GA_ID` | Approved measurement ID. An empty value gives pages without measurement; an unset one is refused |
+
+What a person decides and what `upload` checks:
+
+| Operator or approver | `upload` |
+| --- | --- |
+| The commit and the form are approved | The commit is on the first-parent line of `master`, fetched from the fixed public address, and has the same release tool as the one that runs |
+| The receipt digest in the private log is that of the approved package | The receipt has that digest, and every file equals the receipt and a new build of the commit |
+| **Before each promotion with links**, the approver compares the activation record with the newest one in the private log and refuses one that is superseded or withdrawn. The tool can't know this | The record is valid and is the one that the receipt names. The three linked pages answer correctly |
+| Root files may change (`--approve-root`) | Exactly the named files change |
+| The bucket is the right one, and no other release or restore is running | Versioning is on, listings are complete, and each object it *writes* is still the one it checked. Objects that it skips as equal aren't checked again |
+
+`restore` makes the same checks of the commit's history, the receipt digest, the bucket and the linked pages. It differs in two points:
+
+- **Activation:** a release with links needs the record that is current and approved today. It may be another one than the receipt names. The approver makes the same comparison with the private log.
+- **Bytes:** they aren't built again. The pages and root files come from the recorded object versions or the retained backup copy and have to match the snapshot and the approved receipt. The assets and the share image have to be in the bucket already, with the bytes of the receipt.
 
 Before starting:
 
@@ -42,44 +71,35 @@ Before starting:
    export FULL_SHA="$(git rev-parse origin/master)"
    export RELEASE_SHA="${FULL_SHA:0:12}"
    export LANDING_DEPLOY_DIR="$(mktemp -d "/tmp/tw-landing-deploy-${RELEASE_SHA}-XXXXXX")"
-   mkdir -p "$LANDING_DEPLOY_DIR/src" "$LANDING_DEPLOY_DIR/dist" "$LANDING_BACKUP_DIR"
+   mkdir -p "$LANDING_DEPLOY_DIR/src" "$LANDING_BACKUP_DIR"
+   chmod 700 "$LANDING_BACKUP_DIR"
    git archive "$FULL_SHA" | tar -x -C "$LANDING_DEPLOY_DIR/src"
    ```
+   Run every release command from this export. `package` and `upload` refuse to run when the tool differs from the one of the approved commit; `restore` and `verify` don't compare it. The commands need Node.js 22, Git and `tar`, and no packages.
 3. Run offline checks on the clean export:
    ```bash
    cd "$LANDING_DEPLOY_DIR/src"
    npm run test:landing
+   node --test scripts/verification/landing-package.test.mjs scripts/verification/landing-release.test.mjs
    ```
+4. Confirm that the installed AWS CLI knows the conditions of the upload. Without them, stop and update the CLI:
+   ```bash
+   aws s3api put-object help | col -b | grep -E -- '--(if-match|if-none-match|checksum-sha256) '
+   ```
+   All three options have to be listed. The identity needs `s3:GetBucketVersioning`, `s3:ListBucket`, `s3:GetObject`, `s3:GetObjectVersion` and `s3:PutObject`. The commands use no delete permission.
 
 ---
 
 ## 3. Read-Only Preflight and Rollback Backup
 
-Run read-only AWS commands to verify ownership, versioning, cache behaviors, and current rollback targets before any write:
+The upload checks the versioning and saves the current pages and root files itself ([§5](#5-upload-order-s3)). Before it, record what the tool doesn't touch:
 
 ```bash
-# 1. Confirm S3 bucket versioning is Enabled
-aws s3api get-bucket-versioning \
-  --profile "$AWS_PROFILE" --bucket "$LANDING_BUCKET"
-
-# 2. Record current mutable S3 object VersionIds / ETags for rollback
-#    (include any changed landing/root/ files such as robots.txt, favicon.ico, or apple-touch-icon.png)
-for key in index.html ko/compare/index.html ko/widget/index.html; do
-  if out="$(aws s3api head-object --profile "$AWS_PROFILE" --bucket "$LANDING_BUCKET" --key "$key" 2>&1)"; then
-    printf '%s\n' "$out" > "$LANDING_BACKUP_DIR/head-${key//\//_}.json"
-  elif printf '%s' "$out" | grep -qE '\(404\)|Not Found|NoSuchKey'; then
-    echo "ABSENT: $key"
-  else
-    printf 'ERROR checking %s: %s\n' "$key" "$out" >&2
-    exit 1
-  fi
-done
-
-# 3. Record live protected-path hashes
+# 1. Record live protected-path hashes
 curl -fsS https://todayweather.ai/app-ads.txt | shasum -a 256 | tee "$LANDING_BACKUP_DIR/app-ads.sha256"
 curl -fsS https://todayweather.ai/ads.txt | shasum -a 256 | tee "$LANDING_BACKUP_DIR/ads.sha256"
 
-# 4. Back up live CloudFront DistributionConfig and ETag
+# 2. Back up live CloudFront DistributionConfig and ETag
 aws cloudfront get-distribution-config \
   --profile "$AWS_PROFILE" --id "$LANDING_DISTRIBUTION" \
   > "$LANDING_BACKUP_DIR/distribution-config.json"
@@ -94,94 +114,68 @@ Verify in `$LANDING_BACKUP_DIR/distribution-config.json`:
 
 ## 4. Build and Package Bundle
 
-Generate design tokens and build `$LANDING_DEPLOY_DIR/dist/`:
+1. **Preview.** This works offline and permits no upload:
+   ```bash
+   cd "$LANDING_DEPLOY_DIR/src"
+   FORM=linked   # or unlinked
+   node scripts/landing-release.mjs preview --commit "$FULL_SHA" --form "$FORM" --out "$LANDING_DEPLOY_DIR/preview-$FORM"
+   node scripts/landing-release.mjs plan --dir "$LANDING_DEPLOY_DIR/preview-$FORM" --commit "$FULL_SHA"
+   ```
+   The folder has only `site/`, with the files under their public paths:
+   ```text
+   site/index.html
+   site/ko/compare/index.html
+   site/ko/widget/index.html
+   site/robots.txt  site/favicon.ico  site/apple-touch-icon.png  site/og/ko-<hash>.png
+   site/landing-assets/<12 characters of the commit>/…   (19 files)
+   ```
+   To look at it, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory <preview>/site`.
+2. **Approve.** AK approves the commit, the form, the bytes of the preview and any root file that changes. Then set `LANDING_APPROVED_COMMIT`.
+3. **Package.** The command fetches `master`, builds the commit twice from its archive and compares both with the preview:
+   ```bash
+   node scripts/landing-release.mjs package --form "$FORM" --candidate "$LANDING_DEPLOY_DIR/preview-$FORM" \
+     --out "$LANDING_BACKUP_DIR/package-$FORM" --site-activation "<private-release-log>/site-activation.json"
+   ```
+   Leave out `--site-activation` for `unlinked`. The result is `site/` and `receipt.json`, readable only by you. The receipt has no measurement ID, but the pages do.
+4. **Record** the printed `receiptSha256` and the approval in the private release log. Keep the package folder: a restore needs its receipt.
 
-```bash
-cd "$LANDING_DEPLOY_DIR/src"
-node packages/design-tokens/generate.mjs
-
-python3 - <<'EOF'
-import hashlib, os, re, shutil, subprocess
-from pathlib import Path
-
-release = os.environ["RELEASE_SHA"]
-ga_id = os.environ["LANDING_GA_ID"]
-deploy_dir = Path(os.environ["LANDING_DEPLOY_DIR"])
-src = deploy_dir / "src"
-dist = deploy_dir / "dist"
-assets_dist = dist / "landing-assets" / release
-assets_dist.mkdir(parents=True, exist_ok=True)
-
-# 1. Tokens stylesheet
-shutil.copy2(src / "packages/design-tokens/generated/tokens.css", assets_dist / "tokens.css")
-
-# 2. Landing stylesheet (sibling font URL + content hash)
-css_raw = (src / "landing/landing.css").read_text("utf-8")
-assert 'url("assets/landing-sans.woff2")' in css_raw
-css_bytes = css_raw.replace('url("assets/landing-sans.woff2")', 'url("landing-sans.woff2")').encode("utf-8")
-css_name = f"landing-{hashlib.sha256(css_bytes).hexdigest()[:12]}.css"
-(assets_dist / css_name).write_bytes(css_bytes)
-
-# 3. Analytics script (content hash)
-js_bytes = (src / "landing/assets/landing-analytics.js").read_bytes()
-js_name = f"landing-analytics-{hashlib.sha256(js_bytes).hexdigest()[:12]}.js"
-(assets_dist / js_name).write_bytes(js_bytes)
-
-# 4. Remaining static assets (fonts, OFL license, icons, QR, WebP captures)
-for item in sorted((src / "landing/assets").iterdir()):
-    if item.name != "landing-analytics.js":
-        shutil.copy2(item, assets_dist / item.name)
-
-# 5. Render HTML documents with LANDING_GA_ID
-prefix = f"/landing-assets/{release}/"
-pages = [
-    ("landing/ko/index.html", "index.html"),
-    ("landing/ko/compare/index.html", "ko/compare/index.html"),
-    ("landing/ko/widget/index.html", "ko/widget/index.html"),
-]
-for src_rel, dst_rel in pages:
-    html = (src / src_rel).read_text("utf-8")
-    html = re.sub(r'(?:\.\./)+packages/design-tokens/generated/tokens\.css', prefix + "tokens.css", html)
-    html = re.sub(r'(?:\.\./)+landing\.css', prefix + css_name, html)
-    html = re.sub(r'(?:\.\./)+assets/', prefix, html)
-    assert "../" not in html, f"Unrewritten relative path in {src_rel}"
-    rendered = subprocess.check_output(
-        ["node", "landing/src/analytics/render.mjs"],
-        input=html, text=True, env={**os.environ, "LANDING_GA_ID": ga_id},
-    )
-    assert prefix + "landing-analytics.js" in rendered
-    final_html = rendered.replace(prefix + "landing-analytics.js", prefix + js_name)
-    assert "<!-- landing-" not in final_html
-    for ref in sorted(set(re.findall(rf"{re.escape(prefix)}[^\"'\s)]+", final_html))):
-        assert (dist / ref.lstrip("/")).is_file(), f"Missing asset {ref}"
-    out = dist / dst_rel
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(final_html, "utf-8")
-    print(f"PACKAGED {dst_rel}: {len(final_html)} chars")
-
-print(f"CSS={css_name} JS={js_name}")
-EOF
-```
-
-If `og/*.png`, `favicon.ico`, `apple-touch-icon.png`, or `robots.txt` changed in `landing/root/`, include them in the allowlisted upload list with their respective cache headers (`public, max-age=86400` for icons/OG, `public, max-age=3600` for `robots.txt`). `sitemap.xml` and the generated pages are not part of the bundle: the hourly job is their one writer ([§10](#10-hourly-publication-of-the-generated-pages)).
+`sitemap.xml` and the generated pages are never part of a package.
 
 ---
 
 ## 5. Upload Order (S3)
 
-Upload immutable assets **before** HTML documents that reference them, and **never delete objects**:
+```bash
+node scripts/landing-release.mjs upload --package "$LANDING_BACKUP_DIR/package-$FORM" --bucket "$LANDING_BUCKET" \
+  --backup "$LANDING_BACKUP_DIR/before-upload" --execution-log "$LANDING_BACKUP_DIR/upload.json" \
+  --site-activation "<private-release-log>/site-activation.json"
+```
 
-1. **Immutable assets (`/landing-assets/${RELEASE_SHA}/*`)**:
-   - `Cache-Control: public, max-age=31536000, immutable`
-   - Exact `Content-Type` (`text/css; charset=utf-8`, `text/javascript; charset=utf-8`, `font/woff2`, `text/plain; charset=utf-8`, `image/png`, `image/webp`, `image/svg+xml`).
-2. **Mutable HTML documents (`ko/compare/index.html`, `ko/widget/index.html`, `index.html`)**:
-   - `Cache-Control: public, max-age=0, must-revalidate`
-   - `Content-Type: text/html; charset=utf-8`
-   - Record every returned `VersionId` and `ETag`.
+Leave out `--site-activation` for `unlinked`. If a root file changes, the command stops and names it. After its approval, add `--approve-root robots.txt`, once for each file.
 
-The manual release never uploads `sitemap.xml`, `404.html`, `site-assets/*` or a page under `/{lang}/weather|guide|help|about|updates/`. A bundle packaged under an earlier version of this runbook has a `sitemap.xml`: don't upload that bundle again, package a new one.
+Before the first write the command repeats the checks of §4, reads the bucket and saves the current three pages, `robots.txt` and the two icons in the backup folder. For `linked`, it requests the three target pages last. Any failure up to here writes nothing and leaves no execution log.
 
-Never run `aws s3 sync --delete` against `$LANDING_BUCKET`.
+Then it writes only what differs, each object on the condition that it hasn't changed since the check:
+
+| Order | Files | `Cache-Control` |
+| --- | --- | --- |
+| 1 | `/landing-assets/<commit>/*` | `public, max-age=31536000, immutable` |
+| 2 | `og/*`, icons / `robots.txt` | `public, max-age=86400` / `public, max-age=3600` |
+| 3 | `ko/compare/index.html`, `ko/widget/index.html`, then `index.html` | `public, max-age=0, must-revalidate` |
+
+An asset or share image that already exists with other bytes or headers stops the release, because browsers keep it. Such a change needs a new commit or a new file name.
+
+Record `snapshotSha256` from the output, or the digest of `before-upload/snapshot.json`, in the private release log. The execution log has the `VersionId` and `ETag` of each written object.
+
+**If the upload stops midway**, the message and the log say `incomplete`. The log lists the confirmed objects, and `attempted` names the one that may also be public.
+
+1. Keep the first backup folder and its digest. A later backup already has a mix of both releases and can't be restored.
+2. Run the same command again with a new `--backup` and `--execution-log`. It skips equal objects.
+3. If a target page is down now, don't continue with links. Restore the earlier release without links from the first backup ([§9](#9-rollback-procedure)). If that release has no receipt, had links or its backup isn't complete, use the approved link-free package instead (below).
+
+**Link-free package as the fallback.** It is an ordinary upload of the package from [§1](#1-versioning-and-release-scope): AK approves its use now, `LANDING_APPROVED_COMMIT` and `LANDING_APPROVED_RECEIPT_SHA256` are those of its record, and the command runs from the export of its commit, without `--site-activation`. It asks for no linked page, and every other check stays. Never write or edit a receipt to make an old copy fit.
+
+The manual release never writes `sitemap.xml`, `404.html`, `site-assets/*` or a page under `/{lang}/weather|guide|help|about|updates/`. Don't upload with `aws s3 cp` or `aws s3 sync`: that skips every check above. A bundle packaged under an earlier version of this runbook has no receipt; package again instead.
 
 ---
 
@@ -235,7 +229,7 @@ These responses apply to the whole distribution, so a missing file under `/mobil
 
 ## 7. Targeted CloudFront Invalidation
 
-Invalidate only changed mutable URLs and rewritten S3 index keys (include any changed root files such as `/robots.txt` or `/favicon.ico`, and never invalidate `/landing-assets/*` or untouched protected paths):
+Invalidate exactly the paths in `invalidate` of the upload's or restore's output. They are the changed pages and root files, never `/landing-assets/*` or a protected path. After an interrupted upload, use the written and attempted keys of all its execution logs. If all three pages changed:
 
 ```bash
 aws cloudfront create-invalidation \
@@ -250,7 +244,20 @@ aws cloudfront create-invalidation \
 
 ## 8. Post-Deploy Live Verification
 
-Confirm every item against `https://todayweather.ai/`:
+Read the pages and, for a linked release, their targets again. The command needs only `LANDING_APPROVED_RECEIPT_SHA256`, uses no AWS and writes nothing:
+
+```bash
+node scripts/landing-release.mjs verify --receipt "$LANDING_BACKUP_DIR/package-$FORM/receipt.json"
+```
+
+Its two kinds of failure need different actions:
+
+| Message | Meaning | Action |
+| --- | --- | --- |
+| `Linked page … is not ready` | The release is public, but a page it links to fails | Repair that page, or go back to a form without links ([§9](#9-rollback-procedure)) |
+| `Public address … differs from …`, or it `is not confirmed` | Readers don't get the released page | Confirm that the invalidation of §7 is complete and repeat the command. If it still fails, compare the current `VersionId` of that key with the execution log. The same version points to the cache or the routing, so don't upload again. Another version means another writer: stop and ask AK |
+
+Then confirm every other item against `https://todayweather.ai/`:
 
 1. **HTTP status & headers**:
    - `200` on `/`, `/ko/compare/`, `/ko/widget/` — each references `/landing-assets/${RELEASE_SHA}/`, carries `data-measurement-id="$LANDING_GA_ID"`, and returns the GA4 CSP header (`googletagmanager.com`, `google-analytics.com`) plus HSTS and `X-Frame-Options: DENY`.
@@ -264,24 +271,31 @@ Confirm every item against `https://todayweather.ai/`:
    - Open `/`, `/ko/compare/`, and `/ko/widget/` at mobile (`360×800`) and desktop (`1280×800`).
    - Confirm zero CSP/console errors, zero failed assets, zero requests to `todayweather.wizardfactory.net`, zero horizontal overflow, hero CTA visible above the fold, and zero requests to Google before consent.
    - Stub `https://www.googletagmanager.com/**` locally, click Accept on `/ko/compare/` and `/ko/widget/` with campaign UTM parameters + `gclid=testdrop`, and confirm `page_location` keeps allowlisted UTMs and drops `gclid`/unlisted parameters; then click Withdraw and verify measurement stops cleanly.
-4. Record the deployed commit SHA, new S3 `VersionId`s, CloudFront invalidation ID, and verification results on the tracking issue (without exposing private account/bucket/distribution IDs).
+4. Record in the **private** release log: the commit, the form, the receipt and snapshot digests, the execution log with its `VersionId`s and `ETag`s, the CloudFront invalidation ID and the results of this section. On the public tracking issue, write only the commit and a short outcome, for example "released and verified". Leave out version, invalidation, account, bucket and distribution IDs, digests and paths of the private log.
 
 ---
 
 ## 9. Rollback Procedure
 
-Keep prior `/landing-assets/<previous-sha>/` objects in S3 so rollback is fast and lossless:
+Keep prior `/landing-assets/<previous-sha>/` objects in S3, every package folder with its receipt, and every backup folder.
 
-1. **Restore mutable S3 objects** from the recorded pre-deploy `VersionId`s in `$LANDING_BACKUP_DIR`:
+1. **Restore the pages.** Choose the receipt of the *earlier* release and the backup that the *replacing* upload made. Take both digests from the private release log, and run the export of the earlier release's commit:
    ```bash
-   aws s3api copy-object \
-     --profile "$AWS_PROFILE" \
-     --bucket "$LANDING_BUCKET" \
-     --copy-source "${LANDING_BUCKET}/index.html?versionId=<PREVIOUS_INDEX_VERSION_ID>" \
-     --key "index.html" \
-     --metadata-directive COPY
+   export LANDING_APPROVED_COMMIT="<full SHA of the earlier release>"
+   export LANDING_APPROVED_RECEIPT_SHA256="<its receipt digest>"
+   export LANDING_APPROVED_SNAPSHOT_SHA256="<digest of the snapshot>"
+   node scripts/landing-release.mjs restore --receipt "<earlier package>/receipt.json" \
+     --snapshot "<backup>/snapshot.json" --bucket "$LANDING_BUCKET" \
+     --backup "$LANDING_BACKUP_DIR/before-restore" --execution-log "$LANDING_BACKUP_DIR/restore.json"
    ```
-   Leave `sitemap.xml` as the hourly job wrote it, also when the earlier release still had one. Repeat for any other previously existing mutable keys that were updated (including sub-page HTML or root files such as `robots.txt`). For newly added sub-page keys that did not exist before the rollout, delete only their new object keys (or remove their route from `route-request.js`) after restoring CloudFront config.
+   - The bytes come from the recorded object versions. If those are gone, add `--objects "<backup>/objects"`.
+   - The snapshot has to have all six replaceable files of that release, and its assets have to be in the bucket. Otherwise nothing is written.
+   - A release with links also needs `--site-activation` with the current record, and its target pages have to work. While one is down, restore an approved release without links, or use the link-free package. Neither needs a record or a request to those pages.
+   - A restored root file needs `--approve-root`, as in §5. An interrupted restore is handled like an interrupted upload.
+
+   **If there is no suitable proof**, for example for pages from before this procedure, which have no receipt, or for an incomplete backup, the command refuses and writes nothing. Then use the approved link-free package with `upload`, after AK's approval ([§5](#5-upload-order-s3)). Without such a package, stop and ask AK. Don't make a receipt afterwards and don't copy an old version back by hand: it may have links, and nothing would check them.
+
+   Leave `sitemap.xml` as the hourly job wrote it, also when the earlier release still had one.
 2. **Restore CloudFront configuration (if modified)**:
    - Fetch the current `ETag` and extract the inner `.DistributionConfig` object from the saved `get-distribution-config` wrapper before calling `update-distribution` (passing the full wrapper fails parameter validation because of the top-level `ETag` and `DistributionConfig` keys):
      ```bash
@@ -299,7 +313,7 @@ Keep prior `/landing-assets/<previous-sha>/` objects in S3 so rollback is fast a
      ```
    - If `route-request.js` was updated in place, restore the prior repository version and re-publish `$LANDING_FN_NAME`.
    - Wait for `aws cloudfront wait distribution-deployed`.
-3. **Invalidate** the same mutable paths (`/`, `/index.html`, and affected sub-page paths) and re-verify live HTTP responses and protected-path hashes.
+3. **Invalidate** the paths of the restore's output (§7) and repeat §8 with the receipt of the restored release.
 
 ---
 
@@ -481,7 +495,7 @@ Weather that loses its permission follows the same steps. Replace a page only wi
 
 1. **Stop the writer.** Disable the schedule, let a running build end, and confirm that no build, manual release or restore is open. Leave the no-success alarm on.
 2. **List what is affected**: every published city address in all seven languages, also of cities that left the list, with kept versions, caches and recovery copies. An object whose source can't be verified counts.
-3. **Make the direct addresses safe.** Replace each page with a checked one without air, or withdraw the object. The job's role can't delete.
+3. **Make the direct addresses safe.** If the city, guide or help index of the Korean site goes away, first release the marketing pages without links (§5 or §9), and mark the activation record as withdrawn in the private log. Replace each page with a checked one without air, or withdraw the object. The job's role can't delete.
 4. **Repair discovery.** Take withdrawn addresses out of the city index and the sitemap, invalidate them, and remove kept versions and recovery copies as far as the permission requires. Mark any that remain as not restorable.
 5. **Verify on the public edge.** Open every affected address. It shows weather without air or answers like a missing page. The index and the sitemap name no withdrawn address, and no version that may be restored has the withdrawn content.
 6. **Resume** only when the changed policy is on `master` and step 5 passed for every address. Otherwise the schedule stays off.
