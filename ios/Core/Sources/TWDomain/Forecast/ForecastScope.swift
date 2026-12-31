@@ -64,6 +64,7 @@ public struct ForecastScope: Sendable {
     /// Complete applies so far: each sets the charts' `scrollLeft` back to today's position (the charts' `applyCount`).
     public private(set) var scrolls = 0
 
+    private var isKMARecord = false
     private var timeLength: Double?
     private var dayLength: Double?
     private var fullDailyAqiForecast: JSONValue?
@@ -225,6 +226,8 @@ public struct ForecastScope: Sendable {
         if let dayChart { place.append(("dayChart", dayChart)) }
         if let cw { place.append(("currentWeather", .object(cw))) }
         chartPlace = JSONObject(place)
+        // The UI source can carry over from a previous place. Only this record determines whether -50 is missing.
+        isKMARecord = city["source"]?.stringValue == "KMA"
         // A complete apply scrolls both charts to today's position 300 ms later (`getTodayPosition`), the same data too.
         scrolls += 1
     }
@@ -276,6 +279,27 @@ public struct ForecastScope: Sendable {
         guard let value, !value.isNull else { return "" }
         if fahrenheit { return Js.numberToString(Js.round(Js.number(value))) }
         return Js.display(value)
+    }
+
+    /// Temperatures used by this page's hero or visible chart. The caller also requires a complete apply.
+    public func hasUsableWeather(showChart: Bool) -> Bool {
+        if validTemperature(currentWeather?.objectValue?["t1h"]) { return true }
+        guard showChart else { return false }
+        if type == .short {
+            let today = timeChart?.arrayValue.flatMap { $0.count > 1 ? $0[1] : nil }
+            return today?.objectValue?["values"]?.arrayValue?.dropFirst().contains {
+                validTemperature($0.objectValue?["value"]?.objectValue?["t3h"])
+            } == true
+        }
+        return dayValues()?.contains {
+            let day = $0.objectValue
+            return validTemperature(day?["tmn"]) && validTemperature(day?["tmx"])
+        } == true
+    }
+
+    private func validTemperature(_ value: JSONValue?) -> Bool {
+        guard let degrees = value?.numberValue?.double ?? value?.stringValue.flatMap(Double.init) else { return false }
+        return degrees.isFinite && degrees != -999 && !(isKMARecord && degrees == -50)
     }
 
     /// `showHourlyAqiForecast()`: more than one row.

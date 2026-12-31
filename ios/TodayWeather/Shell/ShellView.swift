@@ -30,6 +30,7 @@ extension EnvironmentValues {
     @Entry var shellInsets: ShellInsets = .zero
     /// The side menu, a page over the tabs or a shell popup covers the tab.
     @Entry var shellTabCovered = false
+    @Entry var weatherExternalCover: @MainActor () -> Bool = { false }
 }
 
 /// The insets of the Cordova iOS layout. The WebView starts under the status bar (`StatusBarOverlaysWebView` false),
@@ -99,6 +100,23 @@ struct WindowSceneReader: UIViewRepresentable {
     }
 }
 
+@MainActor
+@Observable
+private final class WeatherDisplayFullScreen: FullScreenPresentationListener {
+    private(set) var covered = false
+    private var presentation: (any FullScreenPresentation)?
+
+    func observe(_ next: (any FullScreenPresentation)?) {
+        presentation?.removeListener(self)
+        presentation = next
+        covered = next?.presenting == true
+        next?.addListener(self)
+    }
+
+    func presentationStarted() { covered = true }
+    func presentationEnded() { covered = false }
+}
+
 /// The app's root (IN-07, #2956): the launch image until the Cordova migration has finished, then S01 while
 /// `startVersion` asks for it, otherwise the shell.
 struct RootView: View {
@@ -110,6 +128,7 @@ struct RootView: View {
     /// This window, for the one anchored banner (#3211): only the first open window shows it.
     @State private var window = UUID()
     @State private var scene: UIWindowScene?
+    @State private var weatherFullScreen = WeatherDisplayFullScreen()
 
     var body: some View {
         let token = sceneToken ?? scene?.session.persistentIdentifier
@@ -122,6 +141,9 @@ struct RootView: View {
                 case .tab: ShellView(model: shell, content: { launch.tabContent($0) },
                                      banner: Monetization.shared.shellBanner(for: window, scene: token),
                                      page: launch.pageView)
+                    .environment(\.weatherExternalCover, {
+                        weatherFullScreen.covered || Monetization.shared.bannerCovers > 0 || launch.pageScreen != nil
+                    })
                 }
             } else {
                 SplashView()
@@ -134,7 +156,13 @@ struct RootView: View {
             if phase == .active { Monetization.shared.refreshEligibility() }
         }
         .onAppear { Monetization.shared.bannerWindowAppeared(window) }
-        .onDisappear { Monetization.shared.bannerWindowDisappeared(window) }
+        .onDisappear {
+            Monetization.shared.bannerWindowDisappeared(window)
+            weatherFullScreen.observe(nil)
+        }
+        .onChange(of: token, initial: true) { _, token in
+            weatherFullScreen.observe(token.map { Monetization.shared.appOpen.presentation(for: $0) })
+        }
         .task { launch.start(); Monetization.shared.uiStarted() }
     }
 }

@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.wizardfactory.todayweather.core.domain.CorpusPlaces
 import net.wizardfactory.todayweather.core.domain.Js
+import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 
@@ -30,6 +31,83 @@ import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 class ForecastScopeTest {
     private val corpus = File(javaClass.getResource("/corpus/forecast.json")!!.toURI()).parentFile
     private val golden = Json.parseToJsonElement(File(corpus, "forecast.json").readText()).jsonObject
+
+    @Test
+    fun missingTemperatureDependsOnTheAppliedSource() {
+        val input = Json.parseToJsonElement(File(corpus, "conversion/kma-sentinels.json").readText()).jsonObject
+        val withChart = requireNotNull(WeatherConverter.convert(input.getValue("input")))
+        assertEquals(JsonPrimitive(-50), withChart.getValue("currentWeather").jsonObject["t1h"])
+
+        fun record(t1h: String = "-999", t3h: String = "-999", tmn: String = "-999", tmx: String = "-999") =
+            Json.parseToJsonElement("""{
+                "source":"KMA","currentWeather":{"t1h":$t1h},"timeTable":[{}],
+                "timeChart":[{},{"values":[{},{"value":{"t3h":$t3h}}]}],
+                "dayChart":[{"values":[{"tmn":$tmn,"tmx":$tmx}]}]
+            }""").jsonObject
+
+        for (type in ForecastType.entries) for (unit in listOf("C", "F")) {
+            val scope = ForecastScope(type, ChartMetrics(320.0, 600.0), unit == "F", false, yesterday("values-ko"), false)
+            fun checkReading(city: JsonObject, expected: Boolean, label: String) {
+                val previous = scope.scrolls
+                scope.apply(city, false)
+                assertEquals(previous + 1, scope.scrolls)
+                assertTrue(scope.showsChart)
+                assertEquals(expected, scope.hasUsableWeather(), "$type $unit $label")
+            }
+
+            checkReading(withChart, true, "valid chart with missing current")
+            checkReading(record(t1h = "0"), true, "zero")
+            checkReading(record(t1h = "\"NaN\""), false, "non-finite")
+            for (value in listOf("-50", "\"-50\"")) {
+                fun checkSource(field: String, city: JsonObject) {
+                    checkReading(city, false, "KMA $field $value")
+                    checkReading(JsonObject(city - "source"), true, "absent source after KMA $field $value")
+                    checkReading(JsonObject(city + ("source" to JsonPrimitive("VC"))), true, "VC $field $value")
+                }
+                checkSource("t1h", record(t1h = value))
+                if (type == ForecastType.SHORT) {
+                    checkSource("t3h", record(t3h = value))
+                } else {
+                    checkSource("tmn", record(tmn = value, tmx = "0"))
+                    checkSource("tmx", record(tmn = "-55", tmx = value))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun dailyChartNeedsACompleteTemperaturePair() {
+        val scope = ForecastScope(ForecastType.MID, ChartMetrics(320.0, 600.0), false, false, yesterday("values-ko"), false)
+        for ((rows, expected) in listOf("""[{"tmn":0,"tmx":5}]""" to true, "[]" to false,
+            """[{"tmn":1}]""" to false, """[{"tmn":1,"tmx":-999}]""" to false)) {
+            val record = Json.parseToJsonElement("""{
+                "dayChart":[{"values":$rows}],"timeTable":[],"currentWeather":{"t1h":-999}
+            }""").jsonObject
+            val previous = scope.scrolls
+            scope.apply(record, false)
+            assertEquals(previous + 1, scope.scrolls)
+            assertEquals(expected, scope.hasUsableWeather(), rows)
+        }
+    }
+
+    @Test
+    fun chartOnlyDisplayRequiresAVisibleChart() {
+        val record = Json.parseToJsonElement("""{
+            "dayChart":[{"values":[]}],"timeTable":[],
+            "timeChart":[{},{"values":[{},{"value":{"t3h":2}}]}],
+            "currentWeather":{"t1h":-999}
+        }""").jsonObject
+        val scope = ForecastScope(ForecastType.SHORT, ChartMetrics(320.0, 600.0), false, false, yesterday("values-ko"), false)
+        scope.apply(record, false)
+        assertEquals(1, scope.scrolls)
+        assertEquals(false, scope.hasUsableWeather(), "a hidden chart cannot make the page usable")
+        val table = JsonArray(listOf(JsonObject(emptyMap())))
+        scope.apply(JsonObject(record + ("timeTable" to table)), false)
+        assertTrue(scope.hasUsableWeather())
+        val zero = JsonObject(mapOf("t1h" to JsonPrimitive(0)))
+        scope.apply(JsonObject(record + ("currentWeather" to zero)), false)
+        assertTrue(scope.hasUsableWeather(), "zero is a meaningful displayed reading")
+    }
 
     @Test
     fun rankedSummaryExpiresAtSeoulMidnight() {

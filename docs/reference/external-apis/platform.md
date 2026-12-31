@@ -37,7 +37,7 @@ Official SDK docs: [Mobile Ads](https://developers.google.com/admob/android/quic
 
 Ad config names include `clientConfig.releaseAds`, `admobIOSBannerAdUnit`, `admobAndroidBannerAdUnit`; concrete identifiers are omitted. Older Clean/Pro AdMob adapters run only if their globals are present and are absent from the current plugin manifest. Legacy `Util.ga`/Fabric helpers are inert in the shared client; old call-site names do not prove Universal Analytics submission.
 
-GA4 events are `weather_fetch,weather_load,favorite_change,location_permission,ad_lifecycle,ad_policy_exposure` and fixed-route `screen_view`. Only fixed schema values and bounded integers are allowed, not raw URLs/labels/UUIDs/errors/provider bodies. Remote Config validates the **whole pair** `tw_banner_enabled` (strict boolean strings) and `tw_banner_delay_seconds` (integer 0..120); invalid pair keeps current policy. Ten-second fetch / 3,600-second minimum interval are SDK arguments, separate from the 12-second app gate. Remote Config does not depend on GA4 opt-in in this code.
+The [GA4 event contract](../../../client/analytics/events.md) identifies which events this historical Cordova adapter and the current native apps emit. Only fixed schema values and bounded integers are allowed, not raw URLs/labels/UUIDs/errors/provider bodies. Remote Config validates the **whole pair** `tw_banner_enabled` (strict boolean strings) and `tw_banner_delay_seconds` (integer 0..120); invalid pair keeps current policy. Ten-second fetch / 3,600-second minimum interval are SDK arguments, separate from the 12-second app gate. Remote Config does not depend on GA4 opt-in in this code.
 
 ## Deep links and OS sharing
 
