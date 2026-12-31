@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import golden from "../../../../packages/weather-core/test/weather-request.golden.json" with { type: "json" };
 import { fetchAnswer, fetchAnswers, requestUrl, type Fetched, type Transport } from "../fetch.ts";
 import { cities, releasePolicy, siteRequest } from "../policy.ts";
+import { cityOf } from "./fixtures.ts";
 
-const request = siteRequest(cities[0], releasePolicy);
+const request = siteRequest(cityOf("seoul"), releasePolicy);
 const json = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json; charset=utf-8" }, ...init });
 const outcome = (result: Fetched) => "failure" in result ? result.failure.reason : result.answer;
@@ -181,6 +182,28 @@ describe("fetchAnswers", () => {
     await flush(15_000);
     expect(results!.map(outcome)).toEqual(["timeout", 31, 32, 33, 34, 35]);
     expect(most).toBe(4);
+  });
+
+  it("asks once for each of the 62 cities, at its point, in its language and without air", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const transport: Transport = async (url, init) => {
+      calls.push({ url, init });
+      return json(url);
+    };
+    const results = await fetchAnswers(cities.map((city) => siteRequest(city, releasePolicy)), { transport });
+    expect(calls).toHaveLength(62);
+    expect(calls.map(({ url }) => url)).toEqual(results.map(outcome));
+    const written = new Map(golden.weather.map(({ lat, lon, path }) => [`${lat},${lon}`, path]));
+    cities.forEach(({ slug, country, language, lat, lon }, index) => {
+      const { url, init } = calls[index];
+      const airUnit = country === "KR" ? "airkorea" : "airnow";
+      expect(url, slug).toBe(`https://todayweather.wizardfactory.net/weather/v000903/coord/${lat},${lon}?temperatureUnit=C&windSpeedUnit=m%2Fs`
+        + `&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=${airUnit}&airForecastSource=kaq&airProvider=none`);
+      expect((init.headers as Record<string, string>)["Accept-Language"], slug).toBe(language);
+      // The WebApp's own recorded request for the same point, where the record has one.
+      const recorded = written.get(`${lat},${lon}`);
+      if (slug === "tokyo" || slug === "new-york") expect(url).toBe(`https://todayweather.wizardfactory.net${recorded}&airProvider=none`);
+    });
   });
 
   it("starts no waiting city after an outside abort", async () => {

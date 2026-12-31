@@ -7,11 +7,11 @@ import { catalogs } from "../../catalogs/index.ts";
 import { languages, type SiteManifest } from "../../manifest.ts";
 import { formatsFor } from "../format.ts";
 import { appLink, cityAddress } from "../page.ts";
-import { cities, releasePolicy, type SitePolicy } from "../policy.ts";
+import { releasePolicy, type SitePolicy } from "../policy.ts";
 import { cityProvider } from "../provider.ts";
-import { alignedAnswer, answerFor, dataTime, syntheticPolicy, viewsOf, type Answer } from "./fixtures.ts";
+import { alignedAnswer, answerFor, cityOf, dataTime, syntheticPolicy, viewsOf, type Answer } from "./fixtures.ts";
 
-const [seoul, busan, daegu] = cities;
+const [seoul, busan, daegu] = ["seoul", "busan", "daegu"].map(cityOf);
 const render = (answer: Answer, policy: SitePolicy = releasePolicy, city = seoul) => {
   const tree = buildSite({
     providers: [cityProvider([city], viewsOf([[city, answer]], policy))], tokenStylesheet: "", siteStylesheet: "main { margin: 0; }",

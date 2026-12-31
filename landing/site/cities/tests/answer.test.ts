@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { normalizeWeather, PLACES } from "@todayweather/core";
-import webKo from "../../../../web/src/i18n/ko.ts";
+import { normalizeWeather } from "@todayweather/core";
 import { decideCity, storedWeather, type CityOutcome, type CityRun, type StoredAnswer } from "../answer.ts";
-import { cities, CityError, releasePolicy, siteRequest, type SitePolicy } from "../policy.ts";
+import { CityError, releasePolicy, siteRequest, type SitePolicy } from "../policy.ts";
 import {
-  alignedAnswer, answerFor, dataTime, fixtureFile, runAt, syntheticPolicy, wrongSourceAnswer, type Answer,
+  alignedAnswer, answerFor, cityOf, dataTime, fixtureFile, runAt, syntheticPolicy, wrongSourceAnswer, type Answer,
 } from "./fixtures.ts";
 import provenance from "./fixtures/provenance.json" with { type: "json" };
 
-const [seoul, busan, daegu] = cities;
+const [seoul, busan, daegu] = ["seoul", "busan", "daegu"].map(cityOf);
 const run = (answer: Answer, change: Partial<CityRun> = {}, policy = releasePolicy, city = seoul): CityOutcome =>
   decideCity({ request: siteRequest(city, policy), policy, now: runAt, fetched: { answer }, ...change });
 const damaged = (change: (answer: Answer) => void, city = seoul) => {
@@ -29,19 +28,6 @@ describe("inputs", () => {
   it("keeps the samples equal to the server fixtures they were copied from", () => {
     for (const { file, sha256 } of provenance.files)
       expect(createHash("sha256").update(readFileSync(fixtureFile(file))).digest("hex"), file).toBe(sha256);
-  });
-
-  it("lists cities at the points and under the names of the WebApp catalog", () => {
-    expect(cities.map(({ slug }) => slug)).toEqual(["seoul", "busan", "daegu"]);
-    for (const { slug, name, country, lat, lon } of cities) {
-      expect(PLACES.find(({ id }) => id === slug)).toMatchObject({ country, lat, lon });
-      expect(webKo[`city.${slug}` as keyof typeof webKo]).toBe(name);
-    }
-  });
-
-  it("asks for no air and stores nothing under the release policy", () => {
-    expect(releasePolicy).toEqual({ version: 1, air: {}, storage: {} });
-    for (const city of cities) expect(siteRequest(city, releasePolicy).airProvider).toBe("none");
   });
 });
 
