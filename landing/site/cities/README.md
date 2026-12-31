@@ -1,7 +1,8 @@
 # City weather pages
 
-This folder turns one weather answer per city into a static page. The cities
-are in [`../cities.json`](../cities.json). Nothing here opens a connection or
+This folder turns one weather answer per city into a static page. The 62 cities
+are in [`../cities.json`](../cities.json): each has one page, in its own
+language, and there are no translations of it. Nothing here opens a connection or
 writes a file on its own: the caller passes the transport, the clock and the
 stored answers in.
 
@@ -60,6 +61,35 @@ the permissions as `airGrants`.
   the codes 1 and 2 of a dry observation. At the same hour, a known sky of
   `shortest` replaces the one of `short`; an unknown one does not. An overseas
   answer does not mark an unknown cloud cover, so the page can still call it clear.
+- Only KMA answers have two forecasts to merge by hour. An overseas row keeps its
+  own sky, also when the clock goes back and two rows have the same local time.
+  Both rows then show the first of the two instants. A local time that a clock
+  change skips has no instant, and its row is left out.
+
+### Overseas zeroes
+
+The server writes 0 for some overseas values that its source left out: cloud cover,
+humidity, wind, and the chance and amount of rain. For cloud cover, both a missing
+value and a real 0 become the same internal marker and then a clear sky. This holds
+for the current weather, the hours and the days, and nothing else in the answer tells
+the two apart. The page prints such a value as it comes. It does not treat every zero
+as missing, because a clear sky and a dry hour are ordinary weather. Telling them
+apart needs a change in the server, outside this folder.
+
+A dry overseas row has no amount, so the page prints one only on rows that have it.
+
+## Rules for the page
+
+- The credit names the source of the weather. An overseas page prints Visual
+  Crossing's own English sentence with its link, and the source in the page's language.
+- Every page says that TodayWeather is not a government service. A page of an
+  overseas city also says that it shows no official weather warnings.
+- The link opens the city in the WebApp: `/place/<id>` for the cities of its
+  own list, or `/loc` with the coordinates and the name for the others.
+- Numbers, dates and hours follow the city's country. Weekdays and AM/PM are the
+  words of the language alone, as in the WebApp.
+- The tables fit a 320px screen in every language, with short column headings and
+  smaller type below 352px. A number stays on one line with its unit.
 
 ## Permissions
 
@@ -84,7 +114,7 @@ raise `version`.
 `npm run test:site` runs the tests in [`tests/`](tests). They use synthetic
 answers; [`provenance.json`](tests/fixtures/provenance.json) names their source.
 The fixtures prove no permission. `npm run build:site` has no answer, so it
-builds the empty city index and no city page.
+builds the seven empty city indexes and no city page.
 
 To look at the pages, write the whole site with synthetic weather to a folder
 outside the repository or under `reports/`:

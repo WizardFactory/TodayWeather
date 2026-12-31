@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildSite, type SiteTree } from "../../build.ts";
-import { catalogKeys, webCatalogKeys } from "../../catalogs/index.ts";
+import { catalogKeys, catalogs, webCatalogKeys } from "../../catalogs/index.ts";
 import { checkTree } from "../../check-tree.ts";
-import { pageFile, type SiteManifest } from "../../manifest.ts";
+import { languages, pageFile, type SiteManifest } from "../../manifest.ts";
 import { pageProviders } from "../../pages.ts";
 import { decideCity } from "../answer.ts";
-import { cities, releasePolicy, siteRequest, type SitePolicy } from "../policy.ts";
+import { cities, CityError, releasePolicy, siteRequest, type SitePolicy } from "../policy.ts";
 import { cityProvider, cityProviders } from "../provider.ts";
-import { answerFor, dataTime, runAt, syntheticPolicy, viewsOf } from "./fixtures.ts";
+import { answerFor, cityOf, dataTime, dataTimeOf, runAt, syntheticPolicy, viewsOf } from "./fixtures.ts";
 
 const styles = { tokenStylesheet: "", siteStylesheet: "main { margin: 0; }" };
 const site = (names: readonly string[], policy: SitePolicy = releasePolicy) => {
@@ -20,7 +20,7 @@ const site = (names: readonly string[], policy: SitePolicy = releasePolicy) => {
     .map((city) => [city, answerFor(city, policy === releasePolicy ? "none" : "airkorea")] as const);
   return buildSite({ ...styles, providers: [...pageProviders, cityProvider(cities, viewsOf(answers, policy))] });
 };
-const all = cities.map(({ slug }) => slug);
+const all = ["seoul", "busan", "daegu"];
 const keys = [...catalogKeys, ...webCatalogKeys];
 const inspect = (tree: SiteTree, grants = Object.values(releasePolicy.air)) => checkTree(tree, { catalogKeys: keys, airGrants: grants });
 const manifestOf = (tree: SiteTree) => JSON.parse(tree.get("manifest.json")!.toString()) as SiteManifest;
@@ -28,12 +28,19 @@ const index = (tree: SiteTree) => tree.get("ko/weather/index.html")!.toString();
 const seoulFile = "ko/weather/seoul/index.html";
 
 describe("cityProvider", () => {
-  it("gives the source build an empty Korean index and no city page", () => {
+  it("gives the source build an empty index in each language and no city page", () => {
     const tree = buildSite({ ...styles, providers: [...pageProviders, ...cityProviders] });
-    expect(manifestOf(tree).pages.map(({ address, lastmod }) => [address, lastmod])).toEqual([["/404.html", null], ["/ko/weather/", null]]);
+    const { pages } = manifestOf(tree);
+    expect(pages.map(({ address, lastmod }) => [address, lastmod]).sort())
+      .toEqual([["/404.html", null], ...languages.map((language) => [`/${language}/weather/`, null])].sort());
     expect(index(tree)).toContain("<h1>도시별 날씨</h1>");
     expect(index(tree)).toContain('<link rel="canonical" href="https://todayweather.ai/ko/weather/">');
     expect(index(tree)).toContain("지금은 확인할 수 있는 도시별 날씨 페이지가 없어요.");
+    for (const language of languages) {
+      const { alternates } = pages.find(({ address }) => address === `/${language}/weather/`)!;
+      expect(alternates.map((version) => version.address).sort()).toEqual(languages.filter((version) => version !== language).map((version) => `/${version}/weather/`).sort());
+      expect(tree.get(`${language}/weather/index.html`)!.toString()).toContain(`<h1>${catalogs[language].sectionWeather}</h1>`);
+    }
     expect(inspect(tree)).toEqual([]);
   });
 
@@ -47,8 +54,8 @@ describe("cityProvider", () => {
   });
 
   it("leaves out only the city that got another city's answer", () => {
-    const [, busan] = cities;
-    const views = new Map(cities.flatMap((city) => {
+    const busan = cityOf("busan");
+    const views = new Map(all.map(cityOf).flatMap((city) => {
       const answer = answerFor(city.slug === "seoul" ? busan : city);
       const outcome = decideCity({ request: siteRequest(city, releasePolicy), policy: releasePolicy, now: runAt, fetched: { answer } });
       return "view" in outcome ? [[city.slug, outcome.view] as const] : [];
@@ -59,7 +66,38 @@ describe("cityProvider", () => {
   });
 
   it("gives the same bytes for the same answers", () => {
-    expect([...site(all)]).toEqual([...site(all)]);
+    const every = cities.map(({ slug }) => slug);
+    expect([...site(every)]).toEqual([...site(every)]);
+  });
+
+  it("builds all 62 cities under the index of their language", () => {
+    const tree = site(cities.map(({ slug }) => slug));
+    const { pages } = manifestOf(tree);
+    expect(pages.filter(({ kind }) => kind === "city").map(({ address, lastmod }) => [address, lastmod]).sort())
+      .toEqual(cities.map((city) => [`/${city.language}/weather/${city.slug}/`, dataTimeOf(city)]).sort());
+    for (const language of languages) {
+      const links = [...tree.get(`${language}/weather/index.html`)!.toString().matchAll(/<li><a href="([^"]+)">([^<]+)<\/a>/g)];
+      expect(links.map(([, address, name]) => [address, name]))
+        .toEqual(cities.filter((city) => city.language === language).map(({ slug, name }) => [`/${language}/weather/${slug}/`, name]));
+    }
+    expect(inspect(tree)).toEqual([]);
+  });
+
+  it("keeps the other 60 pages as they are when one city is missing and one has no readable time", () => {
+    const full = site(cities.map(({ slug }) => slug));
+    const views = new Map(cities.flatMap((city) => {
+      const answer = answerFor(city);
+      if (city.slug === "paris") answer.thisTime[1].stnDateTime = "soon";
+      const fetched = city.slug === "tokyo" ? { failure: new CityError("timeout", "No answer") } : { answer };
+      const outcome = decideCity({ request: siteRequest(city, releasePolicy), policy: releasePolicy, now: runAt, fetched });
+      return "view" in outcome ? [[city.slug, outcome.view] as const] : [];
+    }));
+    expect(views.size).toBe(60);
+    const reduced = buildSite({ ...styles, providers: [...pageProviders, cityProvider(cities, views)] });
+    const changed = [...full.keys()].filter((file) => !reduced.get(file)?.equals(full.get(file)!)).sort();
+    expect(changed).toEqual(["fr/weather/index.html", "fr/weather/paris/index.html", "ja/weather/index.html", "ja/weather/tokyo/index.html", "manifest.json"]);
+    expect(reduced.get("fr/weather/index.html")!.toString()).not.toContain("paris");
+    expect(inspect(reduced)).toEqual([]);
   });
 
   it("cannot be reached by the test inputs from any source of the build", () => {

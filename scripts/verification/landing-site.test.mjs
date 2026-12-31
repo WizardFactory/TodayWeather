@@ -17,13 +17,13 @@ test("the built source tree passes the site checks", () => {
   const tree = readTree(join(root, "site-dist"));
   assert.ok(tree.has("404.html"), "The source build must include the not-found page");
   assert.deepEqual(checkTree(tree, { catalogKeys: allKeys }), []);
-  // The source build has no weather answer: the Korean city index is there, empty, and no city page is.
-  const cityFiles = [...tree.keys()].filter((file) => file.split("/")[1] === "weather");
-  assert.deepEqual(cityFiles, ["ko/weather/index.html"]);
+  // The source build has no weather answer: each language has its city index, empty, and no city page is there.
+  const cityFiles = [...tree.keys()].filter((file) => file.split("/")[1] === "weather").sort();
+  assert.deepEqual(cityFiles, ["de", "en", "es", "fr", "ja", "ko", "pt"].map((language) => `${language}/weather/index.html`));
+  for (const file of cityFiles) assert.doesNotMatch(tree.get(file).toString("utf8"), /city-list|data-weather/);
   const index = tree.get("ko/weather/index.html").toString("utf8");
   assert.match(index, /<h1>도시별 날씨<\/h1>/);
   assert.ok(index.includes('<link rel="canonical" href="https://todayweather.ai/ko/weather/">'));
-  assert.doesNotMatch(index, /city-list|data-weather/);
 });
 
 test("the built tree check reports leaked site and WebApp catalog keys", () => {
@@ -75,10 +75,19 @@ const linkGuardInputs = [
   "scripts/site-activation.mjs", "scripts/site-links.mjs", "scripts/site-target-check.mjs", "web/index.html", ...linkGuardTests,
 ];
 
+// What the city tests read outside landing/ (SC-3, #3455): the research points and the WebApp's own link code.
+const cityInputs = [
+  "docs/evidence/research/mobile-markets-2026-11-20/city-comparison.csv",
+  "web/src/address-key.ts",
+  "web/src/addresses.ts",
+  "web/src/deeplink.ts",
+];
+
 for (const path of [
   "server/lib/aqi.converter.js",
   "server/controllers/lifeIndexKmaController.js",
   "server/lib/VC/vcConverter.js",
+  ...cityInputs,
   ...linkGuardInputs,
 ]) {
   test(`the landing workflow check detects ${path} missing from one or both lists`, () => {
@@ -95,6 +104,7 @@ test("the landing workflow runs the link guard tests before it installs packages
 });
 
 const requiredInputs = [
+  ...cityInputs,
   ...linkGuardInputs,
   "landing/**",
   "packages/design-tokens/**",

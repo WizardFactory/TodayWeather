@@ -149,23 +149,48 @@ function valuesOf(point: Point, sky: Sky | undefined): Values {
 
 const rows = (value: unknown) => Array.isArray(value) ? value.map(record) : [];
 
+/** Gives the sky of a normalized point. Called once for each point, in the order of normalizeWeather. */
+type SkyReader = (point: Point) => Sky | undefined;
+
 /**
- * The known skies by time. They come from the raw rows, because normalizeWeather calls an unreadable icon "cloud" and
- * lets any icon of a later list replace an earlier one. Here only a known sky of a later list does.
+ * The known skies of Korean rows by time. They come from the raw rows, because normalizeWeather calls an unreadable icon
+ * "cloud" and lets any icon of a later list replace an earlier one. Here only a known sky of a later list does.
  */
-const skiesByTime = (kma: boolean, ...lists: unknown[]) => new Map(lists.flatMap(rows).flatMap((row) => {
-  const sky = rowSky(row, kma);
-  return sky ? [[rowTime(row), sky] as const] : [];
-}));
+function koreanSkies(...lists: unknown[]): SkyReader {
+  const skies = new Map(lists.flatMap(rows).flatMap((row) => {
+    const sky = rowSky(row, true);
+    return sky ? [[rowTime(row), sky] as const] : [];
+  }));
+  return ({ at }) => skies.get(at);
+}
+
+/**
+ * The sky of each overseas row, known or not. normalizeWeather makes one point of every row that has a time and sorts
+ * them without changing the order of equal times. A local time repeats when daylight saving ends, so the first point of
+ * a time belongs to its first row, and so on.
+ */
+function overseasSkies(list: unknown): SkyReader {
+  const skies = new Map<string, (Sky | undefined)[]>();
+  for (const row of rows(list)) {
+    const at = rowTime(row);
+    if (at === null) continue;
+    const sky = rowSky(row, false);
+    const same = skies.get(at);
+    if (same) same.push(sky);
+    else skies.set(at, [sky]);
+  }
+  return ({ at }) => skies.get(at)?.shift();
+}
 
 /** Projects a normalized answer on the values a page may print. `raw` tells what it says about the sky. */
 export function publicWeather(raw: Json, weather: Weather, temperature: number, timeZone: string): PublicWeather {
   const { ms: start, text: observedAt } = localInstant(weather.observedAt, timeZone);
   const kma = weather.source === "KMA";
   const current = kma ? record(raw.current) : rows(raw.thisTime)[1] ?? {};
-  const hourSkies = kma ? skiesByTime(kma, raw.short, raw.shortest) : skiesByTime(kma, raw.hourly);
-  const daySkies = skiesByTime(kma, kma ? record(raw.midData).dailyData : raw.daily);
+  const hourSky = kma ? koreanSkies(raw.short, raw.shortest) : overseasSkies(raw.hourly);
+  const daySky = kma ? koreanSkies(record(raw.midData).dailyData) : overseasSkies(raw.daily);
   const hourly = weather.hourly.flatMap((point): Row[] => {
+    const sky = hourSky(point);
     let time;
     try {
       time = localInstant(point.at, timeZone);
@@ -173,11 +198,11 @@ export function publicWeather(raw: Json, weather: Weather, temperature: number, 
       return []; // An hour that daylight saving skips.
     }
     if (time.ms < start || time.ms > start + windowMs) return [];
-    return [{ at: time.text, ...valuesOf(point, hourSkies.get(point.at)) }];
+    return [{ at: time.text, ...valuesOf(point, sky) }];
   });
   const today = observedAt.slice(0, 10);
-  const daily = weather.daily.filter(({ at }) => at.slice(0, 10) >= today)
-    .map((point): Row => ({ at: point.at.slice(0, 10), ...valuesOf(point, daySkies.get(point.at)) }));
+  const daily = weather.daily.map((point): Row => ({ at: point.at.slice(0, 10), ...valuesOf(point, daySky(point)) }))
+    .filter(({ at }) => at >= today);
   const hasValue = (row: Row) => Object.keys(row).length > 1;
   return {
     source: weather.source,

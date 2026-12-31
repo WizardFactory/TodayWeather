@@ -302,6 +302,10 @@ a:focus-visible {
   display: inline-block;
 }
 
+.city-table time span {
+  white-space: nowrap;
+}
+
 .city-table .city-day th {
   color: var(--tw-text-secondary);
   background: var(--tw-bg-canvas);
@@ -318,6 +322,17 @@ a:focus-visible {
 
   .site-main .city-table thead th {
     font-size: .75rem;
+  }
+}
+
+/* The longest words of the seven languages, beside heavy rain, still fit a 320px screen. */
+@media (max-width: 22rem) {
+  .city-table {
+    font-size: .75rem;
+  }
+
+  .site-main .city-table :is(th, td) {
+    padding-inline: .125rem;
   }
 }
 
