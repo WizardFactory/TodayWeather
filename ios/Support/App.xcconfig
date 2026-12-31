@@ -37,3 +37,7 @@ CODE_SIGN_STYLE = Automatic
 TW_ADMOB_APP_ID_IOS[config=Debug] = ca-app-pub-3940256099942544~1458002511
 TW_ADMOB_BANNER_IOS[config=Debug] = ca-app-pub-3940256099942544/2435281174
 TW_ADMOB_APP_OPEN_IOS[config=Debug] = ca-app-pub-3940256099942544/5575463023
+
+// Assistant App Intents are excluded unless an eligible build opts in explicitly.
+TW_ASSISTANT_SWIFT_FLAGS =
+OTHER_SWIFT_FLAGS = $(inherited) $(TW_ASSISTANT_SWIFT_FLAGS)

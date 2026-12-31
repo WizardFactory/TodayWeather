@@ -8,6 +8,7 @@ kotlin {
 
 tasks.test {
     systemProperty("tw.projectDir", projectDir.absolutePath)
+    inputs.file(rootProject.file("../server/test/offline/fixtures/overseas-hourly-evidence.json"))
 }
 
 dependencies {

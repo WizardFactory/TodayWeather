@@ -1,0 +1,4 @@
+<resources>
+    <string name="tw_app_functions_description">Wetter, Niederschlag und Luftqualität für einen Ort und Zeitpunkt abrufen.</string>
+    <string name="tw_app_functions_instructions">Gib einen öffentlichen Ortsnamen und eine Zeit an. Zeige Orts- oder Zeitoptionen vor dem Fortfahren an. Behalte Einheiten, Zeitangaben und Datenlücken bei. Öffne die private Vorschau nur auf ausdrücklichen Wunsch nach dem aktuellen oder einem gespeicherten Standort.</string>
+</resources>

@@ -341,6 +341,16 @@ UTC valid instant in the existing DSF document. That instant stays independent
 of the local clock used to align the legacy chart, including a repeated hour
 during a fall DST transition. [Response contract](mobile-api.md#supplemental-overseas-hourly-forecasts-3071).
 
+The same hour rows carry the original temperature, apparent temperature and
+liquid-equivalent accumulation through conversion into optional fixed-unit DSF
+fields with no defaults. A missing amount stays absent. The accumulation uses
+the UTC hour ending at the sample timestamp, and the response checks the stored
+bounds before exposing it. The current provider adapter omits probability from
+the supplemental series pending independent interval evidence. Refreshes populate
+the new fields without a cache migration or a broader provider request. [Hourly measurement contract](../../specs/overseas-hourly-evidence.md)
+
+The [assistant evidence readers](weather-assistant.md#weather-evidence-and-answers) consume this additive API contract through independent read paths.
+
 ## Supported AirKorea observations and nation recovery (#2636)
 
 Station and city-statistics collection now uses the supported HTTPS

@@ -1,0 +1,23 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <property android:name="android.app.appfunctions.app_metadata" android:resource="@xml/weather_app_function_metadata" />
+        <service
+            android:name=".assistant.WeatherAppFunctionService"
+            android:process=":weather_functions"
+            android:enabled="@bool/tw_app_functions_supported"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE">
+            <property android:name="android.app.appfunctions.schema" android:value="app_functions_schema.xsd" />
+            <property android:name="android.app.appfunctions.v2" android:value="todayweather_functions.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".assistant.AssistantPrivatePreviewActivity"
+            android:process=":weather_functions"
+            android:enabled="@bool/tw_app_functions_supported"
+            android:exported="false"
+            android:excludeFromRecents="true" />
+    </application>
+</manifest>

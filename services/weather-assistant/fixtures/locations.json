@@ -1,0 +1,55 @@
+{
+  "clock": "2026-04-15T04:00:00Z",
+  "publicCatalog": [
+    {
+      "id": "tokyo-disneyland",
+      "label": "Tokyo Disneyland",
+      "names": {"ja": "東京ディズニーランド", "ko": "도쿄 디즈니랜드"},
+      "aliases": ["Disneyland", "ディズニーランド", "디즈니랜드"],
+      "locality": "Urayasu, Chiba",
+      "localityAliases": ["Tokyo", "도쿄", "東京", "Urayasu", "Chiba"],
+      "country": "JP",
+      "zone": "Asia/Tokyo",
+      "lat": 35.6329,
+      "lon": 139.8804,
+      "resolution": "exact",
+      "source": "Synthetic public landmark record"
+    },
+    {
+      "id": "anaheim-disneyland",
+      "label": "Disneyland Park",
+      "aliases": ["Disneyland", "디즈니랜드"],
+      "locality": "Anaheim, California",
+      "localityAliases": ["Anaheim", "California"],
+      "country": "US",
+      "zone": "America/Los_Angeles",
+      "lat": 33.8121,
+      "lon": -117.919,
+      "resolution": "exact",
+      "source": "Synthetic public landmark record"
+    },
+    {
+      "id": "hallasan-lowland",
+      "label": "Hallasan summit",
+      "aliases": ["한라산 정상"],
+      "locality": "Jeju",
+      "country": "KR",
+      "zone": "Asia/Seoul",
+      "lat": 33.5,
+      "lon": 126.53,
+      "resolution": "approximate",
+      "forecastLabel": "Jeju City",
+      "limitations": ["Lowland forecast. Summit conditions and hiking suitability are unavailable."],
+      "source": "Synthetic forecast coverage record"
+    }
+  ],
+  "native": {
+    "query": {"language": "en", "query": "Gwangju", "country": "KR"},
+    "hinted": {"language": "ko", "query": "광주", "country": "KR", "locality": "경기도"},
+    "choices": [
+      {"label": "Gwangju Metropolitan City", "country": "KR", "locality": "Gwangju"},
+      {"label": "Gwangju-si", "country": "KR", "locality": "Gyeonggi-do"}
+    ],
+    "catalogPoint": {"id": "gwangju-gyeonggi", "lat": 37.43, "lon": 127.26, "country": "KR"}
+  }
+}

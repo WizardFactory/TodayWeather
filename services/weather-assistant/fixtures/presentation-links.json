@@ -1,0 +1,42 @@
+[
+  {
+    "name": "catalog hourly",
+    "target": { "lat": 37.567, "lon": 126.978, "country": "KR", "private": false, "slug": "seoul" },
+    "operation": "get_weather",
+    "selection": { "view": "hourly" },
+    "url": "https://link.todayweather.ai/place/seoul",
+    "arrival": "/weather/seoul/hourly?from=link",
+    "heading": "서울",
+    "tab": "시간별"
+  },
+  {
+    "name": "catalog daily",
+    "target": { "lat": 37.567, "lon": 126.978, "country": "KR", "private": false, "slug": "seoul" },
+    "operation": "get_weather",
+    "selection": { "view": "daily" },
+    "url": "https://link.todayweather.ai/place/seoul?view=daily",
+    "arrival": "/weather/seoul/daily?from=link",
+    "heading": "서울",
+    "tab": "일별"
+  },
+  {
+    "name": "catalog pollutant",
+    "target": { "lat": 37.567, "lon": 126.978, "country": "KR", "private": false, "slug": "seoul" },
+    "operation": "get_air_quality",
+    "selection": { "pollutant": "pm25" },
+    "url": "https://link.todayweather.ai/air/seoul?pollutant=pm25",
+    "arrival": "/air/seoul?pollutant=pm25&from=link",
+    "heading": "서울",
+    "pollutantLabel": "초미세먼지"
+  },
+  {
+    "name": "approved public point",
+    "target": { "lat": 0, "lon": 0, "private": false },
+    "operation": "get_weather",
+    "selection": { "view": "daily" },
+    "url": "https://link.todayweather.ai/loc?lat=0&lon=0&view=daily",
+    "arrival": "/loc?lat=0&lon=0&view=daily&from=link",
+    "heading": "선택한 지역",
+    "tab": "일별"
+  }
+]

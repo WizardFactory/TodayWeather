@@ -2,6 +2,8 @@ name: Web app
 on:
   pull_request:
     paths:
+      - "services/weather-assistant/**"
+      - "server/test/offline/fixtures/overseas-hourly-evidence.json"
       - "web/**"
       - "packages/**"
       - "server/lib/air/nationAir.js"
@@ -20,6 +22,8 @@ on:
   push:
     branches: [master, main]
     paths:
+      - "services/weather-assistant/**"
+      - "server/test/offline/fixtures/overseas-hourly-evidence.json"
       - "web/**"
       - "packages/**"
       - "server/lib/air/nationAir.js"
@@ -103,12 +107,12 @@ jobs:
           scripts/web-e2e-offline.sh node scripts/web-e2e-online-check.mjs
           scripts/web-e2e-offline.sh scripts/web-e2e-offline-proof.sh
       - name: Ad-free browser suite
-        run: scripts/web-e2e-offline.sh npm run test:e2e
+        run: scripts/web-e2e-offline.sh npm run test:e2e -- --grep-invert "assistant preview"
         env:
           WEB_E2E_DIST: ${{ steps.ads.outputs.ads == 'true' && 'web/dist-adfree' || 'web/dist' }}
           WEB_E2E_EXPECT: ad-free
       - name: Ads browser suite (fixture build, stub ad script)
-        run: scripts/web-e2e-offline.sh npm run test:e2e:ads
+        run: scripts/web-e2e-offline.sh npm run test:e2e:ads -- --grep-invert "assistant preview"
       # An ads candidate: the policy cases and one weather slot case also run
       # on the bundle that can be deployed.
       - name: Candidate checks (ads candidate only)

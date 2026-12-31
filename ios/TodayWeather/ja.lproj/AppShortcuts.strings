@@ -1,0 +1,4 @@
+"Weather with ${applicationName}" = "${applicationName}で天気を教えて";
+"What's the weather in ${applicationName}" = "${applicationName}で天気はどう";
+"Check rain with ${applicationName}" = "${applicationName}で雨を確認";
+"Check air quality with ${applicationName}" = "${applicationName}で大気質を確認";

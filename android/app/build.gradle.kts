@@ -1,3 +1,4 @@
+import com.google.devtools.ksp.gradle.KspExtension
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -7,6 +8,20 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.androidx.baselineprofile)
+}
+
+// Keep both the registration and generated metadata out of default builds.
+val weatherAppFunctions = providers.gradleProperty("twWeatherAppFunctions").map(String::toBooleanStrict).orElse(false).get()
+val weatherAppFunctionSources = providers.gradleProperty("twWeatherAppFunctionSources").orElse("").get()
+val approvedWeatherSources = setOf("KMA", "VC", "MFDS", "airkorea", "kaq", "google", "openweather", "visualcrossing")
+require(weatherAppFunctionSources.split(',').all { it.isEmpty() || it in approvedWeatherSources }) {
+    "twWeatherAppFunctionSources contains an unknown source"
+}
+if (weatherAppFunctions) {
+    apply(plugin = libs.plugins.ksp.get().pluginId)
+    extensions.configure<KspExtension> {
+        arg("appfunctions:generateV1Xml", "true")
+    }
 }
 
 // The Firebase configuration is a private input (README.md). Without it the app builds and runs
@@ -58,6 +73,9 @@ android {
         versionCode = 202020
         versionName = "2.2.2"
         testInstrumentationRunner = "net.wizardfactory.todayweather.TestRunner"
+        if (weatherAppFunctions) {
+            buildConfigField("String", "ASSISTANT_WEATHER_SOURCES", "\"$weatherAppFunctionSources\"")
+        }
         buildConfigField("String", "SERVER_URL", "\"" + serverUrl.trimEnd('/') + "\"")
         buildConfigField("String", "WEATHER_PHOTOS_URL", "\"" + weatherPhotosUrl + "\"")
         buildConfigField("String", "MAIL_TO", "\"" + mailTo + "\"")
@@ -68,6 +86,17 @@ android {
     // comparison is shared by the JVM and device tests.
     sourceSets["androidTest"].assets.srcDir("../core-domain/src/test/resources")
     sourceSets["test"].kotlin.srcDir("src/sharedTest/java")
+    if (weatherAppFunctions) {
+        sourceSets["main"].kotlin.directories.add("src/assistant/kotlin")
+        sourceSets["main"].res.directories.add("src/assistant/res")
+        buildTypes.configureEach {
+            sourceSets[name].manifest.srcFile("src/assistant/AndroidManifest.xml")
+        }
+        sourceSets["androidTest"].kotlin.directories.add("src/assistantAndroidTest/kotlin")
+        sourceSets["androidTest"].assets.directories.add("../../services/weather-assistant/fixtures")
+        // KSP also contributes these files as Java resources. The variant assets own their APK entries.
+        packaging.resources.excludes += setOf("assets/todayweather_functions.xml", "assets/todayweather_functions-v1.xml")
+    }
     sourceSets["androidTest"].kotlin.srcDir("src/sharedTest/java")
 
     buildTypes {
@@ -109,6 +138,36 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { it.systemProperty("tw.projectDir", project.projectDir.absolutePath) }
+    }
+}
+
+abstract class AppFunctionAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val generatedAssets: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun packageMetadata() {
+        val schemas = mapOf("todayweather_functions.xml" to "todayweather_functions.xml",
+            "todayweather_functions-v1.xml" to "app_functions.xml")
+        for ((generated, packaged) in schemas) {
+            generatedAssets.file(generated).get().asFile.copyTo(output.file(packaged).get().asFile, overwrite = true)
+        }
+    }
+}
+
+if (weatherAppFunctions) {
+    androidComponents.onVariants { variant ->
+        val name = variant.name.replaceFirstChar(Char::uppercaseChar)
+        val assets = tasks.register<AppFunctionAssets>("package${name}AppFunctionAssets") {
+            dependsOn("ksp${name}Kotlin")
+            generatedAssets.set(layout.buildDirectory.dir("generated/ksp/${variant.name}/resources/assets"))
+            output.set(layout.buildDirectory.dir("generated/app-function-assets/${variant.name}"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(assets, AppFunctionAssets::output)
     }
 }
 
@@ -202,6 +261,11 @@ val checkReleaseAds = tasks.register("checkReleaseAds") {
 tasks.matching { it.name == "packageRelease" || it.name == "bundleRelease" }.configureEach { dependsOn(checkReleaseAds) }
 
 dependencies {
+    if (weatherAppFunctions) {
+        implementation(project(":assistant-domain"))
+        implementation(libs.androidx.appfunctions)
+        add("ksp", libs.androidx.appfunctions.compiler)
+    }
     implementation(project(":core-model"))
     implementation(project(":core-domain"))
     implementation(project(":core-data"))

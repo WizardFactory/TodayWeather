@@ -112,6 +112,7 @@ class ChartSeries(json: JsonObject) : JsonView(json) {
 }
 
 /** Converted weather of one place, as `WeatherUtil.convertWeatherData` returns it. */
+/** An overseas supplemental forecast hour in fixed physical units. */
 class HourlyDetails(json: JsonObject) : JsonView(json) {
     val at get() = str("at")
     val uvIndex get() = num("uvIndex")
@@ -120,6 +121,13 @@ class HourlyDetails(json: JsonObject) : JsonView(json) {
     val solarRadiationWm2 get() = num("solarRadiationWm2")
     val solarEnergyMjm2 get() = num("solarEnergyMjm2")
     val severeRisk get() = num("severeRisk")
+    val temperatureC get() = num("temperatureC")
+    val feelsLikeC get() = num("feelsLikeC")
+    val precipAmountMm get() = num("precipAmountMm")
+    val precipProbabilityPct get() = num("precipProbabilityPct")
+    /** UTC bounds of the one-hour precipitation period ending at [at]. */
+    val precipFrom get() = str("precipFrom")
+    val precipUntil get() = str("precipUntil")
 }
 
 class PlaceWeather(json: JsonObject) : JsonView(json) {

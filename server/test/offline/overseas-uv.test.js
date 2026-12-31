@@ -145,11 +145,16 @@ test('v000903 exposes individual forecast hours without changing the three-hour 
         wbgt: 14,
         solarradiation: 150,
         solarenergy: 0,
-        severerisk: 42
+        severerisk: 42,
+        temp: undefined,
+        feelslike: undefined,
+        precip: undefined
     });
     const nextProviderHour = provider.days.flatMap(day => day.hours)
         .find(hour => hour.datetimeEpoch === firstForecast.getTime() / 1000 + 3600);
-    Object.assign(nextProviderHour, {windgust: -1, wbgt: '74', severerisk: 101});
+    Object.assign(nextProviderHour, {
+        windgust: -1, wbgt: '74', severerisk: 101, temp: undefined, feelslike: undefined, precip: undefined
+    });
     const h = createHarness(() => provider);
     const result = await h.request('v000903', place, {temperatureUnit: 'F'});
     assert(result.hourly.every(row => Number(row.time) % 3 === 0));

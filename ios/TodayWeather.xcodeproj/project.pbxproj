@@ -460,6 +460,9 @@
 				ko,
 				ja,
 				de,
+				es,
+				pt,
+				fr,
 				"zh-Hans",
 				"zh-Hant",
 			);
@@ -724,6 +727,7 @@
 		7A1000000000000000001005 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				OTHER_SWIFT_FLAGS = "$(inherited) $(TW_ASSISTANT_SWIFT_FLAGS)";
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -760,6 +764,7 @@
 		7A1000000000000000111001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				OTHER_SWIFT_FLAGS = "$(inherited) $(TW_ASSISTANT_SWIFT_FLAGS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;

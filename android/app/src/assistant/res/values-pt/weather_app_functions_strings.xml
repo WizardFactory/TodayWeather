@@ -1,0 +1,4 @@
+<resources>
+    <string name="tw_app_functions_description">Consulte a meteorologia, a precipitação e a qualidade do ar para um local e momento.</string>
+    <string name="tw_app_functions_instructions">Indique um local público e uma data ou hora. Mostre as opções de local ou horário antes de continuar. Preserve as unidades, os horários e as lacunas de cobertura. Abra a prévia privada apenas quando o utilizador pedir explicitamente a localização atual ou um local guardado.</string>
+</resources>

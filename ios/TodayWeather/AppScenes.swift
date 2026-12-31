@@ -197,8 +197,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private func show(in scene: UIWindowScene) {
         guard window == nil else { return }
         let window = InteractionWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: RootView(launch: AppLaunch.shared,
-                                                                           sceneToken: scene.session.persistentIdentifier))
+        let root = RootView(launch: AppLaunch.shared, sceneToken: scene.session.persistentIdentifier)
+        #if TW_WEATHER_ASSISTANT
+        window.rootViewController = UIHostingController(rootView: AssistantSceneRoot(content: root))
+        #else
+        window.rootViewController = UIHostingController(rootView: root)
+        #endif
         window.makeKeyAndVisible()
         self.window = window
         presenter = ScenePresenter(scene: scene)

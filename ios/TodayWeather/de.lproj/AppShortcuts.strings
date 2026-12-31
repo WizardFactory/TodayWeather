@@ -1,0 +1,4 @@
+"Weather with ${applicationName}" = "Wetter mit ${applicationName}";
+"What's the weather in ${applicationName}" = "Wie ist das Wetter laut ${applicationName}";
+"Check rain with ${applicationName}" = "Regen mit ${applicationName} prüfen";
+"Check air quality with ${applicationName}" = "Luftqualität mit ${applicationName} prüfen";

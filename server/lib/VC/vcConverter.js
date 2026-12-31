@@ -19,6 +19,12 @@ function temperature(value) {
     return t === 0 ? 0.01 : t;
 }
 
+function celsius(value) {
+    if (Number.isFinite(value)) {
+        return (value - 32) * (5 / 9);
+    }
+}
+
 function fraction(percent) {
     const value = num(percent);
     return value === undefined ? undefined : value / 100;
@@ -113,13 +119,13 @@ function toDarkSkyHour(row, time) {
     return point;
 }
 
-function toForecastHour(row) {
+function toForecastHour(row, probabilityPeriodForHour) {
     const point = toDarkSkyHour(row);
-    const at = num(row.datetimeEpoch);
-    if (at === undefined) {
+    const atMs = Number.isSafeInteger(row.datetimeEpoch) ? row.datetimeEpoch * 1000 : NaN;
+    if (!Number.isFinite(new Date(atMs).getTime())) {
         return point;
     }
-    const details = {forecastAtMs: at * 1000};
+    const details = {forecastAtMs: atMs};
     if (point.uvIndex !== undefined) {
         details.uvIndex = point.uvIndex;
     }
@@ -143,9 +149,36 @@ function toForecastHour(row) {
     if (severeRisk !== undefined && severeRisk >= 0 && severeRisk <= 100) {
         details.severeRisk = severeRisk;
     }
-    if (Object.keys(details).length > 1) {
-        point.details = details;
+
+    const temp = celsius(row.temp);
+    const feelsLike = celsius(row.feelslike);
+    if (temp !== undefined) {
+        details.temperatureC = temp;
     }
+    if (feelsLike !== undefined) {
+        details.feelsLikeC = feelsLike;
+    }
+
+    // Visual Crossing Timeline hourly accumulations end at datetimeEpoch.
+    const fromMs = atMs - HOUR_SEC * 1000;
+    const amount = Number.isFinite(row.precip) && row.precip >= 0 ? row.precip * 25.4 : undefined;
+    if (Number.isFinite(amount)) {
+        details.precipAmountMm = amount;
+    }
+    // Timeline probability has no qualified interval in the current provider adapter.
+    // An independent period can share the wire bounds only if it matches this hour.
+    const probability = row.precipprob;
+    if (probabilityPeriodForHour && Number.isFinite(probability) && probability >= 0 && probability <= 100) {
+        const period = probabilityPeriodForHour(row);
+        if (period && period.fromMs === fromMs && period.untilMs === atMs) {
+            details.precipProbabilityPct = probability;
+        }
+    }
+    if (details.precipAmountMm !== undefined || details.precipProbabilityPct !== undefined) {
+        details.precipFromMs = fromMs;
+        details.precipUntilMs = atMs;
+    }
+    point.details = details;
     return point;
 }
 
@@ -221,9 +254,10 @@ function localDateString(epochSec, offsetHours) {
  * DsfController._findDataFromDB classifies them like the former Time Machine records.
  * @param {Object} vc Timeline body (unitGroup=us, include=days,hours,current)
  * @param {Date} now fetch time
+ * @param {Function} [probabilityPeriodForHour] independently qualified UTC bounds in milliseconds
  * @returns {{timezone: string, offsetMin: number, yesterday: Object=, today: Object, current: Object}}
  */
-function toDarkSkyDocs(vc, now) {
+function toDarkSkyDocs(vc, now, probabilityPeriodForHour) {
     const nowSec = Math.floor(now.getTime() / 1000);
     const offset = offsetAt(vc, nowSec);
     const todayStr = localDateString(nowSec, offset);
@@ -240,7 +274,7 @@ function toDarkSkyDocs(vc, now) {
         timezone: vc.timezone,
         offset: offset,
         currently: currently,
-        hourly: {summary: '', data: hours.map(toForecastHour)},
+        hourly: {summary: '', data: hours.map(row => toForecastHour(row, probabilityPeriodForHour))},
         daily: {summary: '', data: dailyPoints}
     });
     const dayRecord = (day, start) => {

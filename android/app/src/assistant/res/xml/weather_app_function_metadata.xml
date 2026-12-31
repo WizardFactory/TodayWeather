@@ -1,0 +1,3 @@
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/res-auto"
+    appfn:displayDescription="@string/tw_app_functions_description"
+    appfn:instructions="@string/tw_app_functions_instructions" />

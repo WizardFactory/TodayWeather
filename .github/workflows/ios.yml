@@ -2,6 +2,8 @@ name: iOS
 on:
   pull_request:
     paths:
+      - "services/weather-assistant/**"
+      - "server/test/offline/fixtures/overseas-hourly-evidence.json"
       - "ios/**"
       # Sources of ios/tools/import_client_assets.py, so a change there shows up as a stale copy.
       - "client/www/img/**"
@@ -77,6 +79,8 @@ on:
   push:
     branches: [master]
     paths:
+      - "services/weather-assistant/**"
+      - "server/test/offline/fixtures/overseas-hourly-evidence.json"
       - "ios/**"
       - "client/www/img/**"
       - "client/www/locales/**"

@@ -1,0 +1,4 @@
+"Weather with ${applicationName}" = "${applicationName}에서 날씨 알려 줘";
+"What's the weather in ${applicationName}" = "${applicationName} 날씨 어때";
+"Check rain with ${applicationName}" = "${applicationName}에서 비 확인해 줘";
+"Check air quality with ${applicationName}" = "${applicationName}에서 대기질 알려 줘";

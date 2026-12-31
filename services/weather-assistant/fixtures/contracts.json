@@ -1,0 +1,484 @@
+[
+  {
+    "id": "ambiguous",
+    "request": {
+      "name": "resolve_location",
+      "arguments": {
+        "language": "ko",
+        "place": {
+          "name": "광주"
+        }
+      }
+    },
+    "response": {
+      "status": "needs_location",
+      "summary": "광주광역시와 경기도 광주시 중 어느 곳인가요?",
+      "language": "ko",
+      "policyVersion": "synthetic-1",
+      "gaps": [
+        {
+          "reason": "ambiguous"
+        }
+      ],
+      "choices": [
+        {
+          "label": "광주광역시",
+          "ref": "candidate_1",
+          "inputIndex": 0,
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "country": "KR"
+        },
+        {
+          "label": "경기도 광주시",
+          "ref": "candidate_2",
+          "inputIndex": 0,
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "country": "KR"
+        }
+      ],
+      "contractVersion": "1.0"
+    },
+    "requestAt": "2026-04-15T04:00:00Z"
+  },
+  {
+    "id": "gap",
+    "request": {
+      "name": "get_precipitation",
+      "arguments": {
+        "language": "ko",
+        "time": {
+          "kind": "civil",
+          "day": "2026-04-15",
+          "clock": "14:00",
+          "endClock": "16:00",
+          "endDay": "2026-04-15"
+        },
+        "place": {
+          "name": "수원",
+          "country": "KR"
+        }
+      }
+    },
+    "response": {
+      "status": "partial",
+      "summary": "수원은 4월 15일 15시(한국 시각)에 비 예보가 있습니다. 14시 자료가 없어 시작 시각은 알 수 없습니다.",
+      "language": "ko",
+      "policyVersion": "synthetic-1",
+      "places": [
+        {
+          "id": "suwon_01",
+          "label": "수원",
+          "zone": "Asia/Seoul",
+          "resolution": "exact",
+          "inputIndex": 0,
+          "ref": "suwon_01_ref",
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "window": {
+            "zone": "Asia/Seoul",
+            "localDate": "2026-04-15",
+            "endLocalDate": "2026-04-15",
+            "from": "2026-04-15T05:00:00Z",
+            "until": "2026-04-15T07:00:00Z"
+          }
+        }
+      ],
+      "facts": [
+        {
+          "id": "rain_001",
+          "site": "suwon_01",
+          "metric": "precipitation_type",
+          "value": "rain",
+          "unit": "category",
+          "basis": "forecast",
+          "source": "KMA",
+          "issuedAt": "2026-04-15T03:00:00Z",
+          "from": "2026-04-15T06:00:00Z",
+          "until": "2026-04-15T07:00:00Z",
+          "retrievedAt": "2026-04-15T04:00:00Z",
+          "expiresAt": "2026-04-15T04:05:00Z",
+          "coverage": "period",
+          "credit": "Korea Meteorological Administration"
+        }
+      ],
+      "gaps": [
+        {
+          "reason": "gap",
+          "field": "precipitation_type",
+          "site": "suwon_01",
+          "from": "2026-04-15T05:00:00Z",
+          "until": "2026-04-15T06:00:00Z"
+        }
+      ],
+      "detailUrl": "https://link.todayweather.ai/place/suwon?view=hourly",
+      "contractVersion": "1.0",
+      "precipitation": {
+        "state": "wet",
+        "firstWetAt": "2026-04-15T06:00:00Z"
+      }
+    },
+    "requestAt": "2026-04-15T04:00:00Z"
+  },
+  {
+    "id": "selected",
+    "request": {
+      "name": "get_weather",
+      "arguments": {
+        "language": "ko",
+        "time": {
+          "kind": "civil",
+          "day": "2026-04-15",
+          "clock": "15:00"
+        },
+        "place": {
+          "ref": "candidate_1"
+        },
+        "view": "hourly",
+        "metrics": [
+          "precipitation"
+        ]
+      }
+    },
+    "response": {
+      "status": "ok",
+      "summary": "광주광역시 4월 15일 15시(한국 시각)에는 비 예보가 있습니다.",
+      "language": "ko",
+      "policyVersion": "synthetic-1",
+      "places": [
+        {
+          "id": "gwangju1",
+          "label": "광주광역시",
+          "zone": "Asia/Seoul",
+          "resolution": "exact",
+          "inputIndex": 0,
+          "ref": "candidate_1",
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "window": {
+            "zone": "Asia/Seoul",
+            "localDate": "2026-04-15",
+            "endLocalDate": "2026-04-15",
+            "from": "2026-04-15T06:00:00Z",
+            "until": "2026-04-15T07:00:00Z"
+          }
+        }
+      ],
+      "facts": [
+        {
+          "id": "rain_002",
+          "site": "gwangju1",
+          "metric": "precipitation_type",
+          "value": "rain",
+          "unit": "category",
+          "basis": "forecast",
+          "source": "KMA",
+          "issuedAt": "2026-04-15T03:00:00Z",
+          "from": "2026-04-15T06:00:00Z",
+          "until": "2026-04-15T07:00:00Z",
+          "retrievedAt": "2026-04-15T04:00:00Z",
+          "expiresAt": "2026-04-15T04:05:00Z",
+          "coverage": "period",
+          "credit": "Korea Meteorological Administration"
+        }
+      ],
+      "contractVersion": "1.0"
+    },
+    "requestAt": "2026-04-15T04:00:00Z"
+  },
+  {
+    "id": "shared",
+    "request": {
+      "name": "get_air_quality",
+      "arguments": {
+        "language": "en",
+        "place": {
+          "lat": 0,
+          "lon": 0,
+          "origin": "explicit_share"
+        },
+        "time": {
+          "kind": "now"
+        },
+        "pollutant": "pm25"
+      }
+    },
+    "response": {
+      "status": "permission_required",
+      "summary": "Please share a place using the location picker or enter a city.",
+      "language": "en",
+      "policyVersion": "synthetic-1",
+      "gaps": [
+        {
+          "reason": "no_permission"
+        }
+      ],
+      "contractVersion": "1.0"
+    },
+    "requestAt": "2026-04-15T04:00:00Z"
+  },
+  {
+    "id": "activity",
+    "request": {
+      "name": "get_activity_advice",
+      "arguments": {
+        "language": "ko",
+        "time": {
+          "kind": "civil",
+          "day": "2026-04-15",
+          "clock": "15:00"
+        },
+        "place": {
+          "name": "수원",
+          "country": "KR"
+        },
+        "activity": "umbrella"
+      }
+    },
+    "response": {
+      "status": "ok",
+      "summary": "수원 4월 15일 15시(한국 시각)에 비 예보가 있어 우산을 권합니다.",
+      "language": "ko",
+      "policyVersion": "synthetic-1",
+      "places": [
+        {
+          "id": "suwon_01",
+          "label": "수원",
+          "zone": "Asia/Seoul",
+          "resolution": "exact",
+          "inputIndex": 0,
+          "ref": "suwon_01_ref",
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "window": {
+            "zone": "Asia/Seoul",
+            "localDate": "2026-04-15",
+            "endLocalDate": "2026-04-15",
+            "from": "2026-04-15T06:00:00Z",
+            "until": "2026-04-15T07:00:00Z"
+          }
+        }
+      ],
+      "facts": [
+        {
+          "id": "rain_003",
+          "site": "suwon_01",
+          "metric": "precipitation_type",
+          "value": "rain",
+          "unit": "category",
+          "basis": "forecast",
+          "source": "KMA",
+          "issuedAt": "2026-04-15T03:00:00Z",
+          "from": "2026-04-15T06:00:00Z",
+          "until": "2026-04-15T07:00:00Z",
+          "retrievedAt": "2026-04-15T04:00:00Z",
+          "expiresAt": "2026-04-15T04:05:00Z",
+          "coverage": "period",
+          "credit": "Korea Meteorological Administration"
+        }
+      ],
+      "decision": {
+        "kind": "recommend",
+        "site": "suwon_01",
+        "facts": [
+          "rain_003"
+        ],
+        "reasons": [
+          "rain_in_window"
+        ],
+        "action": "bring_umbrella"
+      },
+      "contractVersion": "1.0"
+    },
+    "requestAt": "2026-04-15T04:00:00Z"
+  },
+  {
+    "id": "compare",
+    "request": {
+      "name": "compare_locations",
+      "arguments": {
+        "language": "en",
+        "places": [
+          {
+            "name": "Seoul",
+            "country": "KR"
+          },
+          {
+            "name": "New York",
+            "country": "US"
+          }
+        ],
+        "time": {
+          "kind": "civil",
+          "day": "tomorrow",
+          "clock": "15:00"
+        },
+        "criterion": "camping"
+      }
+    },
+    "response": {
+      "status": "partial",
+      "summary": "For April 16 at 3 pm local time in Seoul (KST) and New York (EDT), Seoul has rain in the forecast. The comparison lacks New York data.",
+      "language": "en",
+      "policyVersion": "synthetic-1",
+      "places": [
+        {
+          "id": "seoul_01",
+          "label": "Seoul",
+          "zone": "Asia/Seoul",
+          "resolution": "exact",
+          "inputIndex": 0,
+          "ref": "seoul_01_ref",
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "window": {
+            "zone": "Asia/Seoul",
+            "localDate": "2026-04-16",
+            "endLocalDate": "2026-04-16",
+            "from": "2026-04-16T06:00:00Z",
+            "until": "2026-04-16T07:00:00Z"
+          }
+        },
+        {
+          "id": "newyork1",
+          "label": "New York",
+          "zone": "America/New_York",
+          "resolution": "exact",
+          "inputIndex": 1,
+          "ref": "newyork1_ref",
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "window": {
+            "zone": "America/New_York",
+            "localDate": "2026-04-16",
+            "endLocalDate": "2026-04-16",
+            "from": "2026-04-16T19:00:00Z",
+            "until": "2026-04-16T20:00:00Z"
+          }
+        }
+      ],
+      "facts": [
+        {
+          "id": "rain_004",
+          "site": "seoul_01",
+          "metric": "precipitation_type",
+          "value": "rain",
+          "unit": "category",
+          "basis": "forecast",
+          "source": "KMA",
+          "issuedAt": "2026-04-15T03:00:00Z",
+          "from": "2026-04-16T06:00:00Z",
+          "until": "2026-04-16T07:00:00Z",
+          "retrievedAt": "2026-04-15T04:00:00Z",
+          "expiresAt": "2026-04-15T04:05:00Z",
+          "coverage": "period",
+          "credit": "Korea Meteorological Administration"
+        }
+      ],
+      "decision": {
+        "kind": "abstain",
+        "reasons": [
+          "insufficient_weather"
+        ],
+        "action": "abstain"
+      },
+      "gaps": [
+        {
+          "site": "newyork1",
+          "reason": "provider_unavailable"
+        }
+      ],
+      "contractVersion": "1.0"
+    },
+    "requestAt": "2026-04-15T04:00:00Z"
+  },
+  {
+    "id": "resolved-public-city",
+    "requestAt": "2026-04-15T04:00:00Z",
+    "request": {
+      "name": "resolve_location",
+      "arguments": {
+        "language": "en",
+        "place": {
+          "name": "Suwon",
+          "country": "KR"
+        }
+      }
+    },
+    "response": {
+      "status": "ok",
+      "contractVersion": "1.0",
+      "policyVersion": "synthetic-1",
+      "language": "en",
+      "summary": "Suwon, South Korea.",
+      "places": [
+        {
+          "id": "suwon_01",
+          "label": "수원",
+          "zone": "Asia/Seoul",
+          "resolution": "exact",
+          "inputIndex": 0,
+          "ref": "suwon_01_ref",
+          "expiresAt": "2026-04-15T04:15:00Z"
+        }
+      ]
+    }
+  },
+  {
+    "id": "zero-pm25",
+    "requestAt": "2026-04-15T04:00:00Z",
+    "request": {
+      "name": "get_air_quality",
+      "arguments": {
+        "language": "en",
+        "place": {
+          "name": "Suwon"
+        },
+        "time": {
+          "kind": "now"
+        },
+        "pollutant": "pm25",
+        "units": {
+          "air": "airkorea_who"
+        }
+      }
+    },
+    "response": {
+      "status": "ok",
+      "contractVersion": "1.0",
+      "policyVersion": "synthetic-1",
+      "language": "en",
+      "summary": "Suwon PM2.5 is 0 micrograms per cubic meter.",
+      "places": [
+        {
+          "id": "suwon_01",
+          "label": "수원",
+          "zone": "Asia/Seoul",
+          "resolution": "exact",
+          "inputIndex": 0,
+          "ref": "suwon_01_ref",
+          "expiresAt": "2026-04-15T04:15:00Z",
+          "window": {
+            "zone": "Asia/Seoul",
+            "localDate": "2026-04-15",
+            "endLocalDate": "2026-04-15",
+            "from": "2026-04-15T04:00:00Z",
+            "until": "2026-04-15T04:00:00.001Z"
+          }
+        }
+      ],
+      "facts": [
+        {
+          "id": "pm25_now",
+          "site": "suwon_01",
+          "metric": "pm25",
+          "value": 0,
+          "unit": "µg/m³",
+          "basis": "observed",
+          "coverage": "instant",
+          "source": "AirKorea",
+          "credit": "AirKorea",
+          "observedAt": "2026-04-15T04:00:00Z",
+          "from": "2026-04-15T04:00:00Z",
+          "until": "2026-04-15T04:00:00Z",
+          "retrievedAt": "2026-04-15T04:00:00Z",
+          "expiresAt": "2026-04-15T04:15:00Z"
+        }
+      ]
+    }
+  }
+]

@@ -1,11 +1,16 @@
 package net.wizardfactory.todayweather.core.domain
 
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
 
 /**
  * Port of `WeatherUtil.convertWeatherData` (client/www/js/service.weatherutil.js): turns a v000903
@@ -68,8 +73,53 @@ object WeatherConverter {
                 if (pubDate is JsonObject && "VC" in pubDate) put("source", JsonPrimitive("VC"))
             }
             putAir(obj)
-            (obj["hourlyDetails"] as? JsonArray)?.let { put("hourlyDetails", it) }
+            (obj["hourlyDetails"] as? JsonArray)?.let { put("hourlyDetails", hourlyDetails(it)) }
         }
+    }
+
+    private fun hourlyDetails(rows: JsonArray): JsonArray {
+        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+            isLenient = false
+        }
+        fun utcMilliseconds(text: String): Long? {
+            if (!text.endsWith("Z") || (text.length != 20 && text.length != 24)) return null
+            val canonical = if (text.length == 20) text.dropLast(1) + ".000Z" else text
+            val date = formatter.parse(canonical, ParsePosition(0)) ?: return null
+            return date.time.takeIf { formatter.format(date) == canonical }
+        }
+
+        return JsonArray(rows.mapNotNull { value ->
+            val row = value as? JsonObject ?: return@mapNotNull null
+            fun text(key: String) = (row[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val at = text("at") ?: return@mapNotNull null
+            val atMs = utcMilliseconds(at) ?: return@mapNotNull null
+            val detail = mutableMapOf("at" to JsonPrimitive(at))
+            fun copyMetric(key: String, min: Double = Double.NEGATIVE_INFINITY, max: Double = Double.POSITIVE_INFINITY) {
+                val value = (row[key] as? JsonPrimitive)?.takeUnless { it.isString } ?: return
+                val number = value.doubleOrNull ?: return
+                if (number.isFinite() && number >= min && number <= max) detail[key] = value
+            }
+            for (key in listOf("wbgtC", "temperatureC", "feelsLikeC")) copyMetric(key)
+            for (key in listOf("uvIndex", "windGustMps", "solarRadiationWm2", "solarEnergyMjm2")) {
+                copyMetric(key, min = 0.0)
+            }
+            copyMetric("severeRisk", min = 0.0, max = 100.0)
+
+            val from = text("precipFrom")
+            val until = text("precipUntil")
+            if (from != null && until != null && utcMilliseconds(from) == atMs - 3_600_000 &&
+                utcMilliseconds(until) == atMs
+            ) {
+                copyMetric("precipAmountMm", min = 0.0)
+                copyMetric("precipProbabilityPct", min = 0.0, max = 100.0)
+                if ("precipAmountMm" in detail || "precipProbabilityPct" in detail) {
+                    detail["precipFrom"] = JsonPrimitive(from)
+                    detail["precipUntil"] = JsonPrimitive(until)
+                }
+            }
+            JsonObject(detail).takeIf { detail.size > 1 }
+        })
     }
 
     private fun kotlinx.serialization.json.JsonObjectBuilder.putAir(weather: JsonObject) {

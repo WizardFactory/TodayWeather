@@ -1,0 +1,4 @@
+<resources>
+    <string name="tw_app_functions_description">地点と日時を指定して、天気、降水、大気質を確認できます。</string>
+    <string name="tw_app_functions_instructions">公開されている地名と日時を指定してください。選択肢がある場合は、場所や時刻の候補を先に示してください。単位、時刻、データの不足を伝えてください。現在地や保存した場所をユーザーが明示的に指定したときだけ、非公開のプレビューを開いてください。</string>
+</resources>

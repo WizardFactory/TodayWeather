@@ -2,6 +2,8 @@ name: Android
 on:
   pull_request:
     paths:
+      - "services/weather-assistant/**"
+      - "server/test/offline/fixtures/overseas-hourly-evidence.json"
       - "android/**"
       - "specs/regional-ux-2613.golden.json"
       - "specs/deeplink.golden.json"
@@ -61,6 +63,8 @@ on:
   push:
     branches: [master]
     paths:
+      - "services/weather-assistant/**"
+      - "server/test/offline/fixtures/overseas-hourly-evidence.json"
       - "android/**"
       - "specs/regional-ux-2613.golden.json"
       - "specs/deeplink.golden.json"
@@ -147,6 +151,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-37.0'
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -211,6 +216,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-37.0'
       # Maven Central answers downloads of these large jars with 429 Too Many Requests often enough that they are
       # kept in the Actions cache; a run on master saves them, pull requests restore them.
       - uses: actions/cache@v4

@@ -1,0 +1,84 @@
+{
+  "korea": {
+    "source": "KMA",
+    "location": {"lat": 37.5, "long": 127},
+    "units": {
+      "temperatureUnit": "C", "precipitationUnit": "mm", "windSpeedUnit": "m/s",
+      "airUnit": "airkorea", "pressureUnit": "hPa", "distanceUnit": "km"
+    },
+    "currentPubDate": "202612311300",
+    "shortestPubDate": "202612311230",
+    "shortPubDate": "202612311100",
+    "current": {
+      "date": "20261231", "time": 13, "t1h": 2.5, "sensorytem": -1, "wsd": 2, "sky": 1,
+      "yesterday": {"date": "20261230", "time": 13, "t1h": 4, "comparisonAvailable": true}
+    },
+    "short": [
+      {"date": "20261231", "time": 18, "t3h": 4, "pty": 0, "pop": 0, "r06": 18, "r06Hours": 3}
+    ],
+    "shortest": [
+      {"date": "20261231", "time": "1400", "pubDate": "202612311230", "t1h": 2, "pty": 0, "pop": 0},
+      {"date": "20261231", "time": "1500", "pubDate": "202612311230", "t1h": 3, "pty": 1, "pop": 35},
+      {"date": "20261231", "time": "1600", "pubDate": "202612311230", "pty": 1, "rn1": 1.2, "rn1Hours": 1, "rn1Approx": false}
+    ],
+    "midData": {
+      "tempPubDate": "2026-12-30T21:00:00Z",
+      "dailyData": [
+        {"date": "20261231", "tmn": -2, "tmx": 4, "ultrv": 0, "fsn": 0, "fsnGrade": 0},
+        {"date": "20270101", "tmn": 0, "tmx": 5, "ultrv": 2, "flowerPine": 0, "flowerPineGrade": 0},
+        {"date": "20270103", "tmn": 1, "tmx": 8, "ultrv": 3}
+      ],
+      "dailyStatus": {"unavailableDates": ["20270102"]}
+    },
+    "airInfoList": [
+      {
+        "source": "airkorea",
+        "last": {
+          "dataTime": "2026-12-31 13:00", "stationName": "Synthetic station",
+          "pm25Value": 0, "pm25Grade": 1, "pm10Value": 20, "pm10Grade": 1, "aqiValue": 42, "aqiGrade": 1
+        },
+        "forecastSource": "airkorea",
+        "forecastStationName": "Synthetic station",
+        "pollutants": {"pm25": {"hourly": [{"date": "2026-12-31 16:00", "pubDate": "2026-12-31 09:00", "val": 12, "grade": 1}]}}
+      }
+    ]
+  },
+  "airForecast": {
+    "source": "google", "attribution": "Source: Includes air quality data from Google",
+    "retrievedAt": "2026-11-01T04:31:00Z",
+    "rows": [
+      {"at": "2026-11-01T05:00:00Z", "pollutants": {"pm25": 0, "o3": 0.02},
+        "indexes": {"uaqi": 67, "local": {"code": "usa_epa", "aqi": 42}}}
+    ]
+  },
+  "pollenForecast": {
+    "source": "google", "attribution": "Google Maps", "region": "US",
+    "retrievedAt": "2026-11-01T04:31:00Z",
+    "days": [
+      {"dateUtc": "2026-11-01", "types": [{"code": "TREE", "index": 0}, {"code": "GRASS"}]}
+    ]
+  },
+  "warnings": {
+    "location": {"lat": 48.8584, "lon": 2.2945, "country": "FR"},
+    "checkedAt": "2026-11-01T04:31:00Z",
+    "sources": [
+      {"issuer": "meteo-france", "issuerLabel": "Météo-France", "state": "current",
+        "scope": "metropolitan-department", "area": {"type": "department", "code": "75"},
+        "asOf": "2026-11-01T03:00:00Z", "freshUntil": "2026-11-01T04:36:00Z"}
+    ],
+    "warnings": [
+      {"issuer": "meteo-france", "id": "synthetic-wind", "area": {"type": "department", "code": "75"},
+        "event": "Vent", "timing": "interval", "sentAt": "2026-11-01T03:00:00Z",
+        "effectiveAt": "2026-11-01T04:00:00Z", "onsetAt": "2026-11-01T04:00:00Z",
+        "expiresAt": "2026-11-01T09:00:00Z"}
+    ]
+  },
+  "expected": {
+    "koreaOnset": "2026-12-31T06:00:00Z",
+    "koreaDeltaF": -2.7,
+    "koreaLowHighC": [-2, 4],
+    "koreaZeroProbabilityPeriod": ["2026-12-31T05:00:00Z", "2026-12-31T06:00:00Z"],
+    "warningExpiry": "2026-11-01T04:36:00Z",
+    "googlePollenDay": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"]
+  }
+}

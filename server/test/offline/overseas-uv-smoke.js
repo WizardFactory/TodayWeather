@@ -26,7 +26,10 @@ function fixture() {
     raw.days.forEach(d => { d.uvindex = 7; d.hours.forEach(h => { h.uvindex = 1; }); });
     const forecast = raw.days.flatMap(day => day.hours)
         .find(hour => hour.datetimeEpoch === Date.parse('2026-09-26T08:00:00Z') / 1000);
-    Object.assign(forecast, {uvindex: 0, windgust: 10, wbgt: 68, solarradiation: 0, solarenergy: 0, severerisk: 42});
+    Object.assign(forecast, {
+        uvindex: 0, windgust: 10, wbgt: 68, solarradiation: 0, solarenergy: 0, severerisk: 42,
+        temp: undefined, feelslike: undefined, precip: undefined
+    });
     return withDayBefore(raw);
 }
 // Harness clock is a Date subclass; normalize it to the plain Date production stores in Mixed paths.

@@ -1,0 +1,4 @@
+<resources>
+    <string name="tw_app_functions_description">Read weather, precipitation, and air quality for a place and time.</string>
+    <string name="tw_app_functions_instructions">Pass a public name and a time. Present location or time choices before continuing. Preserve units, timestamps, and coverage gaps. Open a private preview only when the user explicitly requests a current or saved location.</string>
+</resources>

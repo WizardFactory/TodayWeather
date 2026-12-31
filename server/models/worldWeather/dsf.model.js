@@ -58,6 +58,12 @@ var dsfForecastSchema = new mongoose.Schema({
                 solarRadiationWm2: Number,
                 solarEnergyMjm2: Number,
                 severeRisk: Number,
+                temperatureC: Number,
+                feelsLikeC: Number,
+                precipAmountMm: Number,
+                precipProbabilityPct: Number,
+                precipFromMs: Number,
+                precipUntilMs: Number,
                 oz:         {type: Number, default:0},   // dobson unit
                 icon:       {type: String, default: ''} //icon이 강수 1순위, pre_pro 2순위
             }]

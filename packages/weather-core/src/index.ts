@@ -117,6 +117,13 @@ export type HourlyDetails = {
   solarRadiationWm2?: number;
   solarEnergyMjm2?: number;
   severeRisk?: number;
+  temperatureC?: number;
+  feelsLikeC?: number;
+  precipAmountMm?: number;
+  precipProbabilityPct?: number;
+  /** UTC bounds of the one-hour precipitation period ending at `at`. */
+  precipFrom?: string;
+  precipUntil?: string;
 };
 export type Weather = {
   schemaVersion: 1;
@@ -898,22 +905,56 @@ export function normalizeWeather(
 }
 function hourlyDetail(value: unknown): HourlyDetails[] {
   const row = record(value);
-  if (typeof row.at !== "string" || !Number.isFinite(Date.parse(row.at))) return [];
-  const detail: HourlyDetails = { at: row.at };
-  const fields = [
-    "uvIndex", "windGustMps", "wbgtC", "solarRadiationWm2", "solarEnergyMjm2", "severeRisk",
+  const { at, precipFrom, precipUntil } = row;
+  if (typeof at !== "string") return [];
+  const atMs = hourlyDetailTime(at);
+  if (atMs === undefined) return [];
+  const detail: HourlyDetails = { at };
+  const signed = ["wbgtC", "temperatureC", "feelsLikeC"] as const;
+  const nonnegative = [
+    "uvIndex", "windGustMps", "solarRadiationWm2", "solarEnergyMjm2",
   ] as const;
-  for (const field of fields) {
-    const metric = row[field];
-    if (
-      typeof metric === "number" && Number.isFinite(metric) &&
-      (field === "wbgtC" || metric >= 0) &&
-      (field !== "severeRisk" || metric <= 100)
-    ) {
-      detail[field] = metric;
+  for (const field of signed) {
+    const metric = hourlyMetric(row[field]);
+    if (metric !== undefined) detail[field] = metric;
+  }
+  for (const field of nonnegative) {
+    const metric = hourlyMetric(row[field], 0);
+    if (metric !== undefined) detail[field] = metric;
+  }
+  const severeRisk = hourlyMetric(row.severeRisk, 0, 100);
+  if (severeRisk !== undefined) detail.severeRisk = severeRisk;
+
+  if (
+    typeof precipFrom === "string" && typeof precipUntil === "string" &&
+    hourlyDetailTime(precipFrom) === atMs - 3_600_000 &&
+    hourlyDetailTime(precipUntil) === atMs
+  ) {
+    const amount = hourlyMetric(row.precipAmountMm, 0);
+    const probability = hourlyMetric(row.precipProbabilityPct, 0, 100);
+    if (amount !== undefined) detail.precipAmountMm = amount;
+    if (probability !== undefined) detail.precipProbabilityPct = probability;
+    if (amount !== undefined || probability !== undefined) {
+      detail.precipFrom = precipFrom;
+      detail.precipUntil = precipUntil;
     }
   }
   return Object.keys(detail).length > 1 ? [detail] : [];
+}
+
+function hourlyMetric(value: unknown, min = -Infinity, max = Infinity): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : undefined;
+}
+
+function hourlyDetailTime(value: string): number | undefined {
+  if (value.length !== 20 && value.length !== 24) return;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return;
+  const canonical = new Date(time).toISOString();
+  const input = value.length === 20 ? `${value.slice(0, -1)}.000Z` : value;
+  if (value.endsWith("Z") && canonical === input) return time;
 }
 
 export function normalizeNation(

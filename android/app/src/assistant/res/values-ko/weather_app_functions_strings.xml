@@ -1,0 +1,4 @@
+<resources>
+    <string name="tw_app_functions_description">장소와 시간에 따른 날씨, 강수량, 대기질을 조회합니다.</string>
+    <string name="tw_app_functions_instructions">공개 장소 이름과 시간을 입력하세요. 장소나 시간 후보가 있으면 먼저 보여 주세요. 단위, 관측·예보 시각, 누락된 데이터는 그대로 전달하세요. 사용자가 현재 위치나 저장한 장소를 명시적으로 요청했을 때만 비공개 미리보기를 열어 주세요.</string>
+</resources>
