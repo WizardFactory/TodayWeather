@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
+import { linkedPages } from "../../scripts/landing-links.mjs";
 import { buildSite, type PageProvider, type SiteTree } from "./build.ts";
 import { catalogKeys, webCatalogKeys } from "./catalogs/index.ts";
 import { checkTree } from "./check-tree.ts";
@@ -38,7 +39,9 @@ const build = (...providers: PageProvider[]) => buildSite({
 const withCities = (shown: typeof cities) => cityProvider(cities, viewsOf(shown.map((city) => [city, answerFor(city)])));
 const full = build(...pageProviders, withCities(cities), ...contentProviders);
 const source = build(...pageProviders, ...cityProviders, ...contentProviders);
-const inspect = (tree: SiteTree) => checkTree(tree, { catalogKeys: [...catalogKeys, ...webCatalogKeys], marketingSitemap });
+const marketingPages = linkedPages(read);
+const options = { catalogKeys: [...catalogKeys, ...webCatalogKeys], marketingSitemap };
+const inspect = (tree: SiteTree) => checkTree(tree, { ...options, marketingPages });
 const html = (address: string, tree = full) => tree.get(pageFile(address))!.toString();
 
 describe("the routes of the edge function", () => {
@@ -133,7 +136,7 @@ describe("the sitemap", () => {
     expect(inspect(reduced)).toEqual([]);
     const onlyCities = build(...pageProviders, withCities(cities));
     expect([...entriesOf(onlyCities).keys()].sort()).toEqual([...marketing, ...indexes, ...cityAddresses].sort());
-    expect(inspect(onlyCities)).toEqual([]);
+    expect(checkTree(onlyCities, options)).toEqual([]);
   });
 });
 
@@ -277,6 +280,48 @@ describe("structured data", () => {
     const answers = blocksOf(html("/en/help/"))[1].mainEntity.map((item: Json) => item.acceptedAnswer.text);
     expect(answers[6]).toMatch(/\n\nThe sources above are the ones used in the web app\. This website shows no air quality readings\.$/);
     expect(answers.join("\n")).not.toMatch(/More about TodayWeather|Open external wind map|Open the web app|\{source\}/);
+  });
+});
+
+describe("the way from the linked home page", () => {
+  /** Follows the links of the pages without the code of the tree check. */
+  const distances = (tree: SiteTree) => {
+    const steps = new Map([["/", 0]]);
+    for (const [address, step] of steps) {
+      const page = marketingPages.get(address) ?? html(address, tree);
+      for (const [, target] of page.matchAll(/<a\b[^>]*?\shref="(\/[^"#?]*)/g)) {
+        if (!steps.has(target) && (marketingPages.has(target) || tree.has(pageFile(target)))) steps.set(target, step + 1);
+      }
+    }
+    return steps;
+  };
+  const some = build(...pageProviders, withCities(cities.filter(({ slug }) => ["seoul", "tokyo", "new-york"].includes(slug))), ...contentProviders);
+
+  it.each([["all 62 cities", full, 156], ["three cities", some, 97], ["no city", source, 94]] as const)("is at most three links with %s", (_name, tree, count) => {
+    const steps = distances(tree);
+    const addresses = [...entriesOf(tree).keys()];
+    expect(addresses).toHaveLength(count);
+    expect(addresses.filter((address) => !(steps.get(address)! <= 3))).toEqual([]);
+    expect(inspect(tree)).toEqual([]);
+  });
+
+  it("is refused for a tree without the sections that the marketing pages link to", () => {
+    const partial = build(...pageProviders, ...cityProviders);
+    expect(checkTree(partial, options)).toEqual([]);
+    expect(inspect(partial).map(({ address, detail }) => `${address} ${detail}`)).toEqual(marketing.flatMap((address) =>
+      ["/ko/guide/", "/ko/help/"].map((target) => `${address} Unknown site path in href: ${target}`)));
+  });
+
+  it.each([
+    ["no other language links to", () => ""],
+    ["other languages link to only in a template", (link: string) => `<template>${link}</template>`],
+  ])("is reported as lost for the pages of a language that %s", (_name, change) => {
+    const tree = new Map(full);
+    for (const [file, bytes] of full) {
+      if (file.endsWith(".html") && !file.startsWith("de/")) tree.set(file, Buffer.from(bytes.toString().replace(/<a\b[^>]*\shref="\/de\/[^"]*"[^>]*>[\s\S]*?<\/a>/g, change)));
+    }
+    const lost = inspect(tree).filter(({ rule }) => rule === "reachability").map(({ address }) => address);
+    expect(lost.sort()).toEqual([...entriesOf(full).keys()].filter((address) => address.startsWith("/de/")).sort());
   });
 });
 

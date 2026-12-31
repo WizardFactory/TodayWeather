@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {brotliDecompressSync} from 'node:zlib';
+import {MARKETING_PAGES, documentForm, linkPage, linkedPages, packageForm} from '../landing-links.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const landing = join(root, 'landing');
@@ -28,6 +29,35 @@ const siteRoutes = new Map([
   ['/ko/compare/', join(landing, 'ko/compare/index.html')],
   ['/ko/widget/', join(landing, 'ko/widget/index.html')],
 ]);
+// Every page has two forms: as checked in, and with the links that the release adds (specs/issue-3452.md "Link promotion").
+const addressOf = new Map([...siteRoutes].map(([address, page]) => [page, address]));
+const linkedForm = (page) => linkPage(readFileSync(page, 'utf8'), addressOf.get(page));
+const newLinks = [
+  ['/ko/weather/', '도시별 날씨'],
+  ['/ko/guide/', '날씨 가이드'],
+  ['/ko/help/', '이용 안내'],
+];
+const identity = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': 'https://todayweather.ai/#organization',
+      name: '주식회사 플라잉',
+      url: 'https://todayweather.ai/',
+      email: 'todayweather@wizardfactory.net',
+    },
+    {
+      '@type': 'WebSite',
+      '@id': 'https://todayweather.ai/#website',
+      name: '오늘날씨',
+      url: 'https://todayweather.ai/',
+      inLanguage: 'ko',
+      publisher: {'@id': 'https://todayweather.ai/#organization'},
+    },
+  ],
+};
+const jsonLd = /<script type="application\/ld\+json">([^<]*)<\/script>/g;
 const storeCampaignByPage = new Map([
   [join(landing, 'ko/index.html'), 'landing'],
   [join(landing, 'ko/compare/index.html'), 'landing_compare'],
@@ -131,9 +161,10 @@ test('the subset font has a glyph for every character the pages render', () => {
   const covered = woff2Cmap(join(landing, 'assets/landing-sans.woff2'));
   assert.ok(covered.size > 0);
   for (const page of pages) {
-    const missing = [...renderedCharacters(readFileSync(page, 'utf8'), page)]
-      .filter((char) => !covered.has(char.codePointAt(0)));
-    assert.deepEqual(missing, [], `${page}: rerun scripts/landing-font-subset.py`);
+    for (const html of [readFileSync(page, 'utf8'), linkedForm(page)]) {
+      const missing = [...renderedCharacters(html, page)].filter((char) => !covered.has(char.codePointAt(0)));
+      assert.deepEqual(missing, [], `${page}: rerun scripts/landing-font-subset.py`);
+    }
   }
 });
 
@@ -145,8 +176,11 @@ test('the font ships with its license', () => {
 });
 
 test('every local file a page references exists', () => {
-  for (const page of pages) {
-    const html = readFileSync(page, 'utf8');
+  for (const [page, html, generated] of pages.flatMap((page) => [
+    [page, readFileSync(page, 'utf8'), []],
+    // The generated pages have no file here. npm run test:site finds them in the built tree.
+    [page, linkedForm(page), newLinks.map(([address]) => address)],
+  ])) {
     const references = [
       ...attribute(html, /\s(?:src|href)="([^"]+)"/g),
       ...attribute(html, /\ssrcset="([^"]+)"/g)
@@ -154,6 +188,7 @@ test('every local file a page references exists', () => {
     ].filter((value) => !/^(?:https?:|mailto:|#)/.test(value));
     assert.ok(references.length > 0);
     for (const reference of references) {
+      if (generated.includes(reference)) continue;
       if (reference.startsWith('/')) {
         const target = siteRoutes.get(reference);
         assert.ok(target && existsSync(target), `${page}: unmapped site route ${reference}`);
@@ -398,4 +433,109 @@ test('the Korean widget page (/ko/widget/) and cross-links meet #3381 requiremen
   const deeplinkSpec = readFileSync(join(root, 'specs/deeplink.md'), 'utf8');
   assert.ok(deeplinkSpec.includes('landing_compare'), 'specs/deeplink.md documents landing_compare');
   assert.ok(deeplinkSpec.includes('landing_widget'), 'specs/deeplink.md documents landing_widget');
+});
+
+test('the checked-in pages have no link to a generated page', () => {
+  assert.deepEqual(MARKETING_PAGES.map(({address, source}) => [address, join(root, source)]), [...siteRoutes]);
+  for (const [address, page] of siteRoutes) {
+    const html = readFileSync(page, 'utf8');
+    for (const [target] of newLinks) assert.ok(!html.includes(target), `${page}: ${target} belongs to the linked form`);
+    assert.equal(documentForm(html, address), 'unlinked');
+  }
+});
+
+test('the linked form adds the three links to the page menu and nothing else but the structured data of the home page', () => {
+  const added = newLinks.map(([address, label]) => `<a href="${address}">${label}</a>`).join('');
+  for (const [address, page] of siteRoutes) {
+    const source = readFileSync(page, 'utf8');
+    const linked = linkPage(source, address);
+    const menus = [...linked.matchAll(/<nav aria-label="페이지 메뉴">(.*?)<\/nav>/g)].map((match) => match[1]);
+    assert.equal(menus.length, 1, page);
+    assert.ok(menus[0].endsWith(added), `${page}: the menu ends with the new links`);
+    const blocks = linked.match(jsonLd) ?? [];
+    assert.equal(blocks.length, address === '/' ? 1 : 0, `${page}: structured data`);
+    const rest = blocks.reduce((html, block) => html.replace(`  ${block}\n`, ''), linked.replace(added, ''));
+    assert.equal(rest, source, `${page}: everything else is as checked in`);
+    assert.equal(linkPage(source, address), linked, `${page}: the same bytes again`);
+    assert.equal(documentForm(linked, address), 'linked');
+  }
+  assert.deepEqual([...linkedPages((path) => readFileSync(join(root, path), 'utf8'))],
+    [...siteRoutes].map(([address, page]) => [address, linkedForm(page)]));
+});
+
+test('the structured data of the linked home page states facts that the page shows', () => {
+  const source = readFileSync(siteRoutes.get('/'), 'utf8');
+  const linked = linkPage(source, '/');
+  const blocks = [...linked.slice(0, linked.indexOf('</head>')).matchAll(jsonLd)].map((match) => JSON.parse(match[1]));
+  assert.deepEqual(blocks, [identity]);
+  assert.equal(linked.match(/<script/g).length, 1);
+  const [organization, website] = identity['@graph'];
+  const footer = source.slice(source.indexOf('<footer'));
+  assert.ok(footer.includes(organization.name) && footer.includes(`mailto:${organization.email}`));
+  assert.ok(source.includes(`<meta property="og:site_name" content="${website.name}">`));
+});
+
+test('the transform refuses a source it does not know', () => {
+  const source = readFileSync(siteRoutes.get('/'), 'utf8');
+  const menu = /<nav aria-label="페이지 메뉴">.*?<\/nav>/.exec(source)[0];
+  for (const [name, html, address = '/'] of [
+    ['no menu', source.replace(menu, '')],
+    ['two menus', source.replace(menu, menu + menu)],
+    ['a linked page', linkedForm(siteRoutes.get('/'))],
+    ['a link of its own', source.replace('</main>', '<a href="/ko/guide/">x</a></main>')],
+    ['a script', source.replace('</main>', '<script>1</script></main>')],
+    ['two heads', source.replace('</head>', '</head></head>')],
+    ['an unknown address', source, '/ko/other/'],
+    ['the page of another address', source, '/ko/compare/'],
+  ]) assert.throws(() => linkPage(html, address), Error, name);
+});
+
+test('a page is linked completely in its menu or not at all', () => {
+  const home = linkedForm(siteRoutes.get('/'));
+  const compare = linkedForm(siteRoutes.get('/ko/compare/'));
+  const guide = '<a href="/ko/guide/">날씨 가이드</a>';
+  const [block] = home.match(jsonLd) ?? [''];
+  for (const [name, html, address] of [
+    ['a missing link', compare.replace(guide, ''), '/ko/compare/'],
+    ['a link outside the menu', compare.replace(guide, '').replace('</main>', `${guide}</main>`), '/ko/compare/'],
+    ['a repeated link', compare.replace('</main>', `${guide}</main>`), '/ko/compare/'],
+    ['another label', compare.replace('날씨 가이드</a>', '가이드</a>'), '/ko/compare/'],
+    ['another target', compare.replace('"/ko/guide/"', '"/ko/guide/uv-index/"'), '/ko/compare/'],
+    ['a target in English', compare.replace('"/ko/guide/"', '"/en/guide/"'), '/ko/compare/'],
+    ['no structured data on the home page', home.replace(block, ''), '/'],
+    ['structured data twice', home.replace(block, block + block), '/'],
+    ['structured data in the body', home.replace(block, '').replace('</main>', `${block}</main>`), '/'],
+    ['a changed fact', home.replace('"name":"오늘날씨"', '"name":"내일날씨"'), '/'],
+    ['structured data on a sub-page', compare.replace('</head>', `${block}</head>`), '/ko/compare/'],
+    ['structured data without links', readFileSync(siteRoutes.get('/'), 'utf8').replace('</head>', `${block}</head>`), '/'],
+    ['another script', home.replace('</head>', '<script src="/x.js"></script></head>'), '/'],
+    ['an inline script', compare.replace('</main>', '<script>1</script></main>'), '/ko/compare/'],
+  ]) assert.throws(() => documentForm(html, address), Error, name);
+});
+
+test('a linked page has no further link to a new page, however it is written', () => {
+  for (const [address, page] of siteRoutes) {
+    const html = linkedForm(page);
+    const add = (part) => html.replace('</main>', () => `${part}</main>`);
+    for (const [name, link] of [
+      ['double quotes', '<a href="/ko/guide/">x</a>'],
+      ['single quotes', "<a href='/ko/guide/'>x</a>"],
+      ['no quotes', '<a href=/ko/guide/>x</a>'],
+      ['a character reference', '<a href="&#47;ko/guide/">x</a>'],
+      ['a full address', "<a href='https://todayweather.ai/ko/guide/'>x</a>"],
+      ['a template', "<template><a href='/ko/guide/'>x</a></template>"],
+    ]) assert.throws(() => documentForm(add(link), address), Error, `${address}: ${name}`);
+    // A comment is no link.
+    assert.equal(documentForm(add('<!-- see "/ko/guide/" -->'), address), 'linked');
+  }
+});
+
+test('the three pages of a package have one form', () => {
+  const sources = [...siteRoutes].map(([address, page]) => [address, readFileSync(page, 'utf8')]);
+  const linked = sources.map(([address, html]) => [address, linkPage(html, address)]);
+  assert.equal(packageForm(new Map(sources)), 'unlinked');
+  assert.equal(packageForm(new Map(linked)), 'linked');
+  // The union of these documents has all three links.
+  assert.throws(() => packageForm(new Map([linked[0], sources[1], linked[2]])), /one form/);
+  assert.throws(() => packageForm(new Map(linked.slice(0, 2))), /three/);
 });

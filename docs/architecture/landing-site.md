@@ -3,14 +3,16 @@
 How `https://todayweather.ai` gets its generated pages, its sitemap and its page
 routes. The three Korean marketing pages (`/`, `/ko/compare/`, `/ko/widget/`) are
 hand-written and released by hand. The city, guide, help, about and updates pages
-in seven languages are built from source (#3452).
+in seven languages are built from source (#3452). The hand-written pages can be
+released with or without links to them.
 
 [Open the diagram](diagrams/landing-site.html) ([JSON source](diagrams/landing-site.json)).
 
 **Status on 2027-01-01.** The build, the checks, the routing function, the hourly
 publisher and its AWS template are in the repository. No generated page is public,
 no stack exists, the schedule is off in the template, and the function version with
-the new rule isn't deployed. Statements below about AWS and the public edge describe
+the new rule isn't deployed. The marketing pages haven't been released with the
+[guarded commands](#marketing-release) yet. Statements below about AWS and the public edge describe
 the [specification](../../specs/issue-3452.md) and the
 [runbook](../operations/landing-deploy.md), not an observation.
 
@@ -75,6 +77,8 @@ without the build's own results. A tree with a finding isn't published.
 - It compares each city page's weather time with the manifest, its `data-request`
   with the city's request, and its declared air source with the content.
 - It refuses a file that belongs to no page.
+- It follows the links from the home page, with the marketing pages in their linked
+  form. Every address of the sitemap has to be at most three links away.
 
 `npm run test:site` runs it on the source build, and the unit tests run it on a
 synthetic site with all 62 cities. The [landing workflow](../../.github/workflows/landing.yml)
@@ -147,6 +151,41 @@ No workflow runs these. Neither writes anything.
 | `npm run check:site-live` | Requests the 156 expected addresses, `/404.html` and every other address of the public sitemap, only on `https://todayweather.ai` and without following redirects. Fails for a missing or unexpected address, a wrong answer, an ad script, air quality without permission, or weather over six hours old. Named exceptions give a trial, never a pass |
 | `npm run check:site-copies` | Reads local files. Judges whether every private copy of an answer was gone by its deadline, and whether an earlier version of a page may be restored |
 
+## Marketing release
+
+[`landing-release.mjs`](../../scripts/landing-release.mjs) releases the three marketing
+pages. An operator starts it; no workflow does. The checked-in HTML has no link to a
+generated page. [`landing-links.mjs`](../../scripts/landing-links.mjs) adds the three
+menu links and the home page's `Organization` and `WebSite` data for the *linked*
+form. The tree check of the hourly job uses the same function, so the job checks the
+links that a release would publish.
+
+| Command | Reads | Writes |
+| --- | --- | --- |
+| `preview`, `plan` | Files on disk only | A local folder / nothing. Never permits an upload |
+| `package` | Public `master`, and the target pages if linked | A private package with a receipt |
+| `upload` | The same, and the bucket | A private backup and log, then the bucket |
+| `restore` | `master`, an approved receipt and snapshot, the bucket, and the target pages if linked | The same as `upload` |
+| `verify` | The public pages and, if linked, their targets | Nothing |
+
+- **Both forms of a commit share their assets**, including one font, under
+  `/landing-assets/<commit>/`. Only the three HTML files differ.
+- **The bytes come from `master`.** The commit has to be on its first-parent line. The
+  package is built again from the archive of that commit and compared.
+- **The receipt lists every file with its hash.** The approver keeps the digest of the
+  receipt in the private release log. The upload and the restore need that digest from
+  the operator's environment; the package can't approve itself.
+- **A linked form needs the activation record and working targets.** The targets are
+  requested when the package is made and again right before the first write. A form
+  without links needs neither, so it can be restored while a target is down.
+- **Each write is conditional** on the object that was checked, and `index.html` is the
+  last one. A failure after the first write leaves an execution log with status
+  `incomplete` and the written versions.
+- The tool never writes a sitemap or a generated page and never deletes.
+
+The [runbook](../operations/landing-deploy.md#4-build-and-package-bundle) has the
+steps, and what the operator has to decide.
+
 ## Public routes
 
 [`route-request.js`](../../infra/landing/route-request.js) runs in CloudFront for each
@@ -173,7 +212,7 @@ object: at its own address it answers `200`, with `noindex`.
 
 | Files | Writer |
 | --- | --- |
-| Marketing pages, `landing-assets/`, icons, `robots.txt` | Manual release |
+| Marketing pages, `landing-assets/`, icons, `robots.txt` | [Manual release](#marketing-release) with an approved receipt |
 | Generated pages, `404.html`, `site-assets/`, `sitemap.xml` | The hourly job only. Until its first build, the public sitemap stays the one of the last manual release |
 | An earlier version of a generated page | The operator, with the schedule off and after `check:site-copies restore` |
 | `/app-ads.txt`, `/ads.txt`, `/mobile/*` | Their own procedures. Neither the build nor the function touches them |
@@ -187,6 +226,9 @@ The repository tests run the function in Node.js, and the error responses exist
 only as a local simulation. The deployed function, the cache policy, the header
 policy of the six other language prefixes and the public error responses are read
 in the owner operations OP-4 and OP-5 of the [plan](../../plans/issue-3452.md).
+
+The marketing release ran only with a local Git origin, a bucket in memory and
+synthetic target pages. The first real package, upload and restore are owner operations.
 
 The publisher ran only with stores and answers made by the tests, and the AWS CLI
 adapter only with a fake runner. The inline build specification ran in local shells

@@ -425,3 +425,104 @@ describe("the sitemap check", () => {
     }
   });
 });
+
+describe("the way from the home page", () => {
+  const guide = (name: string, links: string[] = []): PageEntry => ({
+    address: `/ko/guide/${name}/`, language: "ko", kind: "guide", lastmod, title: name, description: name,
+    body: () => `<h1>${name}</h1>${links.map((target) => `<p><a href="${target}">Next</a></p>`).join("")}`,
+  });
+  /** The guide index is one link from the home page, so `a` is two, `b` three and `c` four links away. */
+  const treeOf = (guides: PageEntry[], first = '<a href="/ko/guide/a/">a</a>') => buildSite({
+    providers: [() => [
+      ...languages.map((language) => cityIndexPage(language, [])),
+      { address: "/ko/guide/", language: "ko", kind: "guide-index", lastmod, title: "Guides", description: "Guides", body: () => `<h1>Guides</h1><p>${first}</p>` },
+      { address: "/ko/help/", language: "ko", kind: "help", lastmod, title: "Help", description: "Help", faq, body: () => `<h1>Help</h1>${faqBody}` },
+      ...guides, notFoundPage(),
+    ]],
+    marketingSitemap, tokenStylesheet: "", siteStylesheet: "",
+  });
+  const link = (...targets: string[]) => targets.map((target) => `<a href="${target}">x</a>`).join("");
+  const three = ["/ko/weather/", "/ko/guide/", "/ko/help/"];
+  const marketing = (home = link(...three, "/ko/widget/")) =>
+    new Map([["/", home], ["/ko/compare/", link("/", ...three)], ["/ko/widget/", link("/", "/ko/compare/", ...three)]]);
+  const found = (tree: SiteTree, marketingPages: ReadonlyMap<string, string>) =>
+    checkTree(tree, { catalogKeys, marketingSitemap, marketingPages })
+      .filter(({ rule }) => rule === "reachability").map(({ address }) => address);
+  const near = treeOf([guide("a", ["/ko/guide/b/"]), guide("b")]);
+
+  it("reaches every page of the sitemap within three links, and leaves the not-found page out", () => {
+    expect(found(near, marketing())).toEqual([]);
+  });
+
+  it("is not looked for without the marketing pages", () => {
+    expect(checkTree(treeOf([guide("a"), guide("b")]), { catalogKeys, marketingSitemap }).filter(({ rule }) => rule === "reachability")).toEqual([]);
+  });
+
+  it("reports a page that is four links away and one without any link", () => {
+    expect(found(treeOf([guide("a", ["/ko/guide/b/"]), guide("b", ["/ko/guide/c/"]), guide("c")]), marketing())).toEqual(["/ko/guide/c/"]);
+    expect(found(treeOf([guide("a"), guide("b")]), marketing())).toEqual(["/ko/guide/b/"]);
+  });
+
+  it("follows links with a full address, a query or a fragment", () => {
+    for (const target of ["https://todayweather.ai/ko/guide/a/", "/ko/guide/a/?from=home", "/ko/guide/a/#top", "a/"]) {
+      expect(found(treeOf([guide("a")], `<a href="${target}">a</a>`), marketing()), target).toEqual([]);
+    }
+  });
+
+  it.each([
+    ["another host", '<a href="https://example.invalid/ko/guide/a/">a</a>'],
+    ["a language version in the head", '<link rel="alternate" hreflang="en" href="/ko/guide/a/">'],
+    ["a comment", '<!-- <a href="/ko/guide/a/">a</a> -->'],
+    ["structured data", '<script type="application/ld+json">{"url":"<a href=\'/ko/guide/a/\'>"}</script>'],
+    ["an attribute that is not a link", '<a data-href="/ko/guide/a/">a</a>'],
+    ["plain text", "/ko/guide/a/"],
+    ["a template", '<template><a href="/ko/guide/a/">a</a></template>'],
+    ["a template in capitals", '<TEMPLATE class="x"><a href="/ko/guide/a/">a</a></TEMPLATE>'],
+    ["the rest of a template after an inner one", '<template><template><p>x</p></template><a href="/ko/guide/a/">a</a></template>'],
+    ["a template that is not closed", '<template><a href="/ko/guide/a/">a</a>'],
+  ])("does not count %s as a link", (_name, first) => {
+    expect(found(treeOf([guide("a")], first), marketing())).toEqual(["/ko/guide/a/"]);
+  });
+
+  it.each([
+    ["before a template", '<a href="/ko/guide/a/">a</a><template><a href="/ko/guide/a/">a</a></template>'],
+    ["after a template", '<template><template></template><a href="/ko/help/">x</a></template><a href="/ko/guide/a/">a</a>'],
+    ["after an end tag without a template", '</template><a href="/ko/guide/a/">a</a>'],
+    ["after a template in a comment and an attribute", '<!-- <template> --><i title="<template>">x</i><a href="/ko/guide/a/">a</a>'],
+  ])("counts a link %s", (_name, first) => {
+    expect(found(treeOf([guide("a")], first), marketing())).toEqual([]);
+  });
+
+  it("does not follow the links of a marketing page that stand in a template, and still checks their addresses", () => {
+    const [weather, , help] = three;
+    const template = (inner: string) => marketing(`${link(weather, help, "/ko/widget/")}<template>${inner}</template>`);
+    const others = (pages: Map<string, string>) => new Map([...pages].map(([address, html]) => [address, address === "/" ? html : link("/", "/ko/compare/")]));
+    // The Korean city index leads to the guide index, so the guides are one link further away.
+    expect(found(near, others(marketing()))).toEqual([]);
+    expect(found(near, others(template(link("/ko/guide/"))))).toEqual(["/ko/guide/b/"]);
+    expect(checkTree(near, { catalogKeys, marketingSitemap, marketingPages: template(link("/ko/guide/", "/ko/guide/old/")) })
+      .filter(({ rule }) => rule === "links-and-assets")).toEqual([{ address: "/", rule: "links-and-assets", detail: "Unknown site path in href: /ko/guide/old/" }]);
+  });
+
+  it("does not go through the not-found page", () => {
+    const tree = new Map(treeOf([guide("a")], '<a href="/404.html">x</a>'));
+    replacePage(tree, "/404.html", (html) => html.replace("</main>", '<a href="/ko/guide/a/">a</a></main>'));
+    expect(found(tree, marketing())).toEqual(["/ko/guide/a/"]);
+  });
+
+  it("reports every page when the home page has no links, and a marketing page that is missing or unlinked", () => {
+    expect(found(near, marketing("")).sort()).toEqual([...new Set([...near.keys()].filter((file) => file.endsWith("/index.html"))
+      .map((file) => `/${file.slice(0, -10)}`)), "/ko/compare/", "/ko/widget/"].sort());
+    const missing = marketing();
+    missing.delete("/ko/widget/");
+    // In these pages, only the widget page leads to the comparison page.
+    expect(found(near, missing)).toEqual(["/ko/compare/", "/ko/widget/"]);
+    expect(found(near, marketing(link(...three)))).toEqual(["/ko/compare/", "/ko/widget/"]);
+  });
+
+  it("reports a link of a marketing page to a page that is not in the tree", () => {
+    const tree = treeOf([guide("a")]);
+    expect(checkTree(tree, { catalogKeys, marketingSitemap, marketingPages: marketing(link(...three, "/ko/widget/", "/ko/guide/old/")) })
+      .filter(({ address }) => address === "/")).toEqual([{ address: "/", rule: "links-and-assets", detail: "Unknown site path in href: /ko/guide/old/" }]);
+  });
+});

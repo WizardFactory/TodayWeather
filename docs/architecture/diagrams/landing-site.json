@@ -2,7 +2,7 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "Landing site: build, checks and public routes",
+    "title": "Landing site: build, checks, release and public routes",
     "locale": "en",
     "quality_profile": "showcase",
     "output": "docs/architecture/diagrams/landing-site.html",
@@ -11,6 +11,7 @@
   "lanes": [
     { "id": "pages", "label": "Build, check and publish" },
     { "id": "sitemap_lane", "label": "Build the sitemap" },
+    { "id": "release", "label": "Release marketing pages" },
     { "id": "edge", "label": "Reader's request" },
     { "id": "missing", "label": "No such page", "variant": "exception" }
   ],
@@ -22,6 +23,9 @@
     { "id": "marketing", "lane": "sitemap_lane", "col": 0, "type": "external", "label": "Marketing list", "sublabel": "3 addresses" },
     { "id": "sitemap", "lane": "sitemap_lane", "col": 2, "type": "backend", "label": "sitemap.xml", "sublabel": "all but the 404" },
     { "id": "job", "lane": "pages", "col": 4, "type": "cloud", "label": "Hourly job", "sublabel": "schedule is off" },
+    { "id": "master", "lane": "release", "col": 0, "type": "external", "label": "Approved commit", "sublabel": "on master" },
+    { "id": "package", "lane": "release", "col": 1, "type": "backend", "label": "Package", "sublabel": "links are optional" },
+    { "id": "upload", "lane": "release", "col": 3, "type": "security", "label": "Guarded upload", "sublabel": "receipt, targets" },
     { "id": "reader", "lane": "edge", "col": 0, "type": "external", "label": "Reader", "sublabel": "browser or crawler" },
     { "id": "route", "lane": "edge", "col": 1, "type": "security", "label": "Routing function", "sublabel": "path form only" },
     { "id": "bucket", "lane": "edge", "col": 4, "type": "database", "label": "S3 bucket", "sublabel": "pages and 404.html" },
@@ -37,6 +41,9 @@
     { "from": "sitemap", "to": "check", "fromSide": "right", "toSide": "bottom" },
     { "from": "check", "to": "job", "label": "passes" },
     { "from": "job", "to": "bucket", "label": "changed files", "variant": "dashed" },
+    { "from": "master", "to": "package" },
+    { "from": "package", "to": "upload", "label": "approval" },
+    { "from": "upload", "to": "bucket", "label": "changed files", "variant": "dashed" },
     { "from": "reader", "to": "route" },
     { "from": "route", "to": "reader", "label": "no slash: 301", "role": "return", "variant": "dashed" },
     { "from": "route", "to": "bucket", "label": "index.html" },
@@ -47,6 +54,6 @@
     { "dot": "emerald", "title": "One list of pages", "items": ["Navigation, sitemap and breadcrumbs read the manifest", "A city without weather is missing from all three", "With all 62 cities the sitemap has 156 addresses"] },
     { "dot": "cyan", "title": "Routing", "items": ["The function rewrites a page address to its index.html", "It doesn't know which pages exist", "Marketing and protected files behave as before"] },
     { "dot": "violet", "title": "One run of the job", "items": ["It stops if a public page shows air without permission", "A city's page never goes back to older weather", "The sitemap is uploaded last"] },
-    { "dot": "amber", "title": "Not public yet", "items": ["The job is in the repository but isn't deployed", "Until its first build, the last manual sitemap stays public", "The 404 answer needs two error responses (OP-5)"] }
+    { "dot": "amber", "title": "Not public yet", "items": ["The job and the guarded release were never run on AWS", "Until its first build, the last manual sitemap stays public", "The 404 answer needs two error responses (OP-5)"] }
   ]
 }
