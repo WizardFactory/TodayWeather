@@ -12,7 +12,7 @@
     "output": "docs/architecture/diagrams/push-notifications.html",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "65abebe64ddd5939c52c072a2ce04862d64c84f9",
+      "revision": "fc745ea71f3b820693330f0496c9cb090d82d766",
       "provider": "github",
       "link_mode": "local-only"
     }
@@ -33,10 +33,19 @@
       ],
       "sources": [
         {
-          "path": "ios/Core/Sources/TWStorage/PushRegistration.swift"
+          "path": "ios/Core/Sources/TWStorage/PushRegistration.swift",
+          "line": 195,
+          "end_line": 330
         },
         {
-          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt"
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt",
+          "line": 49,
+          "end_line": 65
+        },
+        {
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt",
+          "line": 225,
+          "end_line": 256
         }
       ]
     },
@@ -69,13 +78,19 @@
       ],
       "sources": [
         {
-          "path": "server/routes/v000902/route.push.update.list.js"
+          "path": "server/routes/v000902/route.push.update.list.js",
+          "line": 18,
+          "end_line": 124
         },
         {
-          "path": "server/routes/v000705/routePushNotification.js"
+          "path": "server/routes/v000705/routePushNotification.js",
+          "line": 92,
+          "end_line": 135
         },
         {
-          "path": "server/lib/pushStore/index.js"
+          "path": "server/lib/pushStore/index.js",
+          "line": 9,
+          "end_line": 27
         }
       ]
     },
@@ -94,10 +109,19 @@
       ],
       "sources": [
         {
-          "path": "server/lib/pushStore/sqlite.js"
+          "path": "server/lib/pushStore/sqlite.js",
+          "line": 128,
+          "end_line": 159
         },
         {
-          "path": "server/lib/pushStore/mongo.js"
+          "path": "server/lib/sqliteFileStore.js",
+          "line": 121,
+          "end_line": 180
+        },
+        {
+          "path": "server/lib/pushStore/mongo.js",
+          "line": 39,
+          "end_line": 50
         }
       ]
     },
@@ -116,13 +140,19 @@
       ],
       "sources": [
         {
-          "path": "ios/TodayWeather/Alarms/AlarmsScreens.swift"
+          "path": "ios/TodayWeather/Alarms/AlarmsScreens.swift",
+          "line": 238,
+          "end_line": 291
         },
         {
-          "path": "android/app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt"
+          "path": "android/app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt",
+          "line": 91,
+          "end_line": 143
         },
         {
-          "path": "android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt"
+          "path": "android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt",
+          "line": 212,
+          "end_line": 226
         }
       ]
     },
@@ -141,7 +171,19 @@
       ],
       "sources": [
         {
-          "path": "server/controllers/controllerPush.js"
+          "path": "server/controllers/controllerPush.js",
+          "line": 183,
+          "end_line": 220
+        },
+        {
+          "path": "server/controllers/controllerPush.js",
+          "line": 1005,
+          "end_line": 1050
+        },
+        {
+          "path": "server/lib/pushNavigation.js",
+          "line": 8,
+          "end_line": 80
         }
       ]
     },
@@ -160,13 +202,19 @@
       ],
       "sources": [
         {
-          "path": "server/bin/push-worker"
+          "path": "server/bin/push-worker",
+          "line": 16,
+          "end_line": 31
         },
         {
-          "path": "server/controllers/controllerPush.js"
+          "path": "server/controllers/controllerPush.js",
+          "line": 1143,
+          "end_line": 1216
         },
         {
-          "path": "server/controllers/alert.push.controller.js"
+          "path": "server/controllers/alert.push.controller.js",
+          "line": 678,
+          "end_line": 841
         }
       ]
     },
@@ -185,10 +233,14 @@
       ],
       "sources": [
         {
-          "path": "server/controllers/controllerPush.js"
+          "path": "server/controllers/controllerPush.js",
+          "line": 614,
+          "end_line": 686
         },
         {
-          "path": "server/controllers/alert.push.controller.js"
+          "path": "server/controllers/alert.push.controller.js",
+          "line": 57,
+          "end_line": 118
         }
       ]
     }
@@ -263,7 +315,7 @@
       "items": [
         "Alarms use UTC schedule and local weekday.",
         "Alerts retain trigger windows and repeat guards.",
-        "Weather, pollutant and warning navigation reflect the send decision.",
+        "Weather and pollutant navigation reflect the send decision. Regional warnings need the S3 path.",
         "The OS presents eligible foreground alerts. A tap routes the entry."
       ]
     },

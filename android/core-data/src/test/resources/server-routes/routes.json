@@ -1688,7 +1688,7 @@
   },
   {
    "path": "server/routes/gateway.js",
-   "commit": "0eba8e61107b8e9911f454155578e6ea304b34b6",
+   "commit": "fc745ea71f3b820693330f0496c9cb090d82d766",
    "sha256": "3d697d56c6d7eefe998ab881d50528c5830b69ad1fdf31d90213adf11bcc8b67"
   },
   {
@@ -1718,7 +1718,7 @@
   },
   {
    "path": "server/routes/v000705/routePushNotification.js",
-   "commit": "870242b025114933f27c07c2de27f5bf8a3aecf3",
+   "commit": "fc745ea71f3b820693330f0496c9cb090d82d766",
    "sha256": "8f010c45b1ff32c605fd285f8f6143ac2932a25347a84afa53ad34e275559bc7"
   },
   {
@@ -1783,7 +1783,7 @@
   },
   {
    "path": "server/routes/v000902/route.push.update.list.js",
-   "commit": "44004fc5e54bbcdfa6db2f2f38faeafc3d8b1a64",
+   "commit": "fc745ea71f3b820693330f0496c9cb090d82d766",
    "sha256": "d3d86fdd272d088855bdacfc94b196a1bb4d59c8b811b45a8e9d86b3ceefdb19"
   },
   {

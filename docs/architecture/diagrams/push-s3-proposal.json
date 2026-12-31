@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "dba20a1f8060d85738dec2cde758dce562d975df",
+      "revision": "fc745ea71f3b820693330f0496c9cb090d82d766",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -71,10 +71,19 @@
       ],
       "sources": [
         {
-          "path": "ios/Core/Sources/TWStorage/PushRegistration.swift"
+          "path": "ios/Core/Sources/TWStorage/PushRegistration.swift",
+          "line": 195,
+          "end_line": 330
         },
         {
-          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt"
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt",
+          "line": 49,
+          "end_line": 65
+        },
+        {
+          "path": "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt",
+          "line": 225,
+          "end_line": 256
         }
       ]
     },
@@ -93,10 +102,19 @@
       ],
       "sources": [
         {
-          "path": "server/lib/pushCoordinator/ipc.js"
+          "path": "server/lib/pushCoordinator/ipc.js",
+          "line": 103,
+          "end_line": 152
         },
         {
-          "path": "server/lib/pushStore/index.js"
+          "path": "server/routes/v000902/route.push.update.list.js",
+          "line": 8,
+          "end_line": 13
+        },
+        {
+          "path": "server/routes/v000705/routePushNotification.js",
+          "line": 9,
+          "end_line": 14
         }
       ]
     },
@@ -116,13 +134,19 @@
       ],
       "sources": [
         {
-          "path": "server/lib/pushCoordinator/registry.js"
+          "path": "server/lib/pushCoordinator/registry.js",
+          "line": 90,
+          "end_line": 280
         },
         {
-          "path": "server/lib/pushCoordinator/engine.js"
+          "path": "server/lib/pushCoordinator/engine.js",
+          "line": 250,
+          "end_line": 580
         },
         {
-          "path": "server/lib/pushCoordinator/warningReadiness.js"
+          "path": "server/lib/pushCoordinator/warningReadiness.js",
+          "line": 62,
+          "end_line": 130
         }
       ]
     },
@@ -138,6 +162,23 @@
       "size": [
         170,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/dispatcher.js",
+          "line": 118,
+          "end_line": 168
+        },
+        {
+          "path": "server/lib/pushCoordinator/dispatcher.js",
+          "line": 184,
+          "end_line": 231
+        },
+        {
+          "path": "server/lib/pushCoordinator/dispatcher.js",
+          "line": 272,
+          "end_line": 325
+        }
       ]
     },
     {
@@ -155,7 +196,14 @@
       ],
       "sources": [
         {
-          "path": "server/lib/pushCoordinator/transport.js"
+          "path": "server/lib/pushCoordinator/transport.js",
+          "line": 16,
+          "end_line": 45
+        },
+        {
+          "path": "server/lib/pushNavigation.js",
+          "line": 46,
+          "end_line": 80
         }
       ]
     },
@@ -171,6 +219,13 @@
       "size": [
         180,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/storage.js",
+          "line": 24,
+          "end_line": 94
+        }
       ]
     },
     {
@@ -179,9 +234,21 @@
       "label": "KMA adapter",
       "sublabel": "One feed baseline",
       "sources": [
-        {"path": "server/lib/kmaWarningCollector.js"},
-        {"path": "server/lib/translation/warningPush.js"},
-        {"path": "server/lib/translation/warningPushStore.js"}
+        {
+          "path": "server/lib/kmaWarningCollector.js",
+          "line": 444,
+          "end_line": 522
+        },
+        {
+          "path": "server/lib/translation/warningPush.js",
+          "line": 80,
+          "end_line": 151
+        },
+        {
+          "path": "server/lib/translation/warningPushStore.js",
+          "line": 7,
+          "end_line": 55
+        }
       ],
       "pos": [
         490,
@@ -204,6 +271,13 @@
       "size": [
         170,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/weatherSource.js",
+          "line": 5,
+          "end_line": 111
+        }
       ]
     },
     {
@@ -218,6 +292,18 @@
       "size": [
         175,
         74
+      ],
+      "sources": [
+        {
+          "path": "server/lib/pushCoordinator/startup.js",
+          "line": 5,
+          "end_line": 34
+        },
+        {
+          "path": "server/bin/push-coordinator",
+          "line": 54,
+          "end_line": 65
+        }
       ]
     }
   ],
@@ -320,6 +406,7 @@
       "items": [
         "Reserve capacity for warnings.",
         "Each grouped zone retains its own issue and expiry snapshot.",
+        "A tap opens the zone that was sent. Over 3,584 bytes, tap detail is dropped before the warning is rejected.",
         "Measure acceptance and receipt separately."
       ]
     },
