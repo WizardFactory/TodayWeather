@@ -111,7 +111,7 @@ The first rollout and its verification are tracked in [#3288](https://github.com
 
 From the repository root, `npm run build:site` generates the design tokens and
 rebuilds `site-dist/`. The source build produces the help, about and updates
-pages in seven languages, the Korean and English weather guides, the English
+pages, the guide index and the eight weather guides in seven languages, the English
 `404.html`, the stylesheet and `manifest.json`. `npm run test:site` type-checks
 the build, runs its unit tests and checks the generated tree and landing
 workflow. The marketing pages still use `npm run test:landing`.
@@ -137,10 +137,10 @@ markup is in `site/templates/`. The help pages print the WebApp's own help text
 from `web/src/i18n/`, so change it there. External addresses are in
 [`site/content/sources.ts`](site/content/sources.ts).
 
-- The guides are ready in Korean and English. `pendingGuideLanguages` in
-  [`site/content/index.ts`](site/content/index.ts) lists the languages still to
-  be written. The site neither publishes nor links those pages. Add a language
-  to `guides` when all eight topics are ready.
+- The guides are ready in all seven languages. `guides` in
+  [`site/content/index.ts`](site/content/index.ts) needs every language and
+  topic, so a missing one fails the type check. The tests also check that
+  `pendingGuideLanguages` stays empty.
 - Grade ranges are in [`site/data/`](site/data). `npm run test:site` compares the
   PM10 and PM2.5 files with `server/lib/aqi.converter.js` and the UV file with
   `server/controllers/lifeIndexKmaController.js`. If a service threshold changes,

@@ -5,10 +5,18 @@ import type { Block } from "./types.ts";
 const orMore: Readonly<Record<ReadyLanguage, (from: string) => string>> = {
   ko: (from) => `${from} 이상`,
   en: (from) => `${from} or more`,
+  ja: (from) => `${from}以上`,
+  de: (from) => `ab ${from}`,
+  fr: (from) => `${from} ou plus`,
+  pt: (from) => `${from} ou mais`,
+  es: (from) => `${from} o más`,
 };
+const decimalComma: readonly ReadyLanguage[] = ["de", "fr", "pt", "es"];
 
-function range({ from, to }: Band<unknown>, language: ReadyLanguage): string {
-  return to === null ? orMore[language](from) : `${from}–${to}`;
+function range(band: Band<unknown>, language: ReadyLanguage): string {
+  const number = (value: string) => decimalComma.includes(language) ? value.replace(".", ",") : value;
+  const from = number(band.from);
+  return band.to === null ? orMore[language](from) : `${from}–${number(band.to)}`;
 }
 
 /** The grade names come from the WebApp catalog, so a guide uses the words on screen. */
