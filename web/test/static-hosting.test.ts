@@ -17,6 +17,8 @@ import { readTransportSettings } from "../src/transport-config";
 import { planUpload } from "../../scripts/deploy-web-static.mjs";
 // @ts-expect-error standalone policy module shared by the release tools
 import { templateCsp, scriptHash } from "../../scripts/web-csp.mjs";
+// @ts-expect-error synthetic releases shared with the script tests
+import { approval } from "../../scripts/verification/fixtures/web-release.mjs";
 const BOOTSTRAP = "/* bootstrap */";
 const BOOTSTRAP_HASH: string = scriptHash(BOOTSTRAP);
 /** index.html forms of an artifact (spec CS-6). */
@@ -396,9 +398,11 @@ function runExecute(
     writeFileSync(cli, fakeAws, { mode: 0o755 });
     writeFileSync(join(dir, "fixture.json"), JSON.stringify(fixture));
     writeFileSync(join(dir, "log.jsonl"), "");
+    const approved = approval(dist, dir);
     const p = spawnSync(
       process.execPath,
       [
+        ...approved.nodeArgs,
         "scripts/deploy-web-static.mjs",
         "--dir",
         dist,
@@ -407,6 +411,7 @@ function runExecute(
         "--distribution",
         "D123",
         "--execute",
+        ...approved.args,
         ...(receipt ? ["--receipt", join(dir, "receipt.json")] : []),
       ],
       {
@@ -416,6 +421,7 @@ function runExecute(
           AWS_CLI: cli,
           FAKE_AWS_FIXTURE: join(dir, "fixture.json"),
           FAKE_AWS_LOG: join(dir, "log.jsonl"),
+          ...approved.env,
         },
       },
     );

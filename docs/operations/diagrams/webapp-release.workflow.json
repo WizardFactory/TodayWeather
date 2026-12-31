@@ -3,6 +3,7 @@
   "diagram_type": "workflow",
   "meta": {
     "title": "Guarded static webapp release",
+    "output": "docs/operations/diagrams/webapp-release.html",
     "locale": "en",
     "quality_profile": "showcase"
   },
@@ -29,6 +30,7 @@
     "identity",
     "approval",
     "recheck",
+    "target",
     "backup",
     "upload",
     "smoke",
@@ -41,34 +43,43 @@
       "col": 0,
       "type": "external",
       "label": "Select webapp Release",
-      "sublabel": "Published \u2260 deployed",
+      "sublabel": "Site record if linked",
       "width": 180
     },
     {
       "id": "identity",
       "lane": "guard",
-      "col": 1,
+      "col": 0,
       "type": "security",
       "label": "Verify build identity",
-      "sublabel": "Tag \u00b7 SHA \u00b7 push/master",
+      "sublabel": "push/master \u00b7 links \u00b7 record",
       "width": 180
     },
     {
       "id": "approval",
       "lane": "operator",
-      "col": 2,
+      "col": 1,
       "type": "security",
       "label": "Approve environment",
-      "sublabel": "No self-review or bypass",
+      "sublabel": "Record is newest in the log",
       "width": 180
     },
     {
       "id": "recheck",
       "lane": "guard",
-      "col": 3,
+      "col": 2,
       "type": "security",
       "label": "Recheck identity",
-      "sublabel": "Artifact SHA \u00b7 scoped OIDC",
+      "sublabel": "Same candidate and bytes",
+      "width": 180
+    },
+    {
+      "id": "target",
+      "lane": "guard",
+      "col": 3,
+      "type": "security",
+      "label": "Check linked page",
+      "sublabel": "Direct 200, then scoped OIDC",
       "width": 180
     },
     {
@@ -86,7 +97,7 @@
       "col": 4,
       "type": "cloud",
       "label": "Upload static artifact",
-      "sublabel": "Wait exact invalidation",
+      "sublabel": "Recheck bytes and page first",
       "width": 180
     },
     {
@@ -132,6 +143,10 @@
     },
     {
       "from": "recheck",
+      "to": "target"
+    },
+    {
+      "from": "target",
       "to": "backup"
     },
     {
@@ -161,6 +176,15 @@
       "items": [
         "One webapp Release and full source SHA",
         "Only successful master-push artifacts qualify"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Artifact that links to todayweather.ai",
+      "items": [
+        "Needs the site activation record, bound to the approved artifact",
+        "The page is requested before the backup and again before the first public write",
+        "Any refusal writes nothing public; without the link both checks are skipped"
       ]
     },
     {
