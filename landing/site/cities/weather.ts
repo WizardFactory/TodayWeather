@@ -99,11 +99,30 @@ const codeSkies = new Map<unknown, Sky>([
 
 const wetSkies = new Set<Sky | undefined>(["lightning", "rainsnow", "rain", "snow"]);
 
-/** Lightning comes first. Fog, dust and wind take the place of a dry sky only. */
-function currentSky(row: Json): Sky | undefined {
-  const named = skyOf(icon(row));
+/** Whether a KMA row knows its sky: 1 clear, 2 partly cloudy, 3 mostly cloudy, 4 overcast. */
+const hasKmaSky = (row: Json) => [1, 2, 3, 4].includes(row.sky as number);
+
+/**
+ * The sky of a row's icon. For a KMA sky that it does not know, the server draws a sun, a moon or a cloud all the same,
+ * so such a dry icon says nothing. The rain, snow or lightning of an icon comes from other values and stays.
+ */
+function rowSky(row: Json, kma: boolean): Sky | undefined {
+  const named = skyOf(row.skyIcon ?? row.skyAm);
+  return !kma || hasKmaSky(row) || wetSkies.has(named) ? named : undefined;
+}
+
+/**
+ * Lightning comes first. Fog, dust and wind take the place of a dry sky only.
+ * Without a KMA sky, the codes 1 and 2 of a dry observation still tell a partly and a mostly cloudy one. The codes 0 and
+ * 3 do not: the server also gives them when it knows no sky.
+ */
+function currentSky(row: Json, kma: boolean): Sky | undefined {
+  const named = rowSky(row, kma);
   const coded = codeSkies.get(row.weatherType);
-  return coded === "lightning" || !wetSkies.has(named) ? coded ?? named : named;
+  if (coded === "lightning" || (coded && !wetSkies.has(named))) return coded;
+  if (named || !kma || hasKmaSky(row) || row.pty !== 0 || (row.weatherType !== 1 && row.weatherType !== 2)) return named;
+  if (row.night === true) return "cloud-moon";
+  return row.weatherType === 1 ? "cloud-sun" : "mostly-cloudy";
 }
 
 function amount(value: number | null, hours: number | null, basis: Amount["basis"]): Amount | undefined {
@@ -129,17 +148,23 @@ function valuesOf(point: Point, sky: Sky | undefined): Values {
 }
 
 const rows = (value: unknown) => Array.isArray(value) ? value.map(record) : [];
-const icon = (row: Json) => row.skyIcon ?? row.skyAm;
-// normalizeWeather calls a missing or unreadable icon "cloud", so the raw rows tell which times have a known one.
-const namedSkies = (...lists: unknown[]) => new Set(lists.flatMap(rows).filter((row) => skyOf(icon(row))).map(rowTime));
+
+/**
+ * The known skies by time. They come from the raw rows, because normalizeWeather calls an unreadable icon "cloud" and
+ * lets any icon of a later list replace an earlier one. Here only a known sky of a later list does.
+ */
+const skiesByTime = (kma: boolean, ...lists: unknown[]) => new Map(lists.flatMap(rows).flatMap((row) => {
+  const sky = rowSky(row, kma);
+  return sky ? [[rowTime(row), sky] as const] : [];
+}));
 
 /** Projects a normalized answer on the values a page may print. `raw` tells what it says about the sky. */
 export function publicWeather(raw: Json, weather: Weather, temperature: number, timeZone: string): PublicWeather {
   const { ms: start, text: observedAt } = localInstant(weather.observedAt, timeZone);
   const kma = weather.source === "KMA";
   const current = kma ? record(raw.current) : rows(raw.thisTime)[1] ?? {};
-  const hourSkies = kma ? namedSkies(raw.short, raw.shortest) : namedSkies(raw.hourly);
-  const daySkies = namedSkies(kma ? record(raw.midData).dailyData : raw.daily);
+  const hourSkies = kma ? skiesByTime(kma, raw.short, raw.shortest) : skiesByTime(kma, raw.hourly);
+  const daySkies = skiesByTime(kma, kma ? record(raw.midData).dailyData : raw.daily);
   const hourly = weather.hourly.flatMap((point): Row[] => {
     let time;
     try {
@@ -148,17 +173,17 @@ export function publicWeather(raw: Json, weather: Weather, temperature: number, 
       return []; // An hour that daylight saving skips.
     }
     if (time.ms < start || time.ms > start + windowMs) return [];
-    return [{ at: time.text, ...valuesOf(point, hourSkies.has(point.at) ? skyOf(point.icon) : undefined) }];
+    return [{ at: time.text, ...valuesOf(point, hourSkies.get(point.at)) }];
   });
   const today = observedAt.slice(0, 10);
   const daily = weather.daily.filter(({ at }) => at.slice(0, 10) >= today)
-    .map((point): Row => ({ at: point.at.slice(0, 10), ...valuesOf(point, daySkies.has(point.at) ? skyOf(point.icon) : undefined) }));
+    .map((point): Row => ({ at: point.at.slice(0, 10), ...valuesOf(point, daySkies.get(point.at)) }));
   const hasValue = (row: Row) => Object.keys(row).length > 1;
   return {
     source: weather.source,
     units: weather.units,
     observedAt,
-    current: { ...valuesOf(weather.current, currentSky(current)), temperature },
+    current: { ...valuesOf(weather.current, currentSky(current, kma)), temperature },
     ...(weather.yesterday?.temperature == null ? {} : { yesterday: weather.yesterday.temperature }),
     hourly: hourly.filter(hasValue),
     daily: daily.filter(hasValue),

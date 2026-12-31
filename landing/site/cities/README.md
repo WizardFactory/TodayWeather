@@ -54,6 +54,12 @@ the permissions as `airGrants`.
   calls `sun_bigcloud` partly cloudy, but the server means mostly cloudy, so the
   page prints `cityMostlyCloudy`. Haze has no word, so the page shows the sky of
   the icon. With neither known, the word is left out.
+- The server draws a sun, a moon or a cloud even when it does not know the KMA sky.
+  Such an icon counts only beside a `sky` of 1 to 4. Without one, the page keeps
+  rain, snow and lightning, and for now also the phenomena of the weather code and
+  the codes 1 and 2 of a dry observation. At the same hour, a known sky of
+  `shortest` replaces the one of `short`; an unknown one does not. An overseas
+  answer does not mark an unknown cloud cover, so the page can still call it clear.
 
 ## Permissions
 

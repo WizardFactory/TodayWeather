@@ -122,6 +122,28 @@ describe("the sky of now", () => {
   it("is left out when neither is known", () => {
     expect(now({ weatherType: -1, weather: "맑음", skyIcon: "unknown" })).toContain("23.4°C 어제보다");
   });
+
+  it("is left out when the answer has only the default icon of an unknown sky", () => {
+    expect(now({ sky: 1, skyIcon: "sun" })).toContain("23.4°C 맑음 어제보다");
+    for (const values of [{ sky: undefined }, { sky: -1 }, { sky: 0 }, { sky: undefined, skyIcon: "cloud", weatherType: 3, weather: "흐림" }])
+      expect(now(values), JSON.stringify(values)).toContain("23.4°C 어제보다");
+    expect(now({ sky: undefined, skyIcon: "sun_rain", pty: 1 })).toContain("23.4°C 비 어제보다");
+    expect(now({ sky: undefined, weatherType: 1 })).toContain("23.4°C 구름 조금 어제보다");
+    expect(now({ sky: undefined, weatherType: 2 })).toContain("23.4°C 구름 많음 어제보다");
+    expect(now({ sky: undefined, weatherType: 2, skyIcon: "moon", night: true })).toContain("23.4°C 구름 낀 밤 어제보다");
+  });
+
+  it("leaves the cell of an hour or a day empty when its sky is unknown", () => {
+    const { main } = render(change((answer) => {
+      for (const row of [...answer.short, ...answer.shortest, ...answer.midData.dailyData]) row.sky = -1;
+    }));
+    for (const name of ["hourly", "daily"]) {
+      const cells = rows(section(main, name));
+      expect(cells.length).toBeGreaterThan(9);
+      for (const row of cells) expect(text(row)).not.toMatch(/맑음|구름|흐림/);
+    }
+    expect(text(rows(section(main, "daily"))[0])).toBe("9. 24. (목) 18° 27° 20% 0 mm");
+  });
 });
 
 describe("the comparison with yesterday", () => {

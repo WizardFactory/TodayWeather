@@ -147,7 +147,7 @@ describe("the sky", () => {
     // One answer with a day for each name.
     const { daily } = view(run(damaged((raw) => {
       raw.midData.dailyData = names.map(([skyIcon], index) =>
-        ({ date: new Date(Date.UTC(2026, 8, 24 + index)).toISOString().slice(0, 10).replaceAll("-", ""), skyIcon }));
+        ({ date: new Date(Date.UTC(2026, 8, 24 + index)).toISOString().slice(0, 10).replaceAll("-", ""), sky: 1, skyIcon }));
     }))).weather;
     expect(daily.map(({ sky }, index) => [names[index][0], sky])).toEqual(names);
   });
@@ -208,7 +208,110 @@ describe("the sky", () => {
     expect(sky(at(0, "sun"))).toBe("sun");
     expect(sky(at(2, "sun_bigcloud"))).toBe("mostly-cloudy");
     expect(sky(at(1, "sun_smallcloud"))).toBe("cloud-sun");
+    // An overseas answer has no KMA sky, and nothing in it tells an unknown cover from a clear one.
+    expect(sky(at(2, "sun"))).toBe("sun");
     expect(sky(at(0))).toBeUndefined();
+  });
+
+  // The icon functions of the server draw a sun, a moon or a cloud for a sky that they do not know.
+  describe("without a known KMA sky", () => {
+    const absent = [undefined, null, -1, 0, 5, 1.5, "1"];
+    const change = (row: Answer, values: object) => {
+      Object.assign(row, values);
+      for (const key of Object.keys(row)) if (row[key] === undefined) delete row[key];
+    };
+    const [none, all] = [[undefined, undefined, undefined], (sky: string) => [sky, sky, sky]];
+    const everywhere = (values: object) => skiesOf((raw) => {
+      change(raw.current, values);
+      change(raw.short.find(({ date, time }: Answer) => date === "20260924" && time === 18), values);
+      change(raw.midData.dailyData.find(({ date }: Answer) => date === "20260925"), values);
+    });
+    const now = (values: object) => skiesOf((raw) => { change(raw.current, { sky: undefined, ...values }); })[0];
+
+    it("has no word for a dry icon, now, for an hour or for a day", () => {
+      for (const sky of absent) for (const skyIcon of ["sun", "moon", "cloud", "sun_smallcloud", "sun_bigcloud", "moon_bigcloud"])
+        expect(everywhere({ sky, skyIcon }), `${JSON.stringify(sky)} ${skyIcon}`).toEqual(none);
+      expect(everywhere({ sky: 1, skyIcon: "sun" })).toEqual(all("sun"));
+      expect(everywhere({ sky: 4, skyIcon: "cloud" })).toEqual(all("cloud"));
+    });
+
+    it("keeps every other value", () => {
+      const expected = view(run(answerFor(seoul))).weather;
+      const { current, hourly, daily } = view(run(damaged((raw) => {
+        for (const row of [raw.current, ...raw.short, ...raw.shortest, ...raw.midData.dailyData]) row.sky = -1;
+      }))).weather;
+      const wordless = <T extends { sky?: unknown }>({ sky: _, ...values }: T) => values;
+      expect(current).toEqual(wordless(expected.current));
+      expect(hourly).toEqual(expected.hourly.map(wordless));
+      expect(daily).toEqual(expected.daily.map(wordless));
+    });
+
+    it("has no word for the icon of a morning either", () => {
+      const morning = (sky: unknown, skyAm: string) => skiesOf((raw) => {
+        change(raw.midData.dailyData.find(({ date }: Answer) => date === "20260925"), { sky, skyIcon: undefined, skyAm });
+      })[2];
+      expect(morning(1, "sun")).toBe("sun");
+      for (const sky of absent) expect(morning(sky, "sun"), JSON.stringify(sky)).toBeUndefined();
+      expect(morning(-1, "sun_rain")).toBe("rain");
+    });
+
+    it("keeps rain, snow and lightning", () => {
+      for (const sky of absent) for (const [skyIcon, word] of [["sun_rain", "rain"], ["moon_rainsnow", "rainsnow"], ["cloud_snow", "snow"], ["sun_lightning", "lightning"]])
+        expect(everywhere({ sky, skyIcon }), `${JSON.stringify(sky)} ${skyIcon}`).toEqual(all(word));
+    });
+
+    it("keeps fog, dust, wind and lightning of the weather code, in the same order", () => {
+      for (const [weatherType, word] of [[4, "fog"], [12, "dust"], [61, "wind"], [50, "lightning"]]) {
+        expect(now({ weatherType }), `${weatherType}`).toBe(word);
+        expect(now({ weatherType, skyIcon: "sun_rain" }), `${weatherType}`).toBe(weatherType === 50 ? "lightning" : "rain");
+      }
+    });
+
+    it("takes partly and mostly cloudy from the code of a dry observation", () => {
+      for (const sky of absent) for (const skyIcon of ["sun", "cloud"]) {
+        expect(now({ sky, skyIcon, weatherType: 1 })).toBe("cloud-sun");
+        expect(now({ sky, skyIcon, weatherType: 2 })).toBe("mostly-cloudy");
+      }
+      for (const weatherType of [1, 2]) {
+        expect(now({ weatherType, skyIcon: "moon", night: true })).toBe("cloud-moon");
+        expect(now({ weatherType, skyIcon: "sun_rain", pty: 1 })).toBe("rain");
+        for (const pty of [undefined, null, -1, 1, 5, "0"]) expect(now({ weatherType, pty }), JSON.stringify(pty)).toBeUndefined();
+        // A known sky does not need the code.
+        expect(now({ weatherType, sky: 1 })).toBe("sun");
+      }
+    });
+
+    it("takes no word from a code that the server also gives without an observation", () => {
+      for (const weatherType of [0, 3, 5, 9, 57, -1, "1", null]) for (const skyIcon of ["sun", "cloud"])
+        expect(now({ weatherType, skyIcon }), `${weatherType} ${skyIcon}`).toBeUndefined();
+    });
+
+    it("lets only a known hour of the nearer forecast replace the other one", () => {
+      const noon = (short: object, shortest: object) => {
+        const { hourly } = view(run(damaged((raw) => {
+          change(raw.short.find(({ date, time }: Answer) => date === "20260924" && time === 12), short);
+          change(raw.shortest.find(({ time }: Answer) => time === "1200"), shortest);
+        }))).weather;
+        const row = hourly.find(({ at }) => at.startsWith("2026-09-24T12"))!;
+        expect(row.temperature).toBe(26);
+        return row.sky;
+      };
+      const [partly, overcast] = [{ sky: 2, skyIcon: "sun_smallcloud" }, { sky: 4, skyIcon: "cloud" }];
+      for (const sky of absent) {
+        const [unknown, cloud] = [{ sky, skyIcon: "sun" }, { sky, skyIcon: "cloud" }];
+        for (const shortest of [unknown, cloud, { sky, skyIcon: undefined }]) {
+          expect(noon(partly, shortest)).toBe("cloud-sun");
+          expect(noon({ sky: 4, skyIcon: "cloud_rain" }, shortest)).toBe("rain");
+          expect(noon({ sky, skyIcon: "sun_snow" }, shortest)).toBe("snow");
+          expect(noon(unknown, shortest)).toBeUndefined();
+        }
+        expect(noon(unknown, overcast)).toBe("cloud");
+        expect(noon(partly, { sky, skyIcon: "sun_rain" })).toBe("rain");
+      }
+      expect(noon(partly, overcast)).toBe("cloud");
+      expect(noon({ sky: 4, skyIcon: "cloud_rain" }, partly)).toBe("cloud-sun");
+      expect(noon(partly, { sky: 1, skyIcon: "unknown" })).toBe("cloud-sun");
+    });
   });
 });
 
@@ -421,6 +524,14 @@ describe("stored answers", () => {
     const kept = JSON.parse(JSON.stringify(storedWeather(view(run(raw, {}, syntheticPolicy)), request, syntheticPolicy, runAt)));
     const { current, hourly, daily } = view(stored(kept)).weather;
     expect([current.sky, hourly[1].sky, daily[1].sky]).toEqual(["mostly-cloudy", "mostly-cloudy", "cloud-sun"]);
+  });
+
+  it("keeps an unknown sky unknown", () => {
+    const raw = answerFor(seoul, "airkorea");
+    for (const row of [raw.current, ...raw.short, ...raw.shortest, ...raw.midData.dailyData]) row.sky = -1;
+    const kept = JSON.parse(JSON.stringify(storedWeather(view(run(raw, {}, syntheticPolicy)), request, syntheticPolicy, runAt)));
+    const { current, hourly, daily } = view(stored(kept)).weather;
+    for (const row of [current, ...hourly, ...daily]) expect(row).not.toHaveProperty("sky");
   });
 
   it("stands in for an answer of another city", () => {
