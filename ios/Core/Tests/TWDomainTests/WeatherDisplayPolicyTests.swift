@@ -22,6 +22,20 @@ struct WeatherDisplayPolicyTests {
         #expect(sdk.events.count == 2)
     }
 
+    @Test func dailyChartNeedsACompleteTemperaturePair() throws {
+        var scope = ForecastScope(type: .mid, metrics: ChartMetrics(bodyWidth: 320, bodyHeight: 600),
+                                  fahrenheit: false, photoTheme: false, yesterday: YesterdayText(same: "", than: ""), expandShortChart: false)
+        for (rows, expected) in [(#"[{"tmn":0,"tmx":5}]"#, true), ("[]", false),
+                                 (#"[{"tmn":1}]"#, false), (#"[{"tmn":1,"tmx":-999}]"#, false)] {
+            let record = try #require(try JSONValue.parse(#"{"dayChart":[{"values":\#(rows)}],"timeTable":[],"currentWeather":{"t1h":-999}}"#).objectValue)
+            let previous = scope.scrolls
+            scope.apply(record, hasPush: false)
+            #expect(scope.scrolls == previous + 1)
+            #expect(scope.hasUsableWeather(showChart: true) == expected)
+            #expect(!scope.hasUsableWeather(showChart: false))
+        }
+    }
+
     @Test func chartOnlyDisplayRequiresAVisibleChart() throws {
         let record = try #require(try JSONValue.parse(#"{"dayChart":[{"values":[]}],"timeTable":[],"timeChart":[{},{"values":[{},{"value":{"t3h":2}}]}],"currentWeather":{"t1h":-999}}"#).objectValue)
         var scope = ForecastScope(type: .short, metrics: ChartMetrics(bodyWidth: 320, bodyHeight: 600),

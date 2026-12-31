@@ -794,6 +794,66 @@ test('first weather uses exact first-session linkage and matching installation k
     assert.equal(result.rate, 1 / 2);
 });
 
+test('first weather rejects simultaneous competing starts on either linkage path, with or without a display', () => {
+    for (const platform of ['IOS', 'ANDROID']) {
+        for (const fallback of [true, false]) {
+            for (const displayed of [true, false]) {
+                const rows = [fact('one', 'first_open', {platform, id: fallback ? null : 7})];
+                if (fallback) rows.push(fact('one', 'session_start', {platform, number: 1}));
+                if (displayed) rows.push(fact('one', 'weather_display', {platform, t: start + 2}));
+                for (const number of [1, 2, undefined]) {
+                    for (const delay of [0, 1]) {
+                        const other = fact('one', 'session_start', {platform, id: 88, number, t: start + delay});
+                        const result = firstWeather([...rows, other]);
+                        const ambiguous = delay === 0 || number === 1;
+                        const label = JSON.stringify({platform, fallback, displayed, number, delay});
+                        assert.equal(result.buckets.ambiguous, Number(ambiguous), label);
+                        assert.equal(result.denominator, Number(!ambiguous), label);
+                        assert.equal(result.numerator, Number(!ambiguous && displayed), label);
+                        assert.equal(result.rate, ambiguous ? null : Number(displayed), label);
+                    }
+                }
+            }
+        }
+    }
+});
+
+test('first weather distinguishes a conflicting exact start from insufficient linkage', () => {
+    const result = firstWeather([
+        fact('no-id', 'first_open', {id: null}), fact('no-id', 'session_start', {id: 88, number: 2}),
+        fact('missing', 'first_open', {id: null}), fact('missing', 'session_start'),
+        fact('no-number', 'first_open', {id: null}), fact('no-number', 'session_start'),
+        fact('no-number', 'session_start', {id: 88}),
+        fact('same', 'first_open'), fact('same', 'session_start', {number: 2}),
+        fact('bad', 'first_open'), fact('bad', 'session_start', {id: 0}),
+        fact('absent', 'first_open'), fact('absent', 'session_start', {id: null, number: 2}),
+    ]);
+    assert.equal(result.buckets.ambiguous, 5);
+    assert.equal(result.buckets.unlinked, 1);
+    assert.equal(result.denominator, 0);
+});
+
+test('first weather keeps reset causes distinct from missing and malformed parameters', () => {
+    function open(user, ...causes) {
+        return fact(user, 'first_open', {params: causes.map(value => rawParam('reset_analytics_cause', value))});
+    }
+    const rows = [
+        open('literal', 'missing', 'missing'), open('literal', 'missing'),
+        open('other', 'malformed'), open('other', 'malformed'),
+        open('absent'), open('zero', 0), open('invalid', ''),
+        open('conflict', 'missing'), open('conflict', 'malformed'),
+        open('typed', '1'), open('typed', 1),
+        open('partial'), open('partial', 'missing'),
+        open('repeated', 'reset', 'other'),
+    ];
+    const result = firstWeather(rows);
+    assert.equal(result.reasons.reset, 2);
+    assert.equal(result.unknown.reset, 1);
+    assert.equal(result.buckets.ambiguous, 5);
+    assert.equal(result.denominator, 2);
+    assert.deepEqual(firstWeather([...rows, ...rows].reverse()), result);
+});
+
 test('first weather requires a complete KST next day and strict inactivity for successes and misses', () => {
     const cutoff = us('2027-01-06T00:00:00+09:00');
     const lastDay = us('2027-01-05T12:00:00+09:00');

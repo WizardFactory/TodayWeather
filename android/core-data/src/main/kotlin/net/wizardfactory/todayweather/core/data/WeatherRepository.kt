@@ -42,9 +42,15 @@ data class WeatherEntry(
     val coordinateAirForecastAvailable: Boolean = false,
     val coordinatePollenForecastAvailable: Boolean = false,
     val summaryRequest: String? = null,
-    /** Where the current-position response will be shown after normalization. In memory only. */
-    val normalizedCurrentLocationKey: String? = null,
-)
+) {
+    /** Only the live response knows its normalized location. Exclude it from value equality and cache copies. */
+    var normalizedCurrentLocationKey: String? = null
+        private set
+
+    internal fun forDisplayAt(place: Place): WeatherEntry =
+        if (place.currentPosition) copy().also { it.normalizedCurrentLocationKey = WeatherRepository.locationKey(place) }
+        else this
+}
 
 /** An optional short-lived server1 response. Keep it out of the place weather cache. */
 data class CoordinateAirForecast(
@@ -265,10 +271,9 @@ class WeatherRepository(
                 },
                 // The session saves the response's normalized location for subsequent cache reads.
                 summaryRequest = if (marked) summaryRequest(updated, units, languages) else null,
-                normalizedCurrentLocationKey = locationKey(updated).takeIf { place.currentPosition },
                 coordinateAirForecastAvailable = (response?.get("airForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
                 coordinatePollenForecastAvailable = (response?.get("pollenForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
-            )
+            ).forDisplayAt(updated)
             val newKey = key(updated)
             synchronized(this) {
                 loadTimes[key] = entry.loadedAt

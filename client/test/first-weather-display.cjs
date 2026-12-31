@@ -44,8 +44,9 @@ function normalize(row) {
         update: reduceValues(valuesOf(params, 'update_with_analytics', 'updated_with_analytics'), flag),
         prior: reduceValues(valuesOf(params, 'previous_first_open_count'), value =>
             Number.isSafeInteger(value) && value >= 0 ? value : undefined),
+        // Keep literal causes (including "missing" and "malformed") distinct from reducer states and codes.
         reset: reduceValues(valuesOf(params, 'reset_analytics_cause'), value =>
-            typeof value === 'string' && value.trim() ? value : Number.isSafeInteger(value) ? value : undefined),
+            typeof value === 'string' && value.trim() ? 'cause:' + value : Number.isSafeInteger(value) ? value : undefined),
         deferred: valuesOf(params, 'deferred_analytics_collection'),
     };
 }
@@ -53,10 +54,13 @@ function normalize(row) {
 function linkedSession(anchor, events) {
     if (anchor.id === 'malformed' || (anchor.number !== 'missing' && anchor.number !== 1)) return 'ambiguous';
     const starts = events.filter(row => row.name === 'session_start');
-    const exact = new Set(starts.filter(row => row.t === anchor.t && row.number === 1 && positiveInteger(row.id))
-        .map(row => row.id));
-    if (anchor.id === 'missing' && exact.size > 1) return 'ambiguous';
-    const id = anchor.id === 'missing' ? exact.values().next().value : anchor.id;
+    const exact = starts.filter(row => row.t === anchor.t);
+    const ids = new Set(exact.map(row => row.id).filter(positiveInteger));
+    if (positiveInteger(anchor.id)) ids.add(anchor.id);
+    if (ids.size > 1 || exact.some(row => row.number > 1)) return 'ambiguous';
+    const id = anchor.id === 'missing'
+        ? exact.find(row => row.number === 1 && positiveInteger(row.id))?.id
+        : anchor.id;
     if (starts.some(row => row.t <= anchor.t && (row.id === 'malformed' || row.number === 'malformed'))) {
         return 'ambiguous';
     }

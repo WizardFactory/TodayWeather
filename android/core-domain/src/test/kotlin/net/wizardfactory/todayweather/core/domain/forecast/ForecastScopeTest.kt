@@ -32,6 +32,21 @@ class ForecastScopeTest {
     private val golden = Json.parseToJsonElement(File(corpus, "forecast.json").readText()).jsonObject
 
     @Test
+    fun dailyChartNeedsACompleteTemperaturePair() {
+        val scope = ForecastScope(ForecastType.MID, ChartMetrics(320.0, 600.0), false, false, yesterday("values-ko"), false)
+        for ((rows, expected) in listOf("""[{"tmn":0,"tmx":5}]""" to true, "[]" to false,
+            """[{"tmn":1}]""" to false, """[{"tmn":1,"tmx":-999}]""" to false)) {
+            val record = Json.parseToJsonElement("""{
+                "dayChart":[{"values":$rows}],"timeTable":[],"currentWeather":{"t1h":-999}
+            }""").jsonObject
+            val previous = scope.scrolls
+            scope.apply(record, false)
+            assertEquals(previous + 1, scope.scrolls)
+            assertEquals(expected, scope.hasUsableWeather(), rows)
+        }
+    }
+
+    @Test
     fun chartOnlyDisplayRequiresAVisibleChart() {
         val record = Json.parseToJsonElement("""{
             "dayChart":[{"values":[]}],"timeTable":[],

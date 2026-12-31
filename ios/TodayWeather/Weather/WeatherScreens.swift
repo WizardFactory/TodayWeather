@@ -626,8 +626,8 @@ private struct WeatherTabHostView: View {
     }
 
     private var windowVisible: Bool {
-        windowFocused && window?.isKeyWindow == true && window?.isHidden == false && window?.windowScene?.activationState == .foregroundActive &&
-            window?.rootViewController?.presentedViewController == nil
+        windowFocused && window?.isKeyWindow == true && window?.isHidden == false &&
+            window?.windowScene?.activationState == .foregroundActive
     }
 
 
@@ -679,10 +679,19 @@ private struct WeatherTabHostView: View {
                     .task(id: display) {
                         guard display.visible else { sent = nil; return }
                         guard let visit = display.visit, visit != sent else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled, sceneActive, windowVisible, !covered, !externalCover(),
-                              screens.displayVisit(for: tab, showChart: content.page.showChart) == visit else { return }
-                        if screens.trackWeatherDisplay() { sent = visit }
+                        // Dismissing a UIKit form need not invalidate SwiftUI. Only wait while a
+                        // controller obstructs an otherwise eligible, unsent visit.
+                        while !Task.isCancelled {
+                            await Task.yield()
+                            guard !Task.isCancelled, sent != visit, sceneActive, windowVisible, !covered, !externalCover(),
+                                  let root = window?.rootViewController,
+                                  screens.displayVisit(for: tab, showChart: content.page.showChart) == visit else { return }
+                            if root.presentedViewController == nil && root.transitionCoordinator == nil {
+                                if screens.trackWeatherDisplay() { sent = visit }
+                                return
+                            }
+                            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                        }
                     }
                     .accessibilityIdentifier("forecast-page-\(tab.rawValue)")
             }

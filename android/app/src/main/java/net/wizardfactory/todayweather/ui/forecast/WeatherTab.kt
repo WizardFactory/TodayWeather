@@ -16,6 +16,10 @@ import android.content.Intent
 import android.graphics.Point
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -339,13 +343,16 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
             val stillEligible by rememberUpdatedState(eligible)
             val track by rememberUpdatedState(onWeatherDisplay)
             val view = LocalView.current
-            LaunchedEffect(visible, eligible, index, place?.location, place?.address) {
+            DisposableEffect(view, visit, visible, eligible, index, place?.location, place?.address) {
                 if (!visible) sent = false
-                if (eligible && !sent && awaitDrawAndIdle(view) && stillEligible &&
-                    view.isShown && windowInfo.isWindowFocused && lifecycle.currentState == Lifecycle.State.RESUMED &&
-                    pollen == null && source == null && modalFocus?.hasAny != true) {
-                    sent = track()
-                }
+                val observation = if (eligible && !sent) WeatherDisplayDraw(view) {
+                    if (stillEligible && view.isShown && windowInfo.isWindowFocused &&
+                        lifecycle.currentState == Lifecycle.State.RESUMED &&
+                        pollen == null && source == null && modalFocus?.hasAny != true) {
+                        sent = track()
+                    }
+                } else null
+                onDispose { observation?.cancel() }
             }
             CompositionLocalProvider(LocalForecastChartImages provides images) {
                 WeatherPage(content, theme, photo?.first, photo?.second == true, expanded,
@@ -362,6 +369,45 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
             source?.let { s -> SourceDialog(s, texts) { source = null } }
         },
     )
+}
+
+/** Observe one real frame of an eligible visit, independent of the image preloader's idle timeout. */
+internal class WeatherDisplayDraw(private val view: View, private val deliver: () -> Unit) :
+    ViewTreeObserver.OnDrawListener, View.OnAttachStateChangeListener, Runnable {
+    private val handler = Handler(Looper.getMainLooper())
+    private val observer = view.viewTreeObserver
+    private var posted = false
+    private var active = true
+
+    init {
+        view.addOnAttachStateChangeListener(this)
+        observer.addOnDrawListener(this)
+        view.invalidate()
+    }
+
+    override fun onDraw() {
+        if (!active || posted) return
+        posted = true
+        // Neither listener removal nor delivery is safe during the draw traversal.
+        handler.post(this)
+    }
+
+    override fun run() {
+        if (!active) return
+        cancel()
+        if (view.isAttachedToWindow) deliver()
+    }
+
+    override fun onViewAttachedToWindow(v: View) = Unit
+    override fun onViewDetachedFromWindow(v: View) = cancel()
+
+    fun cancel() {
+        if (!active) return
+        active = false
+        handler.removeCallbacks(this)
+        view.removeOnAttachStateChangeListener(this)
+        if (observer.isAlive) observer.removeOnDrawListener(this)
+    }
 }
 
 /** `Push.hasPushInfo(cityIndex)`: an enabled alarm of the place at [index]. */

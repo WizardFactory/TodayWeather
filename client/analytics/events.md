@@ -61,9 +61,16 @@ installations equal to linked-displayed plus linked-missing. Missing means no
 observed signal. An empty denominator yields an undefined rate. The apps record
 a local SDK handoff after a qualifying presentation. Delivery and export
 coverage depend on the SDK. Occlusion is scoped to the app's own covering pages,
-dialogs and observable window/presentation state. The event does not measure attention.
-Current-position cache qualifies only when it can be associated with the selected
-position. Older entries without this provenance may render as usual.
+dialogs and observable window state. Android observes App Open presentation,
+window focus and the resumed lifecycle. A third-party consent form that changes
+neither focus nor lifecycle can escape detection. On iOS an unsent visit waits
+for a presented controller to close while the forecast remains eligible. The
+event does not measure attention.
+
+Current-position weather requires a matching live location after response
+normalization. Without live proof Android can match an existing cache request
+key. iOS cannot establish the location from its disk snapshot alone. Unproven
+entries may render as usual without generating the signal.
 
 Use a pinned GA4 daily export snapshot, a reporting period in Asia/Seoul, and
 an explicit platform/version allowlist verified for public builds with
@@ -92,16 +99,24 @@ normalized facts. Keep installation and session keys inside the calculation.
    the accepted values. Conflicting or malformed aliases/repeats are ambiguous.
    A positive update, positive nonnegative-integer `previous_first_open_count`,
    or nonzero code/nonempty `reset_analytics_cause` excludes the installation.
+   Literal reset strings such as `missing` and `malformed` are nonempty causes.
+   Collapse identical causes and treat conflicting values or types in repeated
+   parameters or tied earliest opens as ambiguous.
    Missing optional markers mean unknown coverage. Report their counts and
    independent exclusion reasons. Available fields may not identify all
    upgrades, resets, reinstalls or previous use.
 4. Link a positive integer `ga_session_id` on the anchor. If absent, use only
    one independent `session_start` under K with a positive ID,
-   `ga_session_number=1` and the same exact timestamp. Reject conflicting IDs or numbers. A
-   slightly earlier start for the same ID and number 1 is consistent with a
-   linked first session. An earlier different ID or higher number is prior use.
-   A valid later ID with number above 1 is allowed. A display never establishes
-   linkage. Count ambiguous and unlinked installations separately.
+   `ga_session_number=1` and the same exact timestamp. On either path, check
+   every start at the anchor microsecond. Distinct positive IDs, a number
+   above 1 or malformed session fields make the link ambiguous, even if the
+   competing start lacks an ID or a number. Without a qualifying ID or
+   contradiction, count the installation as unlinked. An earlier start with
+   the linked ID and number 1 is consistent. An earlier different ID or
+   higher number is prior use. A later independent session can have a number
+   above 1 or no number. Another ID claiming number 1 or a contradictory
+   number for the linked ID is ambiguous. A display never establishes linkage.
+   Apply the same exclusions with and without a display.
 5. Require at least the full calendar day after the cohort date and strictly
    more than 30 minutes between last linked activity and the exclusive cutoff
    (midnight after A−4). Apply both requirements with or without a display.
