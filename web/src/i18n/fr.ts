@@ -359,7 +359,7 @@ const fr: Catalog = {
   "settings.import.done": "Lieux et réglages importés.",
   "settings.data.title": "Données du navigateur",
   "settings.data.hint":
-    "Vos lieux et réglages sont enregistrés dans ce navigateur, et les données météo pendant 24 heures au maximum. Supprimer un lieu supprime aussi ses données enregistrées.",
+    "Vos lieux et réglages sont enregistrés dans ce navigateur. Les données météo y sont aussi enregistrées et sont utilisées pendant 24 heures au maximum. Les données plus anciennes sont supprimées à la prochaine ouverture de l'application ou au prochain enregistrement de données météo. Supprimer un lieu supprime aussi ses données enregistrées.",
   "settings.data.clear": "Supprimer les données TodayWeather de ce navigateur",
   "settings.data.confirm":
     "Tous les lieux, réglages et données météo enregistrés dans ce navigateur seront supprimés. Continuer ?",
@@ -381,7 +381,7 @@ const fr: Catalog = {
     "Sur iPhone et iPad, choisissez « Sur l'écran d'accueil » dans le menu Partager du navigateur. Sur Android et ordinateur, utilisez la fonction d'installation du menu du navigateur. Même sans cette fonction, vous pouvez consulter la météo.",
   "help.privacy.title": "Position et confidentialité",
   "help.privacy.body":
-    "L'accès à votre position n'est demandé que lorsque vous appuyez sur « Ma position ». Les coordonnées sont envoyées au serveur pour obtenir la météo. Sans cette autorisation, vous pouvez toujours rechercher un lieu. Vos lieux et réglages sont enregistrés dans ce navigateur, et les données météo pendant 24 heures au maximum. Vous pouvez les effacer à tout moment avec « Supprimer les données TodayWeather de ce navigateur » dans les réglages.",
+    "L'accès à votre position n'est demandé que lorsque vous appuyez sur « Ma position ». Les coordonnées sont envoyées au serveur pour obtenir la météo. Sans cette autorisation, vous pouvez toujours rechercher un lieu. Vos lieux et réglages sont enregistrés dans ce navigateur. Les données météo y sont aussi enregistrées et sont utilisées pendant 24 heures au maximum. Les données plus anciennes sont supprimées à la prochaine ouverture de l'application ou au prochain enregistrement de données météo. Vous pouvez tout effacer à tout moment avec « Supprimer les données TodayWeather de ce navigateur » dans les réglages.",
   "help.offline.title": "Heure de mesure et hors ligne",
   "help.offline.body":
     "L'heure d'actualisation de la page diffère de l'heure de mesure météo. Vérifiez l'heure de mesure indiquée pour chaque élément. Sans connexion, les données enregistrées au cours des dernières 24 heures peuvent s'afficher, mais la météo et les alertes actuelles ne sont pas garanties.",

@@ -358,7 +358,7 @@ const es: Catalog = {
   "settings.import.done": "Se importaron las ubicaciones y los ajustes.",
   "settings.data.title": "Datos del navegador",
   "settings.data.hint":
-    "Las ubicaciones y los ajustes se guardan en este navegador, y los datos de las pantallas del tiempo se conservan hasta 24 horas. Al eliminar una ubicación, también se eliminan sus datos guardados.",
+    "Las ubicaciones y los ajustes se guardan en este navegador. Los datos de las pantallas del tiempo también se guardan aquí y se usan durante 24 horas como máximo. Los datos más antiguos se eliminan la próxima vez que abras la aplicación o cuando se guarden nuevos datos del tiempo. Al eliminar una ubicación, también se eliminan sus datos guardados.",
   "settings.data.clear": "Eliminar los datos de TodayWeather de este navegador",
   "settings.data.confirm":
     "Se eliminarán todas las ubicaciones, los ajustes y los datos del tiempo guardados en este navegador. ¿Quieres continuar?",
@@ -380,7 +380,7 @@ const es: Catalog = {
     "En iPhone y iPad, elige ‘Agregar a inicio’ en el menú Compartir del navegador. En Android y en equipos de escritorio, usa la opción de instalar del menú del navegador. Aunque el navegador no tenga opción de instalar, puedes consultar el tiempo igualmente.",
   "help.privacy.title": "Ubicación actual y privacidad",
   "help.privacy.body":
-    "El permiso de ubicación solo se solicita cuando pulsas el botón de ubicación actual. Las coordenadas se envían al servidor para consultar el tiempo. Puedes buscar ubicaciones sin conceder el permiso de ubicación. Las ubicaciones y los ajustes se guardan en este navegador, y los datos de las pantallas del tiempo se conservan hasta 24 horas. Puedes borrarlos en cualquier momento con ‘Eliminar los datos de TodayWeather de este navegador’ en Ajustes.",
+    "El permiso de ubicación solo se solicita cuando pulsas el botón de ubicación actual. Las coordenadas se envían al servidor para consultar el tiempo. Puedes buscar ubicaciones sin conceder el permiso de ubicación. Las ubicaciones y los ajustes se guardan en este navegador. Los datos de las pantallas del tiempo también se guardan aquí y se usan durante 24 horas como máximo. Los datos más antiguos se eliminan la próxima vez que abras la aplicación o cuando se guarden nuevos datos del tiempo. Puedes borrarlo todo en cualquier momento con ‘Eliminar los datos de TodayWeather de este navegador’ en Ajustes.",
   "help.offline.title": "Hora de observación y uso sin conexión",
   "help.offline.body":
     "La hora en que actualizaste la pantalla no es la hora de la observación meteorológica. Revisa la hora de observación que se muestra en cada elemento. Sin conexión, se pueden mostrar datos guardados en las últimas 24 horas, pero no se garantiza que reflejen el tiempo ni los avisos actuales.",

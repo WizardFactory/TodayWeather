@@ -1,0 +1,31 @@
+{
+  "name": "AirKorea fine dust forecast bands (24-hour average, µg/m³)",
+  "sources": [
+    "https://www.airkorea.or.kr/web/dustForecast"
+  ],
+  "note": "Equals the airkorea thresholds in server/lib/aqi.converter.js. AirKorea defines the bands for the daily average. The apps apply them to the latest reading.",
+  "grades": [
+    "good",
+    "moderate",
+    "unhealthy",
+    "veryUnhealthy"
+  ],
+  "pollutants": {
+    "pm10": {
+      "precision": 1,
+      "upperBounds": [
+        30,
+        80,
+        150
+      ]
+    },
+    "pm25": {
+      "precision": 1,
+      "upperBounds": [
+        15,
+        35,
+        75
+      ]
+    }
+  }
+}

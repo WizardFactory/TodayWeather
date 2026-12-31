@@ -50,7 +50,7 @@ export interface SiteManifest {
 
 export const siteOrigin = "https://todayweather.ai";
 
-function isInstant(value: string | null): boolean {
+export function isInstant(value: string | null): boolean {
   if (typeof value !== "string") return false;
   const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
   if (!match) return false;

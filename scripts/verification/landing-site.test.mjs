@@ -4,16 +4,26 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readTree } from "../../landing/site/build.ts";
-import { catalogKeys } from "../../landing/site/catalogs/index.ts";
+import { catalogKeys, webCatalogKeys } from "../../landing/site/catalogs/index.ts";
 import { checkTree } from "../../landing/site/check-tree.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const allKeys = [...catalogKeys, ...webCatalogKeys];
 const workflow = readFileSync(join(root, ".github/workflows/landing.yml"), "utf8");
 
 test("the built source tree passes the site checks", () => {
   const tree = readTree(join(root, "site-dist"));
   assert.ok(tree.has("404.html"), "The source build must include the not-found page");
-  assert.deepEqual(checkTree(tree, { catalogKeys }), []);
+  assert.deepEqual(checkTree(tree, { catalogKeys: allKeys }), []);
+});
+
+test("the built tree check reports leaked site and WebApp catalog keys", () => {
+  const tree = new Map(readTree(join(root, "site-dist")));
+  const page = tree.get("en/help/index.html").toString("utf8");
+  for (const key of ["sectionGuides", "help.title"]) {
+    tree.set("en/help/index.html", Buffer.from(page.replace("</main>", `<p>${key}</p></main>`)));
+    assert.deepEqual(checkTree(tree, { catalogKeys: allKeys }).map(({ address, rule }) => [address, rule]), [["/en/help/", "text"]]);
+  }
 });
 
 test("the site source adds no HTML indexes to the marketing check", () => {
@@ -37,6 +47,17 @@ test("the landing workflow check detects a required input removed from both list
   assert.deepEqual(checkWorkflowPaths(changed), ["Missing required path: web/public/theme.js"]);
 });
 
+for (const path of [
+  "server/lib/aqi.converter.js",
+  "server/controllers/lifeIndexKmaController.js",
+  "server/lib/VC/vcConverter.js",
+]) {
+  test(`the landing workflow check detects ${path} missing from one or both lists`, () => {
+    assert.deepEqual(checkWorkflowPaths(workflow.replace(`'${path}', `, "")), ["pull_request and push path lists differ"]);
+    assert.deepEqual(checkWorkflowPaths(workflow.replaceAll(`'${path}', `, "")), [`Missing required path: ${path}`]);
+  });
+}
+
 const requiredInputs = [
   "landing/**",
   "packages/design-tokens/**",
@@ -45,6 +66,9 @@ const requiredInputs = [
   "web/src/locale.ts",
   "web/public/theme.js",
   "scripts/pwa-theme-generate.mjs",
+  "server/lib/aqi.converter.js",
+  "server/controllers/lifeIndexKmaController.js",
+  "server/lib/VC/vcConverter.js",
   "scripts/verification/landing-site.test.mjs",
   "package.json",
   "package-lock.json",

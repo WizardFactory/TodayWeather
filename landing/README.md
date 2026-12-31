@@ -110,8 +110,9 @@ The first rollout and its verification are tracked in [#3288](https://github.com
 ## Static site build
 
 From the repository root, `npm run build:site` generates the design tokens and
-rebuilds `site-dist/`. The source build currently produces the English
-`404.html`, its stylesheet and `manifest.json`. `npm run test:site` type-checks
+rebuilds `site-dist/`. The source build produces the help, about and updates
+pages in seven languages, the Korean and English weather guides, the English
+`404.html`, the stylesheet and `manifest.json`. `npm run test:site` type-checks
 the build, runs its unit tests and checks the generated tree and landing
 workflow. The marketing pages still use `npm run test:landing`.
 
@@ -121,6 +122,41 @@ and language links from the manifest. Run
 [`checkTree`](site/check-tree.ts) on the exact tree intended for publication.
 If validation fails, SC-4 withholds stored answers and public site files and
 records the run summary.
+
+### Content pages
+
+The text is in `site/content/<language>/`, one file per page, and the page
+markup is in `site/templates/`. The help pages print the WebApp's own help text
+from `web/src/i18n/`, so change it there. External addresses are in
+[`site/content/sources.ts`](site/content/sources.ts).
+
+- The guides are ready in Korean and English. `pendingGuideLanguages` in
+  [`site/content/index.ts`](site/content/index.ts) lists the languages still to
+  be written. The site neither publishes nor links those pages. Add a language
+  to `guides` when all eight topics are ready.
+- Grade ranges are in [`site/data/`](site/data). `npm run test:site` compares the
+  PM10 and PM2.5 files with `server/lib/aqi.converter.js` and the UV file with
+  `server/controllers/lifeIndexKmaController.js`. If a service threshold changes,
+  update the data file and read the guide text again.
+- The precipitation guides describe the daily values that
+  `server/lib/VC/vcConverter.js` passes on for places outside Korea. A test runs
+  that converter, and a change to any of these three files starts the landing
+  workflow.
+  The PM2.5 ranges of the US setting are the scale EPA used before 2024.
+- These pages show no air quality readings, because no provider is cleared for
+  them. The credits name the sources used in the apps and claim no permission.
+
+`npm run build:site` reads each page's `lastmod` from the last commit of its own
+text, template and data file and of the WebApp and site catalogs that its body
+prints. A catalog edit therefore dates every page that uses that file, in that
+language only. The shell, styles, shared block
+markup and link addresses don't change the date. The updates pages list the
+annotated `android/vX.Y.Z` and `ios/vX.Y.Z` tags and take the newest tag's date
+if it is later. The build therefore needs the full Git history and tags. It
+stops in a shallow clone and for a new content file that isn't committed yet.
+Unit tests pass fixed `gitFacts` to `buildSite` instead.
+
+### City pages
 
 For SC-2 and SC-4, register a city index for every language in the configured
 city list. Each index links to its language's city pages rendered in that run,

@@ -353,7 +353,7 @@ const pt: Catalog = {
   "settings.import.done": "Locais e configurações importados.",
   "settings.data.title": "Dados do navegador",
   "settings.data.hint":
-    "Os locais e as configurações ficam salvos neste navegador, e os dados das telas do tempo são mantidos por até 24 horas. Ao excluir um local, os dados salvos dele também são excluídos.",
+    "Os locais e as configurações ficam salvos neste navegador. Os dados das telas do tempo também são salvos aqui e usados por até 24 horas. Os dados mais antigos são excluídos na próxima vez que você abrir o app ou quando novos dados do tempo forem salvos. Ao excluir um local, os dados salvos dele também são excluídos.",
   "settings.data.clear": "Excluir os dados do TodayWeather deste navegador",
   "settings.data.confirm":
     "Todos os locais, configurações e dados do tempo salvos neste navegador serão excluídos. Deseja continuar?",
@@ -375,7 +375,7 @@ const pt: Catalog = {
     "No iPhone e no iPad, escolha ‘Adicionar à Tela de Início’ no menu Compartilhar do navegador. No Android e no computador, use a opção de instalar do menu do navegador. Mesmo em navegadores sem opção de instalar, você pode consultar o tempo.",
   "help.privacy.title": "Local atual e privacidade",
   "help.privacy.body":
-    "A permissão de localização só é solicitada quando você toca no botão de local atual. As coordenadas são enviadas ao servidor para consultar o tempo. Você pode buscar locais sem conceder a permissão de localização. Os locais e as configurações ficam salvos neste navegador, e os dados das telas do tempo são mantidos por até 24 horas. Você pode apagá-los a qualquer momento com ‘Excluir os dados do TodayWeather deste navegador’ nas Configurações.",
+    "A permissão de localização só é solicitada quando você toca no botão de local atual. As coordenadas são enviadas ao servidor para consultar o tempo. Você pode buscar locais sem conceder a permissão de localização. Os locais e as configurações ficam salvos neste navegador. Os dados das telas do tempo também são salvos aqui e usados por até 24 horas. Os dados mais antigos são excluídos na próxima vez que você abrir o app ou quando novos dados do tempo forem salvos. Você pode apagar tudo a qualquer momento com ‘Excluir os dados do TodayWeather deste navegador’ nas Configurações.",
   "help.offline.title": "Horário de observação e uso off-line",
   "help.offline.body":
     "O horário em que você atualizou a tela não é o horário da observação meteorológica. Confira o horário de observação mostrado em cada item. Sem conexão, podem ser exibidos dados salvos nas últimas 24 horas, mas não há garantia de que reflitam o tempo ou os alertas atuais.",

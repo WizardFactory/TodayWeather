@@ -1,0 +1,38 @@
+{
+  "name": "US EPA air quality index breakpoints used by the apps (24-hour average, µg/m³)",
+  "sources": [
+    "https://www.epa.gov/system/files/documents/2024-02/pm-naaqs-air-quality-index-fact-sheet.pdf",
+    "https://aqs.epa.gov/aqsweb/documents/codetables/aqi_breakpoints.html"
+  ],
+  "note": "Equals the airnow thresholds in server/lib/aqi.converter.js. The PM2.5 bands are the scale EPA used before its 2024 change, not the current US AQI.",
+  "grades": [
+    "good",
+    "moderate",
+    "sensitive",
+    "unhealthy",
+    "veryUnhealthy",
+    "hazardous"
+  ],
+  "pollutants": {
+    "pm10": {
+      "precision": 1,
+      "upperBounds": [
+        54,
+        154,
+        254,
+        354,
+        424
+      ]
+    },
+    "pm25": {
+      "precision": 0.1,
+      "upperBounds": [
+        12,
+        35.4,
+        55.4,
+        150.4,
+        250.4
+      ]
+    }
+  }
+}
