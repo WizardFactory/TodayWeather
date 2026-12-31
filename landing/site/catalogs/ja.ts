@@ -11,6 +11,7 @@ export default {
   sectionHelp: web["nav.help"],
   sectionAbout: "サービスについて",
   sectionUpdates: "更新情報",
+  sourcesHeading: "出典",
   languageNavigation: "ほかの言語",
   policyNavigation: "規約とお問い合わせ",
   operatorName: "주식회사 플라잉",

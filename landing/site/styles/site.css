@@ -118,6 +118,128 @@ a:focus-visible {
   color: var(--tw-text-secondary);
 }
 
+.site-main .page-lead {
+  color: var(--tw-text-primary);
+  font-size: 1.125rem;
+}
+
+.site-main .page-eyebrow {
+  margin: 0 0 var(--tw-space-2);
+  font-weight: 600;
+}
+
+.site-main h2 {
+  max-width: 34rem;
+  margin: var(--tw-space-8) 0 0;
+  font-size: 1.375rem;
+  line-height: 1.35;
+}
+
+.site-main :is(ul, ol):not([class]) {
+  max-width: 55ch;
+  padding-inline-start: 1.375rem;
+  margin: var(--tw-space-4) 0 0;
+  color: var(--tw-text-secondary);
+}
+
+.site-main :is(ul, ol):not([class]) li + li {
+  margin-block-start: var(--tw-space-2);
+}
+
+.site-main table {
+  width: 100%;
+  max-width: 34rem;
+  margin: var(--tw-space-5) 0 0;
+  background: var(--tw-bg-surface);
+  border: var(--tw-border-hairline) solid var(--tw-border-subtle);
+  border-collapse: collapse;
+}
+
+.site-main caption {
+  padding-block-end: var(--tw-space-2);
+  font-weight: 600;
+  text-align: start;
+}
+
+.site-main :is(th, td) {
+  padding: var(--tw-space-2) var(--tw-space-4);
+  border-block-start: var(--tw-border-hairline) solid var(--tw-border-subtle);
+  text-align: start;
+  vertical-align: top;
+}
+
+.site-main thead th {
+  color: var(--tw-text-secondary);
+  font-size: .875rem;
+}
+
+.site-main tbody th {
+  font-weight: 600;
+}
+
+.site-main td {
+  font-variant-numeric: tabular-nums;
+}
+
+.site-main:lang(ko) {
+  word-break: keep-all;
+}
+
+.site-main .guide-back {
+  padding-block-start: var(--tw-space-5);
+  margin-block-start: var(--tw-space-8);
+  border-block-start: var(--tw-border-hairline) solid var(--tw-border-subtle);
+}
+
+.source-list,
+.contact-list,
+.release-list,
+.guide-list {
+  max-width: 34rem;
+  padding: 0;
+  margin: var(--tw-space-4) 0 0;
+  list-style: none;
+}
+
+.site-main :is(.source-list, .contact-list, .release-list) li + li {
+  margin-block-start: var(--tw-space-3);
+}
+
+.site-main .source-list p,
+.site-main .guide-list p {
+  margin-block-start: var(--tw-space-1);
+  font-size: .9375rem;
+}
+
+.release-list li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--tw-space-4);
+}
+
+.release-list strong {
+  min-width: 9rem;
+}
+
+.release-list time {
+  color: var(--tw-text-secondary);
+}
+
+.guide-list {
+  max-width: 55ch;
+  margin-block-start: var(--tw-space-6);
+}
+
+.guide-list li {
+  padding-block: var(--tw-space-4);
+  border-block-start: var(--tw-border-hairline) solid var(--tw-border-subtle);
+}
+
+.guide-list a {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
 .city-list {
   max-width: 34rem;
   padding: 0;

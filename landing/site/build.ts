@@ -3,8 +3,10 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogs } from "./catalogs/index.ts";
+import { contentSourcePaths } from "./content-pages.ts";
+import { collectGitFacts, type GitFacts } from "./git-facts.ts";
 import { createManifest, pageFile, type PageEntry } from "./manifest.ts";
-import { pageProviders } from "./pages.ts";
+import { contentProviders, pageProviders } from "./pages.ts";
 import { escapeHtml } from "./templates/escape.ts";
 import { renderShell } from "./templates/shell.ts";
 
@@ -14,6 +16,8 @@ export interface BuildInputs {
   providers: readonly PageProvider[];
   tokenStylesheet: string;
   siteStylesheet: string;
+  /** Required when a content provider runs. */
+  readonly gitFacts?: GitFacts;
 }
 
 export type PageProvider = (inputs: Readonly<BuildInputs>) => readonly PageEntry[];
@@ -82,9 +86,10 @@ export function readTree(dir: string): SiteTree {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const tree = buildSite({
-    providers: pageProviders,
+    providers: [...pageProviders, ...contentProviders],
     tokenStylesheet: readFileSync(join(root, "packages/design-tokens/generated/tokens.css"), "utf8"),
     siteStylesheet: readFileSync(join(root, "landing/site/styles/site.css"), "utf8"),
+    gitFacts: collectGitFacts(root, contentSourcePaths),
   });
   writeTree(tree, join(root, "site-dist"));
 }
