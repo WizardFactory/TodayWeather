@@ -32,6 +32,13 @@ export function isUtcInstant(value) {
   return new Date(time).toISOString() === (value.length === 20 ? value.slice(0, -1) + ".000Z" : value);
 }
 
+/**
+ * How many fields the JSON text writes, at any depth. JSON.parse keeps the last
+ * of two equal keys, so a larger number than the parsed value has shows one.
+ */
+export const writtenFields = (text) =>
+  (text.match(/"(?:[^"\\]|\\.)*"|[^\s"]/g) ?? []).filter((token) => token === ":").length;
+
 /** Checks the JSON text and returns the record. Messages never repeat the input. */
 export function parseActivation(text, { now = Date.now() } = {}) {
   if (typeof text !== "string" || text.length > MAX_LENGTH)
@@ -44,9 +51,7 @@ export function parseActivation(text, { now = Date.now() } = {}) {
   }
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw Error("Site activation must be a JSON object");
-  // JSON.parse keeps the last of two equal keys, so count the written ones.
-  const tokens = text.match(/"(?:[^"\\]|\\.)*"|[^\s"]/g);
-  if (tokens.filter((token) => token === ":").length !== Object.keys(value).length)
+  if (writtenFields(text) !== Object.keys(value).length)
     throw Error("Site activation has a repeated or nested field");
   if (Object.keys(value).length !== fields.length || fields.some((field) => !Object.hasOwn(value, field)))
     throw Error(`Site activation must have exactly these fields: ${fields.join(", ")}`);

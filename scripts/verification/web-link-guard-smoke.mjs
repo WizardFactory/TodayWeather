@@ -47,6 +47,7 @@ class Rehearsal {
     this.root = mkdtempSync(join(tmpdir(), "tw-link-guard-smoke-"));
     roots.push(this.root);
     this.record = record;
+    this.outputs = {};
     this.files = files ?? artifactFiles({ index });
     this.published = published ?? release(this.files);
     this.work = this.at("work");
@@ -103,12 +104,13 @@ class Rehearsal {
     });
   }
   /** Runs the guarded release until a step fails; returns that step's name. */
-  guarded(before = {}) {
+  guarded(before = {}, env = {}) {
     const state = JSON.parse(readFileSync(this.at("state.json"), "utf8"));
-    for (const [key, content] of Object.entries(EARLIER))
-      state.buckets["live-bucket"].objects[key] = {
+    const live = state.buckets["live-bucket"].objects;
+    for (const [key, content] of Object.keys(live).length ? [] : Object.entries(EARLIER))
+      live[key] = {
         body: Buffer.from(content).toString("base64"),
-        contentType: key.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",
+        contentType: { js: "text/javascript; charset=utf-8", png: "image/png" }[key.split(".").at(-1)] ?? "text/html; charset=utf-8",
         cacheControl: key.endsWith(".js") ? "public,max-age=31536000,immutable" : "no-cache",
         etag: `"${sha256(content).slice(0, 32)}"`,
         versionId: "v0",
@@ -122,8 +124,9 @@ class Rehearsal {
       "Upload approved artifact",
     ]) {
       before[name]?.();
-      const result = this.step(name);
+      const result = this.step(name, env);
       this.output = result.stdout + result.stderr;
+      this.outputs[name] = this.output;
       if (result.status !== 0) return name;
       if (name.startsWith("Verify Release")) copyFileSync(join(this.work, "candidate.json"), join(this.work, "approved/candidate.json"));
     }
@@ -150,7 +153,12 @@ class Rehearsal {
   }
 }
 /** What the public bucket holds before a guarded release. */
-const EARLIER = { "index.html": "earlier page", "assets/index-Older123.js": "export {}; // earlier" };
+const SHARE_IMAGE = "earlier share image";
+const EARLIER = {
+  "index.html": "earlier page",
+  "assets/index-Older123.js": "export {}; // earlier",
+  [`icons/share-ko-${sha256(SHARE_IMAGE).slice(0, 8)}.png`]: SHARE_IMAGE,
+};
 const bytes = (files) => Object.fromEntries(Object.entries(files).map(([key, value]) => [key, Buffer.from(value)]));
 const refused = (rehearsal, result, message) => {
   assert.notEqual(result.status, 0);
@@ -184,20 +192,32 @@ const scenarios = {
     const recovery = options["--recovery"] ? keptRelease() : new Rehearsal();
     dist = writeFiles(recovery.at("dist"), recovery.files);
     assert.deepEqual(plan(recovery, dist).siteLinks, []);
-    const upload = (name, change = () => {}) => {
+    const upload = (name, change = () => {}, receipt = "upload.json") => {
       mkdirSync(recovery.at(name));
       const copy = writeFiles(join(recovery.at(name), "dist"), recovery.files);
       change(copy);
       writeFileSync(join(recovery.at(name), "candidate.json"), JSON.stringify(recovery.candidate ?? candidate(recovery.published)));
       return recovery.deploy(
-        ["--dir", copy, "--execute", "--approved-artifact", join(recovery.at(name), "candidate.json"), "--provenance-out", join(recovery.at(name), "proof.json")],
+        ["--dir", copy, "--execute", "--approved-artifact", join(recovery.at(name), "candidate.json"), "--provenance-out", join(recovery.at(name), "proof.json"), "--receipt", join(recovery.at(name), receipt)],
         { GH_TOKEN: TOKEN },
       );
     };
     refused(recovery, upload("changed", (copy) => writeFileSync(join(copy, "theme.js"), "x")), /theme\.js differs/);
+    const before = recovery.events.length;
+    for (const [name, receipt] of [["receipt-is-proof", "proof.json"], ["receipt-is-candidate", "candidate.json"], ["receipt-in-release", "dist/release.json"]]) {
+      refused(recovery, upload(name, undefined, receipt), /--receipt/);
+      assert.equal(existsSync(join(recovery.at(name), "proof.json")), false, name);
+      assert.deepEqual(readFiles(join(recovery.at(name), "dist")), bytes(recovery.files), name);
+      JSON.parse(readFileSync(join(recovery.at(name), "candidate.json"), "utf8"));
+    }
+    assert.equal(recovery.events.length, before, "no request for an unusable receipt");
+    note("receipt on the proof, the candidate or a released file: refused before any request, inputs unchanged");
     const result = upload("exact");
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(recovery.objects(), bytes(recovery.files));
+    const receipt = JSON.parse(readFileSync(join(recovery.at("exact"), "upload.json"), "utf8"));
+    assert.deepEqual(Object.keys(receipt), ["commit", "builtAt", "invalidationId"]);
+    assert.match(receipt.invalidationId, /^[A-Z0-9]+$/);
     assert.equal(recovery.events.some((event) => event.startsWith("site")), false);
     for (const call of ["github actions/runs/", "aws cloudfront get-distribution-config", "aws cloudfront get-response-headers-policy"])
       assert.ok(recovery.events.some((event) => event.startsWith(call)), call);
@@ -241,6 +261,10 @@ const scenarios = {
       ["forbidden page", "Check the linked pages", /403/, { site: [403, ""] }],
       ["redirect", "Check the linked pages", /301/, { site: [301, ""] }],
       ["deceptive 200", "Check the linked pages", /heading/, { site: [200, cityPage("점검 중")] }],
+      ["200 with a Refresh header", "Check the linked pages", /Refresh header/, { site: [200, cityPage(), { refresh: "0; url=/en/" }] }],
+      ["canonical address only in a template", "Check the linked pages", /outside its (?:head|body)/, {
+        site: [200, cityPage().replace(/<link [^>]+>/, "").replace("<main>", `<template>${cityPage().match(/<link [^>]+>/)[0]}</template><main>`)],
+      }],
       ["page without an answer (the real 10 s limit)", "Check the linked pages", /time limit of 10000 ms/, { site: [0, ""] }],
       ["page down after the backup", "Upload approved", /503/, {}, { Upload: (s) => s.answer([503, ""]) }],
       ["bytes changed after the backup", "Upload approved", /index\.html differs/, {}, { Upload: (s) => writeFileSync(join(s.work, "candidate-dist/index.html"), LINK_FREE) }],
@@ -300,18 +324,25 @@ function keptRelease() {
   return Object.assign(rehearsal, { candidate: manual });
 }
 
-/** Back up a real fake deployment with the tool, then check the copy. */
+/** A verified release, then a newer one that fails after its backup; that backup is checked. */
 function restore(note) {
   const s = new Rehearsal({ linked: true });
   assert.equal(s.guarded(), null, s.output);
-  const snapshot = s.step("Private rollback snapshot", { WEB_SNAPSHOT_ID: "200-1" });
-  assert.equal(snapshot.status, 0, snapshot.stderr);
+  const next = new Rehearsal({ linked: true, files: { ...s.files, "theme.js": "/* newer theme */" } });
+  copyFileSync(s.at("state.json"), next.at("state.json"));
+  const stopped = next.guarded({ "Upload approved artifact": () => next.answer([503, ""]) }, { WEB_SNAPSHOT_ID: "200-1" });
+  assert.equal(stopped, "Upload approved artifact", next.output);
+  assert.deepEqual(next.writes, []);
+  assert.deepEqual(next.objects(), s.objects());
   const prefix = "webapp-rollbacks/200-1/";
   mkdirSync(s.at("objects"), { mode: 0o700 });
-  for (const [key, content] of Object.entries(s.objects("backup-bucket")))
+  for (const [key, content] of Object.entries(next.objects("backup-bucket")))
     if (key.startsWith(prefix)) writeFileSync(s.at(key.slice(prefix.length)), content);
+  // The run log of the completed backup step is the source of this pin.
+  const recorded = next.outputs["Private rollback snapshot"].match(/snapshot\.json SHA-256 ([a-f0-9]{64})/)[1];
+  assert.equal(recorded, sha256(readFileSync(s.at("snapshot.json"))));
   const pins = {
-    WEB_APPROVED_SNAPSHOT_SHA256: snapshot.stdout.match(/snapshot\.json SHA-256 ([a-f0-9]{64})/)[1],
+    WEB_APPROVED_SNAPSHOT_SHA256: recorded,
     WEB_APPROVED_PROOF_SHA256: sha256(readFileSync(join(s.work, "test-results/provenance.json"))),
     GH_TOKEN: TOKEN,
   };
@@ -324,10 +355,16 @@ function restore(note) {
   assert.equal(good.status, 0, good.stderr);
   const plan = JSON.parse(good.stdout);
   assert.deepEqual(Object.fromEntries(plan.restore.map((item) => [item.key, readFileSync(join(s.at("objects"), item.object))])), bytes(s.files));
-  assert.deepEqual(plan.notRestored, ["assets/index-Older123.js"]);
+  assert.deepEqual(plan.notRestored, Object.keys(EARLIER).filter((key) => key !== "index.html").sort());
+  note("release refused after its backup: the digest from the backup step and the earlier version's proof open that backup; an older script and share image stay behind");
+  const refusedProof = join(next.work, "test-results/provenance.json");
   const object = join(s.at("objects"), plan.restore.find((item) => item.key === "index.html").object);
   const original = readFileSync(object);
   const refusals = {
+    "the refused release's proof": [
+      () => check(["--site-activation", s.at("activation.json"), "--release-proof", refusedProof], { WEB_APPROVED_PROOF_SHA256: sha256(readFileSync(refusedProof)) }),
+      /theme\.js/,
+    ],
     "no activation": [() => check([]), /--site-activation/],
     "unapproved snapshot": [() => check(undefined, { WEB_APPROVED_SNAPSHOT_SHA256: "0".repeat(64) }), /WEB_APPROVED_SNAPSHOT_SHA256/],
     "no approved proof": [() => check(undefined, { WEB_APPROVED_PROOF_SHA256: "" }), /WEB_APPROVED_PROOF_SHA256/],

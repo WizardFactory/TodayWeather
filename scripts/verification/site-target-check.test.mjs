@@ -46,6 +46,8 @@ test("refuses another status, a redirect and another type", async () => {
     xml: () => reply(html(), { headers: { "content-type": "application/xml" } }),
     "another charset": () => reply(html(), { headers: { "content-type": "text/html; charset=euc-kr" } }),
     "two charsets": () => reply(html(), { headers: { "content-type": "text/html; charset=utf-8; charset=euc-kr" } }),
+    "a refresh header": () => reply(html(), { headers: { "content-type": "text/html", refresh: "0; url=https://todayweather.ai/" } }),
+    "a refresh header without an address": () => reply(html(), { headers: { "content-type": "text/html", refresh: "30" } }),
     "two types": () => reply(html(), { headers: [["content-type", "text/html"], ["content-type", "text/plain"]] }),
   };
   for (const [name, respond] of Object.entries(cases))
@@ -71,6 +73,25 @@ test("refuses a 200 that is not the page", async () => {
     "nothing": "",
   };
   for (const [name, body] of Object.entries(cases))
+    await assert.rejects(check(() => reply(body)), /\/ko\/weather\//, name);
+});
+
+test("counts a canonical address only in the head a browser would read", async () => {
+  const link = `<link rel="canonical" href="${CITY}">`;
+  const heading = "<h1>도시별 날씨</h1>";
+  const document = (head, body, after = "") => `<!doctype html><html><head><title>x</title>${head}</head><body>${body}</body>${after}</html>`;
+  await check(() => reply(document(link, heading)));
+  for (const [name, body] of Object.entries({
+    "in a template of the body": document("", `<template><head>${link}</head></template>${heading}`),
+    "in a head inside the body": document("", `<head>${link}</head>${heading}`),
+    "in an image": document("", `<svg><head>${link}</head></svg>${heading}`),
+    "in a second head": document("", heading, `<head>${link}</head>`),
+    "after an element that ends the head": document(`<p>x</p>${link}`, heading),
+    "after text that ends the head": document(`x${link}`, heading),
+    "in a template of the head": document(`<template>${link}</template>`, heading),
+    "without a document element": `<head>${link}</head><body>${heading}</body>`,
+    "in a document with a second body": document(link, "x", `<body>${heading}</body>`),
+  }))
     await assert.rejects(check(() => reply(body)), /\/ko\/weather\//, name);
 });
 

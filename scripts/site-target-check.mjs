@@ -22,6 +22,7 @@ async function readPage(url, fetcher, signal) {
   try {
     if (response.status !== 200) throw Error(`answered ${response.status} instead of 200`);
     if (response.redirected || (response.url && response.url !== url)) throw Error("was redirected");
+    if (response.headers.has("refresh")) throw Error("has a Refresh header");
     const type = response.headers.get("content-type") ?? "";
     if (!/^text\/html[\t ]*(?:;[\t ]*charset=(?:utf-8|"utf-8")[\t ]*)?$/i.test(type))
       throw Error("is not HTML in UTF-8");

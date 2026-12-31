@@ -3,7 +3,7 @@
  * provisions AWS resources. `--execute` writes only the verified private copy of
  * an approved master artifact (web-provenance.mjs).
  */
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join, extname, dirname } from "node:path";
@@ -21,6 +21,7 @@ import {
   requireValue,
   verifyRelease,
   withPrivateDirectory,
+  withReceipt,
   writeProof,
 } from "./web-provenance.mjs";
 /** Must match web/vite.config.ts release.json and web/src/transport-config.ts defaults. */
@@ -355,7 +356,13 @@ export async function main(argv, { run = runAws, fetcher = fetch } = {}) {
     options["provenance-out"],
     "Supply --provenance-out with a file for the release proof",
   );
-  await withPrivateDirectory(async (work) => {
+  const others = {
+    "--provenance-out": options["provenance-out"],
+    "--approved-artifact": options["approved-artifact"],
+    "--retained-proof": options["retained-proof"],
+    "--site-activation": options["site-activation"],
+  };
+  const release = (receipt) => withPrivateDirectory(async (work) => {
     const verified = await verifyRelease(
       {
         dir,
@@ -368,8 +375,9 @@ export async function main(argv, { run = runAws, fetcher = fetch } = {}) {
       },
       work,
     );
-    await upload(verified, { ...options, dir: verified.dist, source: dir }, run, fetcher);
+    await upload(verified, { ...options, dir: verified.dist, source: dir, receipt }, run, fetcher);
   });
+  await withReceipt(options.receipt, others, dir, release);
 }
 /** Every step reads the verified private copy, never the given directory. */
 async function upload(verified, options, run, fetcher) {
@@ -382,6 +390,7 @@ async function upload(verified, options, run, fetcher) {
     options.source,
   );
   console.log(`Release proof SHA-256 for the private release log: ${digest}`);
+  await options.receipt?.check();
   // Last step before the first public write: same bytes, working targets.
   await recheckRelease(verified, { fetcher });
   let invalidationId;
@@ -395,11 +404,9 @@ async function upload(verified, options, run, fetcher) {
         );
     }
   }
-  if (options.receipt)
-    await writeFile(
-      options.receipt,
-      JSON.stringify({ commit, builtAt, invalidationId }, null, 2) + "\n",
-    );
+  await options.receipt?.write(
+    JSON.stringify({ commit, builtAt, invalidationId }, null, 2) + "\n",
+  );
   console.log(
     `Uploaded static release ${commit} (built ${builtAt}) and requested CloudFront invalidation. Verify https://${SITE_DOMAIN} after invalidation completes.`,
   );

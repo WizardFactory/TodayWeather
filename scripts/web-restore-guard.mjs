@@ -50,6 +50,12 @@ const FIELDS = [
 const PLAIN_HEADERS = ["ContentDisposition", "ContentEncoding", "ContentLanguage", "Expires", "WebsiteRedirectLocation"];
 /** Vite's hashed files of earlier releases, which the uploader never removes. */
 const HASHED_ASSET = /^assets\/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
+/** The share image is named after the start of its SHA-256. */
+const SHARE_IMAGE = /^icons\/share-[a-z]{2}-([0-9a-f]{8})\.png$/;
+const isEarlierFile = ({ key, sha256: hash }) => {
+  const image = SHARE_IMAGE.exec(key);
+  return HASHED_ASSET.test(key) || (image !== null && hash.startsWith(image[1]));
+};
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const sameKeys = (value, keys) =>
   isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
@@ -131,13 +137,14 @@ export async function checkRestore(options) {
       entries.map(({ object, sha256: hash }) => ({ path: object, sha256: hash })),
       "the approved snapshot",
     );
-    // The proven release under its own names; older hashed assets stay behind.
+    // The proven release under its own names; older hashed files stay behind.
     const proven = new Set(proof.files.map(({ path }) => path));
     const dist = join(work, "dist");
     await mkdir(dist);
-    for (const { key, object } of entries) {
+    for (const entry of entries) {
+      const { key, object } = entry;
       if (!proven.has(key)) {
-        requireValue(HASHED_ASSET.test(key), `The release proof does not cover ${JSON.stringify(key)}`);
+        requireValue(isEarlierFile(entry), `The release proof does not cover ${JSON.stringify(key)}`);
         continue;
       }
       await mkdir(dirname(join(dist, key)), { recursive: true });

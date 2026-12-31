@@ -9,8 +9,8 @@ const { archive, site, ...published } = JSON.parse(readFileSync(process.env.TEST
 globalThis.fetch = transport(
   { ...published, archive: Buffer.from(archive, "base64") },
   {
-    // Status 0 is a page that never answers.
-    site: () => site[0] === 0 ? new Promise(() => {}) : new Response(site[1], { status: site[0], headers: { "content-type": "text/html; charset=utf-8" } }),
+    // [status, body, more headers]; status 0 is a page that never answers.
+    site: () => site[0] === 0 ? new Promise(() => {}) : new Response(site[1], { status: site[0], headers: { "content-type": "text/html; charset=utf-8", ...site[2] } }),
     log: { push: (line) => appendFileSync(process.env.TEST_WEB_RELEASE_LOG, line + "\n") },
   },
 );

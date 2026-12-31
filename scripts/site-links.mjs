@@ -208,17 +208,26 @@ export function packageLinks(documents, site) {
   return targets;
 }
 
+const STRUCTURE = ["html", "head", "body"];
+/** Anything else ends the head in a browser, whatever the markup says. */
+const HEAD_ELEMENTS = new Set(["meta", "link", "title", "style", "script"]);
+
 /**
  * Canonical addresses in the head and the text of the headings a reader sees.
- * The page is one of ours: elements have to be closed in order.
+ * The page is one of ours: html, head and body are written out once, in this
+ * order, and elements have to be closed in order.
  */
 export function readPageFacts(html) {
   const canonicals = [];
   const headings = [];
   const stack = [];
   let heading = null;
+  let structure = 0;
   for (const token of tokenize(html)) {
+    const inHead = stack.length === 2 && stack[1].name === "head";
+    const outsideBody = stack.length < 2 || inHead;
     if (token.type === "text") {
+      if (outsideBody && /[^\t\n\f\r ]/.test(token.text)) refuse("text outside its body");
       if (heading !== null) heading += decodeReferences(token.text);
     } else if (token.type === "end") {
       if (stack.pop()?.name !== token.name) refuse("elements that are not closed in order");
@@ -230,10 +239,14 @@ export function readPageFacts(html) {
       const { name, attributes } = token;
       checkRedirects(token);
       if (heading !== null) refuse("markup inside its main heading");
+      if (STRUCTURE.includes(name)) {
+        if (name !== STRUCTURE[structure] || stack.length !== Math.min(structure, 1)) refuse(`an unexpected <${name}>`);
+        structure++;
+      } else if (outsideBody && !(inHead && HEAD_ELEMENTS.has(name))) refuse(`a <${name}> outside its body`);
       if (name === "meta" && attributes.has("charset") && attributes.get("charset").toLowerCase() !== "utf-8")
         refuse("another character set");
       if (name === "link" && (attributes.get("rel") ?? "").toLowerCase().split(/\s+/).includes("canonical")) {
-        if (stack.at(-1)?.name !== "head") refuse("a canonical address outside its head");
+        if (!inHead) refuse("a canonical address outside its head");
         canonicals.push(attributes.get("href") ?? "");
       }
       if (VOID.has(name) || token.selfClosing) continue;
@@ -248,5 +261,6 @@ export function readPageFacts(html) {
     }
   }
   if (stack.length) refuse("elements that are not closed");
+  if (structure !== STRUCTURE.length) refuse("no complete html, head and body");
   return { canonicals, headings };
 }

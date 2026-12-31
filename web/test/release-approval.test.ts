@@ -7,10 +7,12 @@
 import { afterEach, expect, it } from "vitest";
 import {
   existsSync,
-
+  linkSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,10 +34,14 @@ import {
   writeFiles,
   // @ts-expect-error synthetic releases shared with the script tests
 } from "../../scripts/verification/fixtures/web-release.mjs";
+// @ts-expect-error standalone JavaScript release checks
+import { parseProof } from "../../scripts/web-provenance.mjs";
 // @ts-expect-error CommonJS stand-in CLI of the tests
 import { handle } from "./fake-aws.cjs";
 import { BUCKET, DISTRIBUTION, Site, writes } from "./release-site";
 
+/** These cases start processes, which can take seconds on a busy machine. */
+const SUBPROCESS = { timeout: 30_000 };
 const sites: Site[] = [];
 afterEach(() => sites.splice(0).forEach((site) => site.close()));
 
@@ -116,14 +122,14 @@ const drop = (option: string) => ({ args }: { args: string[] }) => {
   args.splice(args.indexOf(option), 2);
 };
 
-it("refuses a clean local build that has the link and no approval", async () => {
+it("refuses a clean local build that has the link and no approval", SUBPROCESS, async () => {
   const local = await execute(true, {
     edit: ({ args }) => args.splice(args.indexOf("--approved-artifact")),
   });
   expectNoWrite(local);
 });
 
-it("refuses --execute without an approval, a proof target or a GitHub token", async () => {
+it("refuses --execute without an approval, a proof target or a GitHub token", SUBPROCESS, async () => {
   const none = await execute(false, { edit: drop("--approved-artifact") });
   expectNoWrite(none);
   expect(none.message).toMatch(/one of --approved-artifact and --retained-proof/);
@@ -138,7 +144,7 @@ it("refuses --execute without an approval, a proof target or a GitHub token", as
   expect(proof.events).toEqual([]);
 });
 
-it("uploads exactly the approved bytes and proves them", async () => {
+it("uploads exactly the approved bytes and proves them", SUBPROCESS, async () => {
   for (const linked of [false, true]) {
     const result = await execute(linked);
     expect(result.message).toBe("");
@@ -165,7 +171,7 @@ it("uploads exactly the approved bytes and proves them", async () => {
   }
 });
 
-it("checks the linked page after the hosting checks, immediately before the first write", async () => {
+it("checks the linked page after the hosting checks, immediately before the first write", SUBPROCESS, async () => {
   const { events } = await execute(true);
   const probe = events.indexOf("site " + CITY);
   expect(events.filter((e) => e.startsWith("site"))).toHaveLength(1);
@@ -216,19 +222,19 @@ it.each<[string, Options, RegExp]>([
     },
     /master-push/,
   ],
-])("writes nothing for a linked artifact with %s", async (_name, options, message) => {
+])("writes nothing for a linked artifact with %s", SUBPROCESS, async (_name, options, message) => {
   const result = await execute(true, options);
   expectNoWrite(result);
   expect(result.message).toMatch(message);
 });
 
-it("refuses an activation record for an artifact without the link", async () => {
+it("refuses an activation record for an artifact without the link", SUBPROCESS, async () => {
   const result = await execute(false, { record: RECORD });
   expectNoWrite(result);
   expect(result.message).toMatch(/no link/);
 });
 
-it("uploads the verified copy when the given directory changes later", async () => {
+it("uploads the verified copy when the given directory changes later", SUBPROCESS, async () => {
   const result = await execute(false, {
     onAws: (_args, dist) => writeFileSync(join(dist, "index.html"), "changed"),
   });
@@ -241,7 +247,7 @@ it("uploads the verified copy when the given directory changes later", async () 
   }
 });
 
-it("keeps an existing different proof and writes nothing", async () => {
+it("keeps an existing different proof and writes nothing", SUBPROCESS, async () => {
   const result = await execute(false, {
     edit: ({ root }) => writeFileSync(join(root, "provenance.json"), "earlier"),
   });
@@ -249,7 +255,79 @@ it("keeps an existing different proof and writes nothing", async () => {
   expect(readFileSync(result.provenance, "utf8")).toBe("earlier");
 });
 
-it("restores a retained copy of an expired artifact only with its approved proof", async () => {
+const proofFile = (root: string) => join(root, "provenance.json");
+const receiptAt = (path: (root: string, dist: string) => string, prepare: (root: string) => void = () => {}) =>
+  ({ root, dist, args }: { root: string; dist: string; args: string[] }) => {
+    prepare(root);
+    args[args.indexOf("--receipt") + 1] = path(root, dist);
+  };
+const upload = (root: string) => join(root, "upload.json");
+it.each<[string, Options["edit"]]>([
+  ["the proof", receiptAt(proofFile)],
+  ["another spelling of the proof", receiptAt((root) => `${root}/./x/../provenance.json`, (root) => mkdirSync(join(root, "x")))],
+  ["a symbolic link to the later proof", receiptAt(upload, (root) => symlinkSync(proofFile(root), upload(root)))],
+  ["a symbolic link to another file", receiptAt(upload, (root) => symlinkSync(join(root, "transport.json"), upload(root)))],
+  ["a hard link to the candidate", receiptAt(upload, (root) => linkSync(join(root, "approved-candidate.json"), upload(root)))],
+  ["the approved candidate", receiptAt((root) => join(root, "approved-candidate.json"))],
+  ["the activation record", receiptAt((root) => join(root, "site-activation.json"))],
+  ["a file of the artifact", receiptAt((_root, dist) => join(dist, "release.json"))],
+  ["a directory", receiptAt((_root, dist) => dist)],
+])("refuses a receipt that is %s before any request", SUBPROCESS, async (_name, edit) => {
+  let inputs: Record<string, Buffer> = {};
+  const read = (root: string) =>
+    Object.fromEntries(
+      ["approved-candidate.json", "site-activation.json", "transport.json", "dist/release.json"].map((name) => [name, readFileSync(join(root, name))]),
+    );
+  const result = await execute(true, {
+    edit: (setup) => {
+      edit?.(setup);
+      inputs = read(setup.root);
+    },
+  });
+  expect(result.message).toMatch(/receipt/);
+  expect(result.events).toEqual([]);
+  expect(result.site.objects()).toEqual({});
+  expect(read(result.root)).toEqual(inputs);
+  expect(existsSync(result.provenance)).toBe(false);
+});
+it("never writes the receipt over the proof when the paths change during the upload", SUBPROCESS, async () => {
+  // After the checks the receipt's name starts to lead to the proof.
+  const result = await execute(false, {
+    onAws: (args, dist) => {
+      const root = join(dist, "..");
+      if (args[1] !== "create-invalidation") return;
+      rmSync(upload(root), { force: true });
+      symlinkSync(proofFile(root), upload(root));
+    },
+  });
+  expect(result.message).toBe("");
+  const { files } = parseProof(readFileSync(result.provenance, "utf8"));
+  expect(files.map((file: any) => file.path)).toEqual(Object.keys(result.files).sort());
+});
+it("stops before the first write when the proof becomes the receipt's file", SUBPROCESS, async () => {
+  // The proof's place is taken by a link to the receipt after the first check.
+  const result = await execute(false, {
+    onAws: (args, dist) => {
+      if (args[1] === "get-response-headers-policy") linkSync(upload(join(dist, "..")), proofFile(join(dist, "..")));
+    },
+  });
+  expect(result.error).toBeDefined();
+  expect(writes(result.site.log)).toEqual([]);
+  expect(result.site.objects()).toEqual({});
+});
+it("keeps an earlier receipt until an upload has finished, then replaces it", SUBPROCESS, async () => {
+  const earlier = "an earlier and much longer receipt ".repeat(20);
+  const seed = ({ root }: { root: string }) => writeFileSync(upload(root), earlier);
+  const refused = await execute(true, { edit: seed, answers: [() => new Response("", { status: 503 })] });
+  expect(refused.message).toMatch(/503/);
+  expect(refused.site.objects()).toEqual({});
+  expect(readFileSync(refused.receipt, "utf8")).toBe(earlier);
+  const done = await execute(true, { edit: seed });
+  expect(done.message).toBe("");
+  expect(Object.keys(JSON.parse(readFileSync(done.receipt, "utf8")))).toEqual(["commit", "builtAt", "invalidationId"]);
+});
+
+it("restores a retained copy of an expired artifact only with its approved proof", SUBPROCESS, async () => {
   const first = await execute(false);
   const expired = (published: any) => (published.artifact.expired = true);
   const proof = readFileSync(first.provenance);
@@ -275,7 +353,7 @@ it("restores a retained copy of an expired artifact only with its approved proof
   }
 });
 
-it("keeps the GitHub token and the approval pins from the AWS CLI", () => {
+it("keeps the GitHub token and the approval pins from the AWS CLI", SUBPROCESS, () => {
   const root = mkdtempSync(join(tmpdir(), "tw-aws-environment-"));
   try {
     const dist = writeFiles(join(root, "dist"), artifactFiles());
@@ -313,7 +391,7 @@ it("keeps the GitHub token and the approval pins from the AWS CLI", () => {
   }
 });
 
-it("plans offline: no record, network or AWS, and never a permission to write", () => {
+it("plans offline: no record, network or AWS, and never a permission to write", SUBPROCESS, () => {
   const root = mkdtempSync(join(tmpdir(), "tw-offline-plan-"));
   try {
     const block = join(root, "no-network.mjs");

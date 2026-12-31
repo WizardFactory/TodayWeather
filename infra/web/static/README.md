@@ -220,7 +220,7 @@ Before switching on ads, complete the [owner operations](../../../plans/issue-32
 
 ## Guarded GitHub release
 
-Use the [target naming, release-note template and activation guide](../../../docs/operations/github-releases.md) for Actions deployment. It accepts only the exact successful master-push `web-static-dist` artifact, snapshots the previous site privately before writes, waits for its exact invalidation and runs commit-pinned live smoke. It never deploys from a PR artifact or from Release publication alone. For an artifact that links to the city index of `todayweather.ai` it also takes the [site activation record](#artifacts-that-link-to-todayweatherai) as the optional input `site_activation_json`. Manual operator procedures below remain available under their own production authorization; they accept the same artifacts and make the same checks.
+Use the [target naming, release-note template and activation guide](../../../docs/operations/github-releases.md) for Actions deployment. It accepts only the exact successful master-push `web-static-dist` artifact, snapshots the previous site privately before writes, waits for its exact invalidation and runs commit-pinned live smoke. It never deploys from a PR artifact or from Release publication alone. For an artifact that links to the city index of `todayweather.ai` it also takes the [site activation record](#artifacts-that-link-to-todayweatherai) as the optional input `site_activation_json`. Manual operator procedures below remain available under their own production authorization. The uploader makes the same artifact, link and hosting checks on both paths; the workflow's protected approval, backup, waiting and live smoke are [the operator's own steps](#upload-a-release) on the manual path.
 
 ## Upload a release
 
@@ -231,6 +231,16 @@ npm run deploy:static -- --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTIO
 ```
 
 The dry run is offline: it needs no approval, record, network or AWS, also for an artifact with the link. It lists the links it found (`siteLinks`) and what still has to be checked (`waitingFor`); `permitsWrite` is always `false`.
+
+**The tools check, on both paths:** the successful `master` push run and its artifact with GitHub, the archive digest and every file; the links, their activation record and the working page; the hosting, the live function and the headers; and that nothing changed before the first public write.
+
+**The operator confirms, on the manual path,** because no tool can see it:
+
+- AK's production approval for exactly this commit and artifact. `candidate.json` describes the selected artifact; it proves neither an approval nor a backup.
+- A completed backup of the current site, or the retained complete artifact of the deployed release with its proof, and the matching digests in the private release log.
+- For an artifact with the link, that its activation record is the newest in the private log and is not withdrawn.
+- No other writer or release until the live checks are finished.
+- After the upload, the wait for the invalidation and the [live smoke](#live-smoke) with `--expect-commit`.
 
 To publish, select the artifact of a successful `master` push of the Web app workflow. The first command confirms the run and the artifact with GitHub, downloads the archive, checks its digest and writes the candidate file. The approver compares that file with the intended release. `GH_TOKEN` needs read access to Actions; it is not passed on to the AWS CLI.
 
@@ -275,7 +285,7 @@ The upload sends hashed assets first with `public,max-age=31536000,immutable`, t
 
 The preflight does not check the cache policy, the viewer certificate or DNS; those remain the Option A read-only checks above. The upload is ordered, not transactional. Keep the uploaded artifact as described in [Release identity and rollback](#release-identity-and-rollback); if upload is interrupted, retry the same complete artifact before announcing the release. Do not use `s3 sync --delete`: older service workers/tabs may still request previous hashed chunks.
 
-Wait for invalidation completion before release checks. With `--receipt <file>`, the uploader writes `commit`, `builtAt` and the exact returned `invalidationId` for deterministic waiting; the guarded workflow uses this option. Without it, the uploader does not print the response, so find the invalidation ID afterwards (the newest entry, `InProgress` until it completes) and wait for it:
+Wait for invalidation completion before release checks. With `--receipt <file>`, the uploader writes `commit`, `builtAt` and the exact returned `invalidationId` for deterministic waiting; the guarded workflow uses this option. Give it a new file or an earlier receipt, outside the released directory: a link, or a file that is also the candidate, a proof or the activation record, is refused before any request. An earlier receipt is replaced only after a complete upload. Without the option, the uploader does not print the response, so find the invalidation ID afterwards (the newest entry, `InProgress` until it completes) and wait for it:
 
 ```sh
 aws cloudfront list-invalidations --distribution-id "$WEB_DISTRIBUTION" \
@@ -314,7 +324,7 @@ If the digest, the proof or GitHub's record is missing, stop for AK's decision. 
 
 Prefer the uploader with a complete artifact. Copying a [guarded backup](../../../docs/operations/github-releases.md#execution-evidence-and-rollback) back is also a release and needs the same origin and link checks. Only the files of a proven release are restored:
 
-1. Get the rollback approval and stop other writers. From the private release log the approver takes the SHA-256 of `snapshot.json` (the backup step printed it) and the SHA-256 of the release proof of the version in the backup, and sets them as `WEB_APPROVED_SNAPSHOT_SHA256` and `WEB_APPROVED_PROOF_SHA256` in the operator's session. If either is missing, stop for AK.
+1. Get the rollback approval and stop other writers. From the private release log the approver takes the SHA-256 of `snapshot.json` (the backup step printed it, and it was recorded with the snapshot ID when that step completed) and the SHA-256 of the release proof of the version in the backup (recorded when that version was verified, not by the release being rolled back), and sets them as `WEB_APPROVED_SNAPSHOT_SHA256` and `WEB_APPROVED_PROOF_SHA256` in the operator's session. If either is missing, stop for AK.
 2. Download `webapp-rollbacks/<run-id>-<attempt>/snapshot.json`, and the numbered files under `objects/` into a new directory of your own with mode `700`.
 3. Run the guard. It calls no AWS command and writes nothing:
 
@@ -323,7 +333,7 @@ Prefer the uploader with a complete artifact. Copying a [guarded backup](../../.
      --release-proof provenance.json [--site-activation activation.json]
    ```
 
-   It checks both digests, the complete manifest, every file of the directory against it, the release files against the proof, their recorded headers, and the master run with GitHub (`GH_TOKEN`). With the link it also needs the current activation record and the working page. It prints the files to restore in upload order (`restore`), with their numbered source file, headers and checksums. Older hashed assets in the backup are checked for completeness and listed in `notRestored`: they are not part of this release and are not written.
+   It checks both digests, the complete manifest, every file of the directory against it, the release files against the proof, their recorded headers, and the master run with GitHub (`GH_TOKEN`). With the link it also needs the current activation record and the working page. It prints the files to restore in upload order (`restore`), with their numbered source file, headers and checksums. Older hashed assets, and an older share image `icons/share-<language>-<first 8 characters of its SHA-256>.png` whose name matches its bytes, are checked for completeness and listed in `notRestored`: they are not part of this release and are not written.
 4. Compare `documentPolicy` in the output with the live header ([header states](#header-states-and-the-document-policy)); a pair that is not allowed stops the restore.
 5. Run the guard again immediately before the first copy, on the same directory. Then copy each entry of `restore` in its order, and nothing else. `--checksum-sha256` makes S3 refuse bytes that changed since the check. Add `--metadata` when the entry has any:
 

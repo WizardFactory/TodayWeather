@@ -166,6 +166,35 @@ test("refuses a backup that is not the proven release", async () => {
   await assert.rejects(checkRestore({ ...unknown.options, fetcher: async () => new Response("", { status: 404 }) }), /404/);
 });
 
+test("leaves an older share image behind only when its name proves its bytes", async () => {
+  const image = "an older share image";
+  const named = (hash) => `icons/share-ko-${hash.slice(0, 8)}.png`;
+  const older = named(sha256(image));
+  const add = (key, content = image) => (saved, live) => {
+    live[key] = content;
+    Object.assign(saved, backup(live));
+  };
+  const s = await setup({ change: add(older) });
+  const plan = await checkRestore(s.options);
+  assert.deepEqual(plan.notRestored, [OLD_ASSET, older]);
+  assert.deepEqual(plan.restore.map((item) => item.key).sort(), Object.keys(s.files).sort());
+  for (const [name, change] of Object.entries({
+    "other bytes under that name": add(older, "other"),
+    "a name of other bytes": add(named("0".repeat(64))),
+    "another icon": add(older.replace("share-ko", "logo-ko")),
+    "no hash": add("icons/share-ko.png"),
+    "another directory": add(older.replace("icons/", "icons/old/")),
+    "another type": add(older.replace(".png", ".js")),
+  }))
+    await assert.rejects(checkRestore((await setup({ change })).options), /does not cover/, name);
+  // Bytes changed after the backup still stop, although they are not restored.
+  const tampered = await setup({
+    change: add(older),
+    tamper: ({ options, saved }) => writeFileSync(join(options.objects, saved.snapshot.checksums[older].object.split("/")[1]), "x"),
+  });
+  await assert.rejects(checkRestore(tampered.options), /approved snapshot/);
+});
+
 test("a linked backup needs the current activation and a working page", async () => {
   const s = await setup({ linked: true });
   await assert.rejects(checkRestore({ ...s.options, siteActivation: undefined }), /--site-activation/);

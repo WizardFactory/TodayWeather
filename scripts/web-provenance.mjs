@@ -11,10 +11,10 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { activationDigest, canonicalActivation, parseActivation, readActivationFile } from "./site-activation.mjs";
+import { activationDigest, canonicalActivation, parseActivation, readActivationFile, writtenFields } from "./site-activation.mjs";
 import { packageLinks } from "./site-links.mjs";
 import { checkTargets } from "./site-target-check.mjs";
 
@@ -108,6 +108,7 @@ const EXTRACT = `
 import pathlib, stat, sys, unicodedata, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     seen = {}
+    entries = set()
     assert len(z.infolist()) <= ${MAX_FILES}, "Too many archive entries"
     assert sum(i.file_size for i in z.infolist()) <= ${MAX_BYTES}, "Artifact expands beyond limit"
     for i in z.infolist():
@@ -126,9 +127,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
             directory = depth < len(parts) or name.endswith("/")
             key = unicodedata.normalize("NFC", path).casefold()
             assert seen.setdefault(key, (path, directory)) == (path, directory), "Aliased archive entry"
-            if depth == len(parts) and not directory:
-                assert ("file", key) not in seen, "Duplicate archive entry"
-                seen[("file", key)] = True
+            if depth == len(parts):
+                assert key not in entries, "Duplicate archive entry"
+                entries.add(key)
     z.extractall(sys.argv[2])
 `;
 
@@ -300,12 +301,10 @@ export function parseCandidate(text, options) {
     ]) && hasExactly(value.artifactBinding, BINDING),
     "The approved candidate has missing or unknown fields",
   );
-  // JSON.parse keeps the last of two equal keys. Equal text length after a
-  // compact round trip shows that no written key was dropped.
   requireValue(
-    text.replace(/"(?:[^"\\]|\\.)*"|\s+/g, (part) => (part[0] === '"' ? part : "")).length ===
-      JSON.stringify(value).length,
-    "The approved candidate has a repeated field or an unusual spelling",
+    writtenFields(text) ===
+      [value, value.artifactBinding, value.siteActivation ?? {}].reduce((sum, part) => sum + Object.keys(part).length, 0),
+    "The approved candidate has a repeated or nested field",
   );
   requireValue(
     isIdentity(value) &&
@@ -398,15 +397,18 @@ export async function readPinned(file, digest, name) {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 }
 
-/** Writes the proof once, outside the released directory. Returns its SHA-256. */
-export async function writeProof(file, proof, releasedDirectory) {
+async function requireOutside(file, releasedDirectory, label) {
   const parent = await realpath(dirname(resolve(file)));
-  const released = await realpath(releasedDirectory);
-  const inside = relative(released, parent);
+  const inside = relative(await realpath(releasedDirectory), parent);
   requireValue(
     inside === ".." || inside.startsWith(".." + sep),
-    "Write the release proof outside the released directory",
+    `Write the ${label} outside the released directory`,
   );
+}
+
+/** Writes the proof once, outside the released directory. Returns its SHA-256. */
+export async function writeProof(file, proof, releasedDirectory) {
+  await requireOutside(file, releasedDirectory, "release proof");
   const text = serializeProof(proof);
   try {
     await writeFile(file, text, { flag: "wx", mode: 0o600 });
@@ -418,6 +420,54 @@ export async function writeProof(file, proof, releasedDirectory) {
     );
   }
   return sha256(text);
+}
+
+/**
+ * Opens the receipt before anything is requested or written, and writes through
+ * that one open file at the end. A path that changes in between cannot lead the
+ * receipt to the proof or to an input of the release. `others` maps options to
+ * those files; `check` throws when one of them is the receipt. After a failure
+ * an earlier receipt is unchanged and a new one is removed.
+ */
+export async function withReceipt(file, others, releasedDirectory, use) {
+  if (!file) return use(null);
+  await requireOutside(file, releasedDirectory, "file for --receipt");
+  const flags = constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const unusable = () => {
+    throw Error("--receipt has to be a new or an ordinary writable file, not a link");
+  };
+  let created = true;
+  const handle = await open(file, flags | constants.O_CREAT | constants.O_EXCL).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+    created = false;
+    return open(file, flags).catch(unusable);
+  });
+  const identity = ({ dev, ino }) => `${dev}:${ino}`;
+  try {
+    const check = async () => {
+      const own = await handle.stat({ bigint: true });
+      for (const [option, path] of Object.entries(others)) {
+        const other = path && (await stat(path, { bigint: true }).catch(() => null));
+        requireValue(!other || identity(other) !== identity(own), `--receipt and ${option} are the same file`);
+      }
+      if (!own.isFile() || own.nlink !== 1n) unusable();
+    };
+    await check();
+    return await use({
+      check,
+      async write(text) {
+        await handle.truncate(0);
+        await handle.write(text, 0);
+        created = false;
+      },
+    });
+  } finally {
+    if (created) {
+      const [own, named] = [await handle.stat({ bigint: true }), await lstat(file, { bigint: true }).catch(() => null)];
+      if (named && identity(named) === identity(own)) await rm(file);
+    }
+    await handle.close();
+  }
 }
 
 /* ----------------------------- Verification ----------------------------- */

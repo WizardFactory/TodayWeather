@@ -296,6 +296,8 @@ it("SC-7b: the Web app workflow runs the guard's script tests", () => {
 });
 
 describe("SC-7b: the guard's commands", () => {
+  /** These cases unpack the archive in a separate process, which can take seconds on a busy machine. */
+  const SUBPROCESS = { timeout: 30_000 };
   const { LINKED, RECORD, TAG, TOKEN, artifactFiles, cityPage, readFiles, release, transport } = synthetic;
   const roots: string[] = [];
   afterEach(() => {
@@ -320,32 +322,33 @@ describe("SC-7b: the guard's commands", () => {
     const json = (name: string) => JSON.parse(readFileSync(at(name), "utf8"));
     return { files, published, printed, log, at, guard: guard_, json };
   }
-  it("binds the record to the artifact and gives the same file after the approval", async () => {
-    for (const linked of [false, true]) {
-      const s = setup(linked);
-      await s.guard(["fetch", TAG, s.at("candidate.json")]);
-      expect(s.json("candidate.json")).toEqual(synthetic.candidate(s.published, linked ? RECORD : null));
-      await s.guard(["fetch", TAG, s.at("current.json")]);
-      await s.guard(["download", s.at("current.json"), s.at("dist")]);
-      expect(Object.keys(readFiles(s.at("dist"))).sort()).toEqual(Object.keys(s.files).sort());
-      await s.guard(["fetch", TAG, s.at("verified.json"), s.at("dist")]);
-      for (const name of ["current.json", "verified.json"])
-        expect(readFileSync(s.at(name))).toEqual(readFileSync(s.at("candidate.json")));
-      await s.guard(["activation", s.at("candidate.json"), s.at("activation.json")]);
-      expect(existsSync(s.at("activation.json"))).toBe(linked);
-      if (linked) {
-        expect(s.json("activation.json")).toEqual(RECORD);
-        expect(statSync(s.at("activation.json")).mode & 0o077).toBe(0);
-      }
-      s.log.length = 0;
-      await s.guard(["targets", s.at("candidate.json"), s.at("dist")]);
-      expect(s.log).toEqual(linked ? ["site " + synthetic.CITY] : []);
-      // Neither the log nor the job outputs carry the record.
-      const visible = s.printed.join("\n") + readFileSync(s.at("output"), "utf8");
-      for (const value of [RECORD.runId, RECORD.sourceCommit, RECORD.completedAt])
-        expect(visible).not.toContain(value);
-      expect(readFileSync(s.at("output"), "utf8")).toContain(`artifact_id=${s.published.artifact.id}`);
+  it.each([
+    ["a link-free", false],
+    ["a linked", true],
+  ])("binds the record to %s artifact and gives the same file after the approval", SUBPROCESS, async (_name, linked) => {
+    const s = setup(linked);
+    await s.guard(["fetch", TAG, s.at("candidate.json")]);
+    expect(s.json("candidate.json")).toEqual(synthetic.candidate(s.published, linked ? RECORD : null));
+    await s.guard(["fetch", TAG, s.at("current.json")]);
+    await s.guard(["download", s.at("current.json"), s.at("dist")]);
+    expect(Object.keys(readFiles(s.at("dist"))).sort()).toEqual(Object.keys(s.files).sort());
+    await s.guard(["fetch", TAG, s.at("verified.json"), s.at("dist")]);
+    for (const name of ["current.json", "verified.json"])
+      expect(readFileSync(s.at(name))).toEqual(readFileSync(s.at("candidate.json")));
+    await s.guard(["activation", s.at("candidate.json"), s.at("activation.json")]);
+    expect(existsSync(s.at("activation.json"))).toBe(linked);
+    if (linked) {
+      expect(s.json("activation.json")).toEqual(RECORD);
+      expect(statSync(s.at("activation.json")).mode & 0o077).toBe(0);
     }
+    s.log.length = 0;
+    await s.guard(["targets", s.at("candidate.json"), s.at("dist")]);
+    expect(s.log).toEqual(linked ? ["site " + synthetic.CITY] : []);
+    // Neither the log nor the job outputs carry the record.
+    const visible = s.printed.join("\n") + readFileSync(s.at("output"), "utf8");
+    for (const value of [RECORD.runId, RECORD.sourceCommit, RECORD.completedAt])
+      expect(visible).not.toContain(value);
+    expect(readFileSync(s.at("output"), "utf8")).toContain(`artifact_id=${s.published.artifact.id}`);
   });
   it.each<[string, boolean, string, RegExp]>([
     ["no record for a linked artifact", true, "", /needs a site activation/],
@@ -354,12 +357,12 @@ describe("SC-7b: the guard's commands", () => {
     ["a malformed record", true, "$(id)", /not valid JSON/],
     ["a record with another field", true, JSON.stringify({ ...synthetic.RECORD, note: "x" }), /exactly these fields/],
     ["a future record", true, JSON.stringify({ ...synthetic.RECORD, completedAt: "2999-01-01T00:00:00Z" }), /completedAt/],
-  ])("offers no candidate for %s", async (_name, linked, activation, message) => {
+  ])("offers no candidate for %s", SUBPROCESS, async (_name, linked, activation, message) => {
     const s = setup(linked, activation);
     await expect(s.guard(["fetch", TAG, s.at("candidate.json")])).rejects.toThrow(message);
     expect(existsSync(s.at("candidate.json"))).toBe(false);
   });
-  it("notices a record, artifact or download replaced after the approval", async () => {
+  it("notices a record, artifact or download replaced after the approval", SUBPROCESS, async () => {
     const s = setup(true);
     await s.guard(["fetch", TAG, s.at("candidate.json")]);
     vi.stubEnv("SITE_ACTIVATION_JSON", JSON.stringify({ ...RECORD, completedAt: "2026-12-29T00:00:00Z" }));
@@ -372,7 +375,7 @@ describe("SC-7b: the guard's commands", () => {
     s.published.archive = Buffer.from("other");
     await expect(s.guard(["fetch", TAG, s.at("again.json")])).rejects.toThrow(/SHA256/);
   });
-  it("stops on a target that is down, and on links the candidate does not cover", async () => {
+  it("stops on a target that is down, and on links the candidate does not cover", SUBPROCESS, async () => {
     const s = setup(true);
     await s.guard(["fetch", TAG, s.at("candidate.json")]);
     await s.guard(["download", s.at("candidate.json"), s.at("dist")]);
@@ -382,7 +385,7 @@ describe("SC-7b: the guard's commands", () => {
     writeFileSync(s.at("free.json"), JSON.stringify(synthetic.candidate(s.published)));
     await expect(s.guard(["targets", s.at("free.json"), s.at("dist")])).rejects.toThrow(/needs a site activation/);
   });
-  it("selects a master artifact for the manual path without a Release", async () => {
+  it("selects a master artifact for the manual path without a Release", SUBPROCESS, async () => {
     const s = setup(true);
     const ids = [String(s.published.run.id), String(s.published.artifact.id)];
     await s.guard(["select", ...ids, s.at("manual.json")]);

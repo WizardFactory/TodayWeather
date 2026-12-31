@@ -182,6 +182,7 @@ test("refuses unsafe archive entries even with a matching digest", async () => {
     "a dot segment": ["assets/./x.js", "x"],
     "an empty segment": ["assets//x.js", "x"],
     "a repeated entry": ["theme.js", files["theme.js"]],
+    "a repeated directory": ["assets/", "", 0o040755],
     "a name differing in case": ["Theme.js", "x"],
     "a directory differing in case": ["Assets/y.js", "x"],
     "a file in place of a directory": ["assets", "x"],
@@ -191,11 +192,26 @@ test("refuses unsafe archive entries even with a matching digest", async () => {
   })) {
     const s = setup({
       change: (state) => {
-        state.published = release(files, { archive: zip([...entries, extra]) });
+        const more = extra[0] === "assets/" ? [extra, extra] : [extra];
+        state.published = release(files, { archive: zip([...entries, ...more]) });
         state.approved = candidate(state.published);
       },
     });
     await assert.rejects(verify(s.options), /unsafe\/invalid archive/, name);
+  }
+});
+
+test("accepts one directory entry before or after its files", async () => {
+  const files = artifactFiles();
+  const directory = ["assets/", "", 0o040755];
+  for (const entries of [[directory, ...Object.entries(files)], [...Object.entries(files), directory]]) {
+    const s = setup({
+      change: (state) => {
+        state.published = release(files, { archive: zip(entries) });
+        state.approved = candidate(state.published);
+      },
+    });
+    await verify(s.options);
   }
 });
 
@@ -255,6 +271,19 @@ test("reads the candidate strictly", () => {
     assert.throws(() => parse(value), /[Cc]andidate|activation/, name);
   assert.throws(() => parseCandidate("{"), /candidate/i);
   assert.throws(() => parseCandidate(JSON.stringify(valid).replace("{", `{"target":"webapp",`)), /repeated/);
+  // A number spelled shorter must not make room for the repeated field.
+  const large = JSON.stringify({ ...valid, buildRunId: 1e15 });
+  const balanced = large.replace("1000000000000000", "1e15").replace("{", '{"target":"",');
+  assert.equal(balanced.length, large.length);
+  const text = JSON.stringify(valid);
+  for (const repeated of [
+    balanced,
+    text.replace("{", '{"\\u0074arget":"webapp",'),
+    text.replace('"artifactBinding":{', `$&"sourceCommit":"${COMMIT}",`),
+    text.replace('"siteActivation":{', '$&"version":1,'),
+  ])
+    assert.throws(() => parseCandidate(repeated), /repeated/, repeated.slice(0, 60));
+  assert.deepEqual(parseCandidate(JSON.stringify(valid, null, 2) + "\n"), valid);
   assert.equal(valid.tag, TAG);
 });
 
