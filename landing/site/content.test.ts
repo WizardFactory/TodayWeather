@@ -3,11 +3,10 @@ import { buildSite, type BuildInputs, type SiteTree } from "./build.ts";
 import { catalogKeys, webCatalogKeys } from "./catalogs/index.ts";
 import { checkTree } from "./check-tree.ts";
 import { contentSourcePaths } from "./content-pages.ts";
-import { pendingGuideLanguages } from "./content/index.ts";
+import { guides, pendingGuideLanguages } from "./content/index.ts";
 import { sourceUrls } from "./content/sources.ts";
-import type { WebCatalog } from "./content/types.ts";
+import type { Block, WebCatalog } from "./content/types.ts";
 import type { GitFacts } from "./git-facts.ts";
-import { gradeBands } from "./grades.ts";
 import { languages, pageFile, type Language, type SiteManifest } from "./manifest.ts";
 import { contentProviders, pageProviders } from "./pages.ts";
 import de from "../../web/src/i18n/de.ts";
@@ -20,7 +19,7 @@ import pt from "../../web/src/i18n/pt.ts";
 
 const web: Record<Language, WebCatalog> = { ko, en, ja, de, fr, pt, es };
 const topics = ["yesterday", "feels-like", "fine-dust", "uv-index", "warnings", "precipitation", "data-sources", "widgets"];
-const ready = ["ko", "en"] as const;
+const added = ["ja", "de", "fr", "pt", "es"] as const;
 const base = "2026-12-01T00:00:00Z";
 const tags = [
   { name: "ios/v2.1.0", instant: "2026-11-20T00:00:00Z" },
@@ -48,33 +47,27 @@ const external = (source: string) => links(source).filter((link) => link.startsW
 const dates = (site: SiteTree) => Object.fromEntries(manifestOf(site).pages.map(({ address, lastmod }) => [address, lastmod]));
 
 describe("content pages", () => {
-  it("publishes 39 content pages and the not-found page", () => {
+  it("publishes 84 content pages and the not-found page", () => {
     const expected = [
       ...languages.flatMap((language) => ["help", "about", "updates"].map((kind) => `/${language}/${kind}/`)),
-      ...ready.flatMap((language) => [`/${language}/guide/`, ...topics.map((topic) => `/${language}/guide/${topic}/`)]),
+      ...languages.flatMap((language) => [`/${language}/guide/`, ...topics.map((topic) => `/${language}/guide/${topic}/`)]),
       "/404.html",
     ];
-    expect(expected).toHaveLength(40);
+    expect(expected).toHaveLength(85);
     expect(manifest.pages.map(({ address }) => address)).toEqual(expected.sort());
   });
 
-  it("lists the pending guide languages and neither publishes nor links their pages", () => {
-    expect(pendingGuideLanguages).toEqual(["ja", "de", "fr", "pt", "es"]);
-    const pending = pendingGuideLanguages.flatMap((language) =>
-      [`/${language}/guide/`, ...topics.map((topic) => `/${language}/guide/${topic}/`)]);
-    expect(pending).toHaveLength(45);
-    for (const address of pending) {
-      expect(tree.has(pageFile(address))).toBe(false);
-      for (const bytes of tree.values()) expect(bytes.toString("utf8")).not.toContain(address);
-    }
+  it("has no pending guide languages", () => {
+    expect(pendingGuideLanguages).toEqual([]);
+    expect(Object.keys(guides).sort()).toEqual([...languages].sort());
   });
 
   it("links every version of a page to the others", () => {
     for (const page of manifest.pages.filter(({ kind }) => kind !== "not-found")) {
-      const versions = page.kind.startsWith("guide") ? ready : languages;
-      expect(page.alternates.map(({ language }) => language), page.address)
-        .toEqual(versions.filter((language) => language !== page.language));
-      expect(html(page.address)).toContain(`hreflang="x-default" href="https://todayweather.ai/en/${page.address.slice(4)}"`);
+      const path = page.address.slice(4);
+      expect(page.alternates, page.address).toEqual(languages.filter((language) => language !== page.language)
+        .map((language) => ({ address: `/${language}/${path}`, language })));
+      expect(html(page.address)).toContain(`hreflang="x-default" href="https://todayweather.ai/en/${path}"`);
     }
   });
 
@@ -89,8 +82,8 @@ describe("content pages", () => {
       levels.forEach((level, index) => expect(level - (levels[index - 1] ?? 0), address).toBeLessThanOrEqual(1));
       expect(title).not.toBe(description);
     }
-    const guides = manifest.pages.filter(({ language, kind }) => language === "en" && kind === "guide");
-    expect(new Set(guides.map(({ description }) => description)).size).toBe(8);
+    const guidePages = manifest.pages.filter(({ kind }) => kind === "guide");
+    expect(new Set(guidePages.map(({ description }) => description)).size).toBe(56);
   });
 
   it("needs complete Git facts, while pages without content sources need none", () => {
@@ -104,27 +97,68 @@ describe("content pages", () => {
   });
 
   it("builds the same bytes from the same facts", () => {
-    expect([...build(facts())]).toEqual([...tree]);
+    const again = build(facts());
+    expect([...again.keys()]).toEqual([...tree.keys()]);
+    for (const [file, bytes] of again) expect(bytes.equals(tree.get(file)!), file).toBe(true);
   });
 });
 
 describe("guides", () => {
-  it.each(ready)("links the eight %s guides from their index and back", (language) => {
+  it.each(languages)("links the eight %s guides from their index and back", (language) => {
     const index = main(`/${language}/guide/`);
     expect(links(index)).toEqual(topics.map((topic) => `/${language}/guide/${topic}/`));
     for (const topic of topics) {
       const address = `/${language}/guide/${topic}/`;
       const { title } = manifest.pages.find((page) => page.address === address)!;
-      expect(text(index)).toContain(title);
+      expect(text(index)).toContain(title.replace(/\s+/g, " "));
       expect(links(main(address))).toContain(`/${language}/guide/`);
     }
   });
 
-  it.each(ready)("gives each %s guide several sections of its own text", (language) => {
+  it.each(languages)("gives each %s guide several sections of its own text", (language) => {
     for (const topic of topics) {
       const source = main(`/${language}/guide/${topic}/`);
       expect((source.match(/<h2\b/g) ?? []).length, topic).toBeGreaterThanOrEqual(4);
-      expect(text(source).length, topic).toBeGreaterThan(language === "ko" ? 900 : 1800);
+      expect(text(source).length, topic).toBeGreaterThan(language === "ko" || language === "ja" ? 900 : 1800);
+    }
+  });
+
+  // A missing paragraph, list item or table row is easy to overlook in a translation.
+  const shape = (block: Block): string => {
+    if (typeof block === "string") return "text";
+    if ("list" in block) return `list ${block.list.length}`;
+    if ("steps" in block) return `steps ${block.steps.length}`;
+    return `table ${block.table.head.length}x${block.table.rows.length}`;
+  };
+  it.each(added)("covers in %s what the English guides cover", (language) => {
+    for (const topic of Object.keys(guides.en.topics) as (keyof typeof guides.en.topics)[]) {
+      const [actual, expected] = [language, "en" as const].map((name) =>
+        guides[name].topics[topic].sections.map(({ blocks }) => blocks.map(shape)));
+      expect(actual, topic).toEqual(expected);
+    }
+  });
+
+  it("gives each language its own text", () => {
+    const owners = new Map<string, string>();
+    for (const language of languages) {
+      const strings = [guides[language].index, ...Object.values(guides[language].topics).flatMap(({ title, summary, sections }) =>
+        [title, summary, ...sections.flatMap(({ heading, blocks }) => [heading, ...blocks])])]
+        .flatMap((value) => JSON.stringify(value).match(/"(?:[^"\\]|\\.)*"/g)!).filter((value) => value.length > 30);
+      for (const value of new Set(strings)) {
+        expect(owners.get(value), value).toBeUndefined();
+        owners.set(value, language);
+      }
+      if (language !== "ko" && language !== "en") {
+        // The Korean step names in the warnings guide are explained terms.
+        const page = topics.map((topic) => main(`/${language}/guide/${topic}/`)).join("").replace(/주의보|경보/g, "");
+        expect(page, language).not.toMatch(/\p{Script=Hangul}/u);
+      }
+    }
+  });
+
+  it("keeps French punctuation and quotation marks on the line of their word", () => {
+    for (const address of ["/fr/guide/", ...topics.map((topic) => `/fr/guide/${topic}/`)]) {
+      expect(main(address).replace(/&#39;/g, "'"), address).not.toMatch(/ [:;?!»%]|« /);
     }
   });
 
@@ -138,33 +172,115 @@ describe("guides", () => {
     "data-sources": ["https://www.data.go.kr/data/15084084/openapi.do", "https://www.data.go.kr/data/15059468/openapi.do", "https://www.data.go.kr/data/15000415/openapi.do", "https://www.data.go.kr/data/15085288/openapi.do", "https://www.data.go.kr/data/15073861/openapi.do", "https://www.data.go.kr/data/15012688/openapi.do", "https://www.visualcrossing.com/resources/documentation/weather-api/timeline-weather-api/"],
     widgets: ["https://support.apple.com/en-us/118610", "https://support.google.com/android/answer/9450271"],
   };
-  it.each(ready)("names the same official sources in each %s guide", (language) => {
+  it.each(languages)("names the same official sources in each %s guide", (language) => {
     for (const topic of topics) {
       expect(external(main(`/${language}/guide/${topic}/`)), topic).toEqual(officialSources[topic]);
     }
   });
 
-  it.each([["ko", "airkorea"], ["en", "airnow"]] as const)("renders the %s grade tables from the %s data", (language, standard) => {
-    const tables = [...main(`/${language}/guide/fine-dust/`).matchAll(/<table\b[\s\S]*?<\/table>/g)].map((match) => match[0]);
-    expect(tables).toHaveLength(2);
-    (["pm10", "pm25"] as const).forEach((pollutant, index) => {
-      const rows = [...tables[index].matchAll(/<tr>\s*<th scope="row">([^<]+)<\/th>\s*<td>([^<]+)<\/td>\s*<\/tr>/g)]
-        .map((match) => [match[1], match[2].match(/\d+(?:\.\d+)?/g)]);
-      expect(rows).toEqual(gradeBands(standard, pollutant).map(({ grade, from, to }) =>
-        [web[language][`air.grade.${grade}`], to === null ? [from] : [from, to]]));
-    });
+  const rowsOf = (address: string) => [...main(address).matchAll(/<table\b[\s\S]*?<\/table>/g)].map(([table]) =>
+    [...table.matchAll(/<tr>\s*<th scope="row">([^<]+)<\/th>\s*<td>([^<]+)<\/td>\s*<\/tr>/g)].map((match) => [match[1], match[2]]));
+  const orMore: Record<Language, (value: string) => string> = {
+    ko: (value) => `${value} 이상`, en: (value) => `${value} or more`, ja: (value) => `${value}以上`, de: (value) => `ab ${value}`,
+    fr: (value) => `${value} ou plus`, pt: (value) => `${value} ou mais`, es: (value) => `${value} o más`,
+  };
+  const grades = {
+    airkorea: ["good", "moderate", "unhealthy", "veryUnhealthy"],
+    airnow: ["good", "moderate", "sensitive", "unhealthy", "veryUnhealthy", "hazardous"],
+  } as const;
+  const dots = { pm10: ["0–54", "55–154", "155–254", "255–354", "355–424"], pm25: ["0.0–12.0", "12.1–35.4", "35.5–55.4", "55.5–150.4", "150.5–250.4"] };
+  const commas = { pm10: dots.pm10, pm25: ["0,0–12,0", "12,1–35,4", "35,5–55,4", "55,5–150,4", "150,5–250,4"] };
+  const airRows: Record<Language, [keyof typeof grades, Record<"pm10" | "pm25", string[]>, string, string]> = {
+    ko: ["airkorea", { pm10: ["0–30", "31–80", "81–150"], pm25: ["0–15", "16–35", "36–75"] }, "151", "76"],
+    en: ["airnow", dots, "425", "250.5"], ja: ["airnow", dots, "425", "250.5"],
+    de: ["airnow", commas, "425", "250,5"], fr: ["airnow", commas, "425", "250,5"],
+    pt: ["airnow", commas, "425", "250,5"], es: ["airnow", commas, "425", "250,5"],
+  };
+  it.each(languages)("prints the %s grade ranges as a reader of that language writes them", (language) => {
+    const [standard, ranges, pm10, pm25] = airRows[language];
+    const names = grades[standard].map((grade) => web[language][`air.grade.${grade}`]);
+    const table = (values: string[]) => names.map((name, index) => [name, values[index]]);
+    expect(rowsOf(`/${language}/guide/fine-dust/`)).toEqual([
+      table([...ranges.pm10, orMore[language](pm10)]), table([...ranges.pm25, orMore[language](pm25)]),
+    ]);
   });
 
-  it("calls the AirNow ranges the older scale and says that EPA has changed it", () => {
-    const page = text(main("/en/guide/fine-dust/"));
-    expect(page).toContain("older US scale");
-    expect(page).toContain("not the current US AQI");
-    expect(page).toContain("2024");
+  const uvNames: Record<Language, string[]> = {
+    ko: ["낮음", "보통", "높음", "매우 높음", "위험"], en: ["Low", "Moderate", "High", "Very high", "Hazard"],
+    ja: ["低い", "普通", "高い", "非常に高い", "危険"], de: ["Niedrig", "Mäßig", "Hoch", "Sehr hoch", "Gefährlich"],
+    fr: ["Faible", "Modéré", "Élevé", "Très élevé", "Dangereux"], pt: ["Baixo", "Moderado", "Alto", "Muito alto", "Perigoso"],
+    es: ["Bajo", "Moderado", "Alto", "Muy alto", "Peligroso"],
+  };
+  it.each(languages)("prints the five UV levels in %s", (language) => {
+    const values = ["0–2", "3–5", "6–7", "8–10", orMore[language]("11")];
+    expect(rowsOf(`/${language}/guide/uv-index/`)).toEqual([uvNames[language].map((name, index) => [name, values[index]])]);
+  });
+
+  const olderScale: Record<Exclude<Language, "ko">, [string, string, string]> = {
+    en: ["older US scale", "not the current US AQI", "9.0 µg/m³"],
+    ja: ["米国の以前の基準", "現在の米国AQIとは異なります", "9.0µg/m³"],
+    de: ["ältere US-Skala", "nicht dem aktuellen US-Luftqualitätsindex", "9,0 µg/m³"],
+    fr: ["ancienne échelle américaine", "pas à l'indice américain actuel", "9,0 µg/m³"],
+    pt: ["escala antiga dos EUA", "não ao índice atual dos EUA", "9,0 µg/m³"],
+    es: ["escala antigua de EE. UU.", "no al índice actual de EE. UU.", "9,0 µg/m³"],
+  };
+  it.each(Object.entries(olderScale))("calls the AirNow ranges the older scale in %s and says that EPA has changed it", (language, statements) => {
+    const page = text(main(`/${language}/guide/fine-dust/`));
+    for (const statement of [...statements, "2024"]) expect.soft(page).toContain(statement);
+  });
+
+  it("says in Korean that the ranges are for the daily average", () => {
     expect(text(main("/ko/guide/fine-dust/"))).toContain("하루 평균");
   });
 
-  it.each(ready)("says that this %s site shows no air readings", (language) => {
+  it.each(languages)("says that this %s site shows no air readings", (language) => {
     expect(text(main(`/${language}/guide/fine-dust/`))).toContain(noAir[language]);
+  });
+});
+
+describe("screen names in the guides", () => {
+  // Reviewed names of the shipped widgets. Android: values{,-ja,-de}/widget_{configuration,display}.xml. iPhone:
+  // WeatherWidget/{en,ja}.lproj/Localizable.strings. The apps have no French, Portuguese or Spanish text and the
+  // iPhone widget has no German text, so those readers see the English names.
+  const iphone = ["Classic Color", "Morning Sky", "Temperature Curve"];
+  const android = [
+    "Current weather", "Forecast", "Clock and weather", "Air quality", "Classic Black", "Morning Paper", "Blue Hour",
+    "Compare with yesterday", "Include yesterday", "Automatic · hourly", "Manual · tap to refresh",
+  ];
+  const widgetNames: Record<Exclude<Language, "ko">, string[]> = {
+    en: [...iphone, ...android],
+    ja: [
+      "クラシックカラー", "朝の空", "気温グラフ", "時間別予報", "現在の天気", "天気予報", "時計と天気", "大気質", "クラシックブラック", "モーニングペーパー", "ブルーアワー",
+      "昨日の気温と比較", "昨日を含める", "自動 · 1時間ごと", "手動 · タップで更新",
+    ],
+    de: [
+      ...iphone, "Hourly forecast", "Aktuelles Wetter", "Vorhersage", "Uhr und Wetter", "Luftqualität", "Klassisch Schwarz", "Morgenpapier", "Blaue Stunde",
+      "Mit gestern vergleichen", "Gestern einbeziehen", "Automatisch · stündlich", "Manuell · per Tastendruck",
+    ],
+    fr: [...iphone, "Hourly forecast", ...android], pt: [...iphone, "Hourly forecast", ...android], es: [...iphone, "Hourly forecast", ...android],
+  };
+  it.each(Object.entries(widgetNames))("names the widgets, styles and settings in %s as the apps do", (language, names) => {
+    const page = text(main(`/${language}/guide/widgets/`));
+    for (const name of names) expect.soft(page).toContain(name);
+  });
+
+  const englishNames: Record<"de" | "fr" | "pt" | "es", string> = {
+    de: "Die Namen dieser iPhone-Widgets gibt es nur auf Englisch",
+    fr: "Les applications mobiles n'existent pas en français",
+    pt: "Os aplicativos para celular não têm versão em português",
+    es: "Las aplicaciones móviles no están en español",
+  };
+  it.each(Object.entries(englishNames))("explains the English names in %s", (language, statement) => {
+    expect(text(main(`/${language}/guide/widgets/`))).toContain(statement);
+  });
+
+  it.each(added)("quotes the WebApp in %s", (language) => {
+    const catalog = web[language];
+    const yesterday = text(main(`/${language}/guide/yesterday/`));
+    for (const key of ["weather.yesterday.same", "weather.yesterday.none"] as const) expect.soft(yesterday).toContain(catalog[key]);
+    const warnings = text(main(`/${language}/guide/warnings/`));
+    for (const key of ["nav.warnings", "warnings.unverified"] as const) expect.soft(warnings).toContain(catalog[key]);
+    expect.soft(text(main(`/${language}/guide/fine-dust/`))).toContain(catalog["air.standard.airnow"]);
   });
 });
 
@@ -179,7 +295,7 @@ const noAir: Record<Language, string> = {
 };
 
 describe("precipitation guides", () => {
-  const facts: Record<(typeof ready)[number], string[]> = {
+  const facts: Record<Language, string[]> = {
     en: [
       "A three-hour column usually adds up the amounts of its hours.",
       "Korea, chance: the highest chance of any three-hour period in that day, as far ahead as the short-term forecast goes. Today's chance also counts periods that have already passed.",
@@ -200,13 +316,68 @@ describe("precipitation guides", () => {
       "국내 예보의 강수량이 6시간 단위로 나올 때도 있습니다. 이 시간대는 서로 겹치므로 더하면 같은 비를 두 번 세게 됩니다. 그래서 이때는 그날의 예상 강수량을 표시하지 않습니다.",
       "국내 지역을 예로 들어 하루의 시간대별 확률이 10%, 20%, 60%, 30%라면 그날은 60%로 나옵니다.",
     ],
+    ja: [
+      "3時間の欄は通常、各1時間の降水量を合計した値です。",
+      "韓国の降水確率：短期予報が出ている日までは、その日の3時間ごとの確率のうち最も高い値です。今日の確率には、すでに過ぎた時間帯も含まれます。",
+      "韓国の今日・明日・明後日の降水量：データがある時間帯の降水量を合計した値です。",
+      "韓国で今日すでに雨が降ったとき：モバイルアプリにはこれまでに観測された降水量が、ウェブアプリには1日全体の予報の合計が表示されます。",
+      "韓国のそれより先の日：降水確率が表示されていても、1日の降水量は表示されません。さらに先の日には、どちらも表示されません。雨が降らないという意味ではありません。",
+      "韓国以外の地域：1日の降水確率と降水量は、Visual Crossingが1日単位で提供する値です。",
+      "韓国の予報では、降水量が6時間単位になることがあります。その時間帯は互いに重なっているため、足し合わせると同じ雨を二重に数えてしまいます。この場合、その日の予想降水量は表示しません。降水確率は表示されます。",
+      "韓国のある日の例：時間帯ごとの確率が10%、20%、60%、30%なら、その日は60%と表示されます。",
+    ],
+    de: [
+      "Eine Drei-Stunden-Spalte summiert in der Regel die Mengen der einzelnen Stunden.",
+      "Südkorea, Wahrscheinlichkeit: der höchste Wert aller Drei-Stunden-Abschnitte des Tages, soweit die Kurzfristvorhersage reicht. Für heute zählen auch Abschnitte mit, die schon vorbei sind.",
+      "Südkorea, Menge für heute, morgen und übermorgen: die Summe der Abschnitte, für die Daten vorliegen.",
+      "Südkorea, heute, wenn es schon geregnet hat: Die mobilen Apps zeigen die bisher gemessene Menge. Die Web-App zeigt die vorhergesagte Summe für den ganzen Tag.",
+      "Südkorea, spätere Tage: Die Apps zeigen keine Tagesmenge, auch wenn eine Wahrscheinlichkeit angegeben ist. Noch weiter im Voraus fehlt beides. Das heißt nicht, dass es trocken bleibt.",
+      "Außerhalb Südkoreas: Wahrscheinlichkeit und Menge sind die Werte, die Visual Crossing selbst für den ganzen Tag angibt.",
+      "Manchmal gibt die koreanische Vorhersage Mengen für jeweils sechs Stunden an. Diese Zeiträume überschneiden sich, beim Addieren würde derselbe Regen also doppelt gezählt. Die Apps zeigen dann für diesen Tag keine vorhergesagte Menge. Die Wahrscheinlichkeit bleibt sichtbar.",
+      "Beispiel für einen Tag in Südkorea: Die Abschnitte haben Wahrscheinlichkeiten von 10 %, 20 %, 60 % und 30 %. Für den Tag werden dann 60 % angezeigt.",
+    ],
+    fr: [
+      "Une colonne de trois heures additionne en général les quantités de chaque heure.",
+      "Corée du Sud, probabilité : la plus élevée de toutes les tranches de trois heures de la journée, aussi loin que vont les prévisions à court terme. Pour aujourd'hui, les tranches déjà passées comptent aussi.",
+      "Corée du Sud, quantité pour aujourd'hui, demain et après-demain : le total des tranches pour lesquelles il existe des données.",
+      "Corée du Sud, aujourd'hui, s'il a déjà plu : les applications mobiles affichent la quantité mesurée jusqu'ici. L'application web affiche le total prévu pour toute la journée.",
+      "Corée du Sud, jours suivants : les applications n'affichent pas de quantité pour la journée, même quand une probabilité est indiquée. Plus loin encore, elles n'affichent ni l'une ni l'autre. Cela ne veut pas dire qu'il fera sec.",
+      "Hors de Corée du Sud : la probabilité et la quantité sont les valeurs que Visual Crossing donne pour la journée entière.",
+      "Il arrive que les prévisions coréennes donnent des quantités par tranches de six heures. Ces tranches se chevauchent : les additionner compterait deux fois la même pluie. Les applications n'affichent alors aucune quantité prévue pour ce jour-là. La probabilité reste affichée.",
+      "Exemple pour une journée en Corée du Sud : si les tranches ont des probabilités de 10 %, 20 %, 60 % et 30 %, la journée affiche 60 %.",
+    ],
+    pt: [
+      "Uma coluna de três horas geralmente soma as quantidades de cada hora.",
+      "Coreia do Sul, probabilidade: a maior entre todos os períodos de três horas do dia, até onde vai a previsão de curto prazo. A de hoje também conta os períodos que já passaram.",
+      "Coreia do Sul, quantidade de hoje, amanhã e depois de amanhã: o total dos períodos que têm dados.",
+      "Coreia do Sul, hoje, se já choveu: os aplicativos para celular mostram a quantidade medida até agora. O app web mostra o total previsto para o dia inteiro.",
+      "Coreia do Sul, dias seguintes: os aplicativos não mostram a quantidade do dia, mesmo quando mostram a probabilidade. Mais adiante, não mostram nenhuma das duas. Isso não quer dizer que não vai chover.",
+      "Fora da Coreia do Sul: a probabilidade e a quantidade são os valores que a própria Visual Crossing informa para o dia inteiro.",
+      "Às vezes, a previsão coreana traz quantidades para períodos de seis horas. Esses períodos se sobrepõem, e somá-los contaria a mesma chuva duas vezes. Nesse caso, os aplicativos não mostram a quantidade prevista para aquele dia. A probabilidade continua aparecendo.",
+      "Exemplo de um dia na Coreia do Sul: se os períodos têm probabilidades de 10%, 20%, 60% e 30%, o dia mostra 60%.",
+    ],
+    es: [
+      "Una columna de tres horas suele sumar las cantidades de cada hora.",
+      "Corea del Sur, probabilidad: la más alta de todos los tramos de tres horas del día, hasta donde llega la previsión a corto plazo. La de hoy también cuenta los tramos que ya han pasado.",
+      "Corea del Sur, cantidad de hoy, mañana y pasado mañana: el total de los tramos que tienen datos.",
+      "Corea del Sur, hoy, si ya ha llovido: las aplicaciones móviles muestran la cantidad medida hasta el momento. La aplicación web muestra el total previsto para todo el día.",
+      "Corea del Sur, días posteriores: las aplicaciones no muestran la cantidad del día, aunque muestren la probabilidad. Más adelante no muestran ninguna de las dos. Eso no significa que no vaya a llover.",
+      "Fuera de Corea del Sur: la probabilidad y la cantidad son los valores que la propia Visual Crossing da para todo el día.",
+      "A veces, la previsión coreana da cantidades para tramos de seis horas. Esos tramos se solapan, así que al sumarlos se contaría dos veces la misma lluvia. En ese caso, las aplicaciones no muestran la cantidad prevista para ese día. La probabilidad sí aparece.",
+      "Ejemplo de un día en Corea del Sur: si los tramos tienen probabilidades del 10 %, 20 %, 60 % y 30 %, el día muestra un 60 %.",
+    ],
   };
   // Each of these promised a daily total, or no chance, where the apps show something else.
-  const tooBroad: Record<(typeof ready)[number], string[]> = {
+  const tooBroad: Record<Language, string[]> = {
     en: ["the amounts of the hours are added together", "days covered by the short-term forecast", "no daily chance or amount"],
     ko: ["3시간 칸은 각 시간의", "국내 지역의 단기예보 기간", "하루 강수확률과 강수량이 나오지 않습니다"],
+    ja: ["3時間の欄は、各", "短期予報の期間", "1日の降水確率と降水量は表示されません"],
+    de: ["Spalte summiert die Mengen", "Tage der Kurzfristvorhersage", "weder eine Wahrscheinlichkeit noch eine Tagesmenge"],
+    fr: ["additionne les quantités", "jours couverts par les prévisions à court terme", "ni probabilité ni quantité pour la journée"],
+    pt: ["coluna de três horas soma", "dias da previsão de curto prazo", "não mostram a probabilidade nem a quantidade"],
+    es: ["columna de tres horas suma ", "días de la previsión a corto plazo", "no muestran la probabilidad ni la cantidad"],
   };
-  it.each(ready)("limits each daily rule to the days and apps that follow it in %s", (language) => {
+  it.each(languages)("limits each daily rule to the days and apps that follow it in %s", (language) => {
     const page = text(main(`/${language}/guide/precipitation/`));
     for (const fact of facts[language]) expect.soft(page).toContain(fact);
     for (const claim of tooBroad[language]) expect.soft(page).not.toContain(claim);
@@ -358,19 +529,21 @@ describe("lastmod sources", () => {
     ["landing/site/content/ja/about.ts", ["/ja/about/"]],
     ["landing/site/content/de/help.ts", ["/de/help/"]],
     ["landing/site/content/fr/updates.ts", ["/fr/updates/"]],
-    ["web/src/i18n/es.ts", ["/es/about/", "/es/help/"]],
+    ["landing/site/content/fr/guide/precipitation.ts", ["/fr/guide/", "/fr/guide/precipitation/"]],
+    ["landing/site/content/ja/guide-index.ts", ["/ja/guide/"]],
+    ["web/src/i18n/es.ts", ["/es/about/", "/es/guide/fine-dust/", "/es/help/"]],
     ["web/src/i18n/ko.ts", ["/ko/about/", "/ko/guide/fine-dust/", "/ko/help/"]],
     ["landing/site/catalogs/ko.ts", ["/ko/about/", ...topics.map((topic) => `/ko/guide/${topic}/`)].sort()],
     ["landing/site/catalogs/en.ts", ["/en/about/", ...topics.map((topic) => `/en/guide/${topic}/`)].sort()],
-    ["landing/site/catalogs/es.ts", ["/es/about/"]],
+    ["landing/site/catalogs/es.ts", ["/es/about/", ...topics.map((topic) => `/es/guide/${topic}/`)].sort()],
     ["landing/site/data/airkorea.json", ["/ko/guide/fine-dust/"]],
-    ["landing/site/data/airnow.json", ["/en/guide/fine-dust/"]],
-    ["landing/site/data/uv-index.json", ["/en/guide/uv-index/", "/ko/guide/uv-index/"]],
+    ["landing/site/data/airnow.json", all("guide/fine-dust").filter((address) => !address.startsWith("/ko/"))],
+    ["landing/site/data/uv-index.json", all("guide/uv-index")],
     ["landing/site/templates/help.ts", all("help")],
     ["landing/site/templates/about.ts", all("about")],
     ["landing/site/templates/updates.ts", all("updates")],
-    ["landing/site/templates/guide-index.ts", ["/en/guide/", "/ko/guide/"]],
-    ["landing/site/templates/guide.ts", ready.flatMap((language) => topics.map((topic) => `/${language}/guide/${topic}/`)).sort()],
+    ["landing/site/templates/guide-index.ts", all("guide")],
+    ["landing/site/templates/guide.ts", languages.flatMap((language) => topics.map((topic) => `/${language}/guide/${topic}/`)).sort()],
   ])("a change to %s moves only its pages", (path, addresses) => {
     expect(contentSourcePaths).toContain(path);
     expect(moved(path)).toEqual(addresses);
