@@ -112,10 +112,13 @@ normalized facts. Keep installation and session keys inside the calculation.
    above 1 or malformed session fields make the link ambiguous, even if the
    competing start lacks an ID or a number. Without a qualifying ID or
    contradiction, count the installation as unlinked. An earlier start with
-   the linked ID and number 1 is consistent. An earlier different ID or
-   higher number is prior use. A later independent session can have a number
-   above 1 or no number. Another ID claiming number 1 or a contradictory
-   number for the linked ID is ambiguous. A display never establishes linkage.
+   the linked ID and number 1 is consistent. An earlier `session_start` with a
+   different ID or a higher number indicates prior use. Missing `session_start`
+   rows can hide prior use or a competing start at the anchor. An earlier or
+   simultaneous `screen_view` on another ID with a number above 1 establishes
+   neither. A later independent session can have a number above 1 or no number.
+   Across all events, another ID claiming number 1 or a contradictory number
+   for the linked ID is ambiguous. A display never establishes linkage.
    Apply the same exclusions with and without a display.
 5. Require at least the full calendar day after the cohort date and strictly
    more than 30 minutes between last linked activity and the exclusive cutoff
