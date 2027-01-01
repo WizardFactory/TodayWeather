@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildSite, type BuildInputs, type SiteTree } from "./build.ts";
 import { catalogKeys, catalogs, webCatalogKeys } from "./catalogs/index.ts";
 import { checkTree } from "./check-tree.ts";
+import { cityProvider } from "./cities/provider.ts";
+import { answerFor, cityOf, viewsOf } from "./cities/tests/fixtures.ts";
 import { contentSourcePaths } from "./content-pages.ts";
 import { guides, pendingGuideLanguages } from "./content/index.ts";
 import { sourceUrls } from "./content/sources.ts";
@@ -424,6 +427,76 @@ describe("precipitation guides", () => {
     for (const label of [catalog["weather.precipitation.title"], upperLimit, "30~50 mm"]) expect.soft(page).toContain(label);
     const about = catalog["amount.about"].split("{value}")[0].trim().replace(".", "\\.");
     expect.soft(page).toMatch(new RegExp(`[‘“„「«] ?${about} ?[’”“」»]`));
+  });
+});
+
+// These checks read the rules of the built stylesheet as text and compare them with the tables they are written for.
+// They don't apply the rules: widths and line breaks are measured in a browser.
+describe("table styles", () => {
+  const seoul = cityOf("seoul");
+  const dry = answerFor(seoul);
+  for (const row of [...dry.short, ...dry.shortest, ...dry.midData.dailyData]) {
+    for (const key of ["pop", "rn1", "r06", "s06"]) delete row[key];
+  }
+  const site = buildSite({
+    providers: [...pageProviders, cityProvider([seoul], viewsOf([[seoul, dry]])), ...contentProviders],
+    tokenStylesheet: "", siteStylesheet: readFileSync(new URL("./styles/site.css", import.meta.url), "utf8"),
+    marketingSitemap, gitFacts: facts(),
+  });
+  const stylesheets = [...site.keys()].filter((path) => path.endsWith(".css"));
+  const css = site.get(stylesheets[0])!.toString();
+  const declarations = (selector: string) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, selectors]) => selectors.split(",\n").some((part) => part.trim() === selector))
+    .flatMap(([, , body]) => body.split(";").map((line) => line.trim()).filter(Boolean));
+  const tablesOf = (address: string) => main(address, site).match(/<table\b[\s\S]*?<\/table>/g) ?? [];
+  const cellsOf = (table: string) => [...new Set((table.match(/<tr>[\s\S]*?<\/tr>/g) ?? [])
+    .map((row) => (row.match(/<t[hd]\b/g) ?? []).join(" ")))];
+  const readings = "table:not(.city-table) th:first-child:nth-last-child(3)";
+  const temperatures = "table:not(.city-table) tbody th:first-child:nth-last-child(3)";
+
+  it.each(languages)("writes the %s feels-like examples as rows that the three-column rules select", (language) => {
+    const tables = tablesOf(`/${language}/guide/feels-like/`);
+    expect(tables).toEqual([expect.stringMatching(/^<table>/)]);
+    expect(tables.map(cellsOf)).toEqual([["<th <th <th", "<th <td <td"]]);
+    const rows = /<th scope="row">[−\d]+[\s\u00a0]?(°C|℃)<\/th><td>[^<]+<\/td><td>[−\d]+[\s\u00a0]?(°C|℃)<\/td>/g;
+    expect(tables.join("").match(rows)).toHaveLength(5);
+  });
+
+  it("lets three guide columns share a phone's width and breaks their text between words", () => {
+    for (const selector of [readings, `${readings} ~ *`]) {
+      expect.soft(declarations(selector), selector).toEqual(expect.arrayContaining(["min-width: 0", "overflow-wrap: break-word"]));
+    }
+  });
+
+  it("keeps each temperature with its sign and unit on one line", () => {
+    for (const selector of [temperatures, `${temperatures} ~ :last-child`]) {
+      expect.soft(declarations(selector), selector).toContain("white-space: nowrap");
+    }
+  });
+
+  it("keeps the minimum width of grade ranges for the two-column guide tables", () => {
+    expect(declarations(".site-main td")).toContain("min-width: 8.75rem");
+    for (const language of languages) {
+      const tables = topics.filter((topic) => topic !== "feels-like").flatMap((topic) => tablesOf(`/${language}/guide/${topic}/`));
+      expect(tables.map(cellsOf), language).toEqual(Array(4).fill(["<th <th", "<th <td"]));
+    }
+  });
+
+  it("keeps city tables out of the guide rules, also a dry forecast of three columns", () => {
+    const tables = tablesOf("/ko/weather/seoul/");
+    expect(tables.map((table) => cellsOf(table)[0])).toEqual(["<th <th <th", "<th <th <th <th"]);
+    for (const table of tables) expect(table).toMatch(/^<table class="city-table">/);
+    expect(declarations(".site-main .city-table td")).toContain("min-width: 0");
+    const threeColumns = css.match(/[^,{}]*nth-last-child\(3\)/g) ?? [];
+    for (const selector of threeColumns) expect(selector).toContain("table:not(.city-table) ");
+  });
+
+  it("names one stylesheet by its bytes on every page", () => {
+    const path = `site-assets/${createHash("sha256").update(css).digest("hex").slice(0, 12)}/site.css`;
+    expect(stylesheets).toEqual([path]);
+    for (const [name, bytes] of site) {
+      if (name.endsWith(".html")) expect(bytes.toString().match(/[^"]*site\.css/g), name).toEqual([`/${path}`]);
+    }
   });
 });
 
