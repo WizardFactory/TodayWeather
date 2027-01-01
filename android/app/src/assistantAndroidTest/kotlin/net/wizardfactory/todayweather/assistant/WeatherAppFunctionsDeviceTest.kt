@@ -56,21 +56,26 @@ class WeatherAppFunctionsDeviceTest {
             matches.associateBy { it.id.substringAfterLast('#') }
         }
         assertEquals(conditions.keys, indexed.keys)
-        val calls = conditions.entries.map { Triple(it.key, it.value, false) } +
-            Triple("resolve_location", "permission_required", true)
-        for ((operation, expected, private) in calls) {
+        val newYork = FunctionPlace(name = "New\u2028York")
+        val privateAlias = FunctionPlace(name = "우리\u00a0집")
+        val calls = conditions.entries.map { Triple(it.key, it.value, FunctionPlace(name = "Seoul")) } + listOf(
+            Triple("resolve_location", "permission_required", FunctionPlace(device = "current")),
+            Triple("resolve_location", "ok", newYork),
+            Triple("resolve_location", "needs_location", privateAlias),
+        )
+        for ((operation, expected, place) in calls) {
             val metadata = indexed.getValue(operation)
             fun <T : Any> input(type: Class<T>, value: T): AppFunctionData {
                 val definition = metadata.components.dataTypes.getValue(type.name) as AppFunctionObjectTypeMetadata
                 return AppFunctionData.serialize(definition, metadata.components, value, type)
             }
             val parameters = AppFunctionData.Builder(metadata.parameters, metadata.components).setString("language", "ko")
-            val seoul = input(FunctionPlace::class.java, if (private) FunctionPlace(device = "current") else FunctionPlace(name = "Seoul"))
+            val placeData = input(FunctionPlace::class.java, place)
             if (operation != "resolve_location") parameters.setAppFunctionData("time", input(FunctionTime::class.java, FunctionTime("now")))
             if (operation == "compare_locations") {
-                parameters.setAppFunctionDataList("places", listOf(seoul, input(FunctionPlace::class.java, FunctionPlace(name = "New York"))))
+                parameters.setAppFunctionDataList("places", listOf(placeData, input(FunctionPlace::class.java, FunctionPlace(name = "New York"))))
                     .setString("criterion", "temperature").setString("direction", "lower")
-            } else parameters.setAppFunctionData("place", seoul)
+            } else parameters.setAppFunctionData("place", placeData)
             when (operation) {
                 "get_weather" -> parameters.setString("view", "briefing")
                 "get_air_quality" -> parameters.setString("pollutant", "pm25")
@@ -83,13 +88,24 @@ class WeatherAppFunctionsDeviceTest {
                 .getAppFunctionData(ExecuteAppFunctionResponse.Success.PROPERTY_RETURN_VALUE)
             assertNotNull(operation, data)
             assertEquals(operation, expected, checkNotNull(data).getString("status"))
-            if (private) {
+            if (place.device == "current") {
                 assertNull(data.getString("detailUrl"))
                 assertTrue(data.getAppFunctionDataList("sites").orEmpty().isEmpty())
                 assertNotNull(data.getParcelable("privatePreview", android.app.PendingIntent::class.java))
             }
+            if (place == privateAlias) {
+                assertEquals("unknown_name", data.getAppFunctionDataList("gaps").orEmpty().single().getString("reason"))
+                assertTrue(data.getAppFunctionDataList("sites").orEmpty().isEmpty())
+                assertTrue(data.getAppFunctionDataList("choices").orEmpty().isEmpty())
+                assertNull(data.getString("detailUrl"))
+                assertNull(data.getParcelable("privatePreview", android.app.PendingIntent::class.java))
+            }
             if (operation == "resolve_location" && expected == "ok") {
-                assertEquals("https://link.todayweather.ai/place/seoul", data.getString("detailUrl"))
+                val slug = if (place == newYork) "new-york" else "seoul"
+                assertEquals("https://link.todayweather.ai/place/$slug", data.getString("detailUrl"))
+                if (place == newYork) {
+                    assertEquals("뉴욕", data.getAppFunctionDataList("sites").orEmpty().single().getString("label"))
+                }
             }
         }
     }

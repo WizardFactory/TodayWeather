@@ -62,8 +62,14 @@ internal data class CatalogSelection(
 )
 private data class Reference(val id: String, val expiresAt: Instant)
 
+// Unicode White_Space without the Java-specific (?U) flag, which Android does not support.
+private val unicodeWhitespace = Regex("""[\t-\r\u0085\p{Z}]+""")
+
 internal fun normalized(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFKC).trim().replace(Regex("(?U)\\s+"), " ").lowercase(Locale.ROOT)
+    Normalizer.normalize(text, Normalizer.Form.NFKC)
+        .replace(unicodeWhitespace, " ")
+        .trim()
+        .lowercase(Locale.ROOT)
 
 private val privateAliases = setOf(
     "home", "my home", "house", "my house", "work", "my work", "workplace", "my workplace",

@@ -97,6 +97,34 @@ class NativePublicPlacesTest {
     }
 
     @Test
+    fun unicodeWhitespaceResolvesPublicNamesAndKeepsPrivateNamesLocal() = runTest {
+        var grants = 0
+        var exchanges = 0
+        val client = NativePublicPlaces(origin, { grants++; grant() }, NativePlacesTransport { _, _, _ ->
+            exchanges++
+            matched()
+        }, { true }, { now }, savedLabels = { listOf("\u0085My Garden\u0085") })
+        val engine = engine(client, catalog = AssistantCatalog())
+
+        val public = engine.read(request.copy(places = listOf(AssistantPlace(name = "ＮＥＷ\u00a0\u3000\u2028\u2029ＹＯＲＫ"))))
+        assertEquals("ok", public.status)
+        assertEquals("New York", public.sites.single().label)
+
+        for (separator in listOf('\t', '\u0085', '\u001c', '\u200b')) {
+            val invalid = engine.read(request.copy(places = listOf(AssistantPlace(name = "New${separator}York"))))
+            assertEquals("unsupported", invalid.status, "Raw U+%04X".format(separator.code))
+        }
+        for (name in listOf("우리\u2029집", "My Garden")) {
+            val private = engine.read(request.copy(places = listOf(AssistantPlace(name = name))))
+            assertEquals("needs_location", private.status, name)
+            assertEquals(AssistantGap("unknown_name", inputIndex = 0), private.gaps.single())
+            assertTrue(private.sites.isEmpty() && private.choices.isEmpty())
+        }
+        assertEquals(0, grants)
+        assertEquals(0, exchanges)
+    }
+
+    @Test
     fun lookupRevokedWhileReadingSavedLabelsStopsBeforeGrant() = runTest {
         var enabled = true
         var calls = 0
