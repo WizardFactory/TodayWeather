@@ -15,6 +15,7 @@ object AnalyticsSchema {
     val EVENTS: Map<String, Map<String, Any>> = mapOf(
         "weather_fetch" to mapOf("outcome" to listOf("success", "network_error", "invalid_input"), "duration_ms" to DURATION),
         "weather_load" to mapOf("outcome" to listOf("success", "network_error", "invalid_response"), "duration_ms" to DURATION),
+        "weather_display" to emptyMap(),
         "favorite_change" to mapOf("action" to listOf("add", "remove")),
         "location_permission" to mapOf("outcome" to listOf("granted", "denied", "unknown")),
         // App Open (#3258): `app_open` and its presentation error `show_failed` (specs/issue-3246.md). The native card

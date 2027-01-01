@@ -122,7 +122,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
     )
 
     /** S03's chart block (`ng-if="timeWidth"`); S04's chart is always there. */
-    val showChart: Boolean = scope.type == ForecastType.MID || scope.timeWidth.let { it != null && it != 0.0 && !it.isNaN() }
+    val showChart: Boolean = scope.showsChart
 
     val hourlyAqiTitle: String = texts["LOC_HOURLY_AQI_FORECAST"] + " (beta)"
     val detailWeatherTitle: String = texts["LOC_DETAIL_WEATHER"]

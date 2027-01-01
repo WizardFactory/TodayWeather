@@ -595,6 +595,43 @@ class WeatherRepositoryTest {
     }
 
     @Test
+    fun normalizedPositionBelongsOnlyToThePublishedLiveEntry() = runTest {
+        val dir = Files.createTempDirectory("current-origin").toFile()
+        try {
+            val current = seoul.copy(currentPosition = true)
+            val response = current.copy(location = Location(37.57, 126.99))
+            val body = Json.parseToJsonElement(seoulBody).jsonObject
+            val coordinates = Json.parseToJsonElement("""{"lat":37.57,"long":126.99}""")
+            val normalized = JsonObject(body + ("location" to coordinates)).toString()
+            val live = repository({ _, _ -> normalized }, dir)
+            assertIs<LoadResult.Loaded>(live.load(current, units, emptyList(), true))
+            val published = live.weather.value.getValue("current")
+            assertEquals(WeatherRepository.locationKey(current), published.currentLocationKey)
+            assertEquals(WeatherRepository.locationKey(response), published.normalizedCurrentLocationKey)
+            assertFalse("normalizedCurrentLocationKey" in Json.parseToJsonElement(dir.listFiles()!!.single().readText()).jsonObject)
+
+            val reopened = repository({ _, _ -> normalized }, dir)
+            val restored = assertNotNull(reopened.cachedForWidget(seoul))
+            assertNull(reopened.cachedForWidget(response))
+            assertNull(restored.normalizedCurrentLocationKey)
+            assertEquals(published, restored)
+            assertEquals(published.hashCode(), restored.hashCode())
+            assertNull(published.copy().normalizedCurrentLocationKey)
+
+            // A new timestamp prevents StateFlow from conflating an otherwise equal cache replacement.
+            now++
+            assertIs<LoadResult.Loaded>(reopened.load(current, units, emptyList(), true))
+            val refreshed = reopened.weather.value.getValue("current")
+            assertEquals(now, refreshed.loadedAt)
+            assertEquals(published.currentLocationKey, refreshed.currentLocationKey)
+            assertEquals(WeatherRepository.locationKey(response), refreshed.normalizedCurrentLocationKey)
+            assertNull(restored.normalizedCurrentLocationKey)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun widgetsShareOnlyMatchingCoordinatesAndCanReadLegacyCurrentCaches() = runTest {
         val dir = Files.createTempDirectory("widget-weather").toFile()
         try {

@@ -81,6 +81,7 @@ class ForecastScope(
 
     /** Complete applies so far: each sets the charts' `scrollLeft` back to today's position (#2915 F3). */
     var scrolls: Int = 0; private set
+    private var isKmaRecord = false
 
     /** `init`: false when no place is enabled (Cordova opens the start popup instead). */
     fun open(city: JsonObject?, enabledCount: Int, hasPush: Boolean, now: Long = System.currentTimeMillis()): Boolean {
@@ -180,6 +181,8 @@ class ForecastScope(
             dayChart?.let { put("dayChart", it) }
             cw?.let { put("currentWeather", it) }
         })
+        // The UI source can carry over from a previous place. Only this record determines whether -50 is missing.
+        isKmaRecord = city["source"] == JsonPrimitive("KMA")
         // A complete apply scrolls both charts to today's position 300 ms later (`getTodayPosition`), the same data too.
         scrolls++
     }
@@ -227,6 +230,30 @@ class ForecastScope(
         value == null || value == JsonNull -> ""
         fahrenheit -> Js.numberToString(Js.round(Js.number(value)))
         else -> Js.display(value)
+    }
+
+    val showsChart: Boolean get() = type == ForecastType.MID || timeWidth.let { it != null && it != 0.0 && !it.isNaN() }
+
+    /** Temperatures used by this page's hero or chart. The caller also requires a complete apply. */
+    fun hasUsableWeather(): Boolean {
+        if (validTemperature((currentWeather as? JsonObject)?.get("t1h"))) return true
+        if (!showsChart) return false
+        return if (type == ForecastType.SHORT) {
+            val today = ((timeChart as? JsonArray)?.getOrNull(1) as? JsonObject)?.get("values") as? JsonArray
+            today?.drop(1)?.any { row ->
+                validTemperature(((row as? JsonObject)?.get("value") as? JsonObject)?.get("t3h"))
+            } == true
+        } else {
+            dayValues()?.any { row ->
+                val day = row as? JsonObject
+                validTemperature(day?.get("tmn")) && validTemperature(day?.get("tmx"))
+            } == true
+        }
+    }
+
+    private fun validTemperature(value: JsonElement?): Boolean {
+        val degrees = (value as? JsonPrimitive)?.content?.toDoubleOrNull() ?: return false
+        return degrees.isFinite() && degrees != -999.0 && !(isKmaRecord && degrees == -50.0)
     }
 
     /** `showHourlyAqiForecast()`: more than one row. */
