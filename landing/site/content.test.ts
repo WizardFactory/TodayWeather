@@ -464,7 +464,9 @@ describe("table styles", () => {
 
   it("lets three guide columns share a phone's width and breaks their text between words", () => {
     for (const selector of [readings, `${readings} ~ *`]) {
-      expect.soft(declarations(selector), selector).toEqual(expect.arrayContaining(["min-width: 0", "overflow-wrap: break-word"]));
+      expect.soft(declarations(selector), selector).toEqual(expect.arrayContaining([
+        "min-width: 0", "padding-inline: clamp(var(--tw-space-1), 5vw - .75rem, var(--tw-space-4))", "overflow-wrap: break-word",
+      ]));
     }
   });
 
