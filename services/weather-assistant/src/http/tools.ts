@@ -14,7 +14,7 @@ export const serverInfo = { name: 'todayweather', version: '1.0.0' };
 
 const descriptions: Record<Operation, string> = {
   resolve_location: 'Identify a public city or landmark before looking up weather. Supply a public name with optional country and locality or a choice reference returned by this service. Use language en, es, ja, de, pt, fr or ko.',
-  get_weather: 'Read current observations, hourly or daily forecasts, and supported life indices. Supply a public place or a choice reference and a time. Daily temperatures can include minimum and maximum values.',
+  get_weather: 'Read current observations, daily forecasts and supported life indices. Hourly results are timestamped samples with possible gaps. Supply a public place or choice reference and time. Daily temperatures can include min and max.',
   get_precipitation: 'Check rain or snow for a place and time. The answer distinguishes confirmed wet periods, the first observed or forecast wet sample and onset when evidence supports it.',
   get_air_quality: 'Check a place and time for the specified pollutant and air quality standard. The answer identifies the standard and any missing evidence.',
   get_activity_advice: 'Ask about an outdoor activity, clothing or an umbrella for a place and time. Recommendations require sufficient evidence and an approved policy.',

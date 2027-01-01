@@ -257,10 +257,12 @@ export function createWeatherAssistant<TrustedContext = unknown, Target = unknow
     let decision: Decision | undefined;
     let policyVersion: string | undefined;
     if (call.name === 'get_activity_advice' || call.name === 'compare_locations') {
+      const policyFacts = call.name === 'compare_locations' && call.arguments.criterion === 'air_quality' &&
+        call.arguments.time.kind !== 'now' ? facts.filter(fact => fact.basis === 'forecast') : facts;
       const preferenceMissing = call.name === 'compare_locations' &&
         numericCriteria.some(criterion => criterion === call.arguments.criterion) && !call.arguments.direction;
       if (preferenceMissing) gaps.push({ reason: 'direction_required' });
-      if (facts.length && gaps.every(gap => gap.essential === false)) {
+      if (policyFacts.length && gaps.every(gap => gap.essential === false)) {
         // Validate inputs to the injected policy before it can consume the evidence.
         parseResult({
           status: gaps.length ? 'partial' : 'ok', contractVersion, language: args.language, policyVersion: 'reference-1',
@@ -268,7 +270,7 @@ export function createWeatherAssistant<TrustedContext = unknown, Target = unknow
         }, { call, at: requestAt });
         const verdict = await dependencies.decide?.({
           query: query as Extract<ReadQuery, { name: DecisionCall['name'] }>,
-          requestAt, sites: timedSites, facts, gaps,
+          requestAt, sites: timedSites, facts: policyFacts, gaps,
         });
         decision = verdict?.decision;
         policyVersion = verdict?.policyVersion;

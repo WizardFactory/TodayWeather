@@ -501,18 +501,45 @@ public struct AssistantWeatherReader {
             let selected = raw["airInfoList"]?.arrayValue?.first ?? raw["airInfo"] ?? .null
             let standardMatches = raw["units"]?["airUnit"]?.stringValue == query.air.rawValue
             let gradeMax: Double = query.air == .airkorea || query.air == .who ? 4 : 6
-            let kma = raw["source"]?.stringValue == "KMA"
+            if !window.isNow, now < window.until {
+                let future = max(now, window.from)..<window.until
+                if raw["source"]?.stringValue == "KMA" {
+                    forecastAir(selected, metrics: metrics, standardMatches: standardMatches, gradeMax: gradeMax, future: future)
+                }
+                // Qualify forecast evidence before appending eligible observations as context.
+                for metric in metrics where !evidence.facts.contains(where: { $0.metric == metric && $0.basis == .forecast })
+                    && !evidence.gaps.contains(where: { $0.metric == metric }) {
+                    evidence.addGap(metric, .missingField, period: future)
+                }
+            }
             observedAir(selected, metrics: metrics, standardMatches: standardMatches, gradeMax: gradeMax, civilZone: civilZone)
-            guard !window.isNow, kma, let provider = selected["forecastSource"]?.stringValue,
-                  ["kaq", "airkorea"].contains(provider), approved.contains(provider),
-                  text(selected["forecastStationName"]) != nil else { return }
+        }
+
+        mutating func forecastAir(_ selected: JSONValue, metrics: Set<AssistantMetric>, standardMatches: Bool,
+                                  gradeMax: Double, future: Range<Date>) {
+            let supported = [AssistantMetric.pm25, .pm10].filter { metrics.contains($0) }
+            guard !supported.isEmpty, let provider = selected["forecastSource"]?.stringValue,
+                  ["kaq", "airkorea"].contains(provider) else { return }
+            guard approved.contains(provider) else {
+                for metric in supported { evidence.addGap(metric, .approvalMissing, period: future) }
+                return
+            }
+            guard let station = text(selected["forecastStationName"]),
+                  !station.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                for metric in supported { evidence.addGap(metric, .coverageMismatch, period: future) }
+                return
+            }
             let forecastCredit = provider == "kaq" ? "KAQ" : "AirKorea"
             let lease = (provider == "kaq" ? 15.0 : 9.0) * Self.hour
-            for metric in [AssistantMetric.pm25, .pm10] where metrics.contains(metric) {
+            for metric in supported {
                 for row in selected["pollutants"]?[metric.rawValue]?["hourly"]?.arrayValue ?? [] {
                     guard let hour = AssistantWindow.localStamp(row["date"]?.stringValue, zone: Self.kst),
-                          now <= hour, let issued = timely(AssistantWindow.localStamp(row["pubDate"]?.stringValue, zone: Self.kst)),
-                          issued <= hour, let concentration = value(row["val"]) else { continue }
+                          future.contains(hour), let concentration = value(row["val"]) else { continue }
+                    guard let issued = timely(AssistantWindow.localStamp(row["pubDate"]?.stringValue, zone: Self.kst)),
+                          issued <= hour else {
+                        evidence.addGap(metric, .missingValidity, period: future)
+                        continue
+                    }
                     let expires = min(issued.addingTimeInterval(lease), hour.addingTimeInterval(Self.hour))
                     add(metric, concentration, "µg/m³", source: provider, credit: forecastCredit,
                         from: hour, expires: expires, issued: issued)

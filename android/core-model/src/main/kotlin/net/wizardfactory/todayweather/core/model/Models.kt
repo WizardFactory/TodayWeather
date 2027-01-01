@@ -111,7 +111,6 @@ class ChartSeries(json: JsonObject) : JsonView(json) {
     val displayItemCount get() = num("displayItemCount")
 }
 
-/** Converted weather of one place, as `WeatherUtil.convertWeatherData` returns it. */
 /** An overseas supplemental forecast hour in fixed physical units. */
 class HourlyDetails(json: JsonObject) : JsonView(json) {
     val at get() = str("at")
@@ -130,6 +129,7 @@ class HourlyDetails(json: JsonObject) : JsonView(json) {
     val precipUntil get() = str("precipUntil")
 }
 
+/** Converted weather of one place, as `WeatherUtil.convertWeatherData` returns it. */
 class PlaceWeather(json: JsonObject) : JsonView(json) {
     val source get() = str("source")
     val name get() = str("name")

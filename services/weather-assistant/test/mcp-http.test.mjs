@@ -155,6 +155,7 @@ test('discovery examples cover every operation and locale on both profiles', asy
     assert.ok(Buffer.byteLength(description) <= 512, name + ' description length');
     const [purpose, ...examples] = description.split('\n');
     assert.ok(purpose.endsWith('Examples:'), name + ' example heading');
+    if (name === 'get_weather') assert.match(purpose, /hourly.*timestamped samples.*gaps/i);
     const entries = examples.map(line => /^([a-z]{2}): (.+)$/.exec(line));
     assert.ok(entries.every(Boolean), name + ' nonempty labeled examples');
     assert.deepEqual(entries.map(([, locale]) => locale), locales, name);

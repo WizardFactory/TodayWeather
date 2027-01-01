@@ -3,6 +3,7 @@ import { compareInstant, validZone } from '../instants.js';
 import { pollutants, precipitationMetrics } from '../schema.js';
 import type { Activity, FactMetric } from '../schema.js';
 import type { EvidenceBundle } from '../evidence.js';
+import { airForecastWindow, hasAirCoverageGap, isAirPollutant } from '../validation.js';
 import { Evidence, pointMatches, record, stamp } from './evidence.js';
 import type { Request, SourceApprovals, WeatherSource, WeatherTarget, Wire } from './evidence.js';
 import { readPrimary, readUnits } from './primary.js';
@@ -178,11 +179,6 @@ function transport(options: WeatherReaderOptions) {
   };
 }
 
-function airField(e: Evidence): FactMetric | undefined {
-  const query = e.request.query;
-  return query.name === 'get_air_quality' ? query.arguments.pollutant : pollutants.find(code => e.wants(code));
-}
-
 function verifyPlace(raw: Wire, target: WeatherTarget): raw is Wire & { source: 'KMA' | 'VC' } {
   if (raw.source !== 'KMA' && raw.source !== 'VC') return false;
   if (!pointMatches(raw.location, target, true)) return false;
@@ -200,13 +196,19 @@ function worldZone(raw: Wire, siteZone: string) {
 }
 
 function missing(e: Evidence) {
+  const query = e.request.query;
+  const futureAir = airForecastWindow(query.arguments.time, e.window, e.at);
   const semanticOnly = new Set<FactMetric>(['air_grade', 'ranked_summary', 'yesterday_delta']);
   for (const metric of e.metrics) {
+    if (futureAir && isAirPollutant(metric)) {
+      if (!e.facts.some(fact => fact.metric === metric && fact.basis === 'forecast') &&
+        !hasAirCoverageGap(e.gaps, e.request.site.id, metric, futureAir)) e.gap('missing_field', metric);
+      continue;
+    }
     if (semanticOnly.has(metric) || e.facts.some(fact => fact.metric === metric) ||
       e.gaps.some(gap => gap.field === metric)) continue;
     e.gap('missing_field', metric, undefined, metric === 'warning' ? false : undefined);
   }
-  const query = e.request.query;
   if (query.name !== 'get_weather' || (query.arguments.view !== 'daily' && query.arguments.view !== 'life')) return;
   // The range belongs to the resolved request, including after local midnight.
   // Report uncovered spans for each requested daily metric independently.
@@ -257,21 +259,22 @@ export function createWeatherReader(options: WeatherReaderOptions) {
     const optional: Promise<(e: Evidence) => void>[] = [];
 
     function supplement(
-      endpoint: Exclude<Endpoint, ''>, field: FactMetric, sources: readonly WeatherSource[],
+      endpoint: Exclude<Endpoint, ''>, fields: readonly FactMetric[], sources: readonly WeatherSource[],
       decode: (e: Evidence, wire: Wire) => void,
     ) {
-      const essential = field !== 'warning';
+      const report = (reason: Failure['reason'] | 'approval_missing') => (e: Evidence) => {
+        for (const field of fields) e.gap(reason, field, undefined, field === 'warning' ? false : true);
+      };
       if (!sources.some(source => initial.approved(source))) {
-        optional.push(Promise.resolve(e => e.gap('approval_missing', field, undefined, essential)));
+        optional.push(Promise.resolve(report('approval_missing')));
         return;
       }
-      optional.push(resolve(endpoint).then(reply => 'wire' in reply ? e => decode(e, reply.wire)
-        : e => e.gap(reply.reason, field, undefined, essential)));
+      optional.push(resolve(endpoint).then(reply => 'wire' in reply ? e => decode(e, reply.wire) : report(reply.reason)));
     }
 
     const initialWarning = warningSource(target.country);
     const supplementWarning = (issuer: 'AEMET' | 'meteo-france') => {
-      supplement('/warnings', 'warning', [issuer], (e, data) => readWarnings(e, data, target, issuer));
+      supplement('/warnings', ['warning'], [issuer], (e, data) => readWarnings(e, data, target, issuer));
     };
     if (initial.wants('warning') && initialWarning) supplementWarning(initialWarning);
 
@@ -284,17 +287,19 @@ export function createWeatherReader(options: WeatherReaderOptions) {
     const countryValue = target.country ?? wire?.country ?? record(wire?.location).country;
     const country = typeof countryValue === 'string' && /^[A-Z]{2}$/.test(countryValue) ? countryValue : undefined;
     const wantsForecast = request.query.arguments.time.kind !== 'now';
-    const air = airField(initial);
+    const air = [...metrics].filter(isAirPollutant);
 
-    if (wire?.source === 'VC' && air && wantsForecast) {
+    if (wire?.source === 'VC' && air.length && wantsForecast) {
       if (wire.airForecastAvailable === true) {
         supplement('/air-forecast', air, airForecastSources, (e, data) => readAirForecast(e, data, air));
       } else {
-        optional.push(Promise.resolve(e => e.gap('unsupported_region', air)));
+        optional.push(Promise.resolve(e => {
+          for (const field of air) e.gap('unsupported_region', field);
+        }));
       }
     }
     if (initial.wants('pollen') && wire?.pollenForecastAvailable === true) {
-      supplement('/pollen-forecast', 'pollen', pollenForecastSources, (e, data) => readPollenForecast(e, data, country));
+      supplement('/pollen-forecast', ['pollen'], pollenForecastSources, (e, data) => readPollenForecast(e, data, country));
     }
     if (initial.wants('warning') && !initialWarning) {
       const issuer = warningSource(country);
@@ -319,12 +324,14 @@ export function createWeatherReader(options: WeatherReaderOptions) {
           if (metric !== 'warning' && !airMetrics.some(code => code === metric)) evidence.gap('approval_missing', metric);
         }
       }
-      if (air) readBaseAir(evidence, wire, units.airUnit, wantsForecast, civilZone);
+      if (air.length) readBaseAir(evidence, wire, air, units.airUnit, wantsForecast, civilZone);
     } else {
       evidence.gap(!canReadPrimary ? 'approval_missing' : 'reason' in base ? base.reason : zoneGap ?? 'coverage_mismatch');
     }
     for (const decode of apply) decode(evidence);
-    if (wire || evidence.facts.length) missing(evidence);
+    if (wire || evidence.facts.length || air.length && airForecastWindow(request.query.arguments.time, evidence.window, at)) {
+      missing(evidence);
+    }
     return evidence.result();
   };
 }

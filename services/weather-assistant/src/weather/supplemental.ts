@@ -1,7 +1,7 @@
 import { compareInstant } from '../instants.js';
 import { pollutants } from '../schema.js';
-import type { AirStandard, Fact, FactMetric } from '../schema.js';
-import { overlaps } from '../validation.js';
+import type { AirStandard, Fact, Gap } from '../schema.js';
+import { airForecastWindow, overlaps } from '../validation.js';
 import { add, calendarSpan, day, earlier, hour, isCivilStamp, KST, label, number, pointMatches, record, rows, stamp, wall } from './evidence.js';
 import type { Evidence, WeatherSource, WeatherTarget, Wire } from './evidence.js';
 
@@ -24,58 +24,55 @@ function airUnit(pollutant: Pollutant): Fact['unit'] {
   return pollutant === 'aqi' ? 'index' : pollutant === 'pm25' || pollutant === 'pm10' ? 'µg/m³' : 'ppm';
 }
 
-function pollutantNeeded(e: Evidence, code: Pollutant) {
-  const query = e.request.query;
-  return e.wants(code) && (query.name !== 'get_air_quality' || query.arguments.pollutant === code);
+function readObservedAir(
+  e: Evidence, raw: Wire, selected: Wire, code: Pollutant, standard: AirStandard, unitsValid: boolean,
+  civilZone: string | undefined,
+) {
+  const contextOnly = airForecastWindow(e.request.query.arguments.time, e.window, e.at) ? false : undefined;
+  const last = record(selected.last);
+  const provider = last.source ?? selected.source;
+  const source = knownSource(airSources, provider);
+  if (!source || typeof provider !== 'string') return e.gap('unsupported_region', code, undefined, contextOnly);
+  if (last.source !== undefined && selected.source !== undefined && last.source !== selected.source) {
+    return e.gap('coverage_mismatch', code, undefined, contextOnly);
+  }
+  const reading = number(last[code + 'Value']);
+  // Converted legacy indices never become concentrations.
+  if (reading === undefined || (code === 'aqi' ? !unitsValid : provider === 'waqi')) return;
+  const credit = label(last.attribution ?? selected.attribution);
+  const at = raw.source === 'KMA' && provider === 'airkorea'
+    ? wall(last.dataTime, KST)
+    : stamp(last.observedAt) ?? wall(last.dataTime, raw.source === 'KMA' ? KST : civilZone);
+  if (!at || compareInstant(at, e.at) > 0) {
+    const naive = !at && raw.source === 'VC' && !civilZone && isCivilStamp(last.dataTime);
+    return e.gap(naive ? 'unknown_zone' : 'unknown_observation', code, undefined, contextOnly);
+  }
+  if (provider === 'waqi' && !credit) return e.gap('approval_missing', code, undefined, contextOnly);
+  const observed = {
+    basis: 'observed' as const, coverage: 'instant' as const, source: provider,
+    from: at, until: at, observedAt: at, expiresAt: add(at, 8 * hour),
+  };
+  e.add(source, {
+    ...observed, metric: code, value: reading, unit: airUnit(code), ...(code === 'aqi' ? { standard } : {}),
+  }, credit ? { credit } : {});
+  const grade = number(last[code + 'Grade'], 1, standard.startsWith('airkorea') ? 4 : 6);
+  if (unitsValid && grade !== undefined && Number.isInteger(grade)) {
+    e.add(source, { ...observed, metric: 'air_grade', pollutant: code, standard, value: grade, unit: 'grade' },
+      credit ? { credit } : {});
+  }
 }
 
-export function readBaseAir(e: Evidence, raw: Wire, standard: AirStandard, forecastNeeded: boolean, civilZone: string | undefined) {
+export function readBaseAir(
+  e: Evidence, raw: Wire, fields: readonly Pollutant[], standard: AirStandard, forecastNeeded: boolean,
+  civilZone: string | undefined,
+) {
+  // Keep the selected station's measurements together and never substitute a nearby station's grade.
   const selected = rows(raw.airInfoList)[0] ?? record(raw.airInfo);
+  if (!Object.keys(selected).length) return;
   const unitsValid = record(raw.units).airUnit === standard;
   if (!unitsValid) e.gap('coverage_mismatch', 'air_grade');
-  for (const code of pollutants.filter(code => pollutantNeeded(e, code))) {
-    // AirKorea results are ordered by the server's station selection. Do not
-    // merge a farther station's grade or AQI with a selected concentration.
-    if (!Object.keys(selected).length) continue;
-    const last = record(selected.last);
-    const provider = last.source ?? selected.source;
-    const source = knownSource(airSources, provider);
-    if (!source || typeof provider !== 'string') {
-      e.gap('unsupported_region', code);
-      continue;
-    }
-    if (last.source !== undefined && selected.source !== undefined && last.source !== selected.source) {
-      e.gap('coverage_mismatch', code);
-      continue;
-    }
-    const reading = number(last[code + 'Value']);
-    const credit = label(last.attribution ?? selected.attribution);
-    // Converted legacy indices and modeled values never become concentrations.
-    // WAQI concentration recovery from an index is intentionally unsupported.
-    const concentrationsVerified = provider !== 'waqi';
-    if (reading !== undefined && (code === 'aqi' ? unitsValid : concentrationsVerified)) {
-      const at = raw.source === 'KMA' && provider === 'airkorea'
-        ? wall(last.dataTime, KST)
-        : stamp(last.observedAt) ?? wall(last.dataTime, raw.source === 'KMA' ? KST : civilZone);
-      if (!at || compareInstant(at, e.at) > 0) {
-        e.gap(!at && raw.source === 'VC' && !civilZone && isCivilStamp(last.dataTime) ? 'unknown_zone' : 'unknown_observation', code);
-      } else if (provider === 'waqi' && !credit) {
-        e.gap('approval_missing', code);
-      } else {
-        const observed = {
-          basis: 'observed' as const, coverage: 'instant' as const, source: provider,
-          from: at, until: at, observedAt: at, expiresAt: add(at, 8 * hour),
-        };
-        e.add(source, {
-          ...observed, metric: code, value: reading, unit: airUnit(code), ...(code === 'aqi' ? { standard } : {}),
-        }, credit ? { credit } : {});
-        const grade = number(last[code + 'Grade'], 1, standard.startsWith('airkorea') ? 4 : 6);
-        if (unitsValid && grade !== undefined && Number.isInteger(grade)) {
-          e.add(source, { ...observed, metric: 'air_grade', pollutant: code, standard, value: grade, unit: 'grade' },
-            credit ? { credit } : {});
-        }
-      }
-    }
+  for (const code of fields) {
+    readObservedAir(e, raw, selected, code, standard, unitsValid, civilZone);
     if (!forecastNeeded || raw.source !== 'KMA') continue;
     const forecastSource = selected.forecastSource;
     if (forecastSource !== 'kaq' && forecastSource !== 'airkorea') continue;
@@ -110,24 +107,28 @@ export function readBaseAir(e: Evidence, raw: Wire, standard: AirStandard, forec
   }
 }
 
-export function readAirForecast(e: Evidence, raw: Wire, field: FactMetric) {
+export function readAirForecast(e: Evidence, raw: Wire, fields: readonly Pollutant[]) {
+  const reportGap = (reason: Gap['reason']) => {
+    for (const field of fields) e.gap(reason, field);
+  };
   const provider = raw.source;
   const source = knownSource(airSources, provider);
   if (!source || typeof provider !== 'string' || (source !== 'google_air' && source !== 'openweather')) {
-    e.gap(raw.available === false ? 'provider_unavailable' : 'coverage_mismatch', field);
-    return;
+    return reportGap(raw.available === false ? 'provider_unavailable' : 'coverage_mismatch');
   }
   const retrieved = stamp(raw.retrievedAt);
   const credit = label(raw.attribution);
-  if (!e.approved(source) || !credit) return e.gap('approval_missing', field);
-  if (!retrieved || compareInstant(retrieved, e.now) > 0) return e.gap('missing_validity', field);
+  if (!e.approved(source) || !credit) return reportGap('approval_missing');
+  if (!retrieved || compareInstant(retrieved, e.now) > 0) return reportGap('missing_validity');
 
+  // Google UAQI and local indexes and the OpenWeather 1–5 scale have no
+  // verified equivalence to the assistant's four standards.
+  if (fields.includes('aqi')) e.gap('coverage_mismatch', 'aqi');
+  const concentrations = fields.filter(code => code !== 'aqi');
   for (const row of rows(raw.rows)) {
     const at = stamp(row.at);
     if (!at) continue;
-    // The wire's Google UAQI and local indexes and OpenWeather 1–5 scale
-    // have no verified equivalence to the assistant's four standards.
-    for (const code of pollutants.filter(code => code !== 'aqi' && pollutantNeeded(e, code))) {
+    for (const code of concentrations) {
       const value = number(record(row.pollutants)[code]);
       if (value === undefined) continue;
       e.add(source, {
@@ -135,9 +136,6 @@ export function readAirForecast(e: Evidence, raw: Wire, field: FactMetric) {
         from: at, until: at, expiresAt: earlier(add(retrieved, hour), add(at, hour)),
       }, { credit });
     }
-  }
-  if (!e.facts.some(fact => fact.metric === field && fact.basis === 'forecast')) {
-    e.gap(field === 'aqi' ? 'coverage_mismatch' : 'gap', field);
   }
 }
 

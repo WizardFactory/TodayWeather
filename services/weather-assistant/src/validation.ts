@@ -223,7 +223,7 @@ function uniqueBy<Item>(items: Item[], key: (item: Item) => string | number): bo
   return new Set(items.map(key)).size === items.length;
 }
 
-function validateDecision(result: Result, facts: Fact[], sites: ResultSite[], call?: Call): void {
+function validateDecision(result: Result, facts: Fact[], sites: ResultSite[], call?: Call, at?: string): void {
   const decision = result.decision;
   if (!decision) return;
   requireContract(!call || call.name === 'get_activity_advice' || call.name === 'compare_locations',
@@ -239,6 +239,12 @@ function validateDecision(result: Result, facts: Fact[], sites: ResultSite[], ca
   const support = decision.facts.map(id => facts.find(fact => fact.id === id));
   requireContract(support.every(fact => fact && fact.metric !== 'ranked_summary' && hasSourceTimes(fact)),
     'result', 'Decision requires attributable, timestamped evidence');
+  if (call?.name === 'compare_locations' && call.arguments.criterion === 'air_quality') {
+    requireContract(support.every(fact => {
+      const window = sites.find(site => site.id === fact?.site)?.window;
+      return !window || !airForecastWindow(call.arguments.time, window, at) || fact?.basis === 'forecast';
+    }), 'result', 'Future air comparisons require forecast decision evidence');
+  }
   if (decision.kind === 'recommend') {
     requireContract(sites.some(site => site.id === decision.site) && support.some(fact => fact?.site === decision.site),
       'result', 'Recommendation must reference evidence at its selected site');
@@ -368,6 +374,12 @@ export function parseResult(value: unknown, { call, at, approvedPublicPointUrl }
     requireContract(fact.basis !== 'forecast' || !site.window || overlaps(fact, site.window) ||
       Boolean(value.precipitation?.onsetAt) && isPrecedingDry(fact, site.window),
       'result', 'Forecast is outside its resolved window');
+    if (call && 'time' in call.arguments && site.window && isAirMetric(fact.metric)) {
+      requireContract(airEvidenceInScope(fact, call.arguments.time, site.window, at, call.name === 'compare_locations'),
+        'result', 'Air evidence is outside its requested scope');
+      requireContract(fact.basis !== 'observed' || fact.observedAt || !airForecastWindow(call.arguments.time, site.window, at),
+        'result', 'Future air observation context requires its observation time');
+    }
     requiresGap(fact, gaps);
   }
   if (call?.name === 'resolve_location') {
@@ -383,6 +395,16 @@ export function parseResult(value: unknown, { call, at, approvedPublicPointUrl }
     requireContract(!units?.air || facts.every(fact =>
       (fact.metric !== 'air_grade' && fact.metric !== 'aqi') || fact.standard === units.air),
     'result', 'Air evidence must use the requested standard');
+  }
+  const air = call && requiredAirMetric(call);
+  if (air && call && 'time' in call.arguments && successful) {
+    for (const site of places) {
+      const future = site.window && airForecastWindow(call.arguments.time, site.window, at);
+      if (!future) continue;
+      requireContract(facts.some(fact => fact.site === site.id && fact.metric === air && fact.basis === 'forecast') ||
+        (status === 'partial' && hasAirCoverageGap(gaps, site.id, air, future)),
+      'result', 'Future air result requires forecast evidence or an essential field gap');
+    }
   }
   if (call?.name === 'get_precipitation' && successful) {
     requireContract(value.precipitation && facts.every(fact =>
@@ -405,16 +427,58 @@ export function parseResult(value: unknown, { call, at, approvedPublicPointUrl }
     requireContract(value.decision.kind === 'abstain' && (status === 'unavailable' || status === 'unsupported'),
       'result', 'This outcome cannot carry a decision');
   }
-  validateDecision(value, facts, places, call);
+  validateDecision(value, facts, places, call, at);
   return value;
 }
 
-export function overlaps(span: Pick<Fact, 'from' | 'until'>, window: ResolvedWindow): boolean {
+type Bounds = Pick<ResolvedWindow, 'from' | 'until'>;
+
+export function overlaps(span: Bounds, window: Bounds): boolean {
   return compareInstant(span.from, window.until) < 0 && (
     compareInstant(span.from, span.until) === 0
       ? compareInstant(span.from, window.from) >= 0
       : compareInstant(span.until, window.from) > 0
   );
+}
+
+type AirPollutant = typeof pollutants[number];
+
+export function isAirPollutant(metric: Fact['metric']): metric is AirPollutant {
+  return pollutants.some(pollutant => pollutant === metric);
+}
+
+export function isAirMetric(metric: Fact['metric']): boolean {
+  return metric === 'air_grade' || isAirPollutant(metric);
+}
+
+export function requiredAirMetric(call: Call): AirPollutant | undefined {
+  if (call.name === 'get_air_quality') return call.arguments.pollutant;
+  if (call.name === 'compare_locations' && call.arguments.criterion === 'air_quality') return 'aqi';
+}
+
+export function airForecastWindow(time: Time, window: Bounds, at?: string): Bounds | undefined {
+  if (time.kind === 'now' || !at || compareInstant(window.until, at) <= 0) return;
+  return { from: compareInstant(window.from, at) < 0 ? at : window.from, until: window.until };
+}
+
+export function airEvidenceInScope(
+  fact: Bounds & Pick<Fact, 'basis'>, time: Time, window: Bounds, at?: string, comparison = false,
+): boolean {
+  if (time.kind === 'now') return fact.basis === 'observed';
+  const future = airForecastWindow(time, window, at);
+  if (fact.basis === 'observed' && !comparison && (future || !at)) return true;
+  return overlaps(fact, fact.basis === 'forecast' && future ? future : window);
+}
+
+const airCoverageReasons: ReadonlySet<Gap['reason']> = new Set([
+  'missing_field', 'coverage_mismatch', 'unsupported_region', 'expired', 'offline',
+  'budget', 'provider_unavailable', 'approval_missing', 'missing_validity', 'gap',
+]);
+
+export function hasAirCoverageGap(gaps: readonly Gap[], site: string, field: AirPollutant, future: Bounds): boolean {
+  return gaps.some(gap => gap.site === site && gap.field === field && gap.essential !== false &&
+    airCoverageReasons.has(gap.reason) &&
+    (!gap.from || !gap.until || overlaps({ from: gap.from, until: gap.until }, future)));
 }
 
 export function verifyRequestedWindow(time: Time, site: Site, window: ResolvedWindow, at?: string): void {

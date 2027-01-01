@@ -259,6 +259,97 @@ extension WeatherAssistantTests {
         }
     }
 
+    func testAirForecastRequiresEvidenceInFuturePartForEachPollutant() throws {
+        let primary = try XCTUnwrap(vector("weather-wire")["korea"]?.objectValue)
+        let station = try XCTUnwrap(primary["airInfoList"]?.arrayValue?.first?.objectValue)
+        let point = AssistantWeatherReader.Point(lat: 37.5, lon: 127, country: "KR")
+        let now = try date(.string("2026-12-31T04:00:00Z"))
+        let hour = try date(.string("2026-12-31T07:00:00Z"))
+        let zone = "Asia/Seoul"
+        let observationOnly = station.removing("forecastSource").removing("pollutants")
+        func read(_ air: JSONObject, _ query: AssistantWeatherQuery, _ time: AssistantTime) throws -> AssistantEvidence {
+            let window = try AssistantWindow.resolve(time, at: now, zone: zone)
+            let raw = primary.setting("airInfoList", .array([.object(air)]))
+            return AssistantWeatherReader.read(.object(raw), point: point, query: query, window: window, at: now,
+                                               approvedSources: ["KMA", "airkorea"])
+        }
+        for metric in [AssistantMetric.pm25, .pm10, .aqi] {
+            let query = AssistantWeatherQuery(.air, pollutant: metric)
+            let current = try read(station, query, .now)
+            XCTAssertTrue(current.gaps.isEmpty, "\(metric)")
+            XCTAssertTrue(current.facts.allSatisfy { $0.basis == .observed })
+            let spanning = try read(observationOnly, query, .civil(day: "today"))
+            XCTAssertEqual(spanning.facts.first { $0.metric == metric }?.observedAt, now)
+            XCTAssertTrue(spanning.gaps.contains { $0.metric == metric && $0.reason == .missingField }, "\(metric)")
+            let tomorrow = try read(observationOnly, query, .civil(day: "tomorrow"))
+            XCTAssertTrue(tomorrow.facts.isEmpty)
+            XCTAssertTrue(tomorrow.gaps.contains { $0.metric == metric && $0.reason == .missingField })
+        }
+
+        let query = AssistantWeatherQuery(.air, pollutant: .pm25)
+        let forecastRow = try XCTUnwrap(station["pollutants"]?["pm25"]?["hourly"]?.arrayValue?.first?.objectValue)
+        func forecast(_ row: JSONObject) -> JSONObject {
+            station.setting("pollutants", .object(JSONObject([
+                ("pm25", .object(JSONObject([("hourly", .array([.object(row)]))])))
+            ])))
+        }
+        let zero = forecast(forecastRow.setting("val", .number(JSONNumber(0))))
+        let valid = try read(zero, query, .instant(hour))
+        XCTAssertTrue(valid.gaps.isEmpty)
+        XCTAssertEqual(valid.facts.first { $0.metric == .pm25 }?.value, .number(0))
+        XCTAssertTrue(valid.facts.allSatisfy { $0.basis == .forecast })
+        let atRequest = forecast(forecastRow.setting("date", .string("2026-12-31 13:00")))
+        let instant = try read(atRequest, query, .instant(now))
+        XCTAssertTrue(instant.facts.contains { $0.metric == .pm25 && $0.basis == .forecast })
+        XCTAssertTrue(instant.gaps.isEmpty)
+        XCTAssertTrue(try read(atRequest, query, .now).facts.allSatisfy { $0.basis == .observed })
+        let observationAtRequest = try read(observationOnly, query, .instant(now))
+        XCTAssertTrue(observationAtRequest.gaps.contains { $0.metric == .pm25 && $0.reason == .missingField })
+
+        let compare = AssistantWeatherQuery(.compare, criterion: .airQuality(.lower))
+        let context = try read(observationOnly, compare, .instant(now))
+        let window = try AssistantWindow.resolve(.instant(now), at: now, zone: zone)
+        let site = AssistantPolicy.Site(window: window, evidence: context, resolution: "exact")
+        let policy = try vector("policy-decisions")
+        let approval = AssistantPolicy.FixtureApproval(version: try XCTUnwrap(policy["policyVersion"]?.stringValue),
+            scope: try XCTUnwrap(policy["scope"]?.stringValue), criteria: ["air_quality"])
+        let decision = AssistantPolicy.evaluate(compare, sites: [site, site], now: now, approval: approval)
+        XCTAssertEqual(decision.kind, .abstain)
+        XCTAssertEqual(decision.reason, .missingField)
+
+        let otherField = try read(zero, .init(.weather, metrics: [.pm25, .pm10]), .civil(day: "today"))
+        XCTAssertTrue(otherField.facts.contains { $0.metric == .pm25 && $0.basis == .forecast })
+        XCTAssertFalse(otherField.gaps.contains { $0.metric == .pm25 })
+        XCTAssertTrue(otherField.gaps.contains { $0.metric == .pm10 && $0.reason == .missingField })
+        let clipped = try read(zero, query, .interval(now.addingTimeInterval(-3600), hour))
+        XCTAssertTrue(clipped.facts.allSatisfy { $0.basis == .observed })
+        XCTAssertTrue(clipped.gaps.contains { $0.metric == .pm25 && $0.reason == .missingField })
+        let pastForecast = forecast(forecastRow.setting("date", .string("2026-12-31 12:00")))
+        let past = try read(pastForecast, query, .civil(day: "today"))
+        XCTAssertTrue(past.facts.allSatisfy { $0.basis == .observed })
+        XCTAssertTrue(past.gaps.contains { $0.metric == .pm25 && $0.reason == .missingField })
+        let expiredForecast = forecast(forecastRow.setting("pubDate", .string("2026-12-31 04:00")))
+        let expired = try read(expiredForecast, query, .civil(day: "today"))
+        XCTAssertTrue(expired.facts.allSatisfy { $0.basis == .observed })
+        XCTAssertEqual(expired.gaps.filter { $0.metric == .pm25 }.map(\.reason), [.expired])
+        let stationMissing = try read(station.removing("forecastStationName"), query, .civil(day: "today"))
+        XCTAssertEqual(stationMissing.gaps.filter { $0.metric == .pm25 }.map(\.reason), [.coverageMismatch])
+
+        let vc = try XCTUnwrap(JSONValue.parse(Data("""
+            {"source":"VC","location":{"lat":2,"lon":-3},"units":{"airUnit":"airkorea"},
+             "airInfo":{"source":"visualcrossing","last":{"observedAt":"2026-12-31T04:00:00Z","pm25Value":5,"pm25Grade":1}}}
+            """.utf8)).objectValue)
+        let vcPoint = AssistantWeatherReader.Point(lat: 2, lon: -3, country: nil)
+        for advertised in [true, false] {
+            let wire = JSONValue.object(vc.setting("airForecastAvailable", .bool(advertised)))
+            let window = try AssistantWindow.resolve(.civil(day: "today"), at: now, zone: "UTC")
+            let context = AssistantWeatherReader.read(wire, point: vcPoint, query: query, window: window, at: now,
+                                                       approvedSources: ["VC", "visualcrossing"])
+            XCTAssertEqual(context.facts.first { $0.metric == .pm25 }?.basis, .observed)
+            XCTAssertTrue(context.gaps.contains { $0.metric == .pm25 && $0.reason == .missingField })
+        }
+    }
+
     func testVCMissingZoneKeepsQualifiedAbsoluteEvidence() throws {
         let vectors = try fixture("server/test/offline/fixtures/overseas-hourly-evidence.json")
         let payload = try XCTUnwrap(vectors["fractionalOffset"]?.objectValue)
@@ -484,6 +575,30 @@ extension WeatherAssistantTests {
                 XCTAssertEqual(place.id, id, name)
             }
         }
+    }
+
+    func testCompoundPrivateLocalitiesFailCatalogAndNativeLookupValidation() throws {
+        let denied = ["home, Seoul", "Seoul、学校", "Paris； BUREAU ", "büro／Berlin",
+                      "Jeolla， ＨＯＭＥ ", "Paris; mi casa", "사무실"]
+        let allowed = "Seoul National University, Seoul"
+        let aliases = JSONValue.array((denied + [allowed]).map(JSONValue.string)).jsonText
+        let row = """
+            {"id":"public-park","label":"Public Park","country":"KR","zone":"Asia/Seoul",
+             "lat":37.5,"lon":127,"resolution":"exact","locality":"Seoul","localityAliases":\(aliases)}
+            """
+        let place = try JSONDecoder().decode(AssistantPublicPlace.self, from: Data(row.utf8))
+        let catalog = AssistantCatalog(places: [place])
+        for locality in denied {
+            guard case .unavailable(.unknownName) = catalog.resolve(name: "Public Park", locality: locality) else {
+                XCTFail("Catalog admitted private locality \(locality)")
+                continue
+            }
+        }
+        for locality in denied {
+            XCTAssertNil(AssistantPublicLookup.Name(language: "en", query: "Public Park", locality: locality), locality)
+        }
+        guard case .matched = catalog.resolve(name: "Public Park", locality: allowed) else { return XCTFail(allowed) }
+        XCTAssertNotNil(AssistantPublicLookup.Name(language: "en", query: "Public Park", locality: allowed))
     }
 
     func testEveryLanguageHasEveryReason() throws {

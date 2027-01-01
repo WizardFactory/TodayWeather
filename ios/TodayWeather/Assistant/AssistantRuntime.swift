@@ -384,8 +384,8 @@ final class AssistantRuntime {
             case .matched(let place): return .target(target(place))
             case .choices(let choices): return .choices(choices)
             case .unavailable(let reason):
-                guard allowPublicLookup, let publicLookup, let state = savedState, !matchesPrivateText(name, in: state),
-                      locality.map({ !matchesPrivateText($0, in: state) }) != false,
+                let candidates = [name] + (locality.map(AssistantCatalog.localityCandidates) ?? [])
+                guard allowPublicLookup, let publicLookup, let state = savedState, !matchesPrivateText(candidates, in: state),
                       let request = AssistantPublicLookup.Name(language: AssistantPresentation(languages: preferredLanguages()).language,
                                                               query: name, country: country, locality: locality)
                 else { throw reason }
@@ -406,14 +406,14 @@ final class AssistantRuntime {
         }
     }
 
-    private func matchesPrivateText(_ text: String, in state: AppState) -> Bool {
+    private func matchesPrivateText(_ texts: [String], in state: AppState) -> Bool {
         func key(_ value: String) -> String {
             value.precomposedStringWithCompatibilityMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
         }
-        let query = key(text)
+        let keys = Set(texts.map(key))
         return state.places.contains { place in
-            [place.name, place.address].compactMap { $0 }.contains { key($0) == query }
+            [place.name, place.address].compactMap { $0 }.contains { keys.contains(key($0)) }
         }
     }
 

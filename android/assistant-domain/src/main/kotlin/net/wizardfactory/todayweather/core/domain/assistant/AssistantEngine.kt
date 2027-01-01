@@ -215,14 +215,21 @@ class AssistantEngine(
         if (wanted.isEmpty()) return failure(request, "unsupported", "approval_missing").copy(sites = sites)
         val data = sites.map { site -> reader.read(targets[site.inputIndex], request, checkNotNull(site.window), wanted, now) }
         val completedAt = clock()
+        val airMetrics = wanted.intersect(pollutants)
         val facts = mutableListOf<AssistantFact>()
         val gaps = mutableListOf<AssistantGap>()
         data.forEachIndexed { index, result ->
             gaps += result.gaps.map { it.copy(inputIndex = index) }
             val window = checkNotNull(sites[index].window)
+            val futureAir = window.takeIf { airMetrics.isNotEmpty() && time.kind != "now" && window.until > now }
+                ?.copy(from = maxOf(now, window.from))
             val usable = result.facts.filter {
-                if (it.basis == "forecast" && !it.overlaps(window) &&
+                val isAir = it.metric in pollutants || it.metric == "air_grade"
+                val forecastWindow = if (isAir && futureAir != null) futureAir else window
+                if (it.basis == "forecast" && !it.overlaps(forecastWindow) &&
                     !(request.operation == ReadOperation.PRECIPITATION && it.isPrecedingDry(window))) return@filter false
+                if (isAir && request.operation == ReadOperation.COMPARE && time.kind != "now" &&
+                    it.basis == "observed" && !it.overlaps(window)) return@filter false
                 if (it.expiresAt > completedAt) true else {
                     gaps += AssistantGap("expired", it.metric, index)
                     false
@@ -230,7 +237,17 @@ class AssistantEngine(
             }
             val remaining = 100 - facts.size
             if (usable.size > remaining) gaps += AssistantGap("budget", inputIndex = index)
-            facts += usable.take(remaining).mapIndexed { i, fact -> fact.copy(id = "fact_${index}_${i}", inputIndex = index) }
+            val retained = usable.take(remaining)
+            if (futureAir != null) for (metric in airMetrics) {
+                val covered = retained.any { fact ->
+                    fact.metric == metric && fact.basis == "forecast" && fact.credit.isNotBlank() &&
+                        fact.value?.let { it.isFinite() && it >= 0 } == true
+                }
+                val explained = gaps.any { it.essential && (it.inputIndex == index || it.inputIndex == null) &&
+                    (it.metric == metric || it.metric == null) }
+                if (!covered && !explained) gaps += AssistantGap("missing_field", metric, index)
+            }
+            facts += retained.mapIndexed { i, fact -> fact.copy(id = "fact_${index}_${i}", inputIndex = index) }
         }
         val precipitation = if (request.operation == ReadOperation.PRECIPITATION) {
             val window = checkNotNull(sites.single().window)

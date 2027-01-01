@@ -371,7 +371,7 @@ test('stored Korean AirKorea timings, station grades and observation expiry are 
 
   const end = '2026-12-31T12:00:00Z';
   const expired = scopedReader(end, korea, { KMA: approved, airkorea: approved });
-  const bundle = await expired.read({ ...input, requestAt: end });
+  const bundle = await expired.read(input);
   assert.ok(bundle.gaps.some(gap => gap.reason === 'expired' && gap.field === 'pm25'));
   assert.ok(!bundle.facts.some(fact => fact.metric === 'pm25'));
 });
@@ -700,4 +700,234 @@ test('VC with no zone keeps offset observations and declines naive and daily evi
   const daily = await weather('daily', request.query.arguments.time);
   assert.deepEqual(daily.facts, []);
   assert.ok(daily.gaps.some(gap => gap.field === 'temperature' && gap.reason === 'unknown_zone'));
+});
+
+test('KMA today and tomorrow require an independent forecast for each requested air metric', async t => {
+  const noForecast = structuredClone(korea);
+  delete noForecast.airInfoList[0].forecastSource;
+  const periods = {
+    today: ['2026-12-30T15:00:00Z', '2026-12-31T15:00:00Z'],
+    tomorrow: ['2026-12-31T15:00:00Z', '2027-01-01T15:00:00Z'],
+  };
+  for (const [day, [from, until]] of Object.entries(periods)) {
+    for (const pollutant of ['pm25', 'pm10', 'aqi']) {
+      await t.test(day + ' ' + pollutant, async () => {
+        const { calls, read } = scopedReader(krAt, noForecast, { KMA: approved, airkorea: approved });
+        const request = koreaRequest(queryFor('get_air_quality', { time: { kind: 'civil', day }, pollutant }), from, until);
+        const answer = await fromAdapter(read, request);
+        assert.equal(answer.status, 'partial');
+        assert.deepEqual(answer.gaps, [{ site: answer.places[0].id, reason: 'missing_field', field: pollutant }]);
+        assert.deepEqual(answer.facts.filter(fact => fact.metric === pollutant).map(fact => [fact.basis, fact.observedAt]),
+          [['observed', krAt]]);
+        assert.equal(calls.length, 1);
+      });
+    }
+  }
+
+  const sameHour = structuredClone(korea);
+  sameHour.airInfoList[0].pollutants.pm25.hourly[0].date = '2026-12-31 13:00';
+  const { calls, read } = scopedReader(krAt, sameHour, { KMA: approved, airkorea: approved });
+  const requestAt = time => koreaRequest(queryFor('get_air_quality', { time, pollutant: 'pm25' }));
+  const current = await fromAdapter(read, requestAt({ kind: 'now' }));
+  assert.equal(current.status, 'ok');
+  assert.ok(current.facts.every(fact => fact.basis === 'observed'));
+  assert.equal(calls.length, 1);
+  const explicit = await fromAdapter(read, requestAt({ kind: 'instant', at: krAt }));
+  assert.equal(explicit.status, 'ok');
+  assert.ok(explicit.facts.some(fact => fact.metric === 'pm25' && fact.basis === 'forecast' && fact.from === krAt));
+});
+
+test('KMA air distinguishes missing rows, grade-only rows, expiry, station mismatch and a qualifying zero', async t => {
+  const { airInfoList: [sample] } = korea;
+  for (const [label, update, gaps, expectZero] of [
+    ['missing or outside request', station => { station.pollutants.pm25.hourly[0].date = '2026-12-31 14:00'; }, ['missing_field']],
+    ['grade only', station => { station.pollutants.pm25.hourly[0].val = null; }, ['missing_field']],
+    ['expired at request time', station => { station.pollutants.pm25.hourly[0].pubDate = '2026-12-31 04:00'; }, ['expired']],
+    ['station missing', station => { delete station.forecastStationName; }, ['coverage_mismatch']],
+    ['zero', station => { station.pollutants.pm25.hourly[0].val = 0; }, [], true],
+  ]) {
+    await t.test(label, async () => {
+      const station = structuredClone(sample);
+      update(station);
+      const { read } = scopedReader(krAt, { ...korea, airInfoList: [station] }, { KMA: approved, airkorea: approved });
+      const from = '2026-12-31T07:00:00Z';
+      const until = '2026-12-31T08:00:00Z';
+      const input = koreaRequest(queryFor('get_air_quality', { time: { kind: 'interval', from, until }, pollutant: 'pm25' }), from, until);
+      const result = await fromAdapter(read, input);
+      assert.equal(result.status, expectZero ? 'ok' : 'partial');
+      assert.deepEqual((result.gaps ?? []).filter(gap => gap.field === 'pm25').map(gap => gap.reason), gaps);
+      assert.deepEqual(result.facts.filter(fact => fact.metric === 'pm25' && fact.basis === 'forecast')
+        .map(({ value }) => value), expectZero ? [0] : []);
+      assert.ok(result.facts.some(fact => fact.metric === 'pm25' && fact.basis === 'observed'));
+    });
+  }
+});
+
+test('VC air forecasts are scoped independently and the optional call is shared across metrics', async () => {
+  const body = overseasAir();
+  const from = '2026-11-01T04:00:00Z';
+  const until = '2026-11-01T06:00:00Z';
+  const input = {
+    ...airRequest, site: { ...site, window: windowFor(site.zone, from, until) },
+    query: queryFor('get_weather', { time: { kind: 'interval', from, until }, view: 'hourly', metrics: ['pm25', 'pm10', 'aqi', 'o3'] }),
+  };
+  const { read, calls } = scopedReader(at, body, { VC: approved, google_air: approved }, () => ({
+    ...airForecast,
+    rows: [
+      { at: '2026-11-01T04:00:00Z', pollutants: { pm10: 3 } },
+      { at, pollutants: { pm25: 0 } },
+      { at: until, pollutants: { o3: 1 } },
+    ],
+  }));
+  const result = await read(input);
+  assert.deepEqual(result.facts.filter(fact => fact.basis === 'forecast').map(fact => [fact.metric, fact.value]), [['pm25', 0]]);
+  assert.deepEqual(result.gaps.filter(({ reason }) => reason !== 'unknown_issue').map(({ field, reason }) => [field, reason]).sort(),
+    [['aqi', 'coverage_mismatch'], ['o3', 'missing_field'], ['pm10', 'missing_field']]);
+  assert.equal(calls.length, 2);
+
+  for (const [capability, sourceApprovals, route, reason] of [
+    [false, { VC: approved, google_air: approved }, () => airForecast, 'unsupported_region'],
+    [true, { VC: approved }, () => airForecast, 'approval_missing'],
+    [true, { VC: approved, google_air: approved }, () => ({
+      ...airForecast, retrievedAt: '2026-11-01T03:31:00Z',
+      rows: [{ at: '2026-11-01T05:00:00Z', pollutants: { pm25: 0, pm10: 0, o3: 0 } }],
+    }), 'expired'],
+  ]) {
+    const fixture = scopedReader(at, { ...body, airForecastAvailable: capability }, sourceApprovals, route);
+    const result = await fixture.read(input);
+    assert.ok(!result.facts.some(fact => fact.basis === 'forecast'));
+    for (const field of ['pm25', 'pm10', 'o3']) {
+      assert.deepEqual(result.gaps.filter(gap => gap.field === field).map(gap => gap.reason), [reason], field);
+    }
+    assert.equal(fixture.calls.length, reason === 'expired' ? 2 : 1);
+  }
+});
+
+test('a wholly past air window cannot use a current observation outside the window', async () => {
+  const [from, until] = ['2026-12-31T01:00:00Z', '2026-12-31T04:00:00Z'];
+  const { read } = scopedReader(krAt, korea, { KMA: approved, airkorea: approved });
+  const query = queryFor('get_air_quality', { time: { kind: 'interval', from, until }, pollutant: 'pm25' });
+  const answer = await fromAdapter(read, koreaRequest(query, from, until));
+  assert.equal(answer.status, 'unavailable');
+  assert.equal(answer.facts, undefined);
+});
+
+test('future air comparisons retain only in-window observation context and give the policy forecasts only', async t => {
+  const from = krAt;
+  const until = '2026-12-31T05:00:00Z';
+  const window = windowFor(krSite.zone, from, until);
+  const args = { language: 'en', places: [{ name: 'Seoul' }, { name: 'Busan' }],
+    time: { kind: 'interval', from, until }, criterion: 'air_quality', direction: 'lower' };
+  for (const withForecasts of [false, true]) {
+    await t.test(withForecasts ? 'forecast-only decision evidence' : 'missing essential forecasts', async () => {
+      let decisions = 0;
+      const assistant = createWeatherAssistant({
+        clock: () => krAt,
+        resolve: place => ({
+          status: 'ok', site: { ...krSite, id: 'site_' + place.name, label: place.name, ref: place.name + '_ref' },
+        }),
+        resolveTime: () => ({ status: 'ok', window }),
+        readWeather: ({ site }) => {
+          const outside = '2026-12-31T03:50:00Z';
+          const observedAt = site.label === 'Seoul' ? outside : krAt;
+          const observed = { id: site.id + '_observed', site: site.id, metric: 'aqi', unit: 'index', value: 40,
+            standard: 'airkorea', source: 'Synthetic air service', credit: 'Synthetic air service',
+            basis: 'observed', coverage: 'instant', from: observedAt, until: observedAt, observedAt,
+            expiresAt: until, retrievedAt: krAt };
+          const forecast = { ...observed, id: site.id + '_forecast', basis: 'forecast', value: site.label === 'Seoul' ? 20 : 21,
+            observedAt: undefined, issuedAt: outside, from, until: from };
+          return {
+            facts: withForecasts ? [observed, forecast] : [observed],
+            gaps: withForecasts ? [] : [{ reason: 'missing_field', field: 'aqi', site: site.id, essential: false }],
+          };
+        },
+        decide: ({ facts }) => {
+          decisions++;
+          assert.ok(facts.every(fact => fact.basis === 'forecast'));
+          return { policyVersion: 'test', decision: {
+            kind: 'recommend', site: 'site_Seoul', facts: facts.map(fact => fact.id), reasons: ['lower_value'],
+          } };
+        },
+      });
+      const result = await assistant.compare_locations(args);
+      assert.deepEqual(result.facts.filter(fact => fact.basis === 'observed').map(fact => fact.site), ['site_Busan']);
+      if (withForecasts) {
+        assert.equal(result.decision.kind, 'recommend');
+        assert.equal(result.status, 'ok');
+        assert.equal(decisions, 1);
+        const forged = { ...result, decision: { ...result.decision, facts: ['site_Busan_observed', 'site_Seoul_forecast'] } };
+        assert.throws(() => parseResult(forged, { call: { name: 'compare_locations', arguments: args }, at: krAt }));
+      } else {
+        assert.equal(result.status, 'partial');
+        assert.equal(result.decision.kind, 'abstain');
+        assert.equal(decisions, 0);
+        assert.equal(result.gaps.filter(gap => gap.field === 'aqi' && gap.essential !== false).length, 2);
+      }
+    });
+  }
+});
+
+test('result validation rejects future observation-only air success or partial with an unrelated optional gap', async () => {
+  const from = '2026-12-31T15:00:00Z';
+  const until = '2027-01-01T15:00:00Z';
+  const query = queryFor('get_air_quality', { time: { kind: 'civil', day: 'tomorrow' }, pollutant: 'pm25' });
+  const { read } = scopedReader(krAt, korea, { KMA: approved, airkorea: approved });
+  const answer = await fromAdapter(read, koreaRequest(query, from, until));
+  const { gaps, ...draft } = answer;
+  const call = { ...query, arguments: { ...query.arguments, place: { name: 'Seoul' } } };
+  assert.throws(() => parseResult({ ...draft, status: 'ok' }, { call, at: krAt }), /forecast/i);
+  assert.throws(() => parseResult({ ...draft, status: 'partial', gaps: [
+    { site: draft.places[0].id, reason: 'missing_field', field: 'warning', essential: false },
+    { site: draft.places[0].id, reason: 'expired', field: 'pm25', from: krAt, until: krAt },
+  ] }, { call, at: krAt }), /forecast/i);
+});
+
+test('future period forecasts may straddle the cutoff but cannot end at it', async t => {
+  const from = '2026-12-31T03:00:00Z';
+  const until = '2026-12-31T05:00:00Z';
+  const query = queryFor('get_air_quality', { time: { kind: 'interval', from, until }, pollutant: 'pm25' });
+  for (const [end, expected] of [[krAt, 'unavailable'], [until, 'ok']]) {
+    await t.test('ends at ' + end, async () => {
+      const input = koreaRequest(query, from, until);
+      const result = await fromAdapter(({ site }) => ({ facts: [{
+        id: 'fixture_period', site: site.id, metric: 'pm25', unit: 'µg/m³', value: 0, source: 'Fixture air',
+        basis: 'forecast', coverage: 'period', from, until: end, issuedAt: from,
+        retrievedAt: krAt, expiresAt: until,
+      }] }), input);
+      assert.equal(result.status, expected);
+      if (expected === 'ok') assert.equal(result.facts[0].value, 0);
+      else assert.deepEqual(result.gaps.map(({ reason, field }) => [reason, field]), [['missing_field', 'pm25']]);
+    });
+  }
+});
+
+test('VC tomorrow keeps verified observations with expired forecasts and declines when neither is usable', async () => {
+  const from = '2026-11-02T05:00:00Z';
+  const until = '2026-11-03T05:00:00Z';
+  const input = {
+    ...airRequest, site: { ...site, window: windowFor(site.zone, from, until) },
+    query: queryFor('get_air_quality', { time: { kind: 'civil', day: 'tomorrow' }, pollutant: 'pm25' }),
+  };
+  const body = overseasAir();
+  const approvals = { VC: approved, google_air: approved };
+  const forecastAt = '2026-11-02T06:00:00Z';
+  const stale = scopedReader(at, body, approvals, () => ({
+    ...airForecast, retrievedAt: '2026-11-01T03:31:00Z',
+    rows: [{ at: forecastAt, pollutants: { pm25: 0 } }],
+  }));
+  const partial = await fromAdapter(stale.read, input);
+  assert.equal(partial.status, 'partial');
+  assert.deepEqual(partial.facts.filter(fact => fact.metric === 'pm25').map(({ basis, observedAt }) => [basis, observedAt]),
+    [['observed', '2026-11-01T04:00:00Z']]);
+  assert.deepEqual(partial.gaps.filter(gap => gap.field === 'pm25').map(gap => gap.reason), ['expired']);
+  assert.equal(stale.calls.length, 2);
+
+  delete body.airInfo.last.pm25Value;
+  const missing = scopedReader(at, body, approvals, () => ({ ...airForecast, rows: [] }));
+  const unavailable = await fromAdapter(missing.read, input);
+  assert.equal(unavailable.status, 'unavailable');
+  assert.equal(unavailable.facts, undefined);
+  assert.equal(unavailable.detailUrl, undefined);
+  assert.deepEqual(unavailable.gaps.map(({ field, reason }) => [field, reason]), [['pm25', 'missing_field']]);
+  assert.equal(missing.calls.length, 2);
 });

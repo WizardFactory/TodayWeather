@@ -26,19 +26,20 @@ final class WeatherAssistantRuntimeTests: XCTestCase {
     }
 
     private func savedFixture() -> AppState {
-        var state = AppState(places: [.init(currentPosition: false, disable: false, name: "Fixture Alias",
+        var state = AppState(places: [.init(currentPosition: false, disable: false, name: "Fixture Alias", address: "17 Fixture Road",
                                            country: "KR", location: point)],
                              migration: .init(source: "fixture", migratedAtMillis: 1, keys: [:]))
         state.restorePushPlaces()
         return state
     }
 
-    private func runtime(_ access: Access, fixAge: Double = 0, read: @escaping AssistantRuntime.Read) -> AssistantRuntime {
+    private func runtime(_ access: Access, fixAge: Double = 0, approvedSources: Set<String> = ["KMA", "VC"],
+                         read: @escaping AssistantRuntime.Read) -> AssistantRuntime {
         let point = point, now = now
         return AssistantRuntime(protected: { access.unlocked }, active: { access.active }, restore: { access.state },
             zone: { _ in "Asia/Seoul" }, authorizedLocation: { access.permission },
             locate: { .init(point: point, date: now.addingTimeInterval(-fixAge)) }, read: read,
-            clock: { now }, preferredLanguages: { ["en"] }, approvedSources: ["KMA", "VC"])
+            clock: { now }, preferredLanguages: { ["en"] }, approvedSources: approvedSources)
     }
 
     func testPrivateAuthorizationAndFreshnessBeforeAnyRead() async throws {
@@ -150,8 +151,10 @@ final class WeatherAssistantRuntimeTests: XCTestCase {
         let now = now
         let origin = try XCTUnwrap(URL(string: "https://lookup.example.test"))
         let replies = Calls()
+        let authorizations = Calls()
         let client = try XCTUnwrap(AssistantPublicLookup(origin: origin, enabled: true, authorize: { _, name in
-            .init(bearer: "test-only-bearer", audience: origin, caller: "fixture", selectionScope: "fixture-flow",
+            await authorizations.add(.resolve)
+            return .init(bearer: "test-only-bearer", audience: origin, caller: "fixture", selectionScope: "fixture-flow",
                   boundName: name, issuedAt: now, expiresAt: now.addingTimeInterval(60))
         }, transport: { request in
             await replies.add(.resolve)
@@ -187,21 +190,56 @@ final class WeatherAssistantRuntimeTests: XCTestCase {
         for (query, input, enabled) in attempts {
             _ = await runtime.run(query, places: [input], time: .now, allowPublicLookup: enabled)
         }
+        for locality in ["Home, Seoul", "Seoul、学校", "Jeolla， Fixture Alias", "Fixture Alias； Jeolla",
+                         "17 Fixture Road ／ Downtown", "Downtown, 17 Fixture Road", "17 Fixture Road"] {
+            let reply = await runtime.run(.init(.resolve), places: [.publicName("Public Park", country: "US", locality: locality)],
+                                          time: .now, allowPublicLookup: true)
+            XCTAssertEqual(reply.status, .needsLocation, locality)
+        }
         access.state = nil
         let unreadableState = await runtime.run(.init(.resolve), places: [miss], time: .now, allowPublicLookup: true)
         XCTAssertEqual(unreadableState.status, .needsLocation)
         access.state = savedFixture()
         let readsBeforeOptIn = await replies.items
+        let grantsBeforeOptIn = await authorizations.items
         XCTAssertTrue(readsBeforeOptIn.isEmpty)
+        XCTAssertTrue(grantsBeforeOptIn.isEmpty)
         let resolved = await runtime.run(.init(.resolve), places: [miss], time: .now, allowPublicLookup: true)
         XCTAssertEqual(resolved.status, .ok)
         XCTAssertTrue(resolved.dialog.contains("Public Park"))
         XCTAssertNil(resolved.preview)
         XCTAssertFalse(resolved.dialog.contains("fixture-reference"))
+        let publicCompound = AssistantPlaceInput.publicName("Public Park", country: "US", locality: "School of Arts, Downtown")
+        let compound = await runtime.run(.init(.resolve), places: [publicCompound], time: .now, allowPublicLookup: true)
+        XCTAssertEqual(compound.status, .ok)
         let lookupCalls = await replies.items
         let weatherCalls = await weather.items
-        XCTAssertEqual(lookupCalls, [.resolve])
+        XCTAssertEqual(lookupCalls, [.resolve, .resolve])
         XCTAssertTrue(weatherCalls.isEmpty)
+    }
+
+    func testAirObservationIsContextForSpanningWindowAndUnavailableOutsideIt() async {
+        let runtime = runtime(Access(), approvedSources: ["KMA", "VC", "airkorea"]) { point, _, _, _ in
+            let data = """
+              {"source":"KMA","location":{"lat":\(point.lat),"long":\(point.lon)},
+                "units":{"airUnit":"airkorea"},"airInfo":{"source":"airkorea",
+                   "last":{"dataTime":"2026-12-31 13:00","pm25Value":0,"pm25Grade":1,
+                           "pm10Value":20,"pm10Grade":1,"aqiValue":42,"aqiGrade":1}}}
+              """
+            return (try JSONValue.parse(Data(data.utf8)), nil, nil)
+        }
+        let site = AssistantPlaceInput.selection("public:seoul")
+        for metric in [AssistantMetric.pm25, .pm10, .aqi] {
+            let query = AssistantWeatherQuery(.air, pollutant: metric)
+            let current = await runtime.run(query, places: [site], time: .now)
+            XCTAssertEqual(current.status, .ok, "\(metric)")
+            let today = await runtime.run(query, places: [site], time: .civil(day: "today"))
+            XCTAssertEqual(today.status, .partial, "\(metric)")
+            XCTAssertTrue(today.evidence.first?.facts.contains { $0.metric == metric && $0.observedAt == now } == true)
+            let tomorrow = await runtime.run(query, places: [site], time: .civil(day: "tomorrow"))
+            XCTAssertEqual(tomorrow.status, .unavailable, "\(metric)")
+            XCTAssertTrue(tomorrow.evidence.first?.facts.isEmpty == true)
+        }
     }
 
     func testPerformAndRenderPublicSnippet() async throws {

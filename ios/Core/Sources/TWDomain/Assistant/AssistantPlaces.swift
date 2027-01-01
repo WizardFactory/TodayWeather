@@ -50,7 +50,7 @@ public struct AssistantCatalog: Sendable {
         let countryKey = country.flatMap(Self.normalized)
         let localityKey = locality.flatMap(Self.normalized)
         guard country == nil || countryKey?.range(of: "^[a-z]{2}$", options: .regularExpression) != nil,
-              locality == nil || localityKey != nil && !Self.privateAliases.contains(localityKey!) else {
+              locality == nil || localityKey.map({ !Self.isPrivateLocality($0) }) == true else {
             return .unavailable(.unknownName)
         }
         let matches = places.filter { place in
@@ -78,6 +78,19 @@ public struct AssistantCatalog: Sendable {
               value.range(of: #"://|^(?:https?|file|data|javascript):|^//|[?&](?:lat|lon|lng)=|[0-9]\s*°|[0-9]\s*[,;]\s*[+-]?[0-9]"#,
                           options: .regularExpression) == nil else { return nil }
         return value
+    }
+
+    /// Check the full locality as well as components. Compatibility composition folds width variants of separators.
+    public static func localityCandidates(_ locality: String) -> [String] {
+        let full = locality.precomposedStringWithCompatibilityMapping
+        let parts = full.split(whereSeparator: { ",;/、".contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return [full] + parts
+    }
+
+    static func isPrivateLocality(_ locality: String) -> Bool {
+        localityCandidates(locality).compactMap(normalized).contains(where: privateAliases.contains)
     }
 
     static let privateAliases: Set<String> = [

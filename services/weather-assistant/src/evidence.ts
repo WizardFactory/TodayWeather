@@ -2,7 +2,10 @@ import { asInstant, civilInstants, compareInstant, localDate } from './instants.
 import { precipitationEvidence, isPrecedingDry } from './precipitation.js';
 import { precipitationMetrics } from './schema.js';
 import type { Call, Fact, FactMetric, Gap, Precipitation, ResolvedWindow, ResultSite, Units } from './schema.js';
-import { ContractError, overlaps, validateFact } from './validation.js';
+import {
+  airEvidenceInScope, airForecastWindow, ContractError, hasAirCoverageGap, isAirMetric, overlaps,
+  requiredAirMetric, validateFact,
+} from './validation.js';
 
 export type EvidenceFact = Omit<Fact, 'expiresAt'> & { expiresAt?: string };
 
@@ -149,29 +152,37 @@ export function evaluateEvidence(
   const targets = targetMetrics(call);
   const yesterday = call.name === 'get_weather' && call.arguments.metrics?.includes('yesterday_delta');
   const requestedGrade = call.arguments.units?.air;
+  const air = requiredAirMetric(call);
+  const futureAir = air && airForecastWindow(call.arguments.time, site.window, now);
   for (const fact of bundle.facts ?? []) {
     if (fact.site !== site.id) throw new ContractError('dependency', 'Foreign evidence site');
     if (targets && !targets.includes(fact.metric) && !(yesterday && fact.metric === 'temperature')) continue;
     if (fact.metric === 'ranked_summary' || fact.metric === 'yesterday_delta') continue;
+    const isAir = isAirMetric(fact.metric);
+    if (isAir && !airEvidenceInScope(fact, call.arguments.time, site.window, now, call.name === 'compare_locations')) continue;
+    const airContext = futureAir && isAir && fact.basis === 'observed' ? { essential: false } : {};
     if (fact.basis === 'forecast' && !overlaps(fact, site.window) &&
       !(call.name === 'get_precipitation' && isPrecedingDry(fact, site.window))) continue;
     if (!fact.expiresAt) {
-      gaps.push(gapFor(fact, 'missing_validity'));
+      gaps.push({ ...gapFor(fact, 'missing_validity'), ...airContext });
       continue;
     }
     validateFact(fact);
     if (compareInstant(fact.retrievedAt, now) > 0) throw new ContractError('dependency', 'Future retrieval time');
     if (compareInstant(now, fact.expiresAt) >= 0) {
-      gaps.push(gapFor(fact, 'expired'));
+      gaps.push({ ...gapFor(fact, 'expired'), ...airContext });
       continue;
     }
     if (call.name === 'get_air_quality' && fact.metric === 'air_grade' && fact.pollutant !== call.arguments.pollutant) continue;
     if ((fact.metric === 'aqi' || fact.metric === 'air_grade') && requestedGrade && fact.standard !== requestedGrade) {
-      gaps.push(gapFor(fact, 'coverage_mismatch'));
+      gaps.push({ ...gapFor(fact, 'coverage_mismatch'), ...airContext });
       continue;
     }
     if (fact.basis === 'forecast' && !fact.issuedAt) gaps.push(gapFor(fact, 'unknown_issue'));
-    if (fact.basis === 'observed' && !fact.observedAt) gaps.push(gapFor(fact, 'unknown_observation'));
+    if (fact.basis === 'observed' && !fact.observedAt) {
+      gaps.push({ ...gapFor(fact, 'unknown_observation'), ...airContext });
+      if (futureAir && isAir) continue;
+    }
     if (yesterday && fact.metric === 'temperature' && fact.basis === 'observed') observations.push(fact);
     else if (targets?.includes(fact.metric) !== false) visible.push(fact);
   }
@@ -187,9 +198,14 @@ export function evaluateEvidence(
   if (call.name === 'get_weather' && call.arguments.view === 'briefing' && call.arguments.time.kind === 'now') {
     visible.push(...rankedFacts(bundle.rankedRows ?? [], site, now, gaps));
   }
+  if (futureAir && !visible.some(fact => fact.metric === air && fact.basis === 'forecast') &&
+    !hasAirCoverageGap(gaps, site.id, air, futureAir)) {
+    gaps.push({ reason: 'missing_field', field: air, site: site.id });
+  }
   if (call.name === 'get_air_quality' && !visible.some(fact => fact.metric === call.arguments.pollutant)) {
     // An unmatched grade does not answer a concentration or index question.
-    return { facts: [], gaps: [...gaps, { reason: 'missing_field', field: call.arguments.pollutant, site: site.id }] };
+    if (!futureAir) gaps.push({ reason: 'missing_field', field: call.arguments.pollutant, site: site.id });
+    return { facts: [], gaps };
   }
   if (call.name === 'get_weather') {
     for (const metric of call.arguments.metrics ?? []) {

@@ -361,8 +361,12 @@ private class EvidenceCollector(
                 } else gap("unsupported_region", metric)
             }
             val forecast = row.text("forecastSource")
-            if (now || primary != "KMA" || metric !in setOf("pm25", "pm10") || forecast !in setOf("airkorea", "kaq") ||
-                row.text("forecastStationName").isNullOrBlank()) continue
+            if (now || window.until <= at || primary != "KMA" || metric !in setOf("pm25", "pm10") ||
+                forecast !in setOf("airkorea", "kaq")) continue
+            if (row.text("forecastStationName").isNullOrBlank()) {
+                gap("coverage_mismatch", metric)
+                continue
+            }
             for (hour in row.obj("pollutants").obj(metric).rows("hourly")) {
                 val from = wall(hour.text("date"), zone)?.takeIf { it >= at && window.contains(it) } ?: continue
                 val issue = wall(hour.text("pubDate"), zone)?.takeIf { it <= at && it <= from }

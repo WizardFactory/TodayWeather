@@ -16,7 +16,7 @@ public struct AssistantPublicLookup: Sendable {
                   country.map({ $0.utf8.count == 2 && $0.utf8.allSatisfy { 65...90 ~= $0 } }) != false else { return nil }
             if let locality {
                 guard locality.unicodeScalars.count <= 160,
-                      let key = AssistantCatalog.normalized(locality), !AssistantCatalog.privateAliases.contains(key)
+                      let key = AssistantCatalog.normalized(locality), !AssistantCatalog.isPrivateLocality(key)
                 else { return nil }
             }
             self.language = language

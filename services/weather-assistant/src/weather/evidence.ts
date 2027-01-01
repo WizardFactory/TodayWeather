@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { asInstant, civilInstants, compareInstant } from '../instants.js';
-import { overlaps, validateFact } from '../validation.js';
+import { airEvidenceInScope, airForecastWindow, isAirMetric, overlaps, validateFact } from '../validation.js';
 import type { EvidenceBundle, RankedRow } from '../evidence.js';
 import type { Fact, FactMetric, Gap, GapReason } from '../schema.js';
 import type { ReadRequest } from '../service.js';
@@ -156,7 +156,7 @@ export class Evidence {
   readonly facts: Fact[] = [];
   readonly gaps: Gap[] = [];
   readonly rankedRows: RankedRow[] = [];
-  private readonly seenGaps = new Set<string>();
+  private readonly seenGaps = new Map<string, number>();
   private readonly seenFacts = new Map<string, Fact>();
   private readonly conflicts = new Set<string>();
   private exhausted = false;
@@ -185,13 +185,19 @@ export class Evidence {
   }
 
   gap(reason: GapReason, field?: FactMetric, span?: Span, essential?: boolean) {
-    const key = JSON.stringify([reason, field, span?.from, span?.until, essential]);
-    if (this.seenGaps.has(key) || this.gaps.length >= maxGaps - 1) return;
-    this.seenGaps.add(key);
-    this.gaps.push({
+    const key = JSON.stringify([reason, field, span?.from, span?.until]);
+    const gap = {
       site: this.request.site.id, reason, ...(field ? { field } : {}), ...span,
       ...(essential === undefined ? {} : { essential }),
-    });
+    };
+    const previous = this.seenGaps.get(key);
+    if (previous !== undefined) {
+      if (this.gaps[previous]?.essential === false && essential !== false) this.gaps[previous] = gap;
+      return;
+    }
+    if (this.gaps.length >= maxGaps - 1) return;
+    this.seenGaps.set(key, this.gaps.length);
+    this.gaps.push(gap);
   }
 
   add(
@@ -200,10 +206,16 @@ export class Evidence {
   ) {
     if (!this.wants(candidate.metric) ||
       (!options.allowOutside && candidate.basis !== 'observed' && !overlaps(candidate, this.window))) return;
+    const isAir = isAirMetric(candidate.metric);
+    const time = this.request.query.arguments.time;
+    if (isAir && !airEvidenceInScope(candidate, time, this.window, this.at,
+      this.request.query.name === 'compare_locations')) return;
+    const essential = isAir && candidate.basis === 'observed' && airForecastWindow(time, this.window, this.at)
+      ? false : undefined;
     const span = compareInstant(candidate.from, candidate.until) < 0 ? { from: candidate.from, until: candidate.until } : undefined;
-    if (!this.approved(approval)) return this.gap('approval_missing', candidate.metric, span);
-    if (!candidate.expiresAt) return this.gap('missing_validity', candidate.metric, span);
-    if (compareInstant(candidate.expiresAt, this.now) <= 0) return this.gap('expired', candidate.metric, span);
+    if (!this.approved(approval)) return this.gap('approval_missing', candidate.metric, span, essential);
+    if (!candidate.expiresAt) return this.gap('missing_validity', candidate.metric, span, essential);
+    if (compareInstant(candidate.expiresAt, this.now) <= 0) return this.gap('expired', candidate.metric, span, essential);
     if (this.facts.length >= maxFacts) {
       this.exhausted = true;
       return;
@@ -221,7 +233,7 @@ export class Evidence {
     try {
       validateFact(fact);
     } catch {
-      return this.gap('coverage_mismatch', candidate.metric, span);
+      return this.gap('coverage_mismatch', candidate.metric, span, essential);
     }
     const previous = this.seenFacts.get(key);
     if (this.conflicts.has(key)) return;
@@ -230,7 +242,7 @@ export class Evidence {
         this.facts.splice(this.facts.indexOf(previous), 1);
         this.seenFacts.delete(key);
         this.conflicts.add(key);
-        this.gap('coverage_mismatch', candidate.metric, span);
+        this.gap('coverage_mismatch', candidate.metric, span, essential);
       }
       return;
     }
