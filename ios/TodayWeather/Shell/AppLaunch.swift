@@ -224,6 +224,7 @@ final class AppLaunch {
                                      telemetry: AppLaunch.weatherTelemetry, location: location)
         location.onLocationOn = { [weak session] in session?.reload(.locationOn) }
         let weather = WeatherScreens(session: session, shell: shell, screenSize: Self.screenSize())
+        weather.trackWeatherDisplay = { Monetization.shared.track("weather_display", [:]) }
         self.weather = weather
         let opener = LinkOpener(unsaved: unsaved, openPlace: { [weak session] in session?.openPlace($0, sender: .deeplink) },
                                 reload: { [weak session] in session?.reload(.deeplink) },

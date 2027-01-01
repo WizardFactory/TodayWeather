@@ -10,11 +10,18 @@ import kotlin.test.assertNull
  */
 class AnalyticsSchemaTest {
     @Test
+    fun weatherDisplayHasNoCallerFields() {
+        assertEquals(emptyMap(), AnalyticsSchema.validate("weather_display", emptyMap()))
+        assertEquals(emptyMap(), AnalyticsSchema.validate("weather_display", mapOf("city" to "fixture", "traffic_type" to "other")))
+    }
+
+    @Test
     fun theSchemaListsTheCordovaEventsAndFields() {
         assertEquals(
             mapOf(
                 "weather_fetch" to listOf("outcome", "duration_ms"),
                 "weather_load" to listOf("outcome", "duration_ms"),
+                "weather_display" to emptyList(),
                 "favorite_change" to listOf("action"),
                 "location_permission" to listOf("outcome"),
                 "ad_lifecycle" to listOf("action", "ad_format"),

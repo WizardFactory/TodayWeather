@@ -32,6 +32,7 @@ public enum AnalyticsSchema {
     static let events: [(name: String, fields: [(key: String, rule: Rule)])] = [
         ("weather_fetch", [("outcome", .oneOf(["success", "network_error", "invalid_input"])), ("duration_ms", duration)]),
         ("weather_load", [("outcome", .oneOf(["success", "network_error", "invalid_response"])), ("duration_ms", duration)]),
+        ("weather_display", []),
         ("favorite_change", [("action", .oneOf(["add", "remove"]))]),
         ("location_permission", [("outcome", .oneOf(["granted", "denied", "unknown"]))]),
         // #3260: App Open (`app_open`) and its presentation error (`show_failed`). The native card and the interstitial
