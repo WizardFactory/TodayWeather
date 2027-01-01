@@ -385,7 +385,7 @@ Nothing else can be waived here. An alarm that is still open blocks the request.
 
 | Item | What has to be shown, and where to read it | Step | Date | Result |
 | --- | --- | --- | --- | --- |
-| Baseline | The KST and PT dates for each host, and every source without data ([measurement](#search-and-visit-measurement-3452)) | SC-1 | | |
+| Baseline | The KST and PT dates for each host, and every source without data ([measurement](#search-and-visit-measurement-3452)). Also the first publication: the earliest known write of a generated page and, separately, the first time that a page was seen in public. Partial and failed builds count. Name the KST and PT days of each period from then on. A day without complete proof is possible or unknown, and a missing run summary never means none. The periods stay as they are | SC-1, OP-5 | | |
 | Credits and permissions | The decisions of [the rights table](landing-deploy.md#111-weather-rights-and-kept-copies), and the credit and notices on a Korean and an overseas page | OP-API, OP-5 | | |
 | Storage deadlines | "Not stored", or the limit, deadline and evidence of every copy, by source | OP-API | | |
 | Public addresses | `npm run check:site-live` passes on the day of the record. Every sitemap address answers `200` with its content, all 62 cities are under six hours, and no page has an ad script | OP-5, OP-6 | | |
@@ -416,7 +416,7 @@ Four of the periods answer different questions. They may overlap, but none repla
 
 | Window | What it shows | What it doesn't show |
 | --- | --- | --- |
-| The 28 KST days before the schedule is enabled | Search and visits without the new pages | Anything about the job |
+| The 28 KST days before the schedule is enabled | Search and visits before the hourly schedule | Anything about the job. Generated pages can already be public on its last days |
 | 24 scheduled builds in a row, without a manual release | The job runs without a person and leaves the protected files alone | How old the pages are on other days |
 | Three different days with all 62 cities at most 90 minutes old | The pages reach the target for their age | What happened between the three checks |
 | The 14 days after the schedule is enabled | How the job ran, from its alarms and builds | The age of each page in that time, and what a manual restore published |

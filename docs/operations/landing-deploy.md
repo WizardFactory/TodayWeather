@@ -551,7 +551,7 @@ Weather that loses its permission follows the same steps. Replace a page only wi
 
 1. **Stop the writer.** Disable the schedule, let a running build end, and confirm that no build, manual release or restore is open. Leave the no-success alarm on.
 2. **List what is affected**: every published city address in all seven languages, also of cities that left the list, with kept versions, caches and recovery copies. An object whose source can't be verified counts.
-3. **Make the direct addresses safe.** If the city, guide or help index of the Korean site goes away, first release the marketing pages without links (§5 or §9), and mark the activation record as withdrawn in the private log. Replace each page with a checked one without air, or withdraw the object. The job's role can't delete.
+3. **Make the direct addresses safe.** If the city, guide or help index of the Korean site goes away, first release the marketing pages without links (§5 or §9), and mark the activation record as withdrawn in the private log. This order is for a planned withdrawal. If a permission ended unexpectedly, remove the affected content at once, without waiting for a release of either host. [§11.3](#113-withdrawal-of-a-linked-index) covers both hosts. Replace each page with a checked one without air, or withdraw the object. The job's role can't delete.
 4. **Repair discovery.** Take withdrawn addresses out of the city index and the sitemap, invalidate them, and remove kept versions and recovery copies as far as the permission requires. Mark any that remain as not restorable.
 5. **Verify on the public edge.** Open every affected address. It shows weather without air or answers like a missing page. The index and the sitemap name no withdrawn address, and no version that may be restored has the withdrawn content.
 6. **Resume** only when the changed policy is on `master` and step 5 passed for every address. Otherwise the schedule stays off.
@@ -563,7 +563,8 @@ Weather that loses its permission follows the same steps. Replace a page only wi
 This is the order from the merge to the re-review request of [#3460](https://github.com/WizardFactory/TodayWeather/issues/3460). The linked sections have the commands. Copy the tables to the private release log and fill them in there with revision, time, result and the state to return to. No row here is a result.
 
 - Each step needs AK's approval when it is taken. The merge approves none of them.
-- Stop at the first row that isn't met. A missing entry counts as not met.
+- Up to the accepted activation record, stop at the first row that isn't met. A missing entry counts as not met.
+- After that record, rolling mode, OP-6 and OP-7 don't wait for each other. An unmet one holds only itself and the readiness record, which needs all three.
 
 | Step | Go on only when | Way back |
 | --- | --- | --- |
@@ -574,17 +575,19 @@ This is the order from the merge to the re-review request of [#3460](https://git
 | OP-5 preparation ([10.1](#101-before-the-first-build), items 4 to 7, and [10.3](#103-activation-op-5), steps 1 to 6) | The schedule is off, the approved commit is on the first-parent line of `master`, the role is simulated, both alarms arrived, and the handover check and the first list of [11.2](#112-protected-files-over-24-runs) are done | Leave the schedule off and the alarms on |
 | OP-5 first build ([10.3](#103-activation-op-5), steps 7 to 9) | The live check ends with `PASSED` for all 62 cities. `/404.html` answers `200` before the [error responses](#62-error-responses-for-missing-pages) are added, and a missing address answers `404` after | Saved distribution configuration ([§9](#9-rollback-procedure)) and earlier page versions ([10.7](#107-undo-restore-and-removal)) |
 | OP-5 schedule ([10.3](#103-activation-op-5), steps 10 and 11, and [10.4](#104-activation-record-and-rolling-mode), items 1 and 2) | A build that the schedule started succeeded with all 62 cities, a later live check passed, and the activation record is accepted | Disable the schedule and start again with a newly approved commit |
-| OP-5 rolling mode ([10.4](#104-activation-record-and-rolling-mode), items 3 and 4) | The commits merged since the approved one are reviewed, and the next build used the current `master` | Revert the merge ([10.7](#107-undo-restore-and-removal)) |
-| OP-6 ([§2](#2-operator-inputs-and-prerequisites) to [§8](#8-post-deploy-live-verification), `linked`) | OP-5 is complete. The [link-free package](#1-versioning-and-release-scope) is approved and its recovery rehearsed. The digests are approved, the activation record is the current one, and all three pages answer when packaging, before the upload and after it | [§9](#9-rollback-procedure) or the link-free package |
-| OP-7 ([WebApp release checks](../../infra/web/static/README.md#release-checks)) | OP-5 is complete. The public WebApp shows its link without JavaScript, the link opens the Korean city index, and the live smoke passes. Upload only if the public version needs it. A linked upload also needs an approved [artifact without the link](../../infra/web/static/README.md#artifacts-that-link-to-todayweatherai) with its proof and a rehearsed recovery | The artifact without the link |
+| OP-5 rolling mode ([10.4](#104-activation-record-and-rolling-mode), items 3 and 4) | The commits merged since the approved one are reviewed, and the next build used the current `master` | For a bad merge, revert it ([10.7](#107-undo-restore-and-removal)). To stop publishing, disable the schedule ([10.6](#106-when-a-run-fails)). That corrects no page. To return to a fixed commit, disable the schedule, let a running build end and start again at step 1 of [10.3](#103-activation-op-5) with a newly approved commit |
+| OP-6 ([§2](#2-operator-inputs-and-prerequisites) to [§8](#8-post-deploy-live-verification), `linked`) | The activation record is accepted and still the current one. The [link-free package](#1-versioning-and-release-scope) is approved and its recovery rehearsed. The digests are approved, and all three pages answer when packaging, before the upload and after it | [§9](#9-rollback-procedure) or the link-free package |
+| OP-7 ([WebApp release checks](../../infra/web/static/README.md#release-checks)) | The activation record is accepted. The public WebApp shows its link without JavaScript, the link opens the Korean city index, and the live smoke passes. A read needs no artifact. Upload only if the public version needs it. A linked upload also needs an approved [artifact without the link](../../infra/web/static/README.md#artifacts-that-link-to-todayweatherai) with its proof and a rehearsed recovery | A read changes nothing. If the link fails, repair the page or release the artifact without the link |
 | Readiness record ([entries](monetization.md#readiness-record-for-the-re-review-3460)) | Every entry of its first table is met, and the record is merged | It stays open |
 | OP-8 | The conditions [before OP-8](../../plans/issue-3452.md#owner-operations-ak) are met, and AK approves the request | No step to undo it is planned. Record the answer |
 
-**OP-6 and OP-7 both depend on OP-5.** It is complete when all 62 cities are public, a scheduled build has succeeded and its activation record is accepted. Without the link-free package or artifact, the promotion concerned doesn't start. Its absence holds no earlier step.
+**OP-6 and OP-7** can each start once all 62 cities are public, a scheduled build has succeeded and its activation record is accepted. Neither waits for the other or for the rolling mode, whose check stays the last step of OP-5. Without the link-free package or artifact, the promotion concerned doesn't start. Its absence holds no earlier step and not the other promotion.
 
 **Trial with a missing city.** An approved exception ([10.5](#105-trial-with-a-missing-city)) lets the schedule run in mode `activation` under the same commit and nothing more. It covers only a missing or old page of the named city. Runs without that city still fail. There is no activation record, no rolling mode, no linked release of the marketing pages or the WebApp, no readiness record and no request.
 
 **Activation record.** The tools can't see that a record is superseded or withdrawn. Before each promotion, the approver compares it with the newest one in the private log and refuses such a record.
+
+**First publication.** Save its evidence with the first publishing build, also when that build is partial or fails: the log, the run summary and the time of the first public read. The summary lists confirmed writes only, can be missing and expires after 35 days. A write that timed out may still have landed. This is evidence for the [baseline](monetization.md#readiness-record-for-the-re-review-3460) and no condition of a step.
 
 **Ads stay off** through the whole list. Only Google's approval opens O2 and O3 of the [owner operations for ads](../../plans/issue-3277.md#owner-operations-ak).
 
@@ -621,3 +624,13 @@ This list shows that the hourly job leaves the files of other owners alone. Make
 3. Compare the two lists. They pass only with the same names and the same hashes. An incomplete listing, an unreadable object, or a missing, new or changed file fails.
 
 A failed scheduled run restarts the count. A manual release or restore, or an approved change of one of these files, ends the window. Then make a new first list and count from zero. OP-6 always does this, because it changes `index.html` on purpose.
+
+### 11.3 Withdrawal of a linked index
+
+This adds to [10.9](#109-withdrawing-air). The marketing pages link to the Korean city, guide and help index. Of these, the WebApp links only to the city index. If the Korean city index goes away, treat both hosts, each while its public version has the link.
+
+- **Planned.** Release the marketing pages without links first, as 10.9 says, and the WebApp with its [artifact without the link](../../infra/web/static/README.md#artifacts-that-link-to-todayweatherai). If the permission ends before both are done, go on as for an unexpected withdrawal.
+- **Unexpected.** Remove the affected content at once and wait for neither host. Mark the activation record as withdrawn. The releases without links follow.
+- Every removal and every release keeps its own approval and checks. Neither release needs an activation record or a working index. The no-success alarm stays on.
+- If no approved package or artifact without the links is ready, AK decides about that host. The removal of content whose permission ended doesn't wait for that decision.
+- The withdrawn record holds OP-6, OP-7 and the readiness record until a new one is accepted.
