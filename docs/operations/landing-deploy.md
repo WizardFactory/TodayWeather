@@ -387,7 +387,7 @@ Stop at the first item that isn't met. The [plan](../../plans/issue-3452.md#owne
 
 1. **INT-F.** AK merged it into `master`, and the release checks of that commit passed.
 2. **OP-API.** All of these are recorded. The job doesn't read the records and would publish without them:
-   - the permission to show the weather of each source, KMA and Visual Crossing, on public pages. Without it, the pages that need the source are held. The activation needs all 62 cities, so it waits too
+   - the permission to show the weather of each source, KMA and Visual Crossing, on public pages, with one decision for each row of [§11.1](#111-weather-rights-and-kept-copies). Without it, the pages that need the source are held. The activation needs all 62 cities, so it waits too
    - the decision on storing the weather of each source. "Not stored" is a complete decision: this release stores nothing, so no permission to store is needed. Weather may be stored only with a permission, a known expiry and a way to enforce it on every copy (10.8), and only after a later reviewed change of the policy
    - the policy `none` for air in every city
    - the deployed server version that knows the selector `airProvider`
@@ -442,7 +442,7 @@ export SITE_OWNER_EMAIL="<alarm receiver>"
      --buildspec-override '{"version":"0.2","phases":{"build":{"commands":["exit 1"]}}}'
    ```
 
-6. **Do the handover check** (10.2) and record the hashes of the protected files (§3, step 1).
+6. **Do the handover check** (10.2) and record the hashes of the protected files (§3, step 1). Also make the first full list of [§11.2](#112-protected-files-over-24-runs), because that step reads two files only.
 7. **Start the first publishing build** with `aws codebuild start-build --project-name "$SITE_STACK"` and no override. Read the log and the newest `runs/` summary in the state bucket.
 8. **Run the live check** from a clean checkout of the commit that the build used, because it compares the public pages with a local build. That is the approved commit here, and in rolling mode the commit in the newest summary. Have its full history and tags, then run `npm ci --ignore-scripts` and `npm run check:site-live`. It expects 156 sitemap addresses, all 62 cities, and `/404.html`:
 
@@ -454,7 +454,7 @@ export SITE_OWNER_EMAIL="<alarm receiver>"
 
 9. **Add the two error responses** ([§6.2](#62-error-responses-for-missing-pages)). The check above has just read `/404.html`.
 10. **Enable the schedule**: repeat step 1 with `ScheduleState=ENABLED`. The template uses the [templated CodeBuild target](https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-templated.html) of EventBridge Scheduler, `StartBuild`: its ARN is that of the project and it needs no input. The first build that the schedule starts is the proof that it works.
-11. **Read the first build that the schedule started.** Its initiator is the schedule's role, not a person. Compare the hashes of step 6 again, and once more after 24 runs.
+11. **Read the first build that the schedule started.** Its initiator is the schedule's role, not a person. Compare the hashes of step 6 again, and the full list of [§11.2](#112-protected-files-over-24-runs) after 24 successful scheduled runs in a row. When a run has changed a page, read that page at the public edge as [§6.1](#61-cache-policy-check-before-generated-pages-are-published) says: the new content has to appear without an invalidation.
 
 If the approved commit proves unsuitable, disable the schedule and start again at step 1 with a newly approved commit. Don't change the commit under an enabled schedule.
 
@@ -499,6 +499,12 @@ Read the build log first, then the summary. The summary names the outcome of eac
 Repeat a run by starting a new build. Don't use "retry build": it repeats the old one.
 
 **Stopping.** Set `ScheduleState=DISABLED`, then stop or wait for a running build. The pages stay public and get older. Leave the no-success alarm on.
+
+`ScheduleState` only stops new scheduled builds. The alarm doesn't depend on it, so about three hours after the last successful build it also reports a planned stop. The last sentence under [Rollback](../../plans/issue-3452.md#rollback-and-blast-radius) in the plan says that a stop silences the alarm on purpose. The template doesn't do that. Read the sentence only as a possible separate decision by AK: during ordinary maintenance, routine messages to the receiver may pause for a limited time.
+
+- The template has no such pause. Notifications stay on unless a procedure for a pause was approved separately.
+- For an approved pause, record in the private release log who approved it, its start and end, and the check that messages arrive again. The alarm keeps running, and its history stays as it is.
+- No pause is allowed while the activation is being proved (10.3), while a withdrawal is open or has failed (10.9), or while a storage deadline is pending (10.8).
 
 ### 10.7 Undo, restore and removal
 
@@ -549,3 +555,69 @@ Weather that loses its permission follows the same steps. Replace a page only wi
 4. **Repair discovery.** Take withdrawn addresses out of the city index and the sitemap, invalidate them, and remove kept versions and recovery copies as far as the permission requires. Mark any that remain as not restorable.
 5. **Verify on the public edge.** Open every affected address. It shows weather without air or answers like a missing page. The index and the sitemap name no withdrawn address, and no version that may be restored has the withdrawn content.
 6. **Resume** only when the changed policy is on `master` and step 5 passed for every address. Otherwise the schedule stays off.
+
+---
+
+## 11. Launch checklist
+
+This is the order from the merge to the re-review request of [#3460](https://github.com/WizardFactory/TodayWeather/issues/3460). The linked sections have the commands. Copy the tables to the private release log and fill them in there with revision, time, result and the state to return to. No row here is a result.
+
+- Each step needs AK's approval when it is taken. The merge approves none of them.
+- Stop at the first row that isn't met. A missing entry counts as not met.
+
+| Step | Go on only when | Way back |
+| --- | --- | --- |
+| INT-F ([10.1](#101-before-the-first-build), item 1) | AK merged it into `master`, and the release checks of that commit passed | Revert it in a reviewed pull request |
+| OP-API ([10.1](#101-before-the-first-build), item 2) | Every row of [11.1](#111-weather-rights-and-kept-copies) has a decision, the selector is proven on the public edge, and the runs for three and for all 62 cities are recorded | The earlier server release and routing, as item 2 says |
+| Baseline (SC-1) | The [28 days before the activation](monetization.md#search-and-visit-measurement-3452) are stored for both hosts, with the KST and the PT dates. A later activation moves the period | Collect it again before the schedule is enabled |
+| OP-4 ([§6](#6-cloudfront-function-and-behavior-updates-when-routing-changes)) | Function, headers policy and [cache policy](#61-cache-policy-check-before-generated-pages-are-published) are read back for every behavior concerned | Saved configuration and the earlier function ([§9](#9-rollback-procedure)) |
+| OP-5 preparation ([10.1](#101-before-the-first-build), items 4 to 7, and [10.3](#103-activation-op-5), steps 1 to 6) | The schedule is off, the approved commit is on the first-parent line of `master`, the role is simulated, both alarms arrived, and the handover check and the first list of [11.2](#112-protected-files-over-24-runs) are done | Leave the schedule off and the alarms on |
+| OP-5 first build ([10.3](#103-activation-op-5), steps 7 to 9) | The live check ends with `PASSED` for all 62 cities. `/404.html` answers `200` before the [error responses](#62-error-responses-for-missing-pages) are added, and a missing address answers `404` after | Saved distribution configuration ([§9](#9-rollback-procedure)) and earlier page versions ([10.7](#107-undo-restore-and-removal)) |
+| OP-5 schedule ([10.3](#103-activation-op-5), steps 10 and 11, and [10.4](#104-activation-record-and-rolling-mode), items 1 and 2) | A build that the schedule started succeeded with all 62 cities, a later live check passed, and the activation record is accepted | Disable the schedule and start again with a newly approved commit |
+| OP-5 rolling mode ([10.4](#104-activation-record-and-rolling-mode), items 3 and 4) | The commits merged since the approved one are reviewed, and the next build used the current `master` | Revert the merge ([10.7](#107-undo-restore-and-removal)) |
+| OP-6 ([§2](#2-operator-inputs-and-prerequisites) to [§8](#8-post-deploy-live-verification), `linked`) | OP-5 is complete. The [link-free package](#1-versioning-and-release-scope) is approved and its recovery rehearsed. The digests are approved, the activation record is the current one, and all three pages answer when packaging, before the upload and after it | [§9](#9-rollback-procedure) or the link-free package |
+| OP-7 ([WebApp release checks](../../infra/web/static/README.md#release-checks)) | OP-5 is complete. The public WebApp shows its link without JavaScript, the link opens the Korean city index, and the live smoke passes. Upload only if the public version needs it. A linked upload also needs an approved [artifact without the link](../../infra/web/static/README.md#artifacts-that-link-to-todayweatherai) with its proof and a rehearsed recovery | The artifact without the link |
+| Readiness record ([entries](monetization.md#readiness-record-for-the-re-review-3460)) | Every entry of its first table is met, and the record is merged | It stays open |
+| OP-8 | The conditions [before OP-8](../../plans/issue-3452.md#owner-operations-ak) are met, and AK approves the request | No step to undo it is planned. Record the answer |
+
+**OP-6 and OP-7 both depend on OP-5.** It is complete when all 62 cities are public, a scheduled build has succeeded and its activation record is accepted. Without the link-free package or artifact, the promotion concerned doesn't start. Its absence holds no earlier step.
+
+**Trial with a missing city.** An approved exception ([10.5](#105-trial-with-a-missing-city)) lets the schedule run in mode `activation` under the same commit and nothing more. It covers only a missing or old page of the named city. Runs without that city still fail. There is no activation record, no rolling mode, no linked release of the marketing pages or the WebApp, no readiness record and no request.
+
+**Activation record.** The tools can't see that a record is superseded or withdrawn. Before each promotion, the approver compares it with the newest one in the private log and refuses such a record.
+
+**Ads stay off** through the whole list. Only Google's approval opens O2 and O3 of the [owner operations for ads](../../plans/issue-3277.md#owner-operations-ak).
+
+To take back the whole launch, follow the order in the [plan](../../plans/issue-3452.md#rollback-and-blast-radius).
+
+### 11.1 Weather rights and kept copies
+
+Decide each source on its own ([rules](../../specs/issue-3452.md#air-selection-and-publication-rights)). An app that already shows the data is no permission for these pages. The fields that a page can show are `PublicWeather` in [`weather.ts`](../../landing/site/cities/weather.ts). Keep private agreements out of Git.
+
+| Source | Credit and notice on the page | Decision and date | Permitted fields | Link to the terms or approval |
+| --- | --- | --- | --- | --- |
+| KMA API observations and forecasts | `기상청 (KMA)`, linked to `https://www.weather.go.kr/` | | | |
+| KMA corrections from [scraped pages](../../server/lib/kmaScraper.js) | The same credit | | | |
+| Visual Crossing, overseas | `Weather Data Provided by Visual Crossing`, linked to `https://www.visualcrossing.com/`, and the notice that the page doesn't show official weather warnings | | | |
+
+- If a source, a field, the credit or a notice isn't permitted as shown, the pages concerned are held.
+- A scraped correction without permission is left out where it originates, on the server. If its origin can't be established, the pages that may have it are held.
+- Holding any city also holds the activation, because it needs all 62.
+- **Air.** The site asks for `airProvider=none` in every city and shows no air. No other air source takes its place. That needs a later reviewed change with its own approval.
+
+Decide separately whether weather may be kept. "Not stored" is a complete decision and the one of this release (`storage: {}`). Otherwise fill in a limit, a deadline and evidence for the current objects, kept versions, backups and recovery copies ([10.8](#108-storage-limit-of-private-weather)). Without evidence for a deadline, stop.
+
+| Weather kept from | Decision and date | Limit and deadline of each copy | Evidence for each of the four places |
+| --- | --- | --- | --- |
+| KMA | | | |
+| Visual Crossing | | | |
+
+### 11.2 Protected files over 24 runs
+
+This list shows that the hourly job leaves the files of other owners alone. Make it before the first publishing build and again after 24 successful scheduled runs in a row.
+
+1. List the landing bucket completely and take `app-ads.txt`, `ads.txt`, `index.html` and every object under `mobile/`.
+2. Download the current object of each name and record the SHA-256 of its bytes. An `ETag` or other metadata is no substitute, and neither is a sample.
+3. Compare the two lists. They pass only with the same names and the same hashes. An incomplete listing, an unreadable object, or a missing, new or changed file fails.
+
+A failed scheduled run restarts the count. A manual release or restore, or an approved change of one of these files, ends the window. Then make a new first list and count from zero. OP-6 always does this, because it changes `index.html` on purpose.

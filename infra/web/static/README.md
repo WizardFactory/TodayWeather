@@ -308,7 +308,21 @@ It automates the route, header, `release.json`, API contract, CSP, service worke
 node scripts/web-release-guard.mjs published provenance.json
 ```
 
-It compares the bytes of the public `release.json` and `index.html` with the proof and requests the page that this HTML links to. Without the link it makes no such request. It needs no credentials and changes nothing. The proof is the file this upload wrote with `--provenance-out`, or for a restored snapshot the file given as `--release-proof`. **The release is complete only when the invalidation, the live smoke and this command have all succeeded.** Only then record the SHA-256 of the proof in the private release log. A failure does not undo the upload: the files stay public and the release stays incomplete. Repair the linked page and run the command again, or publish an approved artifact without the link.
+It compares the bytes of the public `release.json` and `index.html` with the proof and requests the page that this HTML links to. Without the link it makes no such request. It needs no credentials and changes nothing. The proof is the file this upload wrote with `--provenance-out`, or for a restored snapshot the file given as `--release-proof`. **The release is complete only when the invalidation, the live smoke and this command have all succeeded.** Only then record the SHA-256 of the proof in the private release log. A failure does not undo the upload: the files stay public and the release stays incomplete. What to do next depends on the message:
+
+| Message | Meaning | Action |
+| --- | --- | --- |
+| `Linked page … is not ready` | The release is public, but the page it links to fails | Repair the linked page and run the command again, or publish an approved artifact without the link |
+| `Public address … is not confirmed` (another status, a timeout, a redirect or a wrong type), `Public address … differs from …` (`release.json` or `index.html`), or `The release proof and the links of the public page do not belong together` | It is not shown that readers get this release | Hold the release and compare first, as below. Do not upload again |
+
+For the second row, confirm in this order:
+
+1. The proof is that of the intended version: the `--provenance-out` file of this upload or, for a restored snapshot, the file given as `--release-proof`.
+2. The invalidation of this upload or restore is complete.
+3. The public `release.json` names the intended commit.
+4. No other release, restore or writer is running or has written since.
+
+Then run the same read-only command again with that proof. If it still fails, leave the public files as they are, keep the release open and ask AK. Do not upload again or roll back without that decision.
 
 Also verify HTTPS at `https://app.todayweather.ai`, deep-link refresh (for example `/weather/seoul/hourly`), location search and consent-based geolocation, all weather/air/unit/nation/warning screens, install, first worker claim, update acceptance and offline snapshots. Inspect browser CORS/CSP errors from the real domain. `/api/web/v1/weather` and unknown routes should be 404; missing S3 assets may be 403 or 404 and must never return HTML. Inspect `Content-Type` and `Cache-Control` for HTML, worker and hashed assets. Confirm the UI explains that static web notifications are unavailable.
 
