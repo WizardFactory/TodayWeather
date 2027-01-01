@@ -295,8 +295,8 @@ received after it counts as after the release.
 | iOS | 2.1.0 | 2026-12-03 05:51:38 | App Store Connect API release request for 2.1.0 (1) without phased release, sent 05:51:38–05:51:47 KST; READY_FOR_SALE read back at 05:52:07 KST (release operator's session record; Apple lookup still showed 2.0.3 then) |
 | iOS | 2.2.0 | not released | TestFlight builds (1) and (2) only; superseded by 2.2.1 before production release |
 | iOS | 2.2.1 | 2026-12-16 23:23:24 | Apple lookup API `currentVersionReleaseDate` 2026-12-16T14:23:24Z (read 2026-12-18; [`ios/v2.2.1-rc.2`](https://github.com/WizardFactory/TodayWeather/releases/tag/ios/v2.2.1-rc.2)) |
-| Android | 2.2.2 | not released | Play closed testing (alpha) build 202020 only ([`android/v2.2.2-rc.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.2.2-rc.1)); production not released |
-| iOS | 2.2.2 | not released | TestFlight build (1) / App Review pending ([`ios/v2.2.2-rc.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/ios/v2.2.2-rc.1)); production not released |
+| Android | 2.2.2 | 2026-12-24 10:04 | Play Console production release history, build 202020 (read 2027-01-01); minute precision, with `:00` representing the start of the minute ([`android/v2.2.2-rc.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.2.2-rc.1)) |
+| iOS | 2.2.2 | 2026-12-24 09:52:34 | Apple lookup API KR `currentVersionReleaseDate` 2026-12-24T00:52:34Z, build 1 (read 2027-01-01; [`ios/v2.2.2-rc.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/ios/v2.2.2-rc.1)) |
 
 eCPM and ARPDAU come from AdMob earnings, not from BigQuery: ARPDAU = AdMob
 estimated earnings / Firebase active users for the same date range and platform.
