@@ -309,6 +309,7 @@ fun TodayWeatherShell(
     onSelect: (Tab) -> Unit = {},
     /** A tap on a tab before the shell handles it: true when the app took it (the start choice O02). */
     onTabTap: (Tab) -> Boolean = { false },
+    onTabBack: (() -> Unit)? = null,
     /** The page over the tabs; null: none. Its presence, known as it is composed, covers the menu and the banner. */
     overlay: (@Composable BoxScope.() -> Unit)? = null,
     popups: @Composable BoxScope.() -> Unit = {},
@@ -324,7 +325,9 @@ fun TodayWeatherShell(
     val colors = ShellColors.of(state.theme, selected)
 
     BackHandler(enabled = menuOpen) { navigation.menuOpen = false }
-    BackHandler(enabled = !menuOpen && !exitAsked) { exitAsked = true }
+    BackHandler(enabled = !menuOpen && !exitAsked) {
+        if (onTabBack != null) onTabBack() else exitAsked = true
+    }
 
     val covers = remember { BannerCovers() }
     val reservation = rememberStripReservation()

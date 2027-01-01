@@ -304,11 +304,13 @@ struct AirMainBox: View {
             CssLine(runs: Self.valueRuns(main, metrics), color: grade, strut: Self.valueSize(main, metrics))
                 .frame(width: width)
             AirGradeLine(main: main, grade: grade, text: text, s: s, width: width)
-            AirWeatherRow(weather: main.weather, theme: theme, text: text, s: s)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onWeather)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("air-weather")
+            Button(action: onWeather) {
+                AirWeatherRow(weather: main.weather, theme: theme, text: text, s: s)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(main.weather.text + (main.weather.degree ? "˚" : ""))
+            .accessibilityIdentifier("air-weather")
         }
     }
 }

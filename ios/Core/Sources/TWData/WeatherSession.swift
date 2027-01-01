@@ -110,6 +110,11 @@ public final class WeatherSession {
 
     public var now: Date { clock.now }
 
+    public func waitForPresentation(until boundary: Date) async throws {
+        let remaining = boundary.timeIntervalSince(now)
+        if remaining > 0 { try await clock.sleep(for: .seconds(remaining)) }
+    }
+
     /// The record the pages apply for `place`: its weather (this process or the cache) with its own fields.
     public func record(_ place: Place) -> JSONObject {
         let request = holder.state.flatMap { WeatherRepository.summaryRequest(place, $0.units, acceptLanguage()) }

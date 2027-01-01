@@ -34,7 +34,7 @@ test("KMA mixed intervals and unverified air summary survive static offline relo
   );
   await page.goto("/weather/seoul/hourly");
   await expect(page.locator(".temperature")).toBeVisible();
-  await page.locator('[data-weather-section="hourly"] details summary').click();
+  await page.locator('[data-weather-section="hourly"]').getByText("차트 데이터 표", { exact: true }).click();
   const rows = page.locator('[data-weather-section="hourly"] .data-table tbody tr');
   // The chart and its table keep the native three-hour rows; the one-hour
   // rows remain in the rain and snow card below.

@@ -25,11 +25,13 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import net.wizardfactory.todayweather.ui.shell.IonicPopup
+import net.wizardfactory.todayweather.ui.shell.LocalModalFocus
 import net.wizardfactory.todayweather.ui.shell.PopupButton
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +47,9 @@ import net.wizardfactory.todayweather.ui.text.CssMetrics
 import net.wizardfactory.todayweather.ui.text.chromeLines
 import net.wizardfactory.todayweather.ui.text.chromeRuns
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +59,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -76,6 +84,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.languages
 import kotlinx.serialization.json.JsonObject
@@ -104,6 +113,7 @@ import net.wizardfactory.todayweather.core.storage.pushSlot
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
 import net.wizardfactory.todayweather.ui.chart.hourLabelFit
+import net.wizardfactory.todayweather.ui.chart.scrollPixels
 import net.wizardfactory.todayweather.ui.shell.sides
 import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
 import net.wizardfactory.todayweather.ui.shell.BarButton
@@ -191,7 +201,9 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                        now: () -> Long = System::currentTimeMillis, regionalDate: String? = null,
                        onRegionalWarning: ((String?) -> Unit)? = null, regional: RegionalForecast? = null,
                        footerLink: String? = null, onExternal: (String) -> Unit = {}, hourlyMetric: HourlyPill = HourlyPill.WEATHER,
-                       onMetric: (HourlyPill) -> Unit = {}): TabContent {
+                       onMetric: (HourlyPill) -> Unit = {}, tabReturn: ForecastTabReturn? = null,
+                       finishReturn: (ForecastTabReturn) -> Unit = {}, captureAir: ((ForecastReturnPosition) -> Unit)? = null,
+                       airSheetOpen: Boolean = false, hasAirTab: Boolean = true): TabContent {
     val type = if (tab == Tab.DAILY) ForecastType.MID else ForecastType.SHORT
     val metrics = rememberScreenMetrics()
     val texts = host.texts
@@ -283,17 +295,17 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val labelFit = remember(window, layoutDirection, fontFamilyResolver, metrics.bodyWidth, sides) {
         hourLabelFit(window, fontFamilyResolver, layoutDirection, metrics.bodyWidth, sides.toDouble())
     }
+    val chartRows = if (type == ForecastType.SHORT) chartPlace?.get("timeTable") as? JsonArray else {
+        val chart = (chartPlace?.get("dayChart") as? JsonArray)?.firstOrNull() as? JsonObject
+        chart?.get("values") as? JsonArray
+    }
     val content = remember(page, chartPlace, metrics, labelFit, regionalDate) {
         val hourly = if (type == ForecastType.SHORT) {
             charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit, labelFit)
         } else null
         val daily = if (type == ForecastType.MID) charts.daily(chartPlace, metrics, texts, units.precipitationUnit) else null
-        val rows = if (type == ForecastType.SHORT) chartPlace?.get("timeTable") else {
-            val chart = (chartPlace?.get("dayChart") as? JsonArray)?.firstOrNull() as? JsonObject
-            chart?.get("values")
-        }
         val column = regionalDate?.let { date ->
-            (rows as? JsonArray)?.indexOfFirst { row -> (row as? JsonObject)?.let(RegionalNavigation::forecastDate) == date }
+            chartRows?.indexOfFirst { row -> (row as? JsonObject)?.let(RegionalNavigation::forecastDate) == date }
                 ?.takeIf { it >= 0 }
         }
         WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls, regionalDate, column, chartPlace != null)
@@ -308,14 +320,95 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     }
     val colors = ForecastColors.of(theme, type == ForecastType.MID)
     val metric = hourlyMetric.takeIf { regional?.policy?.pills?.contains(it) == true } ?: HourlyPill.WEATHER
+    var reading by rememberSaveable(place?.location) { mutableStateOf(tabReturn?.position?.reading) }
+    var readingOpen by rememberSaveable(place?.location) { mutableStateOf(false) }
+    var detailOrigin by rememberSaveable(place?.location, stateSaver = ForecastReturnPosition.Saver) {
+        mutableStateOf<ForecastReturnPosition?>(null)
+    }
+    var pendingReturn by rememberSaveable(place?.location, stateSaver = ForecastReturnPosition.Saver) {
+        mutableStateOf<ForecastReturnPosition?>(null)
+    }
+    val focus = remember { FocusRequester() }
+    val modals = LocalModalFocus.current
+    val chartFallback = remember { FocusRequester() }
+    var lastFocus by remember(place?.location) { mutableStateOf(tabReturn?.position?.focus) }
+    val restoredFocus = pendingReturn?.focus ?: tabReturn?.position?.focus ?: lastFocus
+    fun focusModifier(key: String): Modifier = if (restoredFocus == key) {
+        Modifier.focusRequester(focus).focusProperties { canFocus = true }
+    } else Modifier
+    var inlineAirOrigin by rememberSaveable(place?.location, stateSaver = ForecastReturnPosition.Saver) {
+        mutableStateOf<ForecastReturnPosition?>(null)
+    }
+    LaunchedEffect(airSheetOpen) {
+        if (!airSheetOpen && inlineAirOrigin != null) {
+            pendingReturn = inlineAirOrigin
+            inlineAirOrigin = null
+        }
+    }
     var source by remember(visit) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val density = LocalDensity.current.density
+    val times = regional?.let { forecast ->
+        chartRows.orEmpty().map { (it as? JsonObject)?.forecastPoint(forecast.zone, type == ForecastType.MID)?.toLong() }
+    }.orEmpty()
+    val width = content.hourly?.columnWidth ?: content.daily?.columnWidth ?: 0.0
+    val opening = if (content.regionalDate == null) {
+        content.hourly?.openingOffset ?: content.daily?.openingOffset ?: 0.0
+    } else content.regionalColumn?.times(width) ?: 0.0
+    val chartScroll = rememberScrollState(scrollPixels(opening, density))
+    val restoration = tabReturn?.position ?: pendingReturn ?: detailOrigin ?: inlineAirOrigin
+    fun position(key: String): ForecastReturnPosition {
+        val x = chartScroll.value / density
+        val i = if (width > 0) (x / width).toInt() else 0
+        return ForecastReturnPosition(scroll.value / density, x, times.getOrNull(i), (x - i * width).toFloat(),
+            key, expanded, reading)
+    }
+    fun openReading(at: Long, key: String) {
+        detailOrigin = position(key)
+        reading = at
+        readingOpen = true
+    }
+    fun openAir(code: String, key: String) {
+        val position = position(key)
+        if (hasAirTab) captureAir?.invoke(position)
+        else if (regional?.hasAir == true) inlineAirOrigin = position
+        onAirInfo(code)
+    }
+    LaunchedEffect(chartScroll, width, opening, content.scrolls) {
+        if (restoration == null) {
+            withFrameNanos { }
+            chartScroll.scrollTo(scrollPixels(opening, density).coerceIn(0, chartScroll.maxValue))
+        }
+    }
+    LaunchedEffect(chartScroll, width, content.scrolls, restoration, pendingReturn != null) {
+        if (restoration == null) return@LaunchedEffect
+        if (tabReturn != null) {
+            expanded = restoration.expanded
+            reading = restoration.reading
+        }
+        withFrameNanos { }
+        val column = restoration.chartInstant?.let { times.indexOf(it) }?.takeIf { it >= 0 }
+        val x = column?.let { it * width + restoration.chartInsetDp } ?: restoration.chartDp.toDouble()
+        chartScroll.scrollTo(scrollPixels(x, density).coerceIn(0, chartScroll.maxValue))
+        scroll.scrollTo(scrollPixels(restoration.pageDp.toDouble(), density).coerceIn(0, scroll.maxValue))
+        if (tabReturn != null || pendingReturn != null) {
+            snapshotFlow { modals?.hasAny != true }.first { it }
+            // The shell releases covered focus after its modal registry empties.
+            withFrameNanos { }
+            withFrameNanos { }
+            lastFocus = restoration.focus
+            if (!runCatching { focus.requestFocus() }.getOrDefault(false)) {
+                runCatching { chartFallback.requestFocus() }
+            }
+            if (tabReturn != null) finishReturn(tabReturn)
+            pendingReturn = null
+        }
+    }
     LaunchedEffect(visit) { if (opened[1]) onNoPlace() }
     val loadingSelected = place != null && (WeatherRepository.key(place) in loading || place.currentPosition && locating)
     val onAction: (PageAction) -> Unit = { action ->
         when (action) {
-            is PageAction.AirInfo -> onAirInfo(action.code)
+            is PageAction.AirInfo -> openAir(action.code, "regional-inline-air")
             PageAction.Warnings -> if (onRegionalWarning == null) onWarnings() else
                 onRegionalWarning((record?.get("cityName") as? JsonPrimitive)?.content ?: place?.name)
             PageAction.Units -> onUnits()
@@ -351,17 +444,49 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                     onPrevious = host.onPrevious, onNext = host.onNext, onAction = onAction, scrollState = scroll,
                     beforeChart = {
                         if (regional != null && place?.disable == false) {
-                            RegionalHighlights(regional, colors, onWarning = { warningOpen = true },
-                                onAir = { onAirInfo("aqi") }, onMetric = { if (it in regional.policy.pills) onMetric(it) })
                             if (type == ForecastType.SHORT && regional.policy.pills.size > 1) {
                                 RegionalMetricTabs(regional.policy.pills, metric, colors, onMetric)
                             }
                         }
                     },
-                    hourlyOverride = if (type == ForecastType.SHORT && regional != null && metric != HourlyPill.WEATHER) {
-                        { RegionalHourlyMetrics(regional, metric, colors, texts, { onAirInfo("aqi") }, { pollen = regional.kmaPollen }) }
-                    } else null,
-                    afterChart = { if (type == ForecastType.MID && regional != null) RegionalDailyRanges(regional, colors) },
+                    messages = regional?.presentation?.takeUnless { it.owner == "compatibility" }?.messages,
+                    onForecastWarning = { warningOpen = true },
+                    gusts = if (expanded && type == ForecastType.SHORT && regional != null) {
+                        val times = chartRows.orEmpty().map { (it as? JsonObject)?.forecastPoint(regional.zone, daily = false)?.toLong() }
+                        forecastGustMarkers(regional, times)
+                    } else emptyList(),
+                    chartScroll = chartScroll,
+                    chartFocus = Modifier.focusRequester(chartFallback).focusable(),
+                    forecastAir = ::openAir, forecastFocus = ::focusModifier,
+                    pickGust = { instant -> openReading(instant, "forecast-chart") },
+                    pickColumn = regional?.let { forecast ->
+                        { index ->
+                            val at = (chartRows?.getOrNull(index) as? JsonObject)
+                                ?.forecastPoint(forecast.zone, daily = type == ForecastType.MID)
+                            if (at != null) openReading(at.toLong(), "forecast-chart")
+                        }
+                    },
+                    afterChart = {
+                        if (regional != null) {
+                            if (type == ForecastType.SHORT && metric != HourlyPill.WEATHER)
+                                RegionalHourlyMetrics(regional, metric, colors, texts, { openAir("aqi", "regional-inline-air") }, { pollen = regional.kmaPollen })
+                            ForecastReadingRoutes(regional, colors, daily = type == ForecastType.MID, selected = reading,
+                                focusModifier = ::focusModifier, select = ::openReading)
+                            if (regional.hasAir) {
+                                RegionalAction(stringResource(R.string.regional_air_details), colors.link, colors.card,
+                                    Modifier.padding(horizontal = 12.dp).testTag("regional-inline-air").then(focusModifier("regional-inline-air"))) {
+                                    openAir("aqi", "regional-inline-air")
+                                }
+                                RegionalAirContent(regional, "aqi", colors.text)
+                            }
+                            if (regional.hasWarning || regional.country == "KR") {
+                                RegionalAction(stringResource(R.string.LOC_FORECAST_WARNINGS), colors.link, colors.card,
+                                    Modifier.padding(horizontal = 12.dp).testTag("regional-warning-list")) {
+                                    if (regional.hasWarning) warningOpen = true else onAction(PageAction.Warnings)
+                                }
+                            }
+                        }
+                    },
                     footer = {
                         footerLink?.let { url ->
                             RegionalAction(stringResource(R.string.regional_official_warnings), colors.link, colors.card,
@@ -371,6 +496,13 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
             }
         },
         popups = {
+            if (readingOpen && reading != null && regional != null) {
+                ForecastReadingDetails(regional, reading!!, type == ForecastType.MID, { reading = it }) {
+                    readingOpen = false
+                    pendingReturn = detailOrigin
+                    detailOrigin = null
+                }
+            }
             if (warningOpen && regional?.hasWarning == true) {
                 RegionalWarningDetails(regional, onClose = { warningOpen = false }, onExternal = onExternal)
             }

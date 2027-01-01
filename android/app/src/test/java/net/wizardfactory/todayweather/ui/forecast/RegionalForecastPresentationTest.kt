@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import android.content.res.Configuration
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -20,8 +21,15 @@ import java.util.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.core.data.CoordinateWarnings
+import net.wizardfactory.todayweather.core.data.ForecastPresentation
+import net.wizardfactory.todayweather.core.domain.ForecastSelectionFact
+import net.wizardfactory.todayweather.core.domain.ForecastSelectionInput
+import net.wizardfactory.todayweather.core.domain.ForecastSelectionScope
+import net.wizardfactory.todayweather.core.domain.ForecastSelector
+import net.wizardfactory.todayweather.core.domain.VigilancePeriod
 import net.wizardfactory.todayweather.core.data.WeatherEntry
 import net.wizardfactory.todayweather.core.domain.HourlyPill
+import net.wizardfactory.todayweather.core.domain.share.ShareMessage
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import org.junit.Assert.assertEquals
@@ -59,6 +67,104 @@ class RegionalForecastPresentationTest {
         rule.onNodeWithText("rojo").assertExists()
         rule.onNodeWithText("naranja").assertExists()
         rule.onNodeWithText("Madrid").assertExists()
+    }
+
+    @Test
+    fun frenchRangeSharesHighThenLowOnCivilDate() {
+        val date = Instant.parse("2026-12-13T23:00:00Z").toEpochMilli()
+        val instant = Instant.parse("2026-12-14T00:20:00Z").toEpochMilli()
+        val range = ForecastSelectionFact("day-range", "range", "range", null, date,
+            untilMs = date + 86_400_000L, lowC = 6.4, highC = 10.4)
+        val scope = ForecastSelectionScope("paris", "FR", "1", "fr-FR", "airnow", "v000903", "live")
+        val decision = ForecastSelector.select(scope, ForecastSelectionInput(listOf(range)), instant)
+        val shown = ForecastPresentation.build(decision, emptyList(), emptyList(), instant,
+            TimeZone.getTimeZone("Europe/Paris"), UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow"), Locale.FRANCE) {
+            if (it == "LOC_FORECAST_RANGE") "Maximale {high}, minimale {low}" else it
+        }
+        val text = shown.messages.single().text
+        assertTrue(text.contains("Maximale 10,4°C, minimale 6,4°C"))
+        assertTrue(!text.contains("0:00"))
+        val city = json("""{"name":"Paris","location":{"lat":48.86,"long":2.35}}""")
+        val share = ShareMessage.build(city, ShareMessage.Texts("Actuel", "Maximale", "Minimale", "TodayWeather"),
+            now = instant, forecastMessages = shown.messages.map { it.text })
+        assertTrue(share.orEmpty().contains(text))
+    }
+
+    @Test
+    fun frenchWarningRemainderAndPeriodMaximumUseTheCatalogInScreenAndShare() {
+        val start = now - 3_600_000L
+        val end = now + 21_600_000L
+        val locale = Locale.FRANCE
+        val context = rule.activity.createConfigurationContext(Configuration(rule.activity.resources.configuration).apply {
+            setLocale(locale)
+        })
+        fun warning(id: String, event: String, code: String, grade: String, maximum: Boolean): CoordinateWarnings.Warning {
+            val startKey = if (maximum) "periodStartsAt" else "onsetAt"
+            return CoordinateWarnings.Warning("meteo-france", id, event, start, end, end, json(
+                """{"$startKey":"${Instant.ofEpochMilli(start)}","severity":"$grade","eventCode":"$code","area":{"code":"75"}}""",
+            ))
+        }
+        fun render(rows: List<CoordinateWarnings.Warning>, maximum: Boolean): ForecastPresentation {
+            val facts = rows.map { warning ->
+                val code = warning.payload.getValue("eventCode").toString().trim('"')
+                val grade = warning.payload.getValue("severity").toString().trim('"')
+                ForecastSelectionFact(warning.id, "warning", "warning", null, now, untilMs = end,
+                    eligibleUntilMs = now + 60_000, source = "meteo-france", action = "warnings",
+                    hazard = "meteo-france:75:$code", periodStartMs = start,
+                    vigilance = VigilancePeriod(warning.id, "75", code, grade,
+                        if (maximum) "period-maximum" else "interval", start, end))
+            }
+            val scope = ForecastSelectionScope("paris", "FR", "1", "fr-FR", "airnow", "v000903", "live")
+            val decision = ForecastSelector.select(scope, ForecastSelectionInput(facts), now)
+            return ForecastPresentation.build(decision, rows, emptyList(), now, TimeZone.getTimeZone("Europe/Paris"),
+                UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow"), locale) { forecastMessageText(context, it) }
+        }
+        val tier = render(listOf(warning("low", "Vent", "1", "Jaune", false),
+            warning("high", "Orages", "3", "Rouge", false)), maximum = false)
+        val flood = render(listOf(warning("flood", "Crues", "4", "Orange", true)), maximum = true)
+        val tierText = tier.messages.single().text
+        val floodText = flood.messages.single().text
+        assertTrue(tierText.contains("Autres phénomènes : 1"))
+        assertTrue(floodText.contains("Niveau maximal de la période"))
+        assertTrue(!Regex("\\d{1,2}:\\d{2}").containsMatchIn(floodText))
+        assertTrue(!floodText.contains("quotidien"))
+        rule.setContent { ForecastMessages(flood.messages, colors, onAction = {}, onWarning = {}) }
+        rule.onNodeWithText(floodText).assertHasClickAction()
+        for (projection in listOf(tier, flood)) {
+            val city = json("""{"name":"Paris","location":{"lat":48.86,"long":2.35}}""")
+            val share = ShareMessage.build(city, ShareMessage.Texts("Actuel", "Maximale", "Minimale", "TodayWeather"),
+                now = now, forecastMessages = projection.messages.map { it.text })
+            assertTrue(share.orEmpty().contains(projection.messages.single().text))
+        }
+    }
+
+    @Test
+    fun frenchCurrentLevelAndLaterPeakShareOneAccessibleAction() {
+        val source = CoordinateWarnings.Source("meteo-france", CoordinateWarnings.State.Current, now, now + 60_000, json("{}"))
+        fun period(id: String, grade: String, starts: Long, ends: Long) = CoordinateWarnings.Warning(
+            "meteo-france", id, "Orages", now, ends, ends,
+            json("""{"onsetAt":"${Instant.ofEpochMilli(starts)}","severity":"$grade","eventCode":"3","area":{"type":"department","code":"75"}}"""),
+        )
+        val current = period("current", "Jaune", now - 3_600_000, now + 3_600_000)
+        val peak = period("peak", "Rouge", now + 3_600_000, now + 7_200_000)
+        val response = CoordinateWarnings(48.85, 2.35, now, listOf(source), listOf(peak, current))
+        val input = ForecastSelectionInput(listOf(
+            ForecastSelectionFact("peak", "warning", "warning", null, now,
+                untilMs = peak.effectiveEnd, eligibleUntilMs = now + 60_000, source = "meteo-france", action = "warnings",
+                hazard = "meteo-france:75:3", periodStartMs = now + 3_600_000,
+                vigilance = VigilancePeriod("peak", "75", "3", "Rouge", "interval", now + 3_600_000, peak.effectiveEnd)),
+            ForecastSelectionFact("current", "warning", "warning", null, now,
+                untilMs = current.effectiveEnd, eligibleUntilMs = now + 60_000, source = "meteo-france", action = "warnings",
+                hazard = "meteo-france:75:3", periodStartMs = now - 3_600_000,
+                vigilance = VigilancePeriod("current", "75", "3", "Jaune", "interval", now - 3_600_000, current.effectiveEnd)),
+        ))
+        val decision = ForecastSelector.select(ForecastSelectionScope("paris", "FR", "1", "fr", "airnow", "v000903", "live"), input, now)
+        val presentation = ForecastPresentation.build(decision, response.warnings, emptyList(), now,
+            TimeZone.getTimeZone("Europe/Paris"), UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow"), Locale.FRANCE) { forecastMessageText(rule.activity, it) }
+        rule.setContent { ForecastMessages(presentation.messages, colors, onAction = {}, onWarning = {}) }
+        rule.onNodeWithTag("regional-warning").assertHasClickAction()
+        rule.onNodeWithText("Jaune", substring = true).assertExists()
+        rule.onNodeWithText("Rouge", substring = true).assertExists()
     }
 
     @Test

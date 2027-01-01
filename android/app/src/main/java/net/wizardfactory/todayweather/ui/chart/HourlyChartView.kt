@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -24,9 +25,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.floor
 import net.wizardfactory.todayweather.core.domain.chart.HourlyChart
 import net.wizardfactory.todayweather.ui.text.CssMetrics
@@ -66,6 +70,10 @@ internal fun rememberOpeningScroll(chart: Any, offset: Double, applies: Int = 0)
     return remember(chart, density, applies) { ScrollState(scrollPixels(offset, density)) }
 }
 
+data class ForecastGustMarker(val instant: Long, val column: Double, val value: String, val label: String)
+
+private data class GustTrackPoint(val marker: ForecastGustMarker, val left: Double, val top: Int)
+
 /**
  * The hourly forecast chart of the forecast tab (gate G2, #2884): scrolls horizontally from [scrollState]
  * (by default the opening offset: one column before the current hour); the legend and the expander stay
@@ -79,6 +87,9 @@ fun HourlyChartView(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberOpeningScroll(chart, chart.openingOffset),
     colors: ChartColors = ChartColors.LIGHT,
+    pickColumn: ((Int) -> Unit)? = null,
+    gusts: List<ForecastGustMarker> = emptyList(),
+    pickGust: ((Long) -> Unit)? = null,
 ) {
     val imageCache = rememberForecastChartImages()
     val preparedCache = rememberPreparedChartCache()
@@ -87,15 +98,32 @@ fun HourlyChartView(
     val fontFamilyResolver = LocalFontFamilyResolver.current
     val prepared = preparedCache.hourly(chart, expanded, colors, density, layoutDirection, fontFamilyResolver, imageCache)
     val layout = prepared.layout
-    Box(modifier.fillMaxWidth().height(layout.wrapperHeight.dp).clipToBounds().background(colors.background)) {
+    val laneEnds = mutableListOf<Double>()
+    val track = gusts.map { marker ->
+        val left = ((marker.column + 0.5) * chart.columnWidth - 43).coerceIn(0.0, (chart.width - 86).coerceAtLeast(0.0))
+        val lane = laneEnds.indexOfFirst { left - it >= 86 }.takeIf { it >= 0 } ?: laneEnds.size
+        if (lane == laneEnds.size) laneEnds += left else laneEnds[lane] = left
+        GustTrackPoint(marker, left, lane * 48)
+    }
+    val height = if (track.isEmpty()) layout.wrapperHeight else layout.contentHeight + laneEnds.size * 48
+    Box(modifier.fillMaxWidth().height(height.dp).clipToBounds().background(colors.background)) {
         Box(Modifier.horizontalScroll(scrollState)) {
-            Canvas(Modifier.size(chart.width.dp, layout.contentHeight.dp)) {
+            Canvas(Modifier.size(chart.width.dp, layout.contentHeight.dp).forecastColumnTap(chart.columnWidth, pickColumn)) {
                 for (label in prepared.dayLabels) drawText(label.layout, topLeft = label.topLeft)
                 for (label in prepared.hourLabels) drawText(label.layout, topLeft = label.topLeft)
                 drawSvg(prepared.chartSvg)
                 drawRect(prepared.separatorColor, Offset(0f, prepared.firstSeparatorY), Size(size.width, prepared.separatorHeight), alpha = 0.3f)
                 prepared.detailSvg?.let { drawSvg(it) }
                 drawRect(prepared.separatorColor, Offset(0f, prepared.secondSeparatorY), Size(size.width, prepared.separatorHeight), alpha = 0.3f)
+            }
+            if (pickGust != null) for (point in track) {
+                Box(Modifier.offset(point.left.dp, (layout.contentHeight + point.top).dp).size(86.dp, 48.dp)
+                    .clickable { pickGust(point.marker.instant) }
+                    .semantics { contentDescription = point.marker.label }
+                    .testTag("chart-gust-${point.marker.instant}"),
+                    contentAlignment = Alignment.Center) {
+                    Text(point.marker.value, color = colors.label, fontSize = 12.sp)
+                }
             }
         }
         Legend(prepared.legend, Modifier.align(Alignment.TopEnd).offset(x = (-10).dp, y = (chart.chart.height - 10).dp))

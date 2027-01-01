@@ -316,15 +316,19 @@ struct RegionalDailyRows: View {
         }
     }
 
-    private func dayRow(_ day: DailyForecast, scale: ClosedRange<Double>?) -> some View {
+    func dayRow(_ day: DailyForecast, scale: ClosedRange<Double>?, showDate: Bool = true) -> some View {
         let date = RegionalForecast.pointDate(day, zone: forecast.zone)
         let lowC = day.num("tempMin_c") ?? day.tmn.map { forecast.units.temperatureUnit == "F" ? ($0 - 32) * 5 / 9 : $0 }
         let warm = forecast.policy.tier1Keys.contains(.nightHeat) || ViewedCityProfile(country: forecast.country).priority.contains(.nightHeat)
         return VStack(alignment: .leading, spacing: 4) {
-            if let date { Text(localTime(date, zone: forecast.zone, catalog: catalog, date: true, time: false)).font(.headline) }
+            if showDate, let date { Text(localTime(date, zone: forecast.zone, catalog: catalog, date: true, time: false)).font(.headline) }
             if let scale, let range = temperatureRange(day) {
                 let low = range.lowerBound, high = range.upperBound
-                Text("\(catalog.number(low))–\(catalog.number(high))°\(forecast.units.temperatureUnit)").font(.subheadline)
+                let unit = "°" + forecast.units.temperatureUnit
+                Text(catalog("LOC_FORECAST_RANGE")
+                    .replacingOccurrences(of: "{high}", with: catalog.number(high, digits: 1) + unit)
+                    .replacingOccurrences(of: "{low}", with: catalog.number(low, digits: 1) + unit))
+                    .font(.subheadline)
                     .accessibilityIdentifier("regional-daily-temperature")
                 GeometryReader { geometry in
                     let span = Swift.max(1, scale.upperBound - scale.lowerBound)
@@ -340,6 +344,9 @@ struct RegionalDailyRows: View {
                 }
                 .frame(height: 7)
                 .accessibilityHidden(true)
+            }
+            if let humidity = RegionalForecast.number(day.num("reh"), 0, 100) {
+                Text("\(catalog("LOC_HUMIDITY")) · \(catalog.number(humidity))%")
             }
             if let rain = precipitation(day) {
                 Text(rain).font(.subheadline).accessibilityIdentifier("regional-daily-precipitation")
@@ -371,16 +378,21 @@ struct RegionalDailyRows: View {
     }
 
     private func precipitation(_ day: DailyForecast) -> String? {
-        let probability = RegionalForecast.number(day.pop ?? day.num("precProb"), 0, 100)
+        let probability = (day.fromToday ?? 0) < 0 ? nil : RegionalForecast.number(day.pop ?? day.num("precProb"), 0, 100)
         let kma = forecast.weather.source == "KMA"
         let observed = day.fromToday.map { $0 < 0 } ?? false
         let reported = kma && !observed ? (day.num("r06Hours") == 0 ? nil : day.r06) : day.rn1 ?? day.r06
         let amount = RegionalForecast.number(reported, 0)
         let bits = [probability.map { "\(catalog.number($0))%" }, amount.map {
-            "\(catalog.number($0, digits: 2)) \(forecast.units.precipitationUnit)"
+            "\(catalog.number($0, digits: 1)) \(forecast.units.precipitationUnit)"
         }].compactMap { $0 }
         guard !bits.isEmpty else { return nil }
-        let basis = day.str("precipitationBasis") ?? (kma ? observed ? "observed" : "forecast" : nil)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = forecast.zone
+        let future = RegionalForecast.pointDate(day, zone: forecast.zone).map {
+            calendar.startOfDay(for: $0) > calendar.startOfDay(for: forecast.now)
+        } == true
+        let basis = day.str("precipitationBasis") ?? (kma ? observed ? "observed" : "forecast" : future ? "forecast" : nil)
         let key = ["observed": "LOC_REGIONAL_OBSERVED", "forecast": "LOC_REGIONAL_FORECAST",
                    "partial": "LOC_REGIONAL_PARTIAL", "approx": "LOC_REGIONAL_APPROXIMATE"]
         let suffix = amount.flatMap { _ in basis }.flatMap { key[$0] }.map { " · " + catalog($0) } ?? ""
@@ -392,7 +404,11 @@ struct RegionalDailyRows: View {
         calendar.timeZone = forecast.zone
         guard let interval = calendar.dateInterval(of: .day, for: date) else { return false }
         return forecast.warnings.contains {
-            $0.effectiveAt < interval.end && RegionalForecast.effectiveEnd($0) > interval.start
+            let end = RegionalForecast.effectiveEnd($0)
+            let start = $0.issuer == "meteo-france"
+                ? RegionalForecast.instant($0.payload["onsetAt"]?.stringValue ?? $0.payload["periodStartsAt"]?.stringValue)
+                : $0.effectiveAt
+            return start.map { $0 < end && $0 < interval.end && end > interval.start } ?? false
         }
     }
 
@@ -407,6 +423,193 @@ struct RegionalDailyRows: View {
     }
 }
 
+struct ForecastReadingList: View {
+    let forecast: RegionalForecast
+    let presentation: RegionalWeatherPresentation
+    let daily: Bool
+    let accessibilityFocus: AccessibilityFocusState<String?>.Binding
+    let keyboardFocus: FocusState<String?>.Binding
+    let open: (Date, String) -> Void
+
+    private func calendar(in zone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar
+    }
+
+    var body: some View {
+        let catalog = presentation.catalog
+        if daily {
+            let days = forecast.weather.dayTable.compactMap { day in
+                RegionalForecast.pointDate(day, zone: forecast.zone).map { ($0, day) }
+            }
+            let calendar = calendar(in: forecast.zone)
+            let today = calendar.startOfDay(for: forecast.now)
+            let slots = (-1...1).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(slots, id: \.self) { date in
+                    let day = days.first { calendar.isDate($0.0, inSameDayAs: date) }
+                    let key = "forecast-day-\(date.timeIntervalSince1970)"
+                    Button {
+                        open(day?.0 ?? date, key)
+                    } label: {
+                        Text(localTime(date, zone: forecast.zone, catalog: catalog, date: true, time: false)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier(key)
+                    .accessibilityFocused(accessibilityFocus, equals: key)
+                    .focused(keyboardFocus, equals: key)
+                    .accessibilityAddTraits(presentation.state.reading.map { calendar.isDate($0, inSameDayAs: date) } == true &&
+                                            presentation.state.isDailyReading ? [.isSelected] : [])
+                    if let day {
+                        let range: ClosedRange<Double>? = if let low = day.1.tmn, let high = day.1.tmx, low <= high { low...high } else { nil }
+                        RegionalDailyRows(forecast: forecast, catalog: catalog).dayRow(day.1, scale: range, showDate: false)
+                    } else {
+                        Text(catalog("LOC_FORECAST_UNAVAILABLE"))
+                    }
+                }
+                DisclosureGroup(catalog("LOC_FORECAST_CHOOSE_DATE")) {
+                    ForEach(days, id: \.0) { date, _ in
+                        let key = "forecast-date-choice-\(date.timeIntervalSince1970)"
+                        Button(localTime(date, zone: forecast.zone, catalog: catalog, date: true, time: false)) {
+                            open(date, key)
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier(key)
+                        .accessibilityFocused(accessibilityFocus, equals: key)
+                        .focused(keyboardFocus, equals: key)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("regional-daily-ranges")
+        } else if !forecast.readingHours.isEmpty {
+            let labels = forecastHourLabels(forecast.readingHours.map(\.at), zone: forecast.zone, catalog: catalog)
+            DisclosureGroup(catalog("LOC_FORECAST_CHOOSE_TIME")) {
+                ForEach(forecast.readingHours, id: \.at) { hour in
+                    let key = "forecast-hour-choice-\(hour.at.timeIntervalSince1970)"
+                    Button(labels[hour.at] ?? "") {
+                        open(hour.at, key)
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier(key)
+                    .accessibilityFocused(accessibilityFocus, equals: key)
+                    .focused(keyboardFocus, equals: key)
+                }
+            }
+        }
+    }
+}
+
+private struct ForecastReadingSheet: View {
+    let forecast: RegionalForecast
+    let state: RegionalWeatherState
+    let catalog: Catalog
+
+    var body: some View {
+        let daily = state.isDailyReading
+        let dates = daily ? forecast.weather.dayTable.compactMap { RegionalForecast.pointDate($0, zone: forecast.zone) } : forecast.readingHours.map(\.at)
+        if let date = state.reading {
+            let index = dates.firstIndex(of: date)
+            let label = daily ? localTime(date, zone: forecast.zone, catalog: catalog, date: true, time: false)
+                : forecastHourLabels(dates, zone: forecast.zone, catalog: catalog)[date]
+                    ?? localTime(date, zone: forecast.zone, catalog: catalog, date: true)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(label).font(.headline)
+                HStack {
+                    Button(catalog("LOC_FORECAST_PREVIOUS")) {
+                        if let index, index > 0 { state.reading = dates[index - 1] }
+                    }.disabled((index ?? 0) <= 0).frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("forecast-reading-previous")
+                    Button(catalog("LOC_FORECAST_NEXT")) {
+                        if let index, index + 1 < dates.count { state.reading = dates[index + 1] }
+                    }.disabled((index ?? dates.count) + 1 >= dates.count).frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("forecast-reading-next")
+                    if !daily {
+                        Button(catalog("LOC_FORECAST_NOW")) { state.reading = dates.first { $0 >= forecast.now } ?? dates.last }
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                }
+                if daily, let index {
+                    let days = forecast.weather.dayTable.filter { RegionalForecast.pointDate($0, zone: forecast.zone) != nil }
+                    let day = days[index]
+                    let range: ClosedRange<Double>? = if let low = day.tmn, let high = day.tmx, low <= high { low...high } else { nil }
+                    RegionalDailyRows(forecast: forecast, catalog: catalog).dayRow(day, scale: range)
+                    if let sunrise = day.sunrise, !sunrise.isEmpty { Text("\(catalog("LOC_SUNRISE")) · \(sunrise)") }
+                    if let sunset = day.sunset, !sunset.isEmpty { Text("\(catalog("LOC_SUNSET")) · \(sunset)") }
+                } else if let hour = forecast.readingHours.first(where: { $0.at == date }) {
+                    let sample = hour.sample
+                    if let c = sample.tempC { Text(displayTemperature(c, forecast.units.temperatureUnit, catalog: catalog)) }
+                    if let c = sample.feelsLikeC { Text("\(catalog("LOC_FEELS_LIKE")) · \(displayTemperature(c, forecast.units.temperatureUnit, catalog: catalog))") }
+                    if let gust = sample.windGustMps { Text("\(catalog("LOC_REGIONAL_GUSTS")) · \(displayWind(gust, forecast.units.windSpeedUnit, catalog: catalog))") }
+                    if let wbgt = sample.wbgtC { Text("\(catalog("LOC_REGIONAL_WBGT")) · \(displayTemperature(wbgt, forecast.units.temperatureUnit, catalog: catalog))") }
+                    if let uv = sample.uvIndex { Text("UV · \(catalog.number(uv))") }
+                    if let humidity = sample.humidity { Text("\(catalog("LOC_HUMIDITY")) · \(catalog.number(humidity))%") }
+                    if let earlier = priorSameHour(date)?.sample.tempC {
+                        let unit = forecast.units.temperatureUnit
+                        let value = displayTemperature(earlier, unit, catalog: catalog)
+                        let delta = sample.tempC.map { ($0 - earlier) * (unit == "F" ? 1.8 : 1) }
+                        let change = delta.map { ($0 > 0 ? "+" : "") + catalog.number($0, digits: 1) + "°" + unit }
+                        Text([catalog("LOC_FORECAST_PRIOR_HOUR"), value, change].compactMap { $0 }.joined(separator: " · "))
+                            .accessibilityIdentifier("forecast-prior-hour")
+                    }
+                    if date >= forecast.now, let pop = RegionalForecast.number(hour.point?.pop, 0, 100) {
+                        Text("\(catalog("LOC_PROBABILITY_OF_PRECIPITATION")) · \(catalog.number(pop))%")
+                    }
+                    if let point = hour.point, let rain = hourPrecipitation(point, at: date) {
+                        Text(rain)
+                    }
+                } else {
+                    Text(catalog("LOC_FORECAST_UNAVAILABLE"))
+                }
+            }
+            .padding()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("forecast-reading-sheet")
+        }
+    }
+
+    private func priorSameHour(_ date: Date) -> RegionalForecast.Hour? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = forecast.zone
+        guard let previous = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: date)) else { return nil }
+        let clock = calendar.dateComponents([.hour, .minute], from: date)
+        let matches = forecast.readingHours.filter { calendar.isDate($0.at, inSameDayAs: previous) &&
+            calendar.dateComponents([.hour, .minute], from: $0.at) == clock }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    private func hourPrecipitation(_ point: WeatherPoint, at date: Date) -> String? {
+        let observed = RegionalForecast.number(point.rn1, 0)
+        let predicted = point.num("r06Hours") == 0 ? nil : RegionalForecast.number(point.r06, 0)
+        let unit = forecast.units.precipitationUnit
+        let rawMm = forecast.country == "KR" ? nil : RegionalForecast.number(point.num("precip"), 0)
+        let approximate = point.raw("rn1Approx")?.boolValue == true
+        let useObserved = observed != nil && (date < forecast.now || approximate || predicted == nil)
+        let amount = rawMm.map { unit == "in" ? $0 / 25.4 : $0 } ?? (useObserved ? observed : predicted)
+        guard let amount else { return nil }
+        let bases = ["observed": "LOC_REGIONAL_OBSERVED", "forecast": "LOC_REGIONAL_FORECAST",
+                     "partial": "LOC_REGIONAL_PARTIAL", "approx": "LOC_REGIONAL_APPROXIMATE"]
+        let name = point.str("precipitationBasis").flatMap { bases[$0] } ?? (forecast.country != "KR" ? nil
+            : useObserved && approximate ? bases["approx"]
+            : useObserved && date < forecast.now ? bases["observed"]
+            : !useObserved && predicted != nil ? bases["forecast"] : nil)
+        return [catalog("LOC_PRECIPITATION"), "\(catalog.number(amount, digits: 1)) \(unit)", name.map { catalog($0) }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+func forecastHourLabels(_ dates: [Date], zone: TimeZone, catalog: Catalog) -> [Date: String] {
+    let entries = Set(dates).map { ($0, localTime($0, zone: zone, catalog: catalog, date: true)) }
+    let labels = Dictionary(grouping: entries, by: \.1)
+    let offset = DateFormatter()
+    offset.locale = Locale(identifier: "en_US_POSIX")
+    offset.timeZone = zone
+    offset.dateFormat = "'UTC'XXX"
+    return Dictionary(uniqueKeysWithValues: entries.map { date, label in
+        (date, labels[label]?.count == 1 ? label : label + " · " + offset.string(from: date))
+    })
+}
+
 /// The sheet is anchored in the shell so changing the tab or forecast page identity cannot detach it.
 struct RegionalWeatherSheet: ViewModifier {
     let screens: WeatherScreens?
@@ -418,10 +621,10 @@ struct RegionalWeatherSheet: ViewModifier {
     private func presentable(_ content: Content, screens: WeatherScreens) -> some View {
         @Bindable var state = screens.regional
         let catalog = Catalog(locale: screens.shell.locale)
-        return content.sheet(item: $state.sheet) { sheet in
+        return content.sheet(item: $state.sheet, onDismiss: state.sheetDismissed) { sheet in
             VStack(spacing: 0) {
                 HStack {
-                    Text(catalog(sheet == .warnings ? "LOC_TYPE_SPECIAL_WEATHER" : "LOC_REGIONAL_AIR_DETAIL"))
+                    Text(catalog(sheet == .warnings ? "LOC_TYPE_SPECIAL_WEATHER" : sheet == .air ? "LOC_REGIONAL_AIR_DETAIL" : "LOC_FORECAST_DETAIL"))
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 12)
@@ -442,6 +645,8 @@ struct RegionalWeatherSheet: ViewModifier {
                         switch sheet {
                         case .warnings:
                             WarningDetails(forecast: forecast, catalog: catalog, openURL: screens.openURL)
+                        case .reading:
+                            ForecastReadingSheet(forecast: forecast, state: state, catalog: catalog)
                         case .air:
                             // Without an Air tab the reading a region was opened with stands here (#2613, #3486).
                             if let reading = screens.regionalReading {
@@ -480,7 +685,16 @@ private struct WarningDetails: View {
             ForEach(Array(forecast.warnings.enumerated()), id: \.offset) { _, warning in
                 Text(plain(warning.payload["headline"]?.stringValue ?? warning.event)).font(.headline)
                 Text([warningIssuer(warning), warningLevel(warning)].filter { !$0.isEmpty }.joined(separator: " · "))
-                Text(validity(warning, forecast, catalog))
+                if warning.issuer == "meteo-france" {
+                    if let start = RegionalForecast.instant(warning.payload["onsetAt"]?.stringValue ?? warning.payload["periodStartsAt"]?.stringValue),
+                       start < RegionalForecast.effectiveEnd(warning) {
+                        let end = RegionalForecast.effectiveEnd(warning)
+                        let key = warning.payload["onsetAt"] == nil ? "LOC_FORECAST_PERIOD_MAX" : "LOC_FORECAST_COVERAGE"
+                        Text("\(catalog(key)) · \(localTime(start, zone: forecast.zone, catalog: catalog, date: true)) – \(localTime(end, zone: forecast.zone, catalog: catalog, date: true))")
+                    }
+                } else {
+                    Text(validity(warning, forecast, catalog))
+                }
                 if let scope = warning.payload["area"]?["name"]?.stringValue ?? warning.payload["area"]?["code"]?.stringValue {
                     Text(plain(scope))
                 }
@@ -674,18 +888,12 @@ private func displayTemperature(_ celsius: Double, _ unit: String, catalog: Cata
     "\(catalog.number(unit == "F" ? celsius * 9 / 5 + 32 : celsius))°\(unit == "F" ? "F" : "C")"
 }
 
-private func displayWind(_ mps: Double, _ unit: String, catalog: Catalog) -> String {
-    switch unit {
-    case "km/h": "\(catalog.number(mps * 3.6)) km/h"
-    case "mph": "\(catalog.number(mps / 0.44704)) mph"
-    case "kt": "\(catalog.number(mps / 0.514444)) kt"
-    case "bft":
-        "\([0.3, 1.6, 3.4, 5.5, 8, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7].filter { mps >= $0 }.count) Bft"
-    default: "\(catalog.number(mps)) m/s"
-    }
+func displayWind(_ mps: Double, _ unit: String, catalog: Catalog) -> String {
+    let wind = ForecastPresentation.windMeasurement(mps, unit: unit)
+    return "\(catalog.number(wind.value)) \(wind.unit)"
 }
 
-private func localTime(_ value: Date, zone: TimeZone, catalog: Catalog, date: Bool = false, time: Bool = true) -> String {
+func localTime(_ value: Date, zone: TimeZone, catalog: Catalog, date: Bool = false, time: Bool = true) -> String {
     let style: NativeLocale.TimestampStyle = date ? (time ? .dateTime : .date) : .time
     return catalog.localization.timestamp(value, zone: zone, style: style)
 }

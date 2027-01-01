@@ -184,6 +184,13 @@ public final class WeatherRepository {
     /// Every place's next gated load runs (a unit or setting change resets `loadTime` of every city).
     public func invalidateAll() { loadTimes.removeAll() }
 
+    private var failedWeatherKeys: Set<String> = []
+
+    /// Presentation status of the latest completed request for this place. The cached entry retains its own authority.
+    public func presentationLoadFailed(_ place: Place) -> Bool {
+        failedWeatherKeys.contains(Self.key(place))
+    }
+
     /// The weather `place` has: from this process, else from the cache.
     public func cached(_ place: Place) -> WeatherEntry? {
         let key = Self.key(place)
@@ -247,8 +254,12 @@ public final class WeatherRepository {
         // An answer to a request a later one replaced counts for nothing, a failure included.
         guard latestRequest[key] == request else { return .superseded }
         switch outcome {
-        case .network: return .failed(network: true, unconvertible: false)
-        case .unconvertible: return .failed(network: false, unconvertible: true)
+        case .network:
+            failedWeatherKeys.insert(key)
+            return .failed(network: true, unconvertible: false)
+        case .unconvertible:
+            failedWeatherKeys.insert(key)
+            return .failed(network: false, unconvertible: true)
         case .converted(let city, let airForecastAvailable, let pollenForecastAvailable, let timeZoneId, let raw):
             // Stored at once on the main actor, so a slower answer of an older request cannot follow a newer one.
             let updated = Self.updatePlace(place, city)
@@ -268,6 +279,8 @@ public final class WeatherRepository {
                                                                             placeId: Self.key(updated), airUnit: units.airUnit,
                                                                             language: acceptLanguage, version: TWModel.apiVersion))
             let newKey = Self.key(updated)
+            failedWeatherKeys.remove(key)
+            failedWeatherKeys.remove(newKey)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.
             if newKey != key { loadTimes[newKey] = entry.loadedAt }

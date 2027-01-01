@@ -30,6 +30,26 @@ it("FC-9 evaluates sustained wind on canonical values before rendering Beaufort"
   expect(policy.pills).toContain("wind");
 });
 
+it("uses the accepted canonical temperature and apparent temperature at the exact forecast hour", () => {
+  const at = Date.parse("2026-12-14T12:00:00Z");
+  const raw = {
+    ...demo,
+    country: "US",
+    timezone: { timezoneId: "America/Chicago" },
+    units: { ...demo.units, temperatureUnit: "F" },
+    hourly: [
+      { date: "20261214", time: 6, t1h: 38, sensorytem: 28.3, temp_c: 3.3, ftemp_c: -2.1 },
+      { date: "20261214", time: 9, t1h: 41, sensorytem: 31.9, temp_c: 4.9, ftemp_c: -0.1 },
+    ],
+  };
+  const display = normalizeWeather(raw, {});
+  const canonical = normalizeWeather(raw, { units: { ...display.units, temperatureUnit: "C" } });
+  rememberRegionalSource(display, canonical, raw);
+  const forecast = regionalForecast(display, at, false, undefined, undefined);
+  expect(forecast.hourly.find(hour => hour.atMs === at)).toMatchObject({ tempC: 3.3, feelsLikeC: -2.1 });
+  expect(forecast.hourly.find(hour => hour.atMs === at + 3 * 3_600_000)).toMatchObject({ tempC: 4.9, feelsLikeC: -0.1 });
+});
+
 it("FC-4 uses the viewed timezone on both sides of a daylight-saving transition", () => {
   const weather = normalizeWeather({
     ...demo,

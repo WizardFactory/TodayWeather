@@ -21,3 +21,15 @@ A region you have already saved opens as a favorite. To keep a new region, choos
 ## Read a warning for an affected area
 
 Open **Weather warnings** and tap a warning section or one of its area rows. The detail keeps the bulletin and area you chose. Check its issue time and current status. An unverified status means the original notice is shown and its current validity is unknown.
+
+## Inspect a forecast time or date
+
+In **Hourly**, expand wind and humidity to read a gust at its forecast time. Select the marker or choose the same time from the time list. Use **Previous**, **Next** or **Return to now** to move between readings.
+
+When daylight saving repeats an hour, check the UTC offset in the time list. The hourly details show the preceding day's same-hour temperature when that reading is available.
+
+In **Daily**, select a date in the chart or in the three-day comparison. The details identify a day's high and low and label measured and forecast precipitation by their source and period when available. Choose another date or close the detail to return to the forecast.
+
+Open **Air quality details** from either forecast tab. Change the pollutant to inspect its values, then close the sheet or return to the forecast tab you opened it from.
+
+For French Vigilance, the summary shows the applicable level and any selected later increase. Open the warning to read the original coverage periods in city time and follow the issuing agency's link.

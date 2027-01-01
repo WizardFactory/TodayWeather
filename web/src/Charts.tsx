@@ -1,3 +1,5 @@
+import { forecastSlotLabel } from "./forecast-presentation";
+import { convertValue } from "@todayweather/core";
 import { forecastDate } from "./regional-navigation";
 import { kmaGrades, type RegionalForecast, type ActiveWarning } from "./regional-weather";
 import {
@@ -184,7 +186,7 @@ function ChartWind({ point, unit }: { point: Point; unit: string }) {
         )}
       </span>
       <span>
-        {formatValue(point.wind, 1)}
+        <span>{formatValue(point.wind, 1)}</span>
         <small className="chart-unit">{unit}</small>
       </span>
     </span>
@@ -211,8 +213,15 @@ function dailyHeader(at: string, lang: string) {
   };
 }
 
-type ForecastChartProps = { weather: Weather; focusDate?: string; visitKey?: string };
-export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartProps) {
+type ForecastChartProps = {
+  weather: Weather;
+  focusDate?: string;
+  visitKey?: string;
+  onPick?: (at: string, trigger: HTMLElement, instant?: number) => void;
+};
+export function HourlyChart({ weather: w, focusDate, visitKey, onPick, gusts = [] }: ForecastChartProps & {
+  gusts?: { at: string; instant: number; speed: number }[];
+}) {
   const { display, setDisplay } = useApp(),
     lang = useLanguage();
   const model = useMemo(() => hourlyChart(w), [w]);
@@ -243,6 +252,27 @@ export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartPr
     hourLabelWidth > nativeWidth ? hourLabelWidth + rem / 4 : nativeWidth;
   const width = Math.max(viewport, n * column);
   const x = (i: number) => column * (i + 0.5);
+  const plotTime = (at: string) => Date.parse(at.replace(" ", "T") + "Z");
+  const gustLaneEnds: number[] = [];
+  const gustMarkers = display.chartExpanded && onPick
+    ? [...gusts].sort((a, b) => a.at.localeCompare(b.at)).flatMap(gust => {
+        const ms = plotTime(gust.at);
+        const next = model.rows.findIndex(row => plotTime(row.point.at) >= ms);
+        if (next < 0) return [];
+        const at = plotTime(model.rows[next].point.at);
+        if (next === 0 && at !== ms) return [];
+        const before = next > 0 ? plotTime(model.rows[next - 1].point.at) : at;
+        const position = at > before ? next - (at - ms) / (at - before) : next;
+        const left = Math.max(40, Math.min(width - 40, x(position)));
+        // Stagger close timestamps so their minimum touch targets stay independently usable.
+        let lane = gustLaneEnds.findIndex(end => left - end >= 80);
+        if (lane < 0) lane = gustLaneEnds.length;
+        gustLaneEnds[lane] = left;
+        const unit = w.units.windSpeedUnit;
+        const value = `${formatValue(convertValue(gust.speed, "wind", "m/s", unit), 1)} ${unit}`;
+        return [{ at: gust.at, instant: gust.instant, left, top: lane * 44, value }];
+      })
+    : [];
   const height = rem * 11;
   const y = (v: number) =>
     rem * 1.5 +
@@ -404,9 +434,11 @@ export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartPr
                       ? hourlyDayLabel(r.point.at, w.current.at)
                       : "\u00a0"}
                   </span>
-                  <span className="chart-hour">
-                    {chartHour(r.point.at, w.source === "KMA")}
-                  </span>
+                  {onPick ? <button className="chart-detail-button chart-hour-button" type="button" aria-label={forecastSlotLabel(r.point.at)}
+                    onClick={event => onPick(r.point.at, event.currentTarget)}>
+                      <span className="chart-hour">{chartHour(r.point.at, w.source === "KMA")}</span>
+                    </button>
+                    : <span className="chart-hour">{chartHour(r.point.at, w.source === "KMA")}</span>}
                   {/* Native: the row's sky, probability and amount sit on the
                       boundary before its hour (the period that ends there). */}
                   <div className="chart-between">
@@ -571,6 +603,15 @@ export function HourlyChart({ weather: w, focusDate, visitKey }: ForecastChartPr
                 );
               })}
             </svg>
+            {gustMarkers.length > 0 && onPick && (
+              <div className="chart-gust-markers" style={{ height: gustLaneEnds.length * 44 }}>
+                {gustMarkers.map(({ at, instant, left, top, value }) => (
+                  <button key={instant} type="button" className="chart-gust-marker" style={{ left, top }}
+                    aria-label={`${t("regional.gust")} · ${forecastSlotLabel(at)} · ${value}`}
+                    onClick={event => onPick(at, event.currentTarget, instant)}>{value}</button>
+                ))}
+              </div>
+            )}
             {display.chartExpanded && (
               <div className="chart-columns chart-extras">
                 {model.rows.map((r, i) => (
@@ -665,9 +706,11 @@ type DailyRegional = { forecast: RegionalForecast; warnings: ActiveWarning[] };
 function dailyIndicators(point: Point, weather: Weather, regional: DailyRegional | undefined) {
   const date = point.at.slice(0, 10);
   const time = regional?.forecast.time;
-  const warning = regional?.warnings.some(({ effective, end }) =>
-    time && effective !== undefined && end !== undefined &&
-    time.wallStamp(effective).slice(0, 10) <= date && time.wallStamp(end - 1).slice(0, 10) >= date);
+  const warning = regional?.warnings.some(({ effective, starts, end, french }) => {
+    const start = french ? starts : effective;
+    return time && start !== undefined && end !== undefined && start < end &&
+      time.wallStamp(start).slice(0, 10) <= date && time.wallStamp(end - 1).slice(0, 10) >= date;
+  });
   const coordinate = regional?.forecast.pollenDay(date, date);
   const pollen = coordinate?.source === "google" ? t("regional.utcDate", { day: date })
     : coordinate || weather.source === "KMA" && kmaGrades(point).length ? t("regional.pollen") : undefined;
@@ -684,7 +727,7 @@ function dailyIndicators(point: Point, weather: Weather, regional: DailyRegional
   return { warning, pollen, uv, night, labels };
 }
 
-export function DailyChart({ weather: w, focusDate, visitKey, regional, contextStrip }: ForecastChartProps & {
+export function DailyChart({ weather: w, focusDate, visitKey, regional, contextStrip, onPick }: ForecastChartProps & {
   regional?: DailyRegional;
   contextStrip?: ReactNode;
 }) {
@@ -864,8 +907,14 @@ export function DailyChart({ weather: w, focusDate, visitKey, regional, contextS
                 style={{ left: i * cell, width: cell }}
                 onClick={() => setCursor(i)}
               >
-                <span className="chart-day-primary">{headers[i].primary}</span>
-                <span className="chart-day-date">{headers[i].secondary}</span>
+                {onPick ? <button type="button" className="chart-detail-button chart-day-button"
+                  aria-label={dateText(r.point.at, true)} onClick={event => onPick(r.point.at, event.currentTarget)}>
+                    <span className="chart-day-primary">{headers[i].primary}</span>
+                    <span className="chart-day-date">{headers[i].secondary}</span>
+                  </button> : <>
+                    <span className="chart-day-primary">{headers[i].primary}</span>
+                    <span className="chart-day-date">{headers[i].secondary}</span>
+                  </>}
                 <div
                   className={`chart-icons ${r.mergedIcons ? "" : "split"}`}
                 >

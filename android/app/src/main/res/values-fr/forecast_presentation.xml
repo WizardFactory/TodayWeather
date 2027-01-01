@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LOC_FORECAST_RANGE" formatted="false">Maximale {high}, minimale {low}</string>
+    <string name="LOC_FORECAST_RANGE_TITLE" formatted="false">Maximale et minimale</string>
+    <string name="LOC_FORECAST_REFERENCE" formatted="false">Heure de référence {time}</string>
+    <string name="LOC_FORECAST_ESCALATION" formatted="false">Hausse de la vigilance plus tard : {alert}</string>
+    <string name="LOC_FORECAST_LATER_ALERT" formatted="false">Vigilance prévue plus tard : {alert}</string>
+    <string name="LOC_FORECAST_MORE_WARNINGS" formatted="false">Autres phénomènes : {count}</string>
+    <string name="LOC_FORECAST_WARNINGS" formatted="false">Vigilance météo</string>
+    <string name="LOC_FORECAST_PRIOR_HOUR" formatted="false">Hier à la même heure</string>
+    <string name="LOC_FORECAST_PRECIP_SAMPLES" formatted="false">Heures approximatives de précipitations</string>
+    <string name="LOC_FORECAST_PRECIP" formatted="false">Précipitations</string>
+    <string name="LOC_FORECAST_RAIN" formatted="false">Pluie</string>
+    <string name="LOC_FORECAST_MIXED" formatted="false">Pluie et neige</string>
+    <string name="LOC_FORECAST_SNOW" formatted="false">Neige</string>
+    <string name="LOC_FORECAST_SHOWER" formatted="false">Averses</string>
+    <string name="LOC_FORECAST_ONSET" formatted="false">Début : {event}</string>
+    <string name="LOC_FORECAST_DETAIL" formatted="false">Détails des prévisions</string>
+    <string name="LOC_FORECAST_CHOOSE_DATE" formatted="false">Choisir une date</string>
+    <string name="LOC_FORECAST_CHOOSE_TIME" formatted="false">Choisir une heure de prévision</string>
+    <string name="LOC_FORECAST_PREVIOUS" formatted="false">Précédent</string>
+    <string name="LOC_FORECAST_NEXT" formatted="false">Suivant</string>
+    <string name="LOC_FORECAST_NOW" formatted="false">Revenir à l’heure actuelle</string>
+    <string name="LOC_FORECAST_UNAVAILABLE" formatted="false">Heure indisponible</string>
+    <string name="LOC_FORECAST_COVERAGE" formatted="false">Période publiée</string>
+    <string name="LOC_FORECAST_CONTINUATION" formatted="false">La période se poursuit</string>
+    <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">Niveau maximal de la période</string>
+    <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">Nuit tropicale</string>
+</resources>

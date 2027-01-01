@@ -281,12 +281,10 @@ test.describe("international device", () => {
         }),
     );
     await page.goto("/weather/tokyo/hourly");
-    const pollen = page.getByRole("button", { name: /Pollen.*4/ });
-    await expect(pollen).toBeVisible();
-    await expect(page.locator(".regional-context > *")).toHaveCount(2);
-    await expect(
-      page.locator(".regional-chip").filter({ hasText: /WBGT.*82/ }),
-    ).toBeVisible();
+    const pollen = page.locator(".coordinate-pollen");
+    await expect(pollen).toContainText("4/5");
+    expect(await page.locator("[data-forecast-message]").count()).toBeLessThanOrEqual(2);
+    await expect(page.locator(".forecast-timed-evidence")).toContainText(/WBGT.*82/);
     const requests: string[] = [];
     page.on("request", (req) => {
       if (req.url().startsWith(api)) requests.push(req.url());
@@ -314,18 +312,15 @@ test.describe("international device", () => {
       .filter({ hasText: "Overview" })
       .click();
     await expect(page.locator("main a[href^='/air/']")).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Air details", exact: true })
-      .click();
+    const airDetails = page.locator('[data-weather-air="daily"]').getByRole("button", { name: "Air details", exact: true });
+    await airDetails.click();
     await expect(page.getByRole("dialog")).toContainText("OpenWeather");
     await expect(page.getByRole("dialog")).toContainText("Forecast");
     await expect(
       page.getByRole("dialog").getByText("Observed", { exact: true }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: "Air details", exact: true }),
-    ).toBeFocused();
+    await expect(airDetails).toBeFocused();
     const axe = await new AxeBuilder({ page })
       .include("[data-weather-section='hourly']")
       .analyze();
@@ -460,7 +455,7 @@ test.describe("regional forecast smoke", () => {
     });
     await page.goto("/loc?lat=-33.869&lon=151.209&from=link");
     await expect(
-      page.locator(".regional-chip").filter({ hasText: /UV ≥ 3/ }),
+      page.locator(".forecast-timed-evidence dd").filter({ hasText: /UV ≥ 3/ }),
     ).toHaveCount(1);
     await expect(page.locator(".hourly-metrics")).toBeVisible();
     await weather(page, "DE", {
@@ -489,7 +484,9 @@ test.describe("regional forecast smoke", () => {
       (route) => route.fulfill({ json: cams }),
     );
     await page.goto("/weather/berlin/hourly");
-    const pollen = page.getByRole("button", { name: /Pollen.*85.*grains/ });
+    const pollenSection = page.locator("section.coordinate-pollen");
+    await expect(pollenSection).toContainText("85 grains/m³");
+    const pollen = pollenSection.getByRole("button", { name: "Forecast details" });
     await pollen.click();
     await expect(page.getByRole("dialog")).toContainText("CC BY 4.0");
     await expect(page.getByRole("dialog")).toContainText("85 grains/m³");
@@ -657,7 +654,7 @@ test.describe("RX-2 review regressions in English", () => {
     });
     await page.goto("/weather/tokyo/hourly");
     await expect(
-      page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+      page.locator(".forecast-timed-evidence dd").filter({ hasText: "WBGT" }),
     ).toHaveText(/Peak.*82\.4°F.*Severe warning/i);
     await weather(page, "JP", {
       hourlyDetails: [{ at: stamp(60), wbgtC: 27.99 }],
@@ -665,7 +662,7 @@ test.describe("RX-2 review regressions in English", () => {
     await page.reload();
     // Display rounds to the same Fahrenheit value as 28°C, but the risk stays below the boundary.
     await expect(
-      page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+      page.locator(".forecast-timed-evidence dd").filter({ hasText: "WBGT" }),
     ).toHaveText(/82\.4°F · Warning$/);
   });
 });
@@ -703,6 +700,6 @@ test("RX2-REV-04 Korean WBGT risk labels use Japanese guideline cutoffs @candida
   await weather(page, "JP", { hourlyDetails: [{ at: stamp(60), wbgtC: 31 }] });
   await page.goto("/weather/tokyo/hourly");
   await expect(
-    page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+    page.locator(".forecast-timed-evidence dd").filter({ hasText: "WBGT" }),
   ).toHaveText(/최고 31°C · 위험$/);
 });

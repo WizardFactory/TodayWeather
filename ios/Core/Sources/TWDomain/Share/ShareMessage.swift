@@ -39,15 +39,18 @@ public enum ShareMessage {
     /// the weather lines throws (no `currentWeather`, a `skyIcon` without `indexOf`), the message is the city line alone,
     /// which the `.finally` shares.
     public static func build(_ city: JSONObject?, texts: Texts, view: WeatherView = .hourly,
-                             pollutant: String? = nil, now: Date = Date()) -> String? {
+                             pollutant: String? = nil, now: Date = Date(), forecastMessages: [String]? = nil) -> String? {
         guard let city, Js.present(city["location"]) else { return nil }
         let name = city["name"]
         let cityName = Js.truthy(name) ? concat(name) : AddressFormat.shorten(city["address"]?.stringValue)
         let head = cityName + "\n"
         let ranked = view == .air ? [] : RankedForecast.select(city, now: now).rows
-        guard let weather = weatherLines(city["currentWeather"], texts: texts, ranked: ranked,
-                                         allowMarkedLegacy: view == .air || ForecastScope.summaryExpiry(
-                                             date: city["currentWeather"]?["summaryForDate"]?.stringValue, now: now) != nil) else { return head }
+        let presented = view == .air ? nil : forecastMessages
+        let weather = weatherLines(city["currentWeather"], texts: texts, ranked: ranked, presented: presented,
+                                   allowMarkedLegacy: view == .air || ForecastScope.summaryExpiry(
+                                       date: city["currentWeather"]?["summaryForDate"]?.stringValue, now: now) != nil)
+            ?? presented.flatMap { $0.isEmpty ? nil : $0.prefix(2).joined(separator: "\n") + "\n" }
+        guard let weather else { return head }
         return head + weather + "\n" + texts.app + " " + link(city, name: cityName, view: view, pollutant: pollutant)
     }
 
@@ -64,7 +67,7 @@ public enum ShareMessage {
     /// `_makeMessageForTodayWeather`, or nil where it throws: `currentWeather.t1h` of undefined or null, and
     /// `skyIcon.indexOf` of a value that is no string (arrays, which have `indexOf`, do not occur in responses).
     private static func weatherLines(_ value: JSONValue?, texts: Texts, ranked: [RankedForecastRow],
-                                     allowMarkedLegacy: Bool) -> String? {
+                                     presented: [String]?, allowMarkedLegacy: Bool) -> String? {
         guard let value, !value.isNull else { return nil }
         // A string or number `currentWeather` has no `skyIcon`, so `getWeatherEmoji(undefined)` throws.
         guard let current = value.objectValue, let skyIcon = current["skyIcon"]?.stringValue else { return nil }
@@ -82,6 +85,9 @@ public enum ShareMessage {
             return (n.double < 0 ? "-" : "") + magnitude
         }
         var message = texts.current + " " + temperature(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n"
+        if let presented {
+            return message + presented.prefix(2).map { $0 + "\n" }.joined()
+        }
         if ranked.isEmpty || (Js.present(tmx) && Js.present(tmn) && !ranked.contains(where: { $0.kind == .range })) {
             message += texts.highest + " " + temperature(tmx) + "˚, " + texts.lowest + " " + temperature(tmn) + "˚\n"
         }

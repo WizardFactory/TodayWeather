@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LOC_FORECAST_RANGE" formatted="false">High {high}, low {low}</string>
+    <string name="LOC_FORECAST_RANGE_TITLE" formatted="false">High and low</string>
+    <string name="LOC_FORECAST_REFERENCE" formatted="false">Reference time {time}</string>
+    <string name="LOC_FORECAST_ESCALATION" formatted="false">Later upgrade: {alert}</string>
+    <string name="LOC_FORECAST_LATER_ALERT" formatted="false">Later alert: {alert}</string>
+    <string name="LOC_FORECAST_MORE_WARNINGS" formatted="false">Other hazards: {count}</string>
+    <string name="LOC_FORECAST_WARNINGS" formatted="false">Weather warnings</string>
+    <string name="LOC_FORECAST_PRIOR_HOUR" formatted="false">Same hour yesterday</string>
+    <string name="LOC_FORECAST_PRECIP_SAMPLES" formatted="false">Approximate precipitation times</string>
+    <string name="LOC_FORECAST_PRECIP" formatted="false">Precipitation</string>
+    <string name="LOC_FORECAST_RAIN" formatted="false">Rain</string>
+    <string name="LOC_FORECAST_MIXED" formatted="false">Rain and snow</string>
+    <string name="LOC_FORECAST_SNOW" formatted="false">Snow</string>
+    <string name="LOC_FORECAST_SHOWER" formatted="false">Showers</string>
+    <string name="LOC_FORECAST_ONSET" formatted="false">{event} starts</string>
+    <string name="LOC_FORECAST_DETAIL" formatted="false">Forecast details</string>
+    <string name="LOC_FORECAST_CHOOSE_DATE" formatted="false">Choose a date</string>
+    <string name="LOC_FORECAST_CHOOSE_TIME" formatted="false">Choose a forecast time</string>
+    <string name="LOC_FORECAST_PREVIOUS" formatted="false">Previous</string>
+    <string name="LOC_FORECAST_NEXT" formatted="false">Next</string>
+    <string name="LOC_FORECAST_NOW" formatted="false">Return to now</string>
+    <string name="LOC_FORECAST_UNAVAILABLE" formatted="false">Time unavailable</string>
+    <string name="LOC_FORECAST_COVERAGE" formatted="false">Published coverage</string>
+    <string name="LOC_FORECAST_CONTINUATION" formatted="false">Coverage continues</string>
+    <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">Maximum level for the period</string>
+    <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">Tropical night</string>
+    <string name="forecast_wbgt_label">WBGT</string>
+</resources>

@@ -311,6 +311,7 @@ final class AppLaunch {
     private func networkChanged(satisfied: Bool) {
         if satisfied && !online { loadPhotos() }
         online = satisfied
+        weather?.regional.connectionChanged(online: satisfied)
     }
 
     func loadPhotos() {

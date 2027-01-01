@@ -329,7 +329,12 @@ extension HostedShellTests {
             #expect(nation.warningSelection == nil)
             #expect(hosted.element("warning-detail") == nil)
             #expect(hosted.element("warning-detail-loading") != nil)
-            #expect(!reads(hosted, "Dry conditions", "first", "경상북도"))
+            let oldLabels = hosted.elements().compactMap { element -> String? in
+                guard let label = element.accessibilityLabel,
+                      ["Dry conditions", "first", "경상북도"].contains(where: label.contains) else { return nil }
+                return "\(HostedView.identifier(element) ?? "unidentified") \(label) at \(element.accessibilityFrame)"
+            }
+            #expect(oldLabels.isEmpty, "Content retained during locale refresh: \(oldLabels)")
 
             // The same notice in French, behind a newer bulletin, with its lines the other way round.
             var translated = Notice()

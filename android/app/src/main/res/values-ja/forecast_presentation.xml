@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LOC_FORECAST_RANGE" formatted="false">最高 {high}、最低 {low}</string>
+    <string name="LOC_FORECAST_RANGE_TITLE" formatted="false">最高・最低気温</string>
+    <string name="LOC_FORECAST_REFERENCE" formatted="false">基準時刻 {time}</string>
+    <string name="LOC_FORECAST_ESCALATION" formatted="false">このあとレベル引き上げ：{alert}</string>
+    <string name="LOC_FORECAST_LATER_ALERT" formatted="false">このあとの警報：{alert}</string>
+    <string name="LOC_FORECAST_MORE_WARNINGS" formatted="false">ほかの現象：{count}件</string>
+    <string name="LOC_FORECAST_WARNINGS" formatted="false">気象警報</string>
+    <string name="LOC_FORECAST_PRIOR_HOUR" formatted="false">昨日の同じ時刻と比較</string>
+    <string name="LOC_FORECAST_PRECIP_SAMPLES" formatted="false">降水のおおよその時刻</string>
+    <string name="LOC_FORECAST_PRECIP" formatted="false">降水</string>
+    <string name="LOC_FORECAST_RAIN" formatted="false">雨</string>
+    <string name="LOC_FORECAST_MIXED" formatted="false">雨や雪</string>
+    <string name="LOC_FORECAST_SNOW" formatted="false">雪</string>
+    <string name="LOC_FORECAST_SHOWER" formatted="false">にわか雨</string>
+    <string name="LOC_FORECAST_ONSET" formatted="false">{event}の降り始め</string>
+    <string name="LOC_FORECAST_DETAIL" formatted="false">予報の詳細</string>
+    <string name="LOC_FORECAST_CHOOSE_DATE" formatted="false">日付を選択</string>
+    <string name="LOC_FORECAST_CHOOSE_TIME" formatted="false">予報時刻を選択</string>
+    <string name="LOC_FORECAST_PREVIOUS" formatted="false">前へ</string>
+    <string name="LOC_FORECAST_NEXT" formatted="false">次へ</string>
+    <string name="LOC_FORECAST_NOW" formatted="false">現在に戻る</string>
+    <string name="LOC_FORECAST_UNAVAILABLE" formatted="false">時刻情報なし</string>
+    <string name="LOC_FORECAST_COVERAGE" formatted="false">発表された対象期間</string>
+    <string name="LOC_FORECAST_CONTINUATION" formatted="false">対象期間は継続</string>
+    <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">期間内の最大レベル</string>
+    <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">熱帯夜</string>
+</resources>

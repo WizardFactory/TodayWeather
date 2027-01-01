@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LOC_FORECAST_RANGE" formatted="false">Máxima {high}, mínima {low}</string>
+    <string name="LOC_FORECAST_RANGE_TITLE" formatted="false">Máxima e mínima</string>
+    <string name="LOC_FORECAST_REFERENCE" formatted="false">Horário de referência {time}</string>
+    <string name="LOC_FORECAST_ESCALATION" formatted="false">Aumento posterior do nível: {alert}</string>
+    <string name="LOC_FORECAST_LATER_ALERT" formatted="false">Aviso para mais tarde: {alert}</string>
+    <string name="LOC_FORECAST_MORE_WARNINGS" formatted="false">Outros fenômenos: {count}</string>
+    <string name="LOC_FORECAST_WARNINGS" formatted="false">Avisos meteorológicos</string>
+    <string name="LOC_FORECAST_PRIOR_HOUR" formatted="false">Ontem no mesmo horário</string>
+    <string name="LOC_FORECAST_PRECIP_SAMPLES" formatted="false">Horários aproximados de precipitação</string>
+    <string name="LOC_FORECAST_PRECIP" formatted="false">Precipitação</string>
+    <string name="LOC_FORECAST_RAIN" formatted="false">Chuva</string>
+    <string name="LOC_FORECAST_MIXED" formatted="false">Chuva e neve</string>
+    <string name="LOC_FORECAST_SNOW" formatted="false">Neve</string>
+    <string name="LOC_FORECAST_SHOWER" formatted="false">Pancadas de chuva</string>
+    <string name="LOC_FORECAST_ONSET" formatted="false">Início: {event}</string>
+    <string name="LOC_FORECAST_DETAIL" formatted="false">Detalhes da previsão</string>
+    <string name="LOC_FORECAST_CHOOSE_DATE" formatted="false">Escolher data</string>
+    <string name="LOC_FORECAST_CHOOSE_TIME" formatted="false">Escolher horário da previsão</string>
+    <string name="LOC_FORECAST_PREVIOUS" formatted="false">Anterior</string>
+    <string name="LOC_FORECAST_NEXT" formatted="false">Próximo</string>
+    <string name="LOC_FORECAST_NOW" formatted="false">Voltar ao horário atual</string>
+    <string name="LOC_FORECAST_UNAVAILABLE" formatted="false">Horário indisponível</string>
+    <string name="LOC_FORECAST_COVERAGE" formatted="false">Período publicado</string>
+    <string name="LOC_FORECAST_CONTINUATION" formatted="false">O período continua</string>
+    <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">Nível máximo do período</string>
+    <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">Noite tropical</string>
+</resources>

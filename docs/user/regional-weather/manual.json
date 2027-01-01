@@ -36,6 +36,27 @@
       "screenshot": "screenshots/android-warning-detail.png",
       "caption": "The Android example shows the original test notice for Dong-gu, Daegu, and its issue time.",
       "expected": "The detail keeps the bulletin and area you selected. If a weather summary cannot identify a single affected area, it opens the warning list. An unverified status means current validity is unknown."
+    },
+    {
+      "title": "Open an exact forecast hour",
+      "instruction": "Open Hourly and expand the wind and humidity rows. Tap a gust marker in the chart or choose its time from the forecast time list.",
+      "screenshot": "screenshots/web-hourly-gust.png",
+      "caption": "The Dallas example shows a 35.9 mph gust at 7:00 AM, between the 6:00 and 9:00 chart columns.",
+      "expected": "The detail uses the selected time. Previous and Next move between available readings. Return to now brings you back to the forecast around the current time."
+    },
+    {
+      "title": "Inspect a day in the forecast",
+      "instruction": "Open Daily and tap a date in the chart or the three-day comparison. Use Previous, Next or the date picker to change days. Close to return to the forecast.",
+      "screenshot": "screenshots/web-daily-reading.png",
+      "caption": "This Seoul example labels the high and low separately and shows 0 mm of measured precipitation on December 13.",
+      "expected": "Each date shows the readings available for that day. Precipitation amounts identify their basis when the source provides it."
+    },
+    {
+      "title": "Read each published warning period",
+      "instruction": "Tap the warning message or open Weather warnings below the forecast. Read the level and local published period on each original entry.",
+      "screenshot": "screenshots/web-vigilance-periods.png",
+      "caption": "In this Paris example, the forecast summary shows yellow with a later increase to red. The original list shows the yellow, orange and red periods.",
+      "expected": "The detail retains every published period and its source. The published time range describes the period the bulletin covers."
     }
   ]
 }

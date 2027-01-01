@@ -2,6 +2,11 @@ package net.wizardfactory.todayweather
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -25,6 +30,7 @@ import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.NationSource
 import net.wizardfactory.todayweather.ui.shell.MenuRow
+import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
@@ -74,7 +80,7 @@ internal object RegionalNavigationFixture {
     }
 
     private val special = HttpGet { url, _ ->
-        check(url.endsWith("/kma/special"))
+        check(java.net.URI(url).path.endsWith("/kma/special"))
         val body = Json.parseToJsonElement(asset("special")) as JsonArray
         val notice = body.first().jsonObject
         // Keep two recognizably different notices, with one selectable affected area in the second.
@@ -143,6 +149,42 @@ class RegionalNavigationDeviceTest {
         capture("warning-detail")
         rule.onNodeWithTag(NationTags.BACK).performClick()
         visible(NationTags.card(1), scroll = true)
+    }
+
+    @Test
+    fun airReturnsToBothMountedForecasts() {
+        assumeTrue("needs regionalNavigation=fixture with Korean locale", RegionalNavigationFixture.enabled())
+        val inlineAir = rule.onNodeWithTag("regional-inline-air")
+        fun select(tab: Tab) {
+            rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
+            rule.waitForIdle()
+        }
+        fun x() = rule.onNode(hasAnyAncestor(hasTestTag(ForecastTags.block(1))) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        fun y() = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        for (tab in listOf(Tab.HOURLY, Tab.DAILY)) {
+            select(tab)
+            visible(ForecastTags.PAGE)
+            visible("regional-inline-air", scroll = true)
+            rule.onNodeWithTag(ForecastTags.block(1)).performScrollTo().performTouchInput { swipeLeft(durationMillis = 100) }
+            if (tab == Tab.HOURLY) rule.onNodeWithTag("chart-expander").performScrollTo().performClick()
+            inlineAir.performScrollTo()
+            val beforeX = x()
+            val beforeY = y()
+            org.junit.Assert.assertTrue(beforeX > 0 && beforeY > 0)
+            inlineAir.performClick()
+            visible(AirTags.PAGE)
+            rule.onNodeWithTag(AirTags.code("pm25")).performScrollTo().performClick()
+            if (tab == Tab.HOURLY) select(tab)
+            else rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+            inlineAir.assertIsFocused()
+            org.junit.Assert.assertEquals(beforeX, x(), 2f)
+            org.junit.Assert.assertEquals(beforeY, y(), 2f)
+            capture("c7-return-${tab.name.lowercase()}")
+        }
     }
 
     private fun open(row: MenuRow) {

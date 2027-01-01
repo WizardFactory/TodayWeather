@@ -58,14 +58,74 @@
         2400
       ],
       "sha256": "13bdcb09fc8acfa51303590346fe739f444cb53f110d88ad4aeac31a27e21097"
+    },
+    "screenshots/web-hourly-gust.png": {
+      "platform": "WebApp on Ego Lite, loopback fixture server",
+      "scenario": "C3",
+      "size": [
+        393,
+        852
+      ],
+      "locale": "en-US",
+      "as_of": "2026-12-14T00:20:00Z",
+      "fixture_sha256": "eb8c87dd34d97aaa07d10b87c87698d0cdd3d9c6147559deb5d070c7f2cb2ac9",
+      "input_sha256": [
+        "eb8c87dd34d97aaa07d10b87c87698d0cdd3d9c6147559deb5d070c7f2cb2ac9"
+      ],
+      "sha256": "8f7c3d869e5d378ecbaba1da63c2a14e266ea9259a7679d7c847076045828851"
+    },
+    "screenshots/web-daily-reading.png": {
+      "platform": "WebApp on Ego Lite, loopback fixture server",
+      "scenario": "C5",
+      "size": [
+        393,
+        852
+      ],
+      "locale": "ko-KR",
+      "as_of": "2026-12-14T00:20:00Z",
+      "fixture_sha256": "28283c4092291fd5aeeec14d58df6565da0c8f39b28bdcfd47986f13d471b159",
+      "input_sha256": [
+        "28283c4092291fd5aeeec14d58df6565da0c8f39b28bdcfd47986f13d471b159"
+      ],
+      "sha256": "d00b15bf6c566f6048db91cf6b25e18706d8e2551aab94051e0b5b8085bf1bb9"
+    },
+    "screenshots/web-vigilance-periods.png": {
+      "platform": "WebApp on Ego Lite, loopback fixture server",
+      "scenario": "C12",
+      "size": [
+        393,
+        852
+      ],
+      "locale": "fr-FR",
+      "as_of": "2026-12-14T00:20:00Z",
+      "fixture_sha256": "610410a571ba9f18f32de751bb05018b4dcf1bd72c39ab98850b25a5129317d4",
+      "input_sha256": [
+        "4e7e50dc5fb5c5f9d07b38d9b4046042c19f62a9a23f4faa9824391fb729a4d4",
+        "610410a571ba9f18f32de751bb05018b4dcf1bd72c39ab98850b25a5129317d4"
+      ],
+      "sha256": "b6c1853707175acef58dee35b865e204b485f20f88c2574e9ae75d299d013bf9"
     }
   },
-  "manual_sha256": "69d5e4c28f1bd00343e7080c3243e008ed64f41ff020311b9993137925de06a6",
-  "pdf_sha256": "7569864f6583d2b2369d549ac1106e687275ca692d6f33cd6d93c148a0b4b1d8",
+  "manual_sha256": "91a6bec74b5044d9ea2300f622af3d13d43fc820390522aa06d4d2ad6ad2d6db",
+  "pdf_sha256": "b5ef741338fbe490fee3689f6ebb3fef5eaacba65ddb296ad9a91fef4e4a7e5f",
   "sources": {
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/RegionalNavigationDeviceTest.kt": "b750f28e86562454d604ca1141317873d895dec616aa8beb7b92849f3ac5184b",
     "ios/TodayWeatherTests/RegionalNavigationTests.swift": "4210d2553586e7a295b9d024844867430a75b1d43928f412b60ed7af58a55288",
     "web/e2e/regional-fixture.ts": "56fcc1120a4225721fc060819dfba05618166e45d39dc7edae84ccd496ce6eff",
     "web/e2e/regional-smoke.spec.ts": "61a811ecdfd2ab6111d299d901f7c2d9bd487162e62381df496973b4c9a6b4e2"
+  },
+  "presentation_capture": {
+    "change": "#2613 C / #3464",
+    "base": "3896dec3ad90819e28c385186359eb0ee4c2c56b",
+    "date": "2027-01-01",
+    "data": "Saved weather and synthetic, local warning and station fixtures",
+    "web_release_manifest_sha256": "47002b94a495eb18d2abe328dccc098fcb707eb26adda1bc36605a2c66a08722",
+    "candidate_web_sources": {
+      "web/src/Charts.tsx": "9e85f24231bf710b697a9f13e8ae973cff0d48cb64f74a38a98ec62690bad777",
+      "web/src/ForecastReading.tsx": "800c1c27918d2deeaea7e672787f677da8b9e41fcdd90229f6f2ba8b2332c293",
+      "web/src/forecast-presentation.ts": "4873048aeeddf18aa47473d119114ef7506986761fc5562a744585c033df6ec0",
+      "web/src/Weather.tsx": "2fa551237d7d84bd25511e21cf48c2dbeccc607d796de2d0d00b948057acec61",
+      "web/src/regional-weather.ts": "db3c845bf67abb05b8afe47b0f154124e06559ba94c7f4aa5866a5a829cae858"
+    }
   }
 }

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LOC_FORECAST_RANGE" formatted="false">최고 {high}, 최저 {low}</string>
+    <string name="LOC_FORECAST_RANGE_TITLE" formatted="false">최고·최저 기온</string>
+    <string name="LOC_FORECAST_REFERENCE" formatted="false">기준 시각 {time}</string>
+    <string name="LOC_FORECAST_ESCALATION" formatted="false">이후 격상: {alert}</string>
+    <string name="LOC_FORECAST_LATER_ALERT" formatted="false">이후 특보: {alert}</string>
+    <string name="LOC_FORECAST_MORE_WARNINGS" formatted="false">기타 현상 {count}개</string>
+    <string name="LOC_FORECAST_WARNINGS" formatted="false">기상특보</string>
+    <string name="LOC_FORECAST_PRIOR_HOUR" formatted="false">어제 같은 시각과 비교</string>
+    <string name="LOC_FORECAST_PRECIP_SAMPLES" formatted="false">강수 예상 시각</string>
+    <string name="LOC_FORECAST_PRECIP" formatted="false">강수</string>
+    <string name="LOC_FORECAST_RAIN" formatted="false">비</string>
+    <string name="LOC_FORECAST_MIXED" formatted="false">비 또는 눈</string>
+    <string name="LOC_FORECAST_SNOW" formatted="false">눈</string>
+    <string name="LOC_FORECAST_SHOWER" formatted="false">소나기</string>
+    <string name="LOC_FORECAST_ONSET" formatted="false">{event} 시작</string>
+    <string name="LOC_FORECAST_DETAIL" formatted="false">예보 상세</string>
+    <string name="LOC_FORECAST_CHOOSE_DATE" formatted="false">날짜 선택</string>
+    <string name="LOC_FORECAST_CHOOSE_TIME" formatted="false">예보 시각 선택</string>
+    <string name="LOC_FORECAST_PREVIOUS" formatted="false">이전</string>
+    <string name="LOC_FORECAST_NEXT" formatted="false">다음</string>
+    <string name="LOC_FORECAST_NOW" formatted="false">현재로 돌아가기</string>
+    <string name="LOC_FORECAST_UNAVAILABLE" formatted="false">시각 정보 없음</string>
+    <string name="LOC_FORECAST_COVERAGE" formatted="false">발표 적용 시간</string>
+    <string name="LOC_FORECAST_CONTINUATION" formatted="false">적용 시간 이어짐</string>
+    <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">기간 내 최고 등급</string>
+    <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">열대야</string>
+</resources>

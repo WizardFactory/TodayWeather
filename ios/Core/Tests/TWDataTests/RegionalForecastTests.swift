@@ -8,6 +8,18 @@ import TWStorage
 struct RegionalForecastTests {
     private static let now = Date(timeIntervalSince1970: 1_767_268_800)
 
+    @Test func historicalChartRowsRemainAvailableToTheReadingWithoutReplacingForecastHours() throws {
+        let record = try json(#"""
+        {"timeTable":[{"date":"20261213","time":6,"t3h":2.7},{"date":"20261214","time":6,"t3h":6}],
+         "timeChart":[{"name":"yesterday","values":[{"value":{"date":"20261212","time":6,"t3h":0.4}},
+                       {"value":{"date":"20261213","time":6,"t3h":99}}]}]}
+        """#)
+        let forecast = RegionalForecast(record: record, country: "KR", units: .defaults(region: "KR"),
+            timeZoneId: nil, now: try #require(RegionalForecast.instant("2026-12-14T06:00:00+09:00")))
+        #expect(forecast.hours.compactMap(\.sample.tempC) == [2.7, 6])
+        #expect(forecast.readingHours.compactMap(\.sample.tempC) == [0.4, 2.7, 6])
+    }
+
     @Test func FC_3_FC_9_detailsAreCurrentAndUseCanonicalWeatherValues() throws {
         let response = try JSONValue.parse(Data("""
         {"thisTime":[{},{}],"daily":[],"hourly":[],"hourlyDetails":[

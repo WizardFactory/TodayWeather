@@ -93,6 +93,7 @@ public struct RegionalForecast {
     public let zone: TimeZone
     public let now: Date
     public let hours: [Hour]
+    public let readingHours: [Hour]
     public let airHours: [AirHour]
     public let stationAir: StationAir?
     public let air: CoordinateAirForecast?
@@ -111,7 +112,8 @@ public struct RegionalForecast {
             ?? .gmt
         let air = air.flatMap { now < $0.validUntil ? $0 : nil }
         let pollen = pollen.flatMap { now < $0.validUntil ? $0 : nil }
-        let active = (warnings?.current(at: now).warnings ?? []).sorted {
+        let published = warnings?.current(at: now).warnings ?? []
+        let active = country == "FR" ? published : published.sorted {
             let a = Self.warningLevel($0).rawValue, b = Self.warningLevel($1).rawValue
             return a == b ? $0.id < $1.id : a > b
         }
@@ -156,6 +158,13 @@ public struct RegionalForecast {
         self.air = air
         self.pollen = pollen
         self.hours = hours
+        var seen = Set(hours.map(\.at))
+        let history = weather.timeChart.first(where: { $0.name == "yesterday" })?.values ?? []
+        let earlier = history.compactMap { point -> Hour? in
+            guard let at = Self.pointDate(point, zone: zone), seen.insert(at).inserted else { return nil }
+            return Hour(at: at, point: point, sample: Self.sample(point, details: nil, at: at, units: units))
+        }
+        readingHours = (hours + earlier).sorted { $0.at < $1.at }
         self.airHours = airHours
         self.stationAir = stationAir
         self.warnings = active
@@ -392,8 +401,15 @@ public struct RegionalForecast {
     private static func localWallTime(_ text: String?, _ zone: TimeZone) -> Date? {
         guard let text else { return nil }
         if let at = instant(text) { return at }
-        return Warnings.jsDate(.string(text.replacingOccurrences(of: ".", with: "-")
-            .replacingOccurrences(of: " ", with: "T")), zone: zone).map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        let day = text.prefix(10).replacingOccurrences(of: ".", with: "-")
+        let time = text.dropFirst(11)
+        guard let millis = Warnings.jsDate(.string(day + "T" + time + "Z")) else { return nil }
+        let wall = Date(timeIntervalSince1970: Double(millis) / 1000)
+        let candidates = Set([-86400.0, 0, 86400].map { delta in
+            let offset = zone.secondsFromGMT(for: wall.addingTimeInterval(delta))
+            return wall.addingTimeInterval(-Double(offset))
+        }.filter { $0.addingTimeInterval(Double(zone.secondsFromGMT(for: $0))) == wall })
+        return candidates.count == 1 ? candidates.first : nil
     }
 
     public static func instant(_ text: String?) -> Date? {

@@ -21,7 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -45,6 +50,7 @@ import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.DeviceWeatherFormats
+import net.wizardfactory.todayweather.ui.chart.ForecastGustMarker
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.AirQuality
 import net.wizardfactory.todayweather.core.domain.HourlyPill
@@ -198,14 +204,165 @@ internal fun RegionalDailyRanges(forecast: RegionalForecast, colors: ForecastCol
 }
 
 @Composable
+internal fun forecastGustMarkers(forecast: RegionalForecast, chartRows: List<Long?>): List<ForecastGustMarker> {
+    val clock = displayFormats().minuteDateTime(forecast.zone)
+    return forecast.hours.mapNotNull { hour ->
+        val at = hour.metrics.atMs?.toLong() ?: return@mapNotNull null
+        val gust = hour.metrics.windGustMps ?: return@mapNotNull null
+        val column = chartRows.indexOfFirst { it != null && it >= at }
+        val next = chartRows.getOrNull(column) ?: return@mapNotNull null
+        val position = if (next == at) column.toDouble() else {
+            val previous = chartRows.getOrNull(column - 1)?.takeIf { it < at && it < next } ?: return@mapNotNull null
+            column - 1 + (at - previous).toDouble() / (next - previous)
+        }
+        val value = wind(gust, forecast.units.windSpeedUnit)
+        val label = stringResource(R.string.regional_gust_value, value) + " · " + clock.format(Date(at))
+        ForecastGustMarker(at, position, value, label)
+    }
+}
+
+@Composable
+internal fun ForecastReadingRoutes(
+    forecast: RegionalForecast, colors: ForecastColors, daily: Boolean, selected: Long?,
+    focusModifier: (String) -> Modifier, select: (Long, String) -> Unit,
+) {
+    var expanded by remember(forecast.zone, daily) { mutableStateOf(false) }
+    val date = displayFormats().date(forecast.zone)
+    val clock = displayFormats().minuteDateTime(forecast.zone)
+    val dayFormat = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply { timeZone = forecast.zone }
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (daily) {
+            val local = java.util.Calendar.getInstance(forecast.zone)
+            for (shift in -1..1) {
+                local.timeInMillis = forecast.now
+                local.add(java.util.Calendar.DAY_OF_MONTH, shift)
+                val key = dayFormat.format(local.time)
+                val day = forecast.days.firstOrNull { it.date == key }
+                val fallback = local.timeInMillis
+                val tag = "forecast-day-$key"
+                RegionalAction(date.format(local.time), colors.link, colors.card,
+                    Modifier.testTag(tag).then(focusModifier(tag)).semantics { this.selected = selected == (day?.startMillis ?: fallback) }) {
+                    select(day?.startMillis ?: fallback, tag)
+                }
+                if (day == null) RegionalText(stringResource(R.string.LOC_FORECAST_UNAVAILABLE), colors.text)
+                else ForecastDayText(day, forecast, colors.text)
+            }
+        }
+        val hourTimes = forecast.readingHours.mapNotNull { it.metrics.atMs?.toLong() }.distinct()
+        val choices = if (daily) forecast.days.map { it.startMillis } else hourTimes
+        val hourLabels = forecastHourLabels(hourTimes, clock, forecast.zone)
+        if (choices.isNotEmpty()) {
+            val name = stringResource(if (daily) R.string.LOC_FORECAST_CHOOSE_DATE else R.string.LOC_FORECAST_CHOOSE_TIME)
+            RegionalAction(name, colors.link, colors.card) { expanded = !expanded }
+            if (expanded) for (at in choices.distinct()) {
+                val tag = "forecast-choice-$at"
+                RegionalAction(if (daily) date.format(Date(at)) else hourLabels.getValue(at), colors.link, colors.card,
+                    Modifier.testTag(tag).then(focusModifier(tag)).semantics { this.selected = selected == at }) { select(at, tag) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForecastDayText(day: RegionalDay, forecast: RegionalForecast, color: Color) {
+    val unit = forecast.units.temperatureUnit
+    if (day.highC != null && day.lowC != null) RegionalText(stringResource(R.string.LOC_FORECAST_RANGE)
+        .replace("{high}", temperature(day.highC, unit)).replace("{low}", temperature(day.lowC, unit)), color)
+    day.humidity?.let { RegionalText(stringResource(R.string.regional_humidity_value, percent(it)), color) }
+    day.rainChance?.let { RegionalText(stringResource(R.string.LOC_PROBABILITY_OF_PRECIPITATION) + " · " + percent(it), color) }
+    day.rainMm?.let { value ->
+        val unitOfRain = forecast.units.precipitationUnit
+        val amount = number(if (unitOfRain == "in") value / 25.4 else value) + " " + unitOfRain
+        val basis = when (day.rainBasis) {
+            "observed" -> R.string.regional_precip_observed
+            "partial" -> R.string.regional_precip_partial
+            "approx" -> R.string.regional_precip_approx
+            "forecast" -> R.string.regional_precip_forecast
+            else -> null
+        }
+        RegionalText(basis?.let { stringResource(it, amount) } ?: amount, color)
+    }
+    day.uv?.let { RegionalText(stringResource(R.string.regional_uv_value, number(it)), color) }
+    if (day.warning) RegionalText(stringResource(R.string.regional_warning), color)
+    day.pollen?.let { PollenSummary(it) }
+}
+
+@Composable
+internal fun ForecastReadingDetails(forecast: RegionalForecast, selected: Long, daily: Boolean, select: (Long) -> Unit, close: () -> Unit) {
+    val dates = displayFormats().date(forecast.zone)
+    val clock = displayFormats().minuteDateTime(forecast.zone)
+    val hourTimes = forecast.readingHours.mapNotNull { it.metrics.atMs?.toLong() }.distinct()
+    val options = if (daily) forecast.days.map { it.startMillis } else hourTimes
+    val index = options.indexOf(selected)
+    RegionalPopup(R.string.LOC_FORECAST_DETAIL, "forecast-reading-details", close) {
+        val hourLabels = forecastHourLabels(hourTimes, clock, forecast.zone)
+        RegionalText(if (daily) dates.format(Date(selected)) else hourLabels[selected] ?: clock.format(Date(selected)), Color.Black, strong = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (index > 0) RegionalAction(stringResource(R.string.LOC_FORECAST_PREVIOUS), Color.Black, Color.White) { select(options[index - 1]) }
+            if (index in 0 until options.lastIndex) RegionalAction(stringResource(R.string.LOC_FORECAST_NEXT), Color.Black, Color.White) { select(options[index + 1]) }
+            if (!daily) options.firstOrNull { it >= forecast.now }?.let { now ->
+                RegionalAction(stringResource(R.string.LOC_FORECAST_NOW), Color.Black, Color.White) { select(now) }
+            }
+        }
+        if (daily) forecast.days.firstOrNull { it.startMillis == selected }?.let { ForecastDayText(it, forecast, Color.Black) }
+        else forecast.readingHours.firstOrNull { it.metrics.atMs?.toLong() == selected }?.let { hour ->
+            val sample = hour.metrics
+            sample.tempC?.let { RegionalText(temperature(it, forecast.units.temperatureUnit), Color.Black) }
+            sample.feelsLikeC?.let { RegionalText(stringResource(R.string.regional_feels_value, temperature(it, forecast.units.temperatureUnit)), Color.Black) }
+            sample.windGustMps?.let { RegionalText(stringResource(R.string.regional_gust_value, wind(it, forecast.units.windSpeedUnit)), Color.Black) }
+            sample.wbgtC?.let { RegionalText(stringResource(R.string.regional_wbgt_value, temperature(it, forecast.units.temperatureUnit)), Color.Black) }
+            sample.uvIndex?.let { RegionalText(stringResource(R.string.regional_uv_value, number(it)), Color.Black) }
+            sample.humidity?.let { RegionalText(stringResource(R.string.regional_humidity_value, percent(it)), Color.Black) }
+            val previous = forecast.priorSameHour(selected)?.metrics
+            previous?.tempC?.let { earlier ->
+                val value = temperature(earlier, forecast.units.temperatureUnit)
+                val delta = sample.tempC?.let { (it - earlier) * if (forecast.units.temperatureUnit == "F") 1.8 else 1.0 }
+                val change = delta?.let { (if (it > 0) "+" else "") + number(it) + "°" + forecast.units.temperatureUnit }
+                RegionalText(listOfNotNull(stringResource(R.string.LOC_FORECAST_PRIOR_HOUR), value, change).joinToString(" · "),
+                    Color.Black, modifier = Modifier.testTag("forecast-prior-hour"))
+            }
+            hour.rainChance?.let {
+                RegionalText(stringResource(R.string.LOC_PROBABILITY_OF_PRECIPITATION) + " · " + percent(it), Color.Black)
+            }
+            hour.precipitation?.let {
+                val amount = number(it) + " " + forecast.units.precipitationUnit
+                val basis = when (hour.precipitationBasis) {
+                    "observed" -> R.string.regional_precip_observed
+                    "forecast" -> R.string.regional_precip_forecast
+                    "approx" -> R.string.regional_precip_approx
+                    "partial" -> R.string.regional_precip_partial
+                    else -> null
+                }
+                RegionalText(stringResource(R.string.LOC_PRECIPITATION) + " · " + (basis?.let { key -> stringResource(key, amount) } ?: amount),
+                    Color.Black)
+            }
+        }
+        if (index == -1) RegionalText(stringResource(R.string.LOC_FORECAST_UNAVAILABLE), Color.Black)
+    }
+}
+
+internal fun forecastHourLabels(times: List<Long>, clock: java.text.DateFormat, zone: java.util.TimeZone): Map<Long, String> {
+    val labels = times.associateWith { clock.format(Date(it)) }
+    val counts = labels.values.groupingBy { it }.eachCount()
+    val offset = java.text.SimpleDateFormat("'UTC'XXX", java.util.Locale.ROOT).apply { timeZone = zone }
+    return labels.mapValues { (at, label) -> if (counts[label] == 1) label else "$label · ${offset.format(Date(at))}" }
+}
+
+@Composable
 internal fun RegionalWarningDetails(forecast: RegionalForecast, onClose: () -> Unit, onExternal: (String) -> Unit) {
     RegionalPopup(R.string.regional_warning, "regional-warning-details", onClose) {
         forecast.warnings.forEach { warning ->
             val (ink, surface) = warningColors(warning.severity)
             RegionalText(warning.event, ink, strong = true, modifier = Modifier.testTag("regional-warning-event")
                 .background(surface, sectionShape).padding(8.dp))
-            listOfNotNull(warning.issuer, warning.severity, warning.area, forecast.validity(warning), warning.description, warning.instruction)
+            val coverage = forecast.validity(warning)?.let { validity ->
+                if (warning.french) stringResource(if (warning.maximum) R.string.LOC_FORECAST_PERIOD_MAX else R.string.LOC_FORECAST_COVERAGE) + " · " + validity
+                else validity
+            }
+            listOfNotNull(warning.issuer, warning.severity, warning.area, coverage, warning.description, warning.instruction)
                 .forEach { RegionalText(it, Color.Black) }
+            if (warning.id in forecast.presentation?.continuationIds.orEmpty())
+                RegionalText(stringResource(R.string.LOC_FORECAST_CONTINUATION), Color.Black)
             warning.url?.let { url ->
                 RegionalAction(stringResource(R.string.regional_official_warnings), Color(0xFF154C7A), Color.White) { onExternal(url) }
             }
@@ -422,12 +579,9 @@ private fun displayFormats(): DeviceWeatherFormats {
     if (unit == "F") "${number(celsius * 1.8 + 32)} °F" else "${number(celsius)} °C"
 
 @Composable
-private fun wind(mps: Double, unit: String): String = when (unit) {
-    "mph" -> "${number(mps / 0.44704)} mph"
-    "km/h" -> "${number(mps * 3.6)} km/h"
-    "kt" -> "${number(mps * 3600 / 1852)} kt"
-    "bft" -> "${listOf(0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7).count { mps >= it }} Bft"
-    else -> "${number(mps)} m/s"
+private fun wind(mps: Double, unit: String): String {
+    val (value, label) = net.wizardfactory.todayweather.core.data.ForecastPresentation.windMeasurement(mps, unit)
+    return "${number(value)} $label"
 }
 
 private val pollutantLabels = mapOf("aqi" to "AQI", "khai" to "KHAI", "pm25" to "PM₂.₅", "pm10" to "PM₁₀",

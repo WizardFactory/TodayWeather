@@ -532,7 +532,7 @@ test("full mixed-day timeline, current observation, keyboard cursor and model ta
     .click();
   await expect(page.locator(".chart-extras")).toBeVisible();
   expect(await page.locator(".chart-extras .chart-wind svg").count()).toBe(42);
-  await page.locator(".chart-panel summary").click();
+  await page.locator(".chart-panel").getByText("차트 데이터 표", { exact: true }).click();
   expect(await page.locator(".chart-panel tbody tr").count()).toBe(42);
   expect(await page.locator(".hourly-chart .now-point").count()).toBe(1);
   expect(await page.locator(".daily-chart .now").count()).toBe(1);
@@ -1003,7 +1003,7 @@ test("hourly chart matches the native columns: three-hour rows from yesterday, s
   await expect(
     scroll.locator("svg > g:not(.current-marker)").nth(8).locator("title"),
   ).toContainText("현재 오전 12:15 11°C");
-  await page.locator('[data-weather-section="hourly"] details summary').click();
+  await page.locator('[data-weather-section="hourly"]').getByText("차트 데이터 표", { exact: true }).click();
   await expect(
     page
       .locator('[data-weather-section="hourly"] .data-table tbody tr')
@@ -1011,7 +1011,7 @@ test("hourly chart matches the native columns: three-hour rows from yesterday, s
       .locator("td")
       .nth(2),
   ).toHaveText("오전 12:15 11°");
-  await page.locator('[data-weather-section="hourly"] details summary').click();
+  await page.locator('[data-weather-section="hourly"]').getByText("차트 데이터 표", { exact: true }).click();
   expect(
     (await scroll.locator(".yesterday-line").getAttribute("d"))!.match(/M/g),
   ).toHaveLength(1);

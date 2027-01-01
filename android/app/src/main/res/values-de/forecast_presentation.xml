@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LOC_FORECAST_RANGE" formatted="false">Höchstwert {high}, Tiefstwert {low}</string>
+    <string name="LOC_FORECAST_RANGE_TITLE" formatted="false">Höchst- und Tiefsttemperatur</string>
+    <string name="LOC_FORECAST_REFERENCE" formatted="false">Bezugszeit {time}</string>
+    <string name="LOC_FORECAST_ESCALATION" formatted="false">Spätere Hochstufung: {alert}</string>
+    <string name="LOC_FORECAST_LATER_ALERT" formatted="false">Spätere Warnung: {alert}</string>
+    <string name="LOC_FORECAST_MORE_WARNINGS" formatted="false">Weitere Gefahren: {count}</string>
+    <string name="LOC_FORECAST_WARNINGS" formatted="false">Wetterwarnungen</string>
+    <string name="LOC_FORECAST_PRIOR_HOUR" formatted="false">Gestern zur gleichen Stunde</string>
+    <string name="LOC_FORECAST_PRECIP_SAMPLES" formatted="false">Ungefähre Niederschlagszeiten</string>
+    <string name="LOC_FORECAST_PRECIP" formatted="false">Niederschlag</string>
+    <string name="LOC_FORECAST_RAIN" formatted="false">Regen</string>
+    <string name="LOC_FORECAST_MIXED" formatted="false">Regen und Schnee</string>
+    <string name="LOC_FORECAST_SNOW" formatted="false">Schnee</string>
+    <string name="LOC_FORECAST_SHOWER" formatted="false">Schauer</string>
+    <string name="LOC_FORECAST_ONSET" formatted="false">Beginn: {event}</string>
+    <string name="LOC_FORECAST_DETAIL" formatted="false">Vorhersagedetails</string>
+    <string name="LOC_FORECAST_CHOOSE_DATE" formatted="false">Datum wählen</string>
+    <string name="LOC_FORECAST_CHOOSE_TIME" formatted="false">Vorhersagezeit wählen</string>
+    <string name="LOC_FORECAST_PREVIOUS" formatted="false">Zurück</string>
+    <string name="LOC_FORECAST_NEXT" formatted="false">Weiter</string>
+    <string name="LOC_FORECAST_NOW" formatted="false">Zur aktuellen Zeit</string>
+    <string name="LOC_FORECAST_UNAVAILABLE" formatted="false">Zeitangabe fehlt</string>
+    <string name="LOC_FORECAST_COVERAGE" formatted="false">Veröffentlichter Gültigkeitszeitraum</string>
+    <string name="LOC_FORECAST_CONTINUATION" formatted="false">Gültigkeit setzt sich fort</string>
+    <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">Höchste Stufe im Zeitraum</string>
+    <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">Tropennacht</string>
+</resources>

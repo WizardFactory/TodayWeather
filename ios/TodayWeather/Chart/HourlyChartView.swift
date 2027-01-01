@@ -122,6 +122,13 @@ struct HourlyChartFrame: View {
     }
 }
 
+struct ForecastGustMarker {
+    let instant: Date
+    let column: Double
+    let value: String
+    let label: String
+}
+
 /// The hourly forecast chart of the forecast tab (gate G2, #2954): scrolls horizontally and opens at the Cordova
 /// scroll position (one column before the current hour, snapped down to a whole point as WebKit's `scrollLeft`); the
 /// legend and the expander stay in place. The detail rows show when `expanded`; a tap on the expander row calls
@@ -138,15 +145,37 @@ struct HourlyChartView: View {
 
     var regional = false
     var regionalColumn: Int?
+    var gusts: [ForecastGustMarker] = []
+    var pickGust: ((Date) -> Void)? = nil
+    var pickColumn: ((Int) -> Void)? = nil
+    var viewport: ForecastViewport? = nil
+    var preservingPosition = false
 
     var body: some View {
         let layout = HourlyChartLayout(chart, expanded: expanded)
+        let (markers, trackHeight) = gustTrack()
         ZStack(alignment: .topLeading) {
             colors.background.color
-            OpeningScrollView(width: chart.width, height: layout.contentHeight, opening: chart.openingOffset,
+            OpeningScrollView(width: chart.width, height: layout.contentHeight + trackHeight, opening: chart.openingOffset,
                               applyCount: applyCount, regional: regional,
-                              regionalOpening: regionalColumn.map { Double($0) * chart.columnWidth }) {
-                HourlyChartContent(chart: chart, expanded: expanded, colors: colors)
+                              regionalOpening: regionalColumn.map { Double($0) * chart.columnWidth },
+                              viewport: viewport, preservingPosition: preservingPosition) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HourlyChartContent(chart: chart, expanded: expanded, colors: colors)
+                        .modifier(ForecastColumnTap(width: chart.columnWidth, pick: pickColumn))
+                    if let pickGust, !markers.isEmpty {
+                        ZStack(alignment: .topLeading) {
+                            ForEach(markers, id: \.marker.instant) { point in
+                                Button { pickGust(point.marker.instant) } label: {
+                                    Text(point.marker.value).font(.caption).frame(width: 86, height: 44)
+                                }
+                                .accessibilityLabel(point.marker.label)
+                                .offset(x: point.left, y: point.top)
+                            }
+                        }
+                        .frame(width: chart.width, height: trackHeight, alignment: .topLeading)
+                    }
+                }
             }
             HourlyChartPinned(chart: chart, expanded: expanded, colors: colors)
             // The whole 24 pt row is the expander, as the Cordova `ng-click` element.
@@ -158,9 +187,27 @@ struct HourlyChartView: View {
             .accessibilityLabel(toggleLabel)
             .accessibilityIdentifier("chart-expander")
         }
-        .frame(height: layout.wrapperHeight, alignment: .topLeading)
+        .frame(height: trackHeight > 0 ? layout.contentHeight + trackHeight : layout.wrapperHeight, alignment: .topLeading)
         .clipped()
     }
+
+    private struct TrackPoint {
+        let marker: ForecastGustMarker
+        let left: Double
+        let top: Double
+    }
+
+    private func gustTrack() -> ([TrackPoint], Double) {
+        var ends: [Double] = []
+        let points = gusts.map { marker in
+            let left = max(0, min(chart.width - 86, (marker.column + 0.5) * chart.columnWidth - 43))
+            let lane = ends.firstIndex { left - $0 >= 86 } ?? ends.count
+            if lane == ends.count { ends.append(left) } else { ends[lane] = left }
+            return TrackPoint(marker: marker, left: left, top: Double(lane) * 44)
+        }
+        return (points, Double(ends.count) * 44)
+    }
+
 }
 
 /// A horizontal scroll view that goes to `opening` points, snapped down to a whole point as WebKit's `scrollLeft` is
@@ -176,6 +223,8 @@ struct OpeningScrollView<Content: View>: View {
     let applyCount: Int
     var regional = false
     var regionalOpening: Double?
+    var viewport: ForecastViewport? = nil
+    var preservingPosition = false
     @State private var appliedRegionalOpening = false
     private var preferredOpening: Double { regionalOpening ?? opening }
     @ViewBuilder let content: () -> Content
@@ -193,19 +242,20 @@ struct OpeningScrollView<Content: View>: View {
                     }
                 }
                 .frame(width: width, height: height, alignment: .topLeading)
+                .background(ForecastScrollProbe(viewport: viewport, axis: .horizontal))
             }
             .onAppear {
-                proxy.scrollTo(Marker.opening, anchor: .leading)
+                if !preservingPosition { proxy.scrollTo(Marker.opening, anchor: .leading) }
                 if regionalOpening != nil { appliedRegionalOpening = true }
             }
             .onChange(of: regionalOpening) { _, offset in
-                if offset != nil, !appliedRegionalOpening {
+                if offset != nil, !appliedRegionalOpening, !preservingPosition {
                     proxy.scrollTo(Marker.opening, anchor: .leading)
                     appliedRegionalOpening = true
                 }
             }
             .onChange(of: applyCount) {
-                if !regional { proxy.scrollTo(Marker.opening, anchor: .leading) }
+                if !regional && !preservingPosition { proxy.scrollTo(Marker.opening, anchor: .leading) }
             }
             // The shell's bottom content inset is for the page's vertical scroll, not this one (#3261).
             .withoutShellBottomInset()

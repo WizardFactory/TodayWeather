@@ -88,7 +88,7 @@ test("near-start rows survive offline reload and expire at KST midnight on resum
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
   await expect(hero.locator(".hero-ranked-rows")).toHaveCount(0);
   await expect(hero).not.toContainText(legacy);
-  await expect(hero.locator(".hero-bottom")).toBeVisible();
+  await expect(hero.locator(".temperature")).toBeVisible();
   await expect(page.getByRole("note")).toContainText(providerAir);
 });
 

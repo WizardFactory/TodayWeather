@@ -1,6 +1,6 @@
 # Hourly and Daily information priorities
 
-**Stage 3 proposal, revised 2026-12-19, pending AK review.** [Intent](../intent/issue-3464.md) · [Issue](https://github.com/WizardFactory/TodayWeather/issues/3464) · [21 countries and DEFAULT](issue-3464-markets.md) · [Master review and country checks](issue-3464-master-delta.md) · [Earlier city comparisons](../docs/evidence/ux/forecast-review-2026-12-14/README.md) · [Delivery plan](../plans/issue-3464.md)
+**Stage 3 design, with C implementation authorized January 1, 2027.** [Intent](../intent/issue-3464.md) · [Issue](https://github.com/WizardFactory/TodayWeather/issues/3464) · [21 countries and DEFAULT](issue-3464-markets.md) · [Master review and country checks](issue-3464-master-delta.md) · [Earlier city comparisons](../docs/evidence/ux/forecast-review-2026-12-14/README.md) · [Delivery plan](../plans/issue-3464.md)
 
 [December 19 full-page decisions and T1–T10](issue-3464-page-review.md) · [Stage 3 review sequence](../plans/issue-3464.md#stage-3-review-sequence--december-19)
 

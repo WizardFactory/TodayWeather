@@ -151,6 +151,11 @@ On Hourly and Daily screens across all 3 platforms, evaluate warnings for the **
    - Tapping the banner opens an in-app **Warning Detail Sheet** rendering plain-text `headline`, `description`, `instruction` (never raw HTML), exact scope/validity, and an optional external official `sourceUrl (↗)` link (restricted to `http:`/`https:` allowed issuer URLs).
    - **Calm / Unsupported / Unavailable / Offline:** If `warnings` is empty, `state` is `unsupported` or `unavailable`, response is missing/404 (rollout flag off), or viewing an offline weather snapshot, **omit the warning banner silently** (never display a false "no warnings" assurance from offline or unavailable data).
 
+For the #3464 presentation, the selected warning can occupy one of the two forecast messages. The full warning list is also available from the forecast body. Fictional and offline cases must follow the same timing and location rules.
+
+For Météo-France Vigilance, `effectiveAt` gates publication. An interval applies from `onsetAt` through the earlier of `endsAt` and `expiresAt`. A period maximum applies from `periodStartsAt` through `expiresAt`. The Daily marker requires a half-open intersection with the viewed city's civil day and an eligible original issuer. An untimed entry remains readable in the list without a date or marker. Show each original coverage period or maximum separately in local time. The boundary describes published coverage. The forecast message and native share describe a period maximum with its local date. Coverage clocks appear in the original detail. The remainder uses a localized label and a count, including when one other phenomenon remains. Show the strongest confirmed escalation and any qualifying stronger later hazard in the same message. Retain the original freshness for the matched receipt when the issuer is unavailable and the response is empty. A verified, current empty bulletin clears the receipt immediately. Offline cached periods belong in detail only.
+
+
 | ID | Scenario | Expected Result |
 | --- | --- | --- |
 | `MN-1` | `deviceRegion == "KR"` native/Web side menu | Side menu shows `specialWeather, nationalWeather, nationalAir`, universal `nullschoolWind`, settings/about/privacy (`KR` menu unchanged) |
@@ -196,6 +201,8 @@ Calendar-month `1..12` branching is prohibited. The **viewed city's country** se
 | `DEFAULT` (`null`/other) | `warning, heat_feels, wind_gust, uv, aqi, pollen, night_heat` | Universal fallback |
 
 ### 5.2 Three-Tier Dynamic UI Layout
+
+The [#3464 consumer specification](issue-3464.md#one-selection-per-place-and-instant) supersedes the parallel promotion strip. Hourly and Daily use one ordered set of up to two messages for the same place and instant. Preserve the chart, time and date choices, provider context and local warning/air routes below those messages. A daily range labels high and low explicitly and uses the civil date. A same-hour comparison names its comparator and distinguishes a reference time from an observed reading.
 
 #### Tier 1 — Top Contextual Strip (`max = 2` items above Hourly/Daily chart; `0` items on calm days)
 1. **Slot 1 (reserved when active):** Active Official Warning Banner (`MN-5` or KR KMA special). When Slot 1 is present, at most **1** additional threshold chip may appear below it. When no warning is active, at most **2** threshold chips appear.

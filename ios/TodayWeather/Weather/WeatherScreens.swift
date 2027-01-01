@@ -31,6 +31,18 @@ final class WeatherScreens {
     /// The pollutant in the URL (`/tab/air?code=`): set by `goAirInfoPage(code)`, kept while the weather tabs change the
     /// path (`$location.path`), cleared by the Locations tab (`href="#/tab/search"`). The Air tab opens on it.
     private(set) var airLink: String?
+    struct ForecastReturn {
+        let id = UUID()
+        let place: String
+        let location: Location?
+        let origin: ShellTab
+        let visit: Int
+        let targetDate: String?
+        let position: ForecastReturnPosition
+    }
+
+    private(set) var forecastReturn: ForecastReturn?
+    private var returnVisit: Int?
     private var forecastDate: String?
     private var regionalVisitSequence = 0
     private(set) var regionalReading: RegionalReading?
@@ -110,6 +122,7 @@ final class WeatherScreens {
             _ = session.selected?.photo
             _ = session.selected
             _ = session.repository.weather
+            _ = session.selected.map(session.repository.presentationLoadFailed)
             _ = selectedRecord()
             _ = shell.holder.state?.units
             // The units page's air standard goes to the air visit as it is (`changeAirUnitEvent`).
@@ -125,12 +138,24 @@ final class WeatherScreens {
 
     /// Back from S09 (IN-14): the shown page starts anew (`cache: false`), so the bell is read again.
     func reopen() {
+        discardForecastReturn()
         visitTab = nil
         update()
     }
 
     private func update() {
         let tab = shell.selected
+        if let token = forecastReturn {
+            if !matchesForecastReturn(token) || (tab != token.origin && tab != .air) || shell.screen == .start {
+                discardForecastReturn()
+            } else if tab == token.origin, visitTab == .air, returnVisit == nil {
+                forecastDate = token.targetDate
+                if let selected = token.position.reading {
+                    regional.reading = selected.instant
+                    regional.isDailyReading = selected.daily
+                }
+            }
+        }
         if let regionalTab, tab != regionalTab || regionalPlace != session.selected?.location {
             forecastDate = nil
             if regionalTab == .air { airScope?.endRegionalVisit() }
@@ -213,6 +238,7 @@ final class WeatherScreens {
     /// Without the Air tab (#2613) an Air link opens Hourly and its air detail.
     func openLinkTab(_ tab: ShellTab, pollutant: String?, focusDate: String? = nil,
                      regionalReading: RegionalReading? = nil, regional isRegional: Bool = false) {
+        discardForecastReturn()
         let inlineAir = tab == .air && !shell.capabilities.hasAirTab
         forecastDate = focusDate
         if focusDate != nil {
@@ -238,7 +264,37 @@ final class WeatherScreens {
     /// The main box's current weather (`goWeather()`): S03 (`$location.path('/tab/forecast')`; the link's pollutant stays
     /// in the URL).
     func airWeatherTapped() {
-        shell.select(.forecast)
+        shell.select(forecastReturn.flatMap { matchesForecastReturn($0) ? $0.origin : nil } ?? .forecast)
+        update()
+    }
+
+    private func matchesForecastReturn(_ token: ForecastReturn) -> Bool {
+        guard let place = session.selected else { return false }
+        return WeatherRepository.key(place) == token.place && place.location == token.location
+    }
+
+    func openForecastAir(_ code: String, from tab: ShellTab, position: ForecastReturnPosition) {
+        if shell.capabilities.hasAirTab, let place = session.selected, tab == shell.selected, tab == visitTab {
+            forecastReturn = ForecastReturn(place: WeatherRepository.key(place), location: place.location,
+                                            origin: tab, visit: visits, targetDate: forecastDate, position: position)
+            returnVisit = nil
+        }
+        perform(.airInfo(code))
+    }
+
+    func returnPosition(for tab: ShellTab) -> ForecastReturn? {
+        guard let token = forecastReturn, token.origin == tab, tab == shell.selected,
+              returnVisit == visits, matchesForecastReturn(token) else { return nil }
+        return token
+    }
+
+    func finishForecastReturn(_ id: UUID) {
+        if forecastReturn?.id == id { discardForecastReturn() }
+    }
+
+    private func discardForecastReturn() {
+        forecastReturn = nil
+        returnVisit = nil
     }
 
     /// A station cell (`setStation`): its values; the page goes to the top.
@@ -267,6 +323,15 @@ final class WeatherScreens {
         }
         rememberApply(record, units: state.units, complete: visit.scrolls > 0)
         visits += 1
+        if let token = forecastReturn, token.origin == tab, returnVisit == nil, token.visit < visits {
+            visit.expand = token.position.expanded
+            forecastDate = token.targetDate
+            if token.targetDate != nil {
+                regionalTab = tab
+                regionalPlace = token.location
+            }
+            returnVisit = visits
+        }
         scope = visit
     }
 
@@ -309,7 +374,9 @@ final class WeatherScreens {
         if tab == .air {
             if let airScope { self.airScope = airScope.resized(to: metrics) }
         } else if let scope {
+            let returning = returnVisit == visits
             visits += 1
+            if returning { returnVisit = visits }
             self.scope = scope.resized(to: metrics)
         }
     }
@@ -631,7 +698,11 @@ private struct WeatherTabHostView: View {
                 WeatherPageView(content: content, theme: theme, actions: actions,
                                 trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)),
                                 regional: RegionalWeatherPresentation(state: screens.regional, catalog: Catalog(locale: screens.shell.locale),
-                                    openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL))
+                                    openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL),
+                                airReturn: screens.returnPosition(for: tab),
+                                layoutMeasured: contentSize != nil,
+                                openForecastAir: { screens.openForecastAir($0, from: tab, position: $1) },
+                                completeReturn: screens.finishForecastReturn)
                     .task(id: screens.scope?.summaryChangesAt) { [weak screens] in
                         guard let boundary = screens?.scope?.summaryChangesAt else { return }
                         while let now = screens?.session.now, now < boundary {

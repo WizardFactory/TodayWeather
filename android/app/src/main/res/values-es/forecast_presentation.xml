@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LOC_FORECAST_RANGE" formatted="false">Máxima {high}, mínima {low}</string>
+    <string name="LOC_FORECAST_RANGE_TITLE" formatted="false">Máxima y mínima</string>
+    <string name="LOC_FORECAST_REFERENCE" formatted="false">Hora de referencia {time}</string>
+    <string name="LOC_FORECAST_ESCALATION" formatted="false">Aumento posterior del nivel: {alert}</string>
+    <string name="LOC_FORECAST_LATER_ALERT" formatted="false">Aviso posterior: {alert}</string>
+    <string name="LOC_FORECAST_MORE_WARNINGS" formatted="false">Otros fenómenos: {count}</string>
+    <string name="LOC_FORECAST_WARNINGS" formatted="false">Avisos meteorológicos</string>
+    <string name="LOC_FORECAST_PRIOR_HOUR" formatted="false">Ayer a la misma hora</string>
+    <string name="LOC_FORECAST_PRECIP_SAMPLES" formatted="false">Horas aproximadas de precipitación</string>
+    <string name="LOC_FORECAST_PRECIP" formatted="false">Precipitación</string>
+    <string name="LOC_FORECAST_RAIN" formatted="false">Lluvia</string>
+    <string name="LOC_FORECAST_MIXED" formatted="false">Lluvia y nieve</string>
+    <string name="LOC_FORECAST_SNOW" formatted="false">Nieve</string>
+    <string name="LOC_FORECAST_SHOWER" formatted="false">Chubascos</string>
+    <string name="LOC_FORECAST_ONSET" formatted="false">Comienza: {event}</string>
+    <string name="LOC_FORECAST_DETAIL" formatted="false">Detalles del pronóstico</string>
+    <string name="LOC_FORECAST_CHOOSE_DATE" formatted="false">Elegir fecha</string>
+    <string name="LOC_FORECAST_CHOOSE_TIME" formatted="false">Elegir hora del pronóstico</string>
+    <string name="LOC_FORECAST_PREVIOUS" formatted="false">Anterior</string>
+    <string name="LOC_FORECAST_NEXT" formatted="false">Siguiente</string>
+    <string name="LOC_FORECAST_NOW" formatted="false">Volver a la hora actual</string>
+    <string name="LOC_FORECAST_UNAVAILABLE" formatted="false">Hora no disponible</string>
+    <string name="LOC_FORECAST_COVERAGE" formatted="false">Periodo publicado</string>
+    <string name="LOC_FORECAST_CONTINUATION" formatted="false">El periodo continúa</string>
+    <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">Nivel máximo del periodo</string>
+    <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">Noche tropical</string>
+</resources>

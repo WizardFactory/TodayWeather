@@ -40,6 +40,10 @@ When the first row is unusable or has expired, the header follows the client’s
 - **Native** uses a valid dated Korean KMA `summary` alone. Otherwise it uses `summaryWeather` (or an unmarked `summary` when weather text is missing) and optional `summaryAir`. An invalid dated string cannot become undated fallback text.
 - **Web** accepts legacy combined text only for its marked KST day. Without valid rows or a valid dated message, the header omits the summary. The separate air panel still works.
 
+The #3464 forecast presentation uses the selection result for both Hourly and Daily. An eligible Korean pair keeps its original wording, order, actions and expiry. Otherwise, eligible structured rows use canonical values and their own time and source proof. The compatibility path handles older responses. The display uses civil dates for daily ranges and reference-time labels for readings whose instant has a reference basis. Native forecast share evaluates the same presentation again on tap, including a verified warning when current weather is unavailable.
+
+Supplement eligibility is scoped to the viewed place, request and source receipt. The foreground deadline includes the next decision boundary and supporting-evidence expiry. Resume, route return and source replacement can also change the result. The weather and air panels continue to expose the underlying time, station, model and warning intervals.
+
 ## Rollout and compatibility
 
 Deploy the backend first and verify public coordinate responses before releasing clients. The backend retains [the combined summary](../../server/controllers/controllerTown.js), weather and air calculations and omits the old date marker. Older native clients ignore the additional rows. The WebApp before #3473 needs the date marker and can temporarily lose the header summary. An updated client can still read older dated responses. The annual solar-term endpoint is independent.

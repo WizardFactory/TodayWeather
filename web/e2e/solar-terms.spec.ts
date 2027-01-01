@@ -41,6 +41,6 @@ for (const [mode, width] of [
     await expect(hero.getByText(text, { exact: true })).toBeVisible();
     await page.clock.fastForward(60001);
     await expect(hero).not.toContainText("추분");
-    await expect(hero.locator(".hero-bottom")).toBeVisible();
+    await expect(hero.locator(".temperature")).toBeVisible();
   });
 }

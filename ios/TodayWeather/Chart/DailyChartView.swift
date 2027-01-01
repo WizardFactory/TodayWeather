@@ -71,13 +71,18 @@ struct DailyChartView: View {
 
     var regional = false
     var regionalColumn: Int?
+    var pickColumn: ((Int) -> Void)? = nil
+    var viewport: ForecastViewport? = nil
+    var preservingPosition = false
 
     var body: some View {
         let layout = DailyChartLayout(chart)
         OpeningScrollView(width: chart.width, height: layout.contentHeight, opening: chart.openingOffset,
                           applyCount: applyCount, regional: regional,
-                          regionalOpening: regionalColumn.map { Double($0) * chart.columnWidth }) {
+                          regionalOpening: regionalColumn.map { Double($0) * chart.columnWidth },
+                              viewport: viewport, preservingPosition: preservingPosition) {
             DailyChartContent(chart: chart, colors: colors)
+                .modifier(ForecastColumnTap(width: chart.columnWidth, pick: pickColumn))
                 .overlay(alignment: .topLeading) {
                     if let column = regionalColumn {
                         Rectangle().fill(Color.accentColor)
@@ -92,5 +97,23 @@ struct DailyChartView: View {
         }
         .frame(height: layout.contentHeight)
         .background(colors.background.color)
+    }
+}
+
+
+/// Column geometry is in the chart's scrolling coordinates. The parent scroll view keeps its pan gesture.
+struct ForecastColumnTap: ViewModifier {
+    let width: Double
+    let pick: ((Int) -> Void)?
+
+    func body(content: Content) -> some View {
+        if let pick, width > 0 {
+            content.contentShape(Rectangle()).onTapGesture(coordinateSpace: .local) { point in
+                guard point.x >= 0 else { return }
+                pick(Int(point.x / width))
+            }
+        } else {
+            content
+        }
     }
 }

@@ -331,12 +331,20 @@ struct RegionalWeatherTests {
                          location: Location(lat: 33.25, long: 126.57))
         let weather = Self.kmaWeather(now)
         let f = fixture(places: [jeju], tag: "en-KR") { _ in .answer(0.01, weather) }
-        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content),
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                                        .modifier(RegionalWeatherSheet(screens: f.screens)),
                                     size: CGSize(width: 393, height: 852))
         defer { hosted.close() }
         f.screens.handle(.launch)
-        try await wait(hosted, "regional-warning")
-        #expect(hosted.element("regional-warning")?.accessibilityLabel?.contains("제주도산지") == true)
+        try await wait(hosted, "regional-warning-list")
+        _ = try await hosted.visibleElement("regional-warning-list")
+        try hosted.tap("regional-warning-list")
+        try await wait(hosted, "regional-warning-sheet")
+        let areas = hosted.elements().compactMap(\.accessibilityLabel)
+        #expect(areas.contains("제주도산지"))
+        #expect(areas.contains("서귀포시동부"))
+        try hosted.tap("regional-sheet-close")
+        try await hosted.settle(450)
         try hosted.tap("regional-pill-airPollen")
         try await wait(hosted, "regional-station-observed-0")
         let observed = try #require(hosted.element("regional-station-observed-0")?.accessibilityLabel)
@@ -475,7 +483,7 @@ struct RegionalWeatherTests {
     nonisolated private static func warning(_ now: Date, expires: TimeInterval) -> Data {
         let from = iso(now.addingTimeInterval(-3600)), until = iso(now.addingTimeInterval(expires))
         return Data("""
-            {"location":{"lat":40.42,"lon":-3.7},"checkedAt":"\(iso(now))",
+            {"location":{"lat":40.42,"lon":-3.7,"country":"ES"},"checkedAt":"\(iso(now))",
             "sources":[{"issuer":"AEMET","state":"current","asOf":"\(from)","freshUntil":"\(until)"}],
             "warnings":[{"id":"one","issuer":"AEMET","issuerLabel":"AEMET","event":"Strong wind",
             "level":"naranja","description":"Strong winds expected.","effectiveAt":"\(from)","expiresAt":"\(until)",

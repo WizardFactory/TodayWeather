@@ -36,9 +36,14 @@ export function DetailDialog({
   const titleId = useId();
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const scroll = { x: window.scrollX, y: window.scrollY };
+    const chart = trigger?.closest<HTMLElement>(".chart-scroll");
+    const chartOffset = chart?.scrollLeft;
     dialog.showModal();
     return () => {
       dialog.close();
+      if (chart && chartOffset !== undefined) chart.scrollLeft = chartOffset;
+      window.scrollTo(scroll.x, scroll.y);
       if (trigger) {
         const target = trigger.isConnected
           ? trigger
@@ -69,17 +74,20 @@ export function DetailDialog({
 }
 
 function validity(warning: ActiveWarning, zone: string) {
-  return warning.effective !== undefined && warning.end !== undefined
-    ? `${instantText(new Date(warning.effective), zone)} – ${instantText(new Date(warning.end), zone)} (${zone})`
+  const start = warning.french ? warning.starts : warning.effective;
+  return start !== undefined && warning.end !== undefined
+    ? `${instantText(new Date(start), zone)} – ${instantText(new Date(warning.end), zone)} (${zone})`
     : undefined;
 }
 
 export function WarningDetails({
   warnings,
   zone,
+  continuationIds = [],
 }: {
   warnings: ActiveWarning[];
   zone: string;
+  continuationIds?: readonly string[];
 }) {
   return warnings.map((warning) => (
     <section key={warning.key} className="warning-detail">
@@ -89,7 +97,11 @@ export function WarningDetails({
           .filter(Boolean)
           .join(" · ")}
       </p>
-      {warning.effective !== undefined && <p>{validity(warning, zone)}</p>}
+      {validity(warning, zone) && <p>
+        {warning.french && <>{t(warning.periodMaximum ? "forecast.periodMax" : "forecast.coverage")} · </>}
+        {validity(warning, zone)}
+      </p>}
+      {warning.id && continuationIds.includes(warning.id) && <p>{t("forecast.continuation")}</p>}
       {warning.description && <p>{warning.description}</p>}
       {warning.instruction && <p>{warning.instruction}</p>}
       {warning.sourceUrl && (
@@ -109,7 +121,7 @@ function speed(value: number, unit: string) {
   return `${formatValue(convertValue(value, "wind", "m/s", unit), 1)} ${unit === "bft" ? "Bft" : unit}`;
 }
 
-function warningTone(severity: string | undefined) {
+export function warningTone(severity: string | undefined) {
   switch (severity?.trim().toLowerCase()) {
     case "green":
     case "vert":
@@ -143,123 +155,23 @@ function wbgtRisk(peakC: number) {
   return t("regional.wbgtWarning");
 }
 
-export function ForecastContext({
-  forecast,
-  weather,
-  warnings,
-  onWarning,
-  onAir,
-  onPollen,
-}: {
-  forecast: RegionalForecast;
-  weather: Weather;
-  warnings: ActiveWarning[];
-  onWarning: (trigger: HTMLElement) => void;
-  onAir?: (trigger: HTMLElement) => void;
-  onPollen: (trigger: HTMLElement) => void;
-}) {
-  if (!forecast.tier1Keys.length) return null;
-  const {
-    hourly,
-    now,
-    todayRow,
-    temperatureDelta,
-    todayUv,
-    uvWindow,
-    windKind,
-    time,
-    coordinatePollen,
-  } = forecast;
-  const next24 = hourly.filter(
-    ({ atMs }) => atMs >= now && atMs <= now + 86_400_000,
-  );
-  const max = (field: "windGustMps" | "windMps" | "wbgtC") =>
-    Math.max(
-      ...next24.map((row) =>
-        field === "windMps" && row.windGustMps !== undefined
-          ? -Infinity
-          : (row[field] ?? -Infinity),
-      ),
-    );
-  const pollen = coordinatePollen && [
-    ...coordinatePollen.plants,
-    ...coordinatePollen.types,
-  ];
-  const pollenValue = forecast.kmaGrades.some((grade) => grade >= 2)
-    ? `${Math.max(...forecast.kmaGrades)}/3`
-    : coordinatePollen?.source === "cams_europe"
-      ? `${formatValue(Math.max(...(pollen ?? []).map((entry) => entry.concentration ?? -Infinity)), 1)} grains/m³`
-      : `${Math.max(...(pollen ?? []).map((entry) => entry.index ?? -Infinity))}/5`;
-  const peakWbgt = max("wbgtC");
-  const values = {
-    aqi: t("pollutant.aqi"),
-    wind_gust: windKind
-      ? `${t(`regional.${windKind}`)} · ${speed(max(windKind === "gust" ? "windGustMps" : "windMps"), weather.units.windSpeedUnit)}`
-      : "",
-    wbgt_heat: t("regional.wbgtPeak", {
-      value: temperature(peakWbgt, weather.units.temperatureUnit),
-      risk: wbgtRisk(peakWbgt),
-    }),
-    heat_feels:
-      temperatureDelta === undefined
-        ? ""
-        : `${t("metric.feelsLike")} · ${temperature(temperatureDelta, weather.units.temperatureUnit)}`,
-    uv: uvWindow
-      ? t("regional.uvWindow", {
-          start: hourText(time.wallStamp(uvWindow.startMs)),
-          end: hourText(time.wallStamp(uvWindow.endMs)),
-        }) +
-        (uvWindow.peak >= 6
-          ? " · " + t("regional.uvPeak", { value: uvWindow.peak })
-          : "")
-      : `UV ${todayUv}`,
-    night_heat: `${t("regional.nightHeat")} · ${formatValue(todayRow?.low, 1)}°${weather.units.temperatureUnit}`,
-    pollen: `${t("regional.pollen")} · ${pollenValue}`,
-  };
-  return (
-    <div className="regional-context">
-      {forecast.tier1Keys.map((key) => {
-        if (key === "warning") {
-          const warning = warnings[0];
-          return (
-            <button
-              type="button"
-              key={key}
-              className="regional-warning"
-              data-severity-tone={warningTone(warning.severity)}
-              onClick={(event) => onWarning(event.currentTarget)}
-            >
-              <strong>
-                {warning.event}
-                {warning.severity ? ` · ${warning.severity}` : ""}
-              </strong>
-              <span>
-                {warning.issuer}
-                {warnings.length > 1 ? ` · +${warnings.length - 1}` : ""}
-              </span>
-              <span>{validity(warning, time.zone)}</span>
-            </button>
-          );
-        }
-        const action =
-          key === "aqi" ? onAir : key === "pollen" ? onPollen : undefined;
-        return action ? (
-          <button
-            type="button"
-            key={key}
-            className="regional-chip"
-            onClick={(event) => action(event.currentTarget)}
-          >
-            {values[key]}
-          </button>
-        ) : (
-          <span className="regional-chip" key={key}>
-            {values[key]}
-          </span>
-        );
-      })}
-    </div>
-  );
+export function ForecastTimedEvidence({ forecast, weather }: { forecast: RegionalForecast; weather: Weather }) {
+  const peakWbgt = Math.max(...forecast.hourly.filter(row => row.atMs >= forecast.now && row.atMs <= forecast.now + 86_400_000)
+    .map(row => row.wbgtC ?? -Infinity));
+  const daylight = forecast.uvWindow;
+  if (!Number.isFinite(peakWbgt) && !daylight) return null;
+  return <dl className="forecast-timed-evidence">
+    {Number.isFinite(peakWbgt) && <div>
+      <dt>{t("regional.wbgt")}</dt><dd>{t("regional.wbgtPeak", {
+        value: temperature(peakWbgt, weather.units.temperatureUnit), risk: wbgtRisk(peakWbgt),
+      })}</dd>
+    </div>}
+    {daylight && <div>
+      <dt>UV</dt><dd>{t("regional.uvWindow", {
+        start: hourText(forecast.time.wallStamp(daylight.startMs)), end: hourText(forecast.time.wallStamp(daylight.endMs)),
+      })} · {t("regional.uvPeak", { value: daylight.peak })}</dd>
+    </div>}
+  </dl>;
 }
 
 const speciesLabels = {
@@ -563,9 +475,8 @@ export function HourlyMetrics({
         aria-labelledby={`${id}-${selected}`}
         tabIndex={0}
       >
-        {selected === "weather" ? (
-          children
-        ) : selected === "airPollen" ? (
+        {children}
+        {selected === "weather" ? null : selected === "airPollen" ? (
           <>
             {onAir && (
               <button

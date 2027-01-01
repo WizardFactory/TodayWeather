@@ -55,9 +55,12 @@ final class WeatherShare {
         case .air: .air
         default: .hourly
         }
+        let now = screens.session.now
+        let presentation = view == .air ? nil : screens.regional.presentation(at: now)
+        let rows = presentation.flatMap { $0.owner == "compatibility" ? nil : $0.messages.map(\.text) }
         guard let message = ShareMessage.build(record, texts: ShareMessage.Texts({ catalog($0) }, localization: catalog.localization), view: view,
                                                pollutant: view == .air ? screens.airScope?.aqiCode : nil,
-                                               now: screens.session.now)
+                                               now: now, forecastMessages: rows)
         else {
             onNoLocation()
             return

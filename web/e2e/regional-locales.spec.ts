@@ -117,7 +117,7 @@ for (const [
             checkedAt: now,
             sources: [
               {
-                issuer: "MeteoFrance",
+                issuer: "meteo-france",
                 state: "current",
                 asOf: now,
                 freshUntil: "2026-04-15T12:00:00Z",
@@ -127,7 +127,7 @@ for (const [
               ? [
                   {
                     id: "wind",
-                    issuer: "MeteoFrance",
+                    issuer: "meteo-france",
                     event: "Vent violent",
                     headline: "Vent fort à Paris",
                     description: "Évitez les déplacements.",

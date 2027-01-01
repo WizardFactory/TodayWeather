@@ -4,6 +4,7 @@ import {
   convertValue,
   normalizeCoordinateAirForecast,
   officialWarningPortal,
+  rowTime,
   validateCoordinatePollen,
   viewedCityProfile,
   warningsAt,
@@ -21,7 +22,7 @@ import {
   type Weather,
 } from "@todayweather/core";
 
-type KmaWarning = { event: string; scope: string };
+type KmaWarning = { event: string; scope: string; weatherCode?: number; levelCode?: number; ends?: number };
 type SelectionRequest = Pick<SelectionScope, "generation" | "language" | "airUnit"> & {version: string | null};
 type RegionalSource = { canonical: Weather; kmaWarnings: KmaWarning[]; raw: unknown; selectionRequest?: SelectionRequest };
 // Transient data tied to the normalized observation, also when a language refresh
@@ -48,6 +49,9 @@ export function rememberRegionalSource(
             ? [
                 {
                   event: row.weatherStr + row.levelStr,
+                  weatherCode: typeof row.weather === "number" ? row.weather : undefined,
+                  levelCode: typeof row.level === "number" ? row.level : undefined,
+                  ends: typeof row.endsAt === "string" && Number.isFinite(Date.parse(row.endsAt)) ? Date.parse(row.endsAt) : undefined,
                   scope:
                     typeof row.locationName === "string"
                       ? row.locationName
@@ -271,11 +275,31 @@ export function cityTime(weather: Weather) {
     const guess = local - offset(local);
     return local - offset(guess);
   }
-  return { zone, wallStamp, wallToInstant };
+  function forecastInstant(text: string) {
+    const wall = text.slice(0, 16).replace("T", " ") + ":00";
+    const local = Date.parse(wall.replace(" ", "T") + "Z");
+    if (!Number.isFinite(local)) return NaN;
+    const candidates = new Set([-86400000, 0, 86400000].map(delta => {
+      const probe = local + delta;
+      return local - (Date.parse(wallStamp(probe).replace(" ", "T") + "Z") - probe);
+    }).filter(instant => wallStamp(instant) === wall));
+    return candidates.size === 1 ? [...candidates][0] : NaN;
+  }
+  return { zone, wallStamp, wallToInstant, forecastInstant };
 }
 
 export type ActiveWarning = {
   key: string;
+  id?: string;
+  issuerId?: string;
+  department?: string;
+  eventCode?: string;
+  weatherCode?: number;
+  levelCode?: number;
+  starts?: number;
+  hazardEnd?: number;
+  periodMaximum?: boolean;
+  french?: boolean;
   event: string;
   issuer: string;
   scope?: string;
@@ -330,22 +354,41 @@ export function regionalWarnings(
   if (!live) return [];
   const portal = officialWarningPortal(weather.location.country);
   if (weather.location.country === "KR" && weather.source === "KMA")
-    return (regionalSource.get(weather.current)?.kmaWarnings ?? []).map(
+    return (regionalSource.get(weather.current)?.kmaWarnings ?? []).filter(row => row.ends === undefined || now < row.ends).map(
       (row, i) => ({
         ...row,
         key: `kma-${i}`,
         issuer: "KMA",
+        issuerId: "kma",
+        hazardEnd: row.ends,
         sourceUrl: portal ?? undefined,
       }),
     );
-  if (!response) return [];
+  if (!response || response.location.country && response.location.country !== weather.location.country) return [];
+  return bulletinWarnings(response, now, weather.location.country);
+}
+
+export function bulletinWarnings(response: CoordinateWarnings, now: number, country: string) {
+  const portal = officialWarningPortal(country);
   const active = warningsAt(response, now);
   return active.warnings.map((row) => {
     const source = active.sources.find(
       (source) => source.issuer === row.issuer,
     );
+    const period = row as typeof row & { area?: { type?: string; code?: string }; eventCode?: string; periodStartsAt?: string };
+    const french = country === "FR" && row.issuer === "meteo-france";
+    const start = Date.parse(row.onsetAt ?? period.periodStartsAt ?? "");
+    const end = warningEnd(row);
     return {
       key: `${row.issuer}:${row.id}`,
+      id: row.id,
+      issuerId: row.issuer,
+      department: period.area?.type === "department" ? period.area.code : undefined,
+      eventCode: period.eventCode == null ? undefined : String(period.eventCode),
+      french,
+      starts: Number.isFinite(start) && start < end ? start : undefined,
+      periodMaximum: !row.onsetAt && !!period.periodStartsAt,
+      hazardEnd: row.endsAt ? Date.parse(row.endsAt) : undefined,
       event: row.event,
       issuer: text(row.issuerLabel) || text(source?.issuerLabel) || row.issuer,
       scope: warningScope(row),
@@ -457,12 +500,37 @@ export function regionalForecast(
   };
   const hourlyByInstant = new Map<number, HourlyRegionalWeather>();
   const pointsByInstant = new Map<number, Point>();
-  for (const point of weather.hourly)
-    pointsByInstant.set(time.wallToInstant(point.at + ":00"), point);
+  for (const point of weather.hourly) {
+    const at = time.forecastInstant(point.at);
+    if (Number.isFinite(at)) pointsByInstant.set(at, point);
+  }
   for (const point of normalized.hourly) {
-    const atMs = time.wallToInstant(point.at + ":00");
+    const atMs = time.forecastInstant(point.at);
     if (Number.isFinite(atMs))
       hourlyByInstant.set(atMs, { atMs, ...metrics(point, normalized.units) });
+  }
+  // The accepted world response can carry canonical Celsius alongside rounded display units.
+  const original = regionalSource.get(weather.current)?.raw as { hourly?: unknown[] } | undefined;
+  if (weather.source === "VC" && Array.isArray(original?.hourly)) {
+    const byInstant = new Map<number, Array<{ temp_c?: unknown; ftemp_c?: unknown }>>();
+    for (const item of original.hourly) {
+      if (!item || typeof item !== "object") continue;
+      const wall = rowTime(item);
+      if (!wall) continue;
+      const at = time.forecastInstant(wall);
+      if (!Number.isFinite(at)) continue;
+      const candidates = byInstant.get(at) ?? [];
+      candidates.push(item);
+      byInstant.set(at, candidates);
+    }
+    const celsius = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= -100 && value <= 100
+      ? value : undefined;
+    for (const [at, candidates] of byInstant) {
+      const display = hourlyByInstant.get(at);
+      if (!display || candidates.length !== 1) continue;
+      const { temp_c, ftemp_c } = candidates[0];
+      hourlyByInstant.set(at, { ...display, tempC: celsius(temp_c) ?? display.tempC, feelsLikeC: celsius(ftemp_c) ?? display.feelsLikeC });
+    }
   }
   for (const { at, uvIndex, windGustMps, wbgtC } of normalized.hourlyDetails ??
     []) {
