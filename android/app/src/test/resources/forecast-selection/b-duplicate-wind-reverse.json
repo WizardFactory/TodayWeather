@@ -1,0 +1,55 @@
+{
+  "source": "VC",
+  "country": "JP",
+  "timezone": {
+    "timezoneId": "Europe/Paris"
+  },
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow"
+  },
+  "pubDate": {
+    "VC": "2026-09-27T15:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 17,
+      "dateObj": "2026.09.27 17:00",
+      "stnDateTime": "2026.09.27 17:00"
+    }
+  ],
+  "hourly": [
+    {
+      "at": "2026-09-27T16:00:00.000Z",
+      "t1h": 25,
+      "sensorytem": 28,
+      "windSpd_ms": 15
+    },
+    {
+      "at": "2026-09-27T16:00:00.000Z",
+      "t1h": 25,
+      "sensorytem": 28,
+      "windSpd_ms": 15
+    }
+  ],
+  "daily": [],
+  "hourlyDetails": [
+    {
+      "at": "2026-09-27T16:00:00.000Z",
+      "windGustMps": 13,
+      "wbgtC": 26
+    },
+    {
+      "at": "2026-09-27T16:00:00.000Z",
+      "windGustMps": 14,
+      "wbgtC": 26
+    }
+  ]
+}

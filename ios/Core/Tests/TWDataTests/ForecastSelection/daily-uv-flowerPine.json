@@ -1,0 +1,33 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea",
+    "precipitationUnit": "mm"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000",
+    "ultrv": 10
+  },
+  "short": [],
+  "midData": {
+    "dailyData": [
+      {
+        "date": "20260928",
+        "ultrv": 10,
+        "sunrise": "2026-09-28 00:00",
+        "sunset": "2026-09-28 18:00",
+        "flowerPine": 23,
+        "flowerPineGrade": 3
+      }
+    ]
+  },
+  "shortPubDate": "202609280000"
+}

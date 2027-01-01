@@ -46,11 +46,12 @@ public struct WeatherEntry: Sendable, Equatable {
     public let viewedCountry: String?
     public let viewedLocation: Location?
     public let isLive: Bool
+    public let selectionEvidence: ForecastWireEvidence?
 
     public init(weather: JSONObject, loadedAt: Date, coordinateAirForecastAvailable: Bool = false,
                 coordinatePollenForecastAvailable: Bool = false, timeZoneId: String? = nil,
                 summaryRequest: String? = nil, viewedCountry: String? = nil, viewedLocation: Location? = nil,
-                isLive: Bool = false, requestLanguage: String? = nil) {
+                isLive: Bool = false, requestLanguage: String? = nil, selectionEvidence: ForecastWireEvidence? = nil) {
         self.summaryRequest = summaryRequest
         self.requestLanguage = requestLanguage
         self.weather = weather
@@ -61,6 +62,7 @@ public struct WeatherEntry: Sendable, Equatable {
         self.viewedCountry = viewedCountry
         self.viewedLocation = viewedLocation
         self.isLive = isLive
+        self.selectionEvidence = selectionEvidence
     }
 }
 
@@ -71,6 +73,8 @@ public struct CoordinateAirForecast: Sendable {
     public let validUntil: Date
     public let timeZoneId: String?
     public let rows: [JSONValue]
+    /// Retains original timestamps and the predecessor row for selection.
+    public internal(set) var selectionPayload: JSONValue?
 }
 
 /// Optional pollen forecast rows (`google` UTC dates or `cams_europe` local civil dates).
@@ -84,9 +88,11 @@ public struct CoordinatePollenForecast: Sendable {
     public let unit: String?
     public let aggregation: String?
     public let referenceTime: String?
+    public let selectionPayload: JSONValue?
 
     public init(source: String = "google", attribution: String, region: String, days: [JSONValue], validUntil: Date,
-                timeZone: String? = nil, unit: String? = nil, aggregation: String? = nil, referenceTime: String? = nil) {
+                timeZone: String? = nil, unit: String? = nil, aggregation: String? = nil, referenceTime: String? = nil,
+                selectionPayload: JSONValue? = nil) {
         self.source = source
         self.attribution = attribution
         self.region = region
@@ -96,6 +102,7 @@ public struct CoordinatePollenForecast: Sendable {
         self.unit = unit
         self.aggregation = aggregation
         self.referenceTime = referenceTime
+        self.selectionPayload = selectionPayload
     }
 }
 
@@ -230,7 +237,7 @@ public final class WeatherRepository {
             guard let converted = try? WeatherConverter.convert(json) else { return .unconvertible }
             return .converted(converted, json["airForecastAvailable"]?.boolValue == true,
                               json["pollenForecastAvailable"]?.boolValue == true,
-                              json["timezone"]?["timezoneId"]?.stringValue)
+                              json["timezone"]?["timezoneId"]?.stringValue, json)
         }.value
         if latestRequest[key] == request { loading.remove(key) }
         // `getWeatherByGeoInfo` reports each request once `$http` settled: a body parsed as JSON is a success, also
@@ -242,7 +249,7 @@ public final class WeatherRepository {
         switch outcome {
         case .network: return .failed(network: true, unconvertible: false)
         case .unconvertible: return .failed(network: false, unconvertible: true)
-        case .converted(let city, let airForecastAvailable, let pollenForecastAvailable, let timeZoneId):
+        case .converted(let city, let airForecastAvailable, let pollenForecastAvailable, let timeZoneId, let raw):
             // Stored at once on the main actor, so a slower answer of an older request cannot follow a newer one.
             let updated = Self.updatePlace(place, city)
             let country = city["country"]?.stringValue ?? (city["source"]?.stringValue == "KMA" ? "KR" : place.country)
@@ -256,7 +263,10 @@ public final class WeatherRepository {
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
                                      // The session saves the response's normalized location for subsequent cache reads.
                                      summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,
-                                     viewedCountry: country, viewedLocation: updated.location, isLive: true, requestLanguage: acceptLanguage)
+                                     viewedCountry: country, viewedLocation: updated.location, isLive: true, requestLanguage: acceptLanguage,
+                                     selectionEvidence: ForecastWireEvidence(raw: raw, generation: String(request),
+                                                                            placeId: Self.key(updated), airUnit: units.airUnit,
+                                                                            language: acceptLanguage, version: TWModel.apiVersion))
             let newKey = Self.key(updated)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.
@@ -286,7 +296,7 @@ public final class WeatherRepository {
         let rows = items.filter { ($0["at"]?.stringValue.flatMap(parser.date(from:)) ?? .distantPast) > now }
         guard !rows.isEmpty else { return nil }
         return CoordinateAirForecast(source: source, attribution: attribution, validUntil: retrieved.addingTimeInterval(3600),
-                                     timeZoneId: entry.timeZoneId, rows: rows)
+                                     timeZoneId: entry.timeZoneId, rows: rows, selectionPayload: json)
     }
 
     public func coordinatePollenForecast(_ entry: WeatherEntry, place: Place, acceptLanguage: String) async -> CoordinatePollenForecast? {
@@ -306,7 +316,7 @@ public final class WeatherRepository {
                 $0["dateUtc"]?.stringValue?.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil
             }) else { return nil }
             return CoordinatePollenForecast(source: source, attribution: attribution, region: region, days: days,
-                                          validUntil: retrieved.addingTimeInterval(86400))
+                                          validUntil: retrieved.addingTimeInterval(86400), selectionPayload: json)
         }
         if source == "cams_europe" {
             let basicParser = ISO8601DateFormatter()
@@ -327,7 +337,8 @@ public final class WeatherRepository {
             else { return nil }
             return CoordinatePollenForecast(source: source, attribution: attribution, region: region, days: days,
                                           validUntil: retrieved.addingTimeInterval(86400),
-                                          timeZone: timeZone, unit: unit, aggregation: aggregation, referenceTime: referenceTime)
+                                          timeZone: timeZone, unit: unit, aggregation: aggregation, referenceTime: referenceTime,
+                                          selectionPayload: json)
         }
         return nil
     }
@@ -371,7 +382,7 @@ public final class WeatherRepository {
 
     private enum Outcome: Sendable {
         case network, unconvertible
-        case converted(JSONObject, Bool, Bool, String?)
+        case converted(JSONObject, Bool, Bool, String?, JSONValue)
 
         var isNetwork: Bool { if case .network = self { true } else { false } }
 

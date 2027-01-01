@@ -1220,3 +1220,5 @@ export {
 } from "./charts";
 
 export { decodeCoordinateWarnings, warningsAt, type CoordinateWarnings } from "./warnings";
+export { selectForecast, type SelectionInput, type SelectionScope, type ForecastSelection } from "./forecastSelection";
+export { adaptForecastSelection, selectionProductFacts, type SelectionSupplement, type SelectionSupplements } from "./forecastSelectionWire";

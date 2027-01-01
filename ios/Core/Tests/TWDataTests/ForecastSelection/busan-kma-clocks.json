@@ -1,0 +1,32 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000",
+    "summaryWeather": "흐림",
+    "summaryAir": "미세먼지 나쁨",
+    "dateObj": "2026.09.28 00:13",
+    "stnDateTime": "2026.09.28.00:13",
+    "liveTime": "0013",
+    "arpltn": {
+      "stationName": "Synthetic station",
+      "aqiValue": 151,
+      "aqiGrade": 3,
+      "dataTime": "2026-09-28 00:00"
+    }
+  },
+  "short": [],
+  "midData": {
+    "dailyData": []
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea",
+    "precipitationUnit": "mm"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000",
+    "specialInfo": [
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A",
+        "expiresAt": "2026-09-27T16:00:00Z"
+      },
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A",
+        "expiresAt": "2026-09-27T17:00:00Z"
+      }
+    ]
+  },
+  "short": [],
+  "midData": {
+    "dailyData": []
+  }
+}

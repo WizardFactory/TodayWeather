@@ -1,0 +1,50 @@
+{
+  "source": "VC",
+  "country": "US",
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow",
+    "precipitationUnit": "mm"
+  },
+  "timezone": {
+    "timezoneId": "UTC"
+  },
+  "pubDate": {
+    "VC": "2026-12-14T00:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20261214",
+      "time": 0,
+      "dateObj": "2026.12.14 00:00"
+    }
+  ],
+  "daily": [],
+  "hourly": [],
+  "shortest": [
+    {
+      "date": "20261214",
+      "time": 1,
+      "pty": 0,
+      "precip": 0
+    },
+    {
+      "date": "20261214",
+      "time": 2,
+      "pty": 1,
+      "precip": 0.5
+    },
+    {
+      "date": "20261214",
+      "time": 3,
+      "pty": 1,
+      "precip": 0
+    }
+  ]
+}

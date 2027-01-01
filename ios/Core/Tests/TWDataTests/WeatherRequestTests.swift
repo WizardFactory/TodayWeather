@@ -466,7 +466,8 @@ struct WeatherRequestTests {
         let forecast = """
         {"source":"google","attribution":"Source: Includes air quality data from Google",
          "retrievedAt":"\(at.string(from: clock.now))",
-         "rows":[{"at":"\(at.string(from: clock.now.addingTimeInterval(3600)))","pollutants":{"pm25":0},"indexes":{"uaqi":75}}]}
+         "rows":[{"at":"\(at.string(from: clock.now))","pollutants":{"pm25":0},"indexes":{"uaqi":80}},
+                 {"at":"\(at.string(from: clock.now.addingTimeInterval(3600)))","pollutants":{"pm25":0},"indexes":{"uaqi":75}}]}
         """
         let weatherData = Data(JSONValue.object(weather).jsonText.utf8)
         let forecastData = Data(forecast.utf8)
@@ -481,6 +482,8 @@ struct WeatherRequestTests {
         #expect(air.source == "google")
         #expect(air.timeZoneId == "Europe/London")
         #expect(air.rows.first?["pollutants"]?["pm25"]?.numberValue?.double == 0)
+        #expect(air.rows.count == 1)
+        #expect(air.selectionPayload == (try JSONValue.parse(forecastData)))
         #expect(http.attempts.count == 2)
         #expect(http.attempts.last?.url.path.hasSuffix("/weather/v000903/coord/51.51,-0.13/air-forecast") == true)
         let cold = WeatherRepository(baseURL: Self.server, cacheDirectory: dir, http: http, clock: clock)
@@ -489,6 +492,235 @@ struct WeatherRequestTests {
         #expect(await cold.coordinateAirForecast(cached, place: place, acceptLanguage: "en") == nil)
         #expect(http.attempts.count == 2)
     }
+    @Test func parisSelectionAcrossProductBoundaries() async throws {
+        let clock = VirtualClock()
+        await clock.advance(by: 10_000)
+        let now: Int64 = 1_794_614_410_000
+        let place = Place(currentPosition: false, disable: false, name: "Paris", address: "Paris", country: "FR",
+                          location: Location(lat: 48.85, long: 2.35))
+        let weather = Data("""
+            {"source":"VC","country":"FR","location":{"lat":48.85,"long":2.35},"timezone":{"timezoneId":"Europe/Paris"},
+             "units":{"temperatureUnit":"C","airUnit":"airkorea"},"pubDate":{"VC":"2026-11-14T00:00:00.000Z"},
+             "thisTime":[{},{"date":"20261114","time":1}],"hourly":[],"daily":[],"airForecastAvailable":true,"pollenForecastAvailable":true}
+            """.utf8)
+        let warning = Data("""
+            {"location":{"lat":48.851,"lon":2.351,"country":"FR"},"checkedAt":"2026-11-14T00:00:10.000Z",
+             "sources":[{"issuer":"meteo-france","state":"current","asOf":"2026-11-14T00:00:00.000Z","freshUntil":"2026-11-14T00:05:10.000Z"}],
+             "warnings":[{"issuer":"meteo-france","event":"Orages","id":"now","area":{"type":"department","code":"75"},"eventCode":"3",
+               "severity":"Jaune","effectiveAt":"2026-11-14T00:00:00.000Z","onsetAt":"2026-11-14T00:00:00.000Z","expiresAt":"2026-11-14T00:03:00.000Z"},
+              {"issuer":"meteo-france","event":"Orages","id":"next","area":{"type":"department","code":"75"},"eventCode":"3",
+               "severity":"Rouge","effectiveAt":"2026-11-14T00:00:00.000Z","onsetAt":"2026-11-14T00:03:00.000Z","expiresAt":"2026-11-14T02:00:00.000Z"}]}
+            """.utf8)
+        let air = Data("""
+            {"source":"google","attribution":"Source: Includes air quality data from Google","retrievedAt":"2026-11-14T00:00:10.000Z",
+             "rows":[{"at":"2026-11-14T00:00:00.000Z","pollutants":{"pm25":2},"indexes":{"uaqi":70}},
+                     {"at":"2026-11-14T01:00:00.000Z","pollutants":{"pm25":40},"indexes":{"uaqi":26}},
+                     {"at":"2026-11-14T02:00:00.000Z","pollutants":{"pm25":41},"indexes":{"uaqi":25}}]}
+            """.utf8)
+        let pollen = Data("""
+            {"source":"google","attribution":"Google Maps","region":"FR","retrievedAt":"2026-11-14T00:00:10.000Z",
+             "days":[{"dateUtc":"2026-11-15","plants":[{"code":"OAK","index":4}],"types":[]}]}
+            """.utf8)
+        let http = ScriptedWeatherHTTP(clock: clock) { url in
+            switch url.lastPathComponent {
+            case "warnings": return .answer(0, warning)
+            case "air-forecast": return .answer(0, air)
+            case "pollen-forecast": return .answer(0, pollen)
+            default: return .answer(0, weather)
+            }
+        }
+        let repo = WeatherRepository(baseURL: Self.server, cacheDirectory: nil, http: http, clock: clock)
+        func scope(_ generation: String, _ status: String = "live") -> ForecastSelectionScope {
+            ForecastSelectionScope(placeId: WeatherRepository.key(place), country: "FR", generation: generation,
+                                   language: "fr", airUnit: koreanUnits.airUnit, version: TWModel.apiVersion, status: status)
+        }
+        let targets = [SelectionProduct.warnings, .air, .pollen].map {
+            SelectionTarget(product: $0, lat: $0 == .warnings ? 48.851 : 48.85, lon: $0 == .warnings ? 2.351 : 2.35,
+                            language: "fr", units: "", key: "paris")
+        }
+        let products = SelectionProducts()
+        let pending = scope("pending")
+        products.enter(pending, targets: targets)
+        var district = place
+        district.location = Location(lat: 48.851, long: 2.351)
+        let w = try #require(products.dispatch(.warnings))
+        let warnings = try #require(await repo.coordinateWarnings(place: district, acceptLanguage: "fr"))
+        #expect(products.accept(w, warnings: warnings, at: now))
+        let before = ForecastSelector.select(pending, products.input(pending, at: now), at: now)
+        #expect(before.rows.first?.action == "warnings" && before.additionalWarningCount == 0)
+        #expect(before.vigilance?.upgrades.first?.next.id == "next")
+        guard case .loaded(_, let entry, let loaded) = await repo.load(place, units: koreanUnits, acceptLanguage: "fr", force: true) else {
+            Issue.record("Missing Paris weather")
+            return
+        }
+        let evidence = try #require(entry.selectionEvidence)
+        let failed = scope(evidence.generation, "failed")
+        func blankCredit(_ data: Data) throws -> ForecastSelectionSupplement {
+            var payload = try #require(JSONValue.parse(data).objectValue)
+            payload["attribution"] = .string(" \n\t\r")
+            return ForecastSelectionSupplement(payload: .object(payload), generation: evidence.generation,
+                                              placeId: failed.placeId, lat: 48.85, lon: 2.35)
+        }
+        let invalid = try ForecastSelectionSupplements(air: blankCredit(air), pollen: blankCredit(pollen))
+        let uncredited = evidence.input(scope: failed, at: now, supplements: invalid)
+        #expect(!uncredited.facts.contains { $0.source == "google" })
+        products.resolve(scope(evidence.generation), available: targets)
+        let a = try #require(products.dispatch(.air))
+        let p = try #require(products.dispatch(.pollen))
+        let decodedAir = try #require(await repo.coordinateAirForecast(entry, place: loaded, acceptLanguage: "fr"))
+        let decodedPollen = try #require(await repo.coordinatePollenForecast(entry, place: loaded, acceptLanguage: "fr"))
+        #expect(products.accept(p, pollen: decodedPollen, at: now, zone: nil))
+        #expect(products.accept(a, air: decodedAir, at: now))
+        products.resolve(failed, available: targets)
+        func select(_ at: Int64) -> ForecastSelectionResult {
+            ForecastSelector.select(failed, products.input(failed, at: at, weather: evidence), at: at)
+        }
+        let onset = select(now).supportingFacts.first { $0.kind == "onset" }
+        #expect(onset?.attribution == "Source: Includes air quality data from Google")
+        #expect(select(now + 169_999).vigilance?.lead.id == "now")
+        #expect(select(now + 170_000).vigilance?.lead.id == "next")
+        #expect(select(now + 300_000).vigilance == nil)
+        let midnight = now + 86_390_000
+        #expect(select(midnight - 1).nextChangeMs == midnight)
+        #expect(select(midnight).rows.map(\.topic) == ["pollen"])
+        #expect(select(midnight + 10_000).rows.isEmpty)
+        #expect(http.attempts.count == 4)
+    }
+
+    @Test func selectionRecoversAtTheSamePlace() throws {
+        func scope(_ status: String, _ country: String? = "FR", _ generation: String = "1") -> ForecastSelectionScope {
+            ForecastSelectionScope(placeId: "paris", country: country, generation: generation, language: "fr",
+                                   airUnit: "airnow", version: TWModel.apiVersion, status: status)
+        }
+        let targets = [SelectionProduct.warnings, .air, .pollen].map {
+            SelectionTarget(product: $0, lat: 48.85, lon: 2.35, language: "fr", units: "", key: "point")
+        }
+        let visit = SelectionProducts()
+        visit.enter(scope("live", "KR"), targets: targets)
+        #expect(visit.dispatch(.warnings) == nil)
+        visit.enter(scope("live", nil), targets: targets)
+        let unresolved = try #require(visit.dispatch(.warnings))
+        visit.resolve(scope("live"), available: targets)
+        #expect(!visit.empty(unresolved))
+        let pending = try #require(visit.dispatch(.warnings))
+        visit.resolve(scope("failed", "FR", "2"), available: targets)
+        #expect(visit.dispatch(.air) != nil)
+        #expect(visit.empty(pending))
+        let stale = try #require(visit.dispatch(.warnings))
+        visit.resolve(scope("offline"), available: [])
+        visit.resolve(scope("live"), available: targets)
+        #expect(!visit.empty(stale))
+        for inactive in ["cache", "offline", "unavailable"] {
+            for status in ["live", "failed"] {
+                let products = SelectionProducts()
+                products.enter(scope(inactive), targets: [])
+                products.resolve(scope(status), available: targets)
+                for target in targets { #expect(products.dispatch(target.product) != nil) }
+            }
+        }
+    }
+
+    @Test func independentSelectionReceiptsAcrossWeatherVisits() async throws {
+        let clock = VirtualClock()
+        let now: Int64 = 1_794_614_400_000
+        var weather = try #require(JSONValue.parse(WeatherFixtures.body("vc-london")).objectValue)
+        weather["airForecastAvailable"] = .bool(true)
+        weather["pollenForecastAvailable"] = .bool(true)
+        let body = Data(JSONValue.object(weather).jsonText.utf8)
+        let warning = Data("""
+            {"location":{"lat":51.5,"lon":-0.1,"country":"GB"},"checkedAt":"2026-11-14T00:00:00.000Z",
+             "sources":[{"issuer":"test","state":"current","asOf":"2026-11-14T00:00:00.000Z","freshUntil":"2026-11-14T00:05:00.000Z"}],
+             "warnings":[{"issuer":"test","event":"Wind","id":"bulletin","effectiveAt":"2026-11-14T00:00:00.000Z","expiresAt":"2026-11-14T02:00:00.000Z"}]}
+            """.utf8)
+        let air = Data("""
+            {"source":"google","attribution":"Google","retrievedAt":"2026-11-14T00:00:00.000Z",
+             "rows":[{"at":"2026-11-14T00:00:00.000Z","pollutants":{"pm25":2},"indexes":{"uaqi":70}},
+                     {"at":"2026-11-14T01:00:00.000Z","pollutants":{"pm25":40},"indexes":{"uaqi":26}}]}
+            """.utf8)
+        let pollen = Data("""
+            {"source":"google","attribution":"Google Maps","region":"GB","retrievedAt":"2026-11-14T00:00:00.000Z",
+             "days":[{"dateUtc":"2026-11-14","plants":[{"code":"OAK","index":4}],"types":[]}]}
+            """.utf8)
+        let http = ScriptedWeatherHTTP(clock: clock) { url in
+            switch url.lastPathComponent {
+            case "warnings": return .answer(0, warning)
+            case "air-forecast": return .answer(0, air)
+            case "pollen-forecast": return .answer(0, pollen)
+            default: return .answer(0, body)
+            }
+        }
+        let repo = WeatherRepository(baseURL: Self.server, cacheDirectory: nil, http: http, clock: clock)
+        let place = london
+        func scope(_ generation: String, _ status: String = "live", _ country: String = "GB") -> ForecastSelectionScope {
+            ForecastSelectionScope(placeId: WeatherRepository.key(place), country: country, generation: generation,
+                language: "en", airUnit: koreanUnits.airUnit, version: TWModel.apiVersion, status: status)
+        }
+        func targets(_ delta: Double = 0, _ units: String = "", _ key: String = "original") -> [SelectionTarget] {
+            [SelectionProduct.warnings, .air, .pollen].map {
+                SelectionTarget(product: $0, lat: $0 == .warnings ? 51.5 : 51.51, lon: ($0 == .warnings ? -0.1 : -0.13) + delta,
+                                language: "en", units: units, key: key)
+            }
+        }
+        let products = SelectionProducts()
+        let pending = scope("pending")
+        products.enter(pending, targets: targets())
+        let w = try #require(products.dispatch(.warnings))
+        let a = try #require(products.dispatch(.air))
+        let p = try #require(products.dispatch(.pollen))
+        var district = place
+        district.location = Location(lat: 51.5, long: -0.1)
+        let warnings = try #require(await repo.coordinateWarnings(place: district, acceptLanguage: "en"))
+        #expect(products.accept(w, warnings: warnings, at: now))
+        #expect(!products.accept(w, warnings: warnings, at: now))
+        let before = ForecastSelector.select(pending, products.input(pending, at: now), at: now)
+        #expect(before.rows.map(\.id) == ["bulletin"])
+        guard case .loaded(_, let entry, let loaded) = await repo.load(place, units: koreanUnits, acceptLanguage: "en", force: true) else {
+            Issue.record("No weather for London")
+            return
+        }
+        let decodedAir = try #require(await repo.coordinateAirForecast(entry, place: loaded, acceptLanguage: "en"))
+        let decodedPollen = try #require(await repo.coordinatePollenForecast(entry, place: loaded, acceptLanguage: "en"))
+        #expect(decodedAir.rows.count == 1)
+        #expect(!products.accept(p, air: decodedAir, at: now))
+        #expect(products.accept(p, pollen: decodedPollen, at: now, zone: nil))
+        #expect(products.accept(a, air: decodedAir, at: now))
+        #expect(products.input(pending, at: now).facts.count == 1)
+        let evidence = try #require(entry.selectionEvidence)
+        let live = scope(evidence.generation)
+        func selected(_ at: Int64, _ status: String = "live", _ country: String = "GB") -> [ForecastSelectionFact] {
+            products.input(scope(evidence.generation, status, country), at: at, weather: evidence).facts.filter {
+                ($0.source == "google" || $0.source == "test") && $0.kind != "observation"
+            }
+        }
+        #expect(selected(now).count == 4)
+        #expect(selected(now, "failed").count == 4)
+        #expect(selected(now, "offline").isEmpty)
+        #expect(selected(now, "live", "FR").isEmpty)
+        let late = try #require(products.dispatch(.air))
+        products.enter(scope("away", "live", "FR"), targets: targets())
+        #expect(!products.accept(late, air: decodedAir, at: now))
+        for changed in [targets(0.001), targets(0, "mph"), targets(0, "", "other")] {
+            products.enter(live, targets: changed)
+            for ticket in [w, a, p] { #expect(!products.reuse(ticket, at: now)) }
+        }
+        products.enter(live, targets: targets())
+        #expect(!products.reuse(late, at: now))
+        for ticket in [w, a, p] { #expect(products.reuse(ticket, at: now + 59_999)) }
+        #expect(selected(now + 60_000).count == 4)
+        #expect(selected(now + 299_999).contains { $0.id == "bulletin" })
+        #expect(!selected(now + 300_000).contains { $0.id == "bulletin" })
+        #expect(selected(now + 3_599_999).contains { $0.topic == "aqi" })
+        #expect(!selected(now + 3_600_000).contains { $0.topic == "aqi" })
+        let older = try #require(products.dispatch(.pollen))
+        let newer = try #require(products.dispatch(.pollen))
+        #expect(!products.accept(older, pollen: decodedPollen, at: now, zone: nil))
+        #expect(products.empty(newer))
+        #expect(!products.accept(older, pollen: decodedPollen, at: now, zone: nil))
+        products.enter(live, targets: targets())
+        #expect(!products.reuse(p, at: now))
+        #expect(http.attempts.count == 4)
+    }
+
     @Test func readCoordinatePollenWithReportedUtcDay() async throws {
         let clock = VirtualClock()
         let at = ISO8601DateFormatter()
@@ -512,6 +744,7 @@ struct WeatherRequestTests {
         let pollen = try #require(await repository.coordinatePollenForecast(entry, place: place, acceptLanguage: "ko"))
         #expect(pollen.source == "google")
         #expect(pollen.region == "GB")
+        #expect(pollen.selectionPayload == (try JSONValue.parse(forecastData)))
         #expect(pollen.days.first?["dateUtc"]?.stringValue == "2026-11-14")
         let plants = try #require(pollen.days.first?["plants"]?.arrayValue)
         #expect(plants.first?["index"] == nil)
@@ -543,6 +776,7 @@ struct WeatherRequestTests {
         let pollen = try #require(await repository.coordinatePollenForecast(entry, place: place, acceptLanguage: "en"))
         #expect(pollen.source == "cams_europe")
         #expect(pollen.region == "GB")
+        #expect(pollen.selectionPayload == (try JSONValue.parse(forecastData)))
         #expect(pollen.timeZone == "Europe/London")
         #expect(pollen.unit == "grains/m3")
         #expect(pollen.aggregation == "daily-max")

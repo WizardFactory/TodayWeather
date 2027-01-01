@@ -1,0 +1,63 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "pressureUnit": "hPa",
+    "distanceUnit": "km",
+    "precipitationUnit": "mm",
+    "airUnit": "airkorea"
+  },
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "currentPubDate": "202612140800",
+  "shortPubDate": "202612140800",
+  "current": {
+    "date": "20261214",
+    "time": 9,
+    "dateObj": "2026.12.14 09:13",
+    "stnDateTime": "2026.12.14.09:13",
+    "liveTime": "0913",
+    "pty": 0,
+    "rn1": 0
+  },
+  "shortestPubDate": "202612140930",
+  "shortest": [
+    {
+      "date": "20261214",
+      "time": "1000",
+      "pty": 0,
+      "pubDate": "202612140930"
+    },
+    {
+      "date": "20261214",
+      "time": "1200",
+      "pty": 0,
+      "pubDate": "202612140930"
+    },
+    {
+      "date": "20261214",
+      "time": "1400",
+      "pty": 0,
+      "pubDate": "202612140930"
+    },
+    {
+      "date": "20261214",
+      "time": "1500",
+      "pty": 0,
+      "pubDate": "202612140930"
+    }
+  ],
+  "short": [
+    {
+      "date": "20261214",
+      "time": 15,
+      "dateObj": "2026.12.14 15:00",
+      "pty": 1,
+      "pubDate": "202612140800"
+    }
+  ]
+}

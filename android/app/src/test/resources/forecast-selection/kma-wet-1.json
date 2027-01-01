@@ -1,0 +1,38 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea",
+    "precipitationUnit": "mm"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000"
+  },
+  "short": [],
+  "midData": {
+    "dailyData": []
+  },
+  "shortestPubDate": "202609272300",
+  "shortest": [
+    {
+      "date": "20260928",
+      "time": "0000",
+      "pty": 0,
+      "rn1": 0,
+      "pubDate": "202609272200"
+    },
+    {
+      "date": "20260928",
+      "time": "0100",
+      "pty": 1,
+      "rn1": 0.5
+    }
+  ]
+}

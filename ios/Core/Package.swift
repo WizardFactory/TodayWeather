@@ -45,7 +45,7 @@ let package = Package(
         // steps, hand-offs and push re-post (IN-12, ios/tools/settings/generate.py) and what the Cordova iOS build sent
         // and opened in the settings capture (ios/tools/settings-reference). The catalogs of TWResources give the texts.
         .testTarget(name: "TWDataTests", dependencies: ["TWData", "TWStorage", "TWModel", "TWDomain", "TWResources"],
-                    resources: [.copy("Golden")]),
+                    resources: [.copy("Golden"), .copy("ForecastSelection")]),
         // Corpus: the golden corpus copied from android/ by ios/tools/import_corpus.py (`.copy` keeps the bytes and
         // the tree). JavaScriptCore: the values where JavaScriptCore differs from the Node corpus, recorded by
         // ios/tools/corpus/compare_jsc.py; for those the iOS expectation is the JavaScriptCore output. The yesterday
@@ -62,6 +62,6 @@ let package = Package(
         .testTarget(name: "TWDomainTests", dependencies: ["TWDomain", "TWModel", "TWResources"],
                     resources: [.copy("Corpus"), .copy("JavaScriptCore"), .copy("ChartReference"),
                                 .copy("ShellReference"), .copy("ForecastReference"), .copy("AirReference"),
-                                .copy("AdsReference"), .copy("NationReference"), .copy("DeepLink")]),
+                                .copy("AdsReference"), .copy("NationReference"), .copy("DeepLink"), .copy("ForecastSelection")]),
     ]
 )

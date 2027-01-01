@@ -1,0 +1,36 @@
+{
+  "source": "VC",
+  "country": "CL",
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow",
+    "precipitationUnit": "mm"
+  },
+  "timezone": {
+    "timezoneId": "America/Santiago"
+  },
+  "pubDate": {
+    "VC": "2026-09-06T03:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260906",
+      "time": 0,
+      "dateObj": "2026.09.06 00:00"
+    }
+  ],
+  "daily": [
+    {
+      "date": "20260906",
+      "tmn": 10,
+      "tmx": 19
+    }
+  ],
+  "hourly": []
+}

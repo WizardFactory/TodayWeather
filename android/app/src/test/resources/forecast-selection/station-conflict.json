@@ -1,0 +1,49 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea",
+    "precipitationUnit": "mm"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000",
+    "arpltn": {
+      "stationName": "Station",
+      "dataTime": "2026-09-28 00:00",
+      "aqiValue": 253,
+      "aqiGrade": 4,
+      "source": "aqicn"
+    }
+  },
+  "short": [],
+  "midData": {
+    "dailyData": []
+  },
+  "airInfoList": [
+    {
+      "source": "airkorea",
+      "last": {
+        "stationName": "Other",
+        "dataTime": "2026-09-28 00:00",
+        "aqiValue": 253,
+        "aqiGrade": 4
+      }
+    },
+    {
+      "source": "airkorea",
+      "last": {
+        "stationName": "Station",
+        "dataTime": "2026-09-28 00:00",
+        "aqiValue": 253,
+        "aqiGrade": 4
+      }
+    }
+  ]
+}

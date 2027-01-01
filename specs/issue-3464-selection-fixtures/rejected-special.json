@@ -1,0 +1,98 @@
+{
+  "source": "KMA",
+  "country": "KR",
+  "location": {
+    "lat": 35.177,
+    "long": 129.077
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airkorea",
+    "precipitationUnit": "mm"
+  },
+  "current": {
+    "date": "20260928",
+    "time": "0000",
+    "specialInfo": [
+      {
+        "weather": 0,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A"
+      },
+      {
+        "weather": 101,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A"
+      },
+      {
+        "weather": 1.5,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A"
+      },
+      {
+        "weather": 1,
+        "level": 3,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A"
+      },
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": " ",
+        "levelStr": "Advisory",
+        "locationName": "District A"
+      },
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "\t",
+        "locationName": "District A"
+      },
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A",
+        "cancelled": true
+      },
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A",
+        "issuedAt": "2026-09-27T16:00:00Z"
+      },
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A",
+        "issuedAt": "bad"
+      },
+      {
+        "weather": 1,
+        "level": 1,
+        "weatherStr": "Wind",
+        "levelStr": "Advisory",
+        "locationName": "District A",
+        "expiresAt": "2026-09-27T15:00:00Z"
+      }
+    ]
+  },
+  "short": [],
+  "midData": {
+    "dailyData": []
+  }
+}

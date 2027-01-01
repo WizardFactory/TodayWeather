@@ -1,4 +1,6 @@
 import {
+  adaptForecastSelection,
+  selectionProductFacts,
   convertValue,
   normalizeCoordinateAirForecast,
   officialWarningPortal,
@@ -12,11 +14,16 @@ import {
   type HourlyRegionalWeather,
   type HourlyPill,
   type Point,
+  type SelectionInput,
+  type SelectionScope,
+  type SelectionSupplements,
+  type SelectionSupplement,
   type Weather,
 } from "@todayweather/core";
 
 type KmaWarning = { event: string; scope: string };
-type RegionalSource = { canonical: Weather; kmaWarnings: KmaWarning[] };
+type SelectionRequest = Pick<SelectionScope, "generation" | "language" | "airUnit"> & {version: string | null};
+type RegionalSource = { canonical: Weather; kmaWarnings: KmaWarning[]; raw: unknown; selectionRequest?: SelectionRequest };
 // Transient data tied to the normalized observation, also when a language refresh
 // temporarily renders the same observation without its day summary.
 const regionalSource = new WeakMap<Point, RegionalSource>();
@@ -25,6 +32,7 @@ export function rememberRegionalSource(
   weather: Weather,
   canonical: Weather,
   raw: unknown,
+  selectionRequest?: SelectionRequest,
 ) {
   const special = (
     raw as { current?: { special?: unknown; specialInfo?: unknown } }
@@ -49,11 +57,182 @@ export function rememberRegionalSource(
             : [],
         )
       : [];
-  regionalSource.set(weather.current, { canonical, kmaWarnings });
+  regionalSource.set(weather.current, { canonical, kmaWarnings, raw, selectionRequest });
 }
 
 const hour = 3_600_000;
 const day = 24 * hour;
+
+export function selectionRequestForWeather(weather: Weather) {
+  return regionalSource.get(weather.current)?.selectionRequest;
+}
+
+type Product = keyof SelectionSupplements;
+type DispatchPoint = Readonly<{ product: Product; lat: number; lon: number; language: string; units: string }>;
+export type SelectionTarget = DispatchPoint & Readonly<{ key: string }>;
+type Dispatch = Readonly<{ target: SelectionTarget; scope: SelectionScope; identity: string; visit: symbol }>;
+type Receipt = { ticket: Dispatch; reply: SelectionSupplement };
+const boundTickets = new WeakMap<object, Dispatch>();
+const selectionPayloads = new WeakMap<object, DispatchPoint & {payload: unknown}>();
+
+export function rememberSelectionPayload<T extends object>(decoded: T | undefined, payload: unknown, point: DispatchPoint) {
+  if (decoded) selectionPayloads.set(decoded, { payload, ...point });
+  return decoded;
+}
+
+/** Capture the actual product request before awaiting the existing loader. */
+export function bindSelectionSupplement(decoded: object | undefined, ticket: Dispatch): SelectionSupplement | undefined {
+  const source = decoded && selectionPayloads.get(decoded);
+  const { product, lat, lon, language, units } = ticket.target;
+  if (decoded && source && (!boundTickets.has(decoded) || boundTickets.get(decoded) === ticket) &&
+      source.product === product && source.lat === lat && source.lon === lon &&
+      source.language === language && source.units === units) {
+    boundTickets.set(decoded, ticket);
+    return { payload: source.payload, lat, lon, placeId: ticket.scope.placeId, generation: ticket.scope.generation };
+  }
+}
+
+export function selectionTargets(
+  place: { lat: number; lon: number; country?: string; warningLocation?: { lat: number; lon: number } },
+  weather: Weather | undefined, live: boolean, forecastView: boolean, language: string, units: string, productLanguage: string,
+): SelectionTarget[] {
+  if (!live) return [];
+  const targets: SelectionTarget[] = [];
+  const country = weather?.location.country || place.country;
+  if (forecastView && country && country !== "KR") {
+    const {lat, lon} = place.warningLocation ?? place;
+    targets.push({ product: "warnings", lat, lon, language, units, key: "coordinate-warnings" });
+  }
+  if (weather?.mode === "live") {
+    const {lat, lon} = weather.location;
+    for (const product of ["air", "pollen"] as const) {
+      if (product === "air" ? weather.coordinateAirForecastAvailable : forecastView && weather.coordinatePollenForecastAvailable) {
+        targets.push({product, lat, lon, language, units: "", key: JSON.stringify([productLanguage, weather.fetchedAt])});
+      }
+    }
+  }
+  return targets;
+}
+
+function identity(scope: SelectionScope, target: SelectionTarget) {
+  return JSON.stringify([scope.placeId, scope.country, scope.language, scope.airUnit, scope.version, target.product,
+    target.lat, target.lon, target.language, target.units, target.key]);
+}
+
+/** One screen-owned instance. Object identity is the per-request token. Memory is never persisted. */
+export class SelectionProducts {
+  private visit = Symbol();
+  private targets = new Map<Product, SelectionTarget>();
+  private pending = new Map<Product, Dispatch>();
+  private accepted = new Map<Product, Receipt>();
+  private memory = new Map<string, Receipt>();
+  private scope?: SelectionScope;
+
+  enter(scope: SelectionScope, targets: SelectionTarget[]) {
+    this.visit = Symbol();
+    this.pending.clear();
+    this.accepted.clear();
+    this.scope = Object.freeze({...scope});
+    this.targets = new Map(targets.map(t => [t.product, Object.freeze({...t})]));
+    if (scope.status !== "live" && scope.status !== "failed") this.memory.clear();
+  }
+
+  /** Resolve newly available products without discarding a compatible pending warning. */
+  resolve(scope: SelectionScope, targets: SelectionTarget[]) {
+    if (!this.scope || this.scope.country !== scope.country || this.scope.placeId !== scope.placeId ||
+        this.scope.language !== scope.language || this.scope.airUnit !== scope.airUnit || this.scope.version !== scope.version ||
+        !["live", "failed"].includes(this.scope.status) || !["live", "failed"].includes(scope.status)) {
+      this.enter(scope, targets);
+      return;
+    }
+    this.scope = Object.freeze({...scope});
+    for (const [product, previous] of this.targets) {
+      const target = targets.find(t => t.product === product);
+      if (!target || identity(scope, target) !== identity(scope, previous)) {
+        this.pending.delete(product);
+        this.accepted.delete(product);
+      }
+    }
+    this.targets = new Map(targets.map(t => [t.product, Object.freeze({...t})]));
+  }
+
+  dispatch(product: Product): Dispatch | undefined {
+    const scope = this.scope, target = this.targets.get(product);
+    if (!target || !scope || !["failed", "live"].includes(scope.status) || scope.version !== "v000903" ||
+        product === "warnings" && (!scope.country || scope.country === "KR")) return;
+    const ticket = Object.freeze({target, scope, identity: identity(scope, target), visit: this.visit});
+    this.pending.set(product, ticket);
+    return ticket;
+  }
+
+  invalidate(product: Product) {
+    this.pending.delete(product);
+    this.accepted.delete(product);
+    const target = this.targets.get(product);
+    if (this.scope && target) this.memory.delete(identity(this.scope, target));
+  }
+
+  accept(ticket: Dispatch, decoded: object | null, now: number, zone?: string) {
+    const product = ticket.target.product;
+    if (this.pending.get(product) !== ticket) return false;
+    const reply = decoded && bindSelectionSupplement(decoded, ticket);
+    if (decoded && !reply) return false;
+    this.invalidate(product);
+    if (!reply) return true;
+    const receipt = {ticket, reply};
+    if (!this.read(receipt, now, zone).length) return false;
+    this.memory.set(ticket.identity, receipt);
+    this.accepted.set(product, receipt);
+    return true;
+  }
+
+  reuse(ticket: Dispatch, now: number, zone?: string) {
+    const product = ticket.target.product, target = this.targets.get(product);
+    const receipt = this.memory.get(ticket.identity);
+    if (!this.scope || !target || ticket.visit === this.visit || receipt?.ticket !== ticket ||
+        this.pending.has(product) || identity(this.scope, target) !== ticket.identity || !this.read(receipt, now, zone).length) return false;
+    this.accepted.set(product, receipt);
+    return true;
+  }
+
+  private read({ticket, reply}: Receipt, now: number, zone?: string) {
+    const facts = selectionProductFacts(ticket.target.product, reply, ticket.scope, now, zone);
+    // Keep the predecessor in supporting evidence while a forecast is still usable.
+    return facts.some(f => now < (f.eligibleUntilMs ?? Infinity) && (f.kind !== "forecast" || now <= f.atMs)) ? facts : [];
+  }
+
+  /** Omit weather until first success. Only an independently proven warning can appear then. */
+  input(scope: SelectionScope, now: number, weather?: Weather): SelectionInput {
+    if (!["live", "failed"].includes(scope.status)) return {facts: []};
+    const base = weather ? regionalSelectionInput(weather, scope, now) : {facts: []};
+    const facts = [...base.facts];
+    for (const [product, receipt] of this.accepted) {
+      if (identity(scope, receipt.ticket.target) !== receipt.ticket.identity || !weather && product !== "warnings") continue;
+      const current = this.read(receipt, now, weather?.timeZoneId);
+      if (!current.length) {
+        this.accepted.delete(product);
+        this.memory.delete(receipt.ticket.identity);
+      }
+      facts.push(...current);
+    }
+    return {...base, facts};
+  }
+}
+
+/** B's additive input alongside the existing display mapping. Restored weather has no live evidence. */
+export function regionalSelectionInput(
+  weather: Weather, scope: SelectionScope, asOfMs: number, supplements?: SelectionSupplements,
+): SelectionInput {
+  const source = regionalSource.get(weather.current);
+  const request = source?.selectionRequest;
+  if (!source || !request || request.generation !== scope.generation || request.airUnit !== scope.airUnit ||
+      request.version !== "v000903" || request.version !== scope.version ||
+      weather.location.id !== scope.placeId || (weather.location.country || null) !== (scope.country || null) ||
+      (scope.country === "KR" && /^ko(?:[-_,;]|$)/i.test(request.language) !== /^ko(?:[-_,;]|$)/i.test(scope.language))) {
+    return { facts: [] };
+  }
+  return adaptForecastSelection(source.raw, scope, asOfMs, supplements);
+}
 
 export function cityTime(weather: Weather) {
   let zone =

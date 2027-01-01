@@ -12,6 +12,13 @@ on:
       - "infra/web/**"
       - "infra/deeplink/**"
       - "specs/deeplink.golden.json"
+      - "specs/issue-3464-selection.golden.json"
+      - "specs/issue-3464-selection-fixtures"
+      - "specs/issue-3464-selection-fixtures/**"
+      - "ios/Core/Tests/TWDomainTests/ForecastSelection/**"
+      - "ios/Core/Tests/TWDataTests/ForecastSelection/**"
+      - "android/core-domain/src/test/resources/forecast-selection/**"
+      - "android/app/src/test/resources/forecast-selection/**"
       - "docs/rewrite/examples/**"
       - "server/controllers/controllerTown24h.js"
       - "server/lib/dataGoKrKeys.js"
@@ -35,6 +42,13 @@ on:
       - "infra/web/**"
       - "infra/deeplink/**"
       - "specs/deeplink.golden.json"
+      - "specs/issue-3464-selection.golden.json"
+      - "specs/issue-3464-selection-fixtures"
+      - "specs/issue-3464-selection-fixtures/**"
+      - "ios/Core/Tests/TWDomainTests/ForecastSelection/**"
+      - "ios/Core/Tests/TWDataTests/ForecastSelection/**"
+      - "android/core-domain/src/test/resources/forecast-selection/**"
+      - "android/app/src/test/resources/forecast-selection/**"
       - "docs/rewrite/examples/**"
       - "server/controllers/controllerTown24h.js"
       - "server/lib/dataGoKrKeys.js"
@@ -67,6 +81,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
+      - run: python3 scripts/verification/forecast-selection.py --check
       - name: Check deep-link contract and edge offline
         run: node --test scripts/verification/deeplink-golden.test.mjs scripts/verification/deeplink-edge.test.mjs scripts/verification/deeplink-deploy.test.mjs
       # #3277 BC-6: the tracked release switch web/ads-release.json decides
