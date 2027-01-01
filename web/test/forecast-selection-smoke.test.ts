@@ -130,16 +130,21 @@ it("keeps accepted products independent of weather and only reuses a previously 
     warnings: {
       location: {...place.warningLocation, country: "FR"}, checkedAt: "2026-09-27T15:00:00Z",
       sources: [{issuer: "meteo-france", state: "current", asOf: "2026-09-27T15:00:00Z", freshUntil: "2026-09-27T15:05:00Z"}],
-      warnings: [{id: "bulletin", issuer: "meteo-france", event: "Wind", effectiveAt: "2026-09-27T15:00:00Z", expiresAt: "2026-09-27T17:00:00Z"}],
+      warnings: ["Jaune", "Rouge"].map((severity, i) => ({
+        id: i === 0 ? "bulletin" : "later", issuer: "meteo-france", event: "Orages", eventCode: "3",
+        severity, area: {type: "department", code: "75"}, effectiveAt: "2026-09-27T15:00:00Z",
+        onsetAt: i === 0 ? "2026-09-27T15:00:00Z" : "2026-09-27T15:03:00Z",
+        expiresAt: i === 0 ? "2026-09-27T15:03:00Z" : "2026-09-27T17:00:00Z",
+      })),
     },
     "air-forecast": {
-      source: "google", attribution: "Google Air Quality", retrievedAt: "2026-09-27T15:00:00Z",
+      source: "google", attribution: "Source: Includes air quality data from Google", retrievedAt: "2026-09-27T15:00:00Z",
       rows: [100, 105, 106].map((aqi, i) => ({at: new Date(now + i * 3_600_000).toISOString(),
         pollutants: {pm25: 40}, indexes: {local: {code: "usa_epa", aqi}}})),
     },
     "pollen-forecast": {
       source: "google", attribution: "Google Maps", region: "FR", retrievedAt: "2026-09-27T15:00:00Z",
-      days: [{dateUtc: "2026-09-27", plants: [{code: "BIRCH", index: 4}], types: []}],
+      days: [{dateUtc: "2026-09-28", plants: [{code: "BIRCH", index: 4}], types: []}],
     },
   };
   const fetch = vi.fn(async (url: string) => {
@@ -167,7 +172,10 @@ it("keeps accepted products independent of weather and only reuses a previously 
     };
     const warning = await client.fetchQuery(options);
     expect(products.accept(ticket, warning, now)).toBe(true);
-    expect(selectForecast(scope, products.input(scope, now), now).rows.map(r => r.id)).toEqual(["bulletin"]);
+    const before = selectForecast(scope, products.input(scope, now), now);
+    expect(before.rows.map(r => [r.id, r.action])).toEqual([["bulletin", "warnings"]]);
+    expect(before.vigilance?.upgrades.map(u => u.next.id)).toEqual(["later"]);
+    expect(before.additionalWarningCount).toBe(0);
     const weather = await loadWeather();
     expect(weather.location.id).toBe(scope.placeId);
     const live = {...scope, generation: selectionRequestForWeather(weather)!.generation};
@@ -183,7 +191,10 @@ it("keeps accepted products independent of weather and only reuses a previously 
     expect(updated.generation).not.toBe(live.generation);
     const topics = (at: number) => products.input(updated, at, next).facts.map(f => f.topic);
     expect(topics(now)).toEqual(expect.arrayContaining(["warning", "aqi", "pollen", "wind_gust"]));
-    expect(products.input({...updated, status: "failed"}, now, next).facts.filter(f => f.kind === "onset")).toHaveLength(1);
+    const failed = {...updated, status: "failed" as const};
+    const select = (at: number) => selectForecast(failed, products.input(failed, at, next), at);
+    const onset = select(now).supportingFacts.filter(f => f.kind === "onset");
+    expect(onset.map(f => f.attribution)).toEqual(["Source: Includes air quality data from Google"]);
     expect(products.input({...updated, status: "offline"}, now, next).facts).toEqual([]);
     const late = products.dispatch("warnings")!;
     products.enter({...live, country: "GB", placeId: "london"}, []);
@@ -197,10 +208,16 @@ it("keeps accepted products independent of weather and only reuses a previously 
     date.mockReturnValue(now + 60_000);
     await client.fetchQuery(options);
     expect(fetch).toHaveBeenCalledTimes(6);
+    expect(select(now + 179_999).vigilance?.lead.id).toBe("bulletin");
+    expect(select(now + 180_000).vigilance?.lead.id).toBe("later");
+    expect(select(now + 180_000).vigilance?.upgrades).toEqual([]);
     expect(topics(now + 299_999)).toContain("warning");
     expect(topics(now + 300_000)).not.toContain("warning");
     expect(topics(now + 3_599_999)).toContain("aqi");
     expect(topics(now + 3_600_000)).not.toContain("aqi");
+    const midnight = Date.parse("2026-09-28T00:00:00Z");
+    expect(select(midnight - 1).nextChangeMs).toBe(midnight);
+    expect(select(midnight).rows.map(r => r.topic)).toContain("pollen");
     const older = products.dispatch("pollen")!, newer = products.dispatch("pollen")!;
     expect(products.accept(older, second, now)).toBe(false);
     expect(products.accept(newer, null, now)).toBe(true);
@@ -211,9 +228,43 @@ it("keeps accepted products independent of weather and only reuses a previously 
     expect(products.reuse(ticket, now)).toBe(false);
     products.enter(updated, targets(weather).map(t => ({...t, units: "mph"})));
     expect(products.reuse(ticket, now)).toBe(false);
+    products.resolve({...updated, status: "offline"}, []);
+    products.resolve(updated, targets(weather));
+    expect(products.reuse(ticket, now)).toBe(false);
+    expect(products.dispatch("warnings")).toBeDefined();
+    expect(fetch).toHaveBeenCalledTimes(6);
   } finally {
     client.clear();
     date.mockRestore();
     vi.unstubAllGlobals();
+  }
+});
+
+
+it("opens a fresh product visit after inactivity without changing the city", () => {
+  const scope = {placeId: "paris", country: "FR", language: "fr", airUnit: "airnow", version: "v000903", generation: "1"};
+  const targets = (["warnings", "air", "pollen"] as const).map(product =>
+    ({product, lat: 48.85, lon: 2.35, language: "fr", units: "", key: product}));
+  const visit = new SelectionProducts();
+  for (const country of [null, "", "KR"]) {
+    visit.enter({...scope, country, status: "live"}, targets);
+    expect(visit.dispatch("warnings")).toBeUndefined();
+  }
+  visit.resolve({...scope, status: "live"}, targets);
+  const pending = visit.dispatch("warnings")!;
+  visit.resolve({...scope, generation: "2", status: "failed"}, targets);
+  expect(visit.dispatch("air")?.scope.generation).toBe("2");
+  expect(visit.accept(pending, null, 0)).toBe(true);
+  const stale = visit.dispatch("warnings")!;
+  visit.resolve({...scope, status: "offline"}, []);
+  visit.resolve({...scope, status: "live"}, targets);
+  expect(visit.accept(stale, null, 0)).toBe(false);
+  for (const status of ["cache", "offline", "unavailable"] as const) {
+    for (const active of ["live", "failed"] as const) {
+      const products = new SelectionProducts();
+      products.enter({...scope, status}, []);
+      products.resolve({...scope, status: active}, targets);
+      for (const {product} of targets) expect(products.dispatch(product)?.scope.status).toBe(active);
+    }
   }
 });

@@ -27,7 +27,21 @@ export type SelectionClock = {
 /** Facts admitted by the adapters retain original source and scope, including detail-only evidence. */
 export type HazardPeriod = { start: number; end?: number };
 
+export type VigilancePeriod = {
+  id: string;
+  department: string;
+  eventCode: string;
+  severity?: "Jaune" | "Orange" | "Rouge";
+  timing: "interval" | "period-maximum";
+  startMs: number;
+  endsAtMs?: number;
+};
+
+type VigilanceUpgrade = { next: VigilancePeriod; peak?: VigilancePeriod };
+type VigilanceDecision = { lead: VigilancePeriod; upgrades: VigilanceUpgrade[]; continuationIds: string[] };
+
 export type SelectionFact = {
+  vigilance?: VigilancePeriod;
   id: string;
   topic: SelectionTopic;
   kind: SelectionKind;
@@ -121,6 +135,7 @@ export type SelectionDecision = {
 };
 
 export type ForecastSelection = SelectionDecision & {
+  vigilance?: VigilanceDecision;
   supportingFacts: SelectionFact[];
   rankedPhrases: string[];
   additionalWarningCount: number;
@@ -260,6 +275,56 @@ function distinctFacts(facts: readonly SelectionFact[], grouped: Set<string>) {
   });
 }
 
+const level = (period: VigilancePeriod) => ["Jaune", "Orange", "Rouge"].indexOf(period.severity ?? "") + 1;
+
+// Only reorder the French bulletin slots. Preserve detail and all other issuers in source order.
+function orderVigilance(candidates: SelectionFact[], now: number) {
+  const french = (fact: SelectionFact) => fact.source === "meteo-france" && fact.topic === "warning";
+  const ordered = candidates.filter(french).sort((a, b) => {
+    const x = a.vigilance, y = b.vigilance;
+    if (!x || !y) return Number(!!y) - Number(!!x);
+    return Number(x.startMs > now) - Number(y.startMs > now) || level(y) - level(x) || x.startMs - y.startMs;
+  });
+  let index = 0;
+  return candidates.map(f => french(f) ? ordered[index++] : f);
+}
+
+function vigilanceDecision(warnings: SelectionFact[], now: number): VigilanceDecision | undefined {
+  const lead = warnings[0]?.vigilance;
+  if (!lead) return;
+  const periods = warnings.flatMap(f => f.vigilance ? [f.vigilance] : []);
+  const byHazard = new Map<string, VigilancePeriod[]>();
+  for (const period of periods) {
+    const key = period.department + ":" + period.eventCode;
+    const group = byHazard.get(key) ?? [];
+    group.push(period);
+    byHazard.set(key, group);
+  }
+  const upgrades: VigilanceUpgrade[] = [];
+  for (const group of byHazard.values()) {
+    const baseline = group.find(p => p.startMs <= now && level(p));
+    if (!baseline) continue;
+    // Already ranked by severity, start, source order and ID. Keep that order for ties.
+    const higher = group.filter(p => p.startMs > now && level(p) > level(baseline) && p.id !== baseline.id);
+    const peak = higher[0];
+    if (!peak) continue;
+    const next = higher.reduce((a, b) => b.startMs < a.startMs ? b : a);
+    upgrades.push(peak.id === next.id ? {next} : {next, peak});
+  }
+  upgrades.sort((a, b) => level(b.peak ?? b.next) - level(a.peak ?? a.next) || a.next.startMs - b.next.startMs ||
+    lexical(a.next.department, b.next.department) || lexical(a.next.eventCode, b.next.eventCode));
+  const continuationIds: string[] = [];
+  let end = lead.endsAtMs;
+  while (lead.severity && end !== undefined) {
+    const following = periods.find(p => p.department === lead.department && p.eventCode === lead.eventCode &&
+      p.severity === lead.severity && p.startMs === end && p.timing === "interval" && p.id !== lead.id);
+    if (!following || continuationIds.includes(following.id)) break;
+    continuationIds.push(following.id);
+    end = following.endsAtMs;
+  }
+  return {lead, upgrades, continuationIds};
+}
+
 /** Evaluate one scope at the caller's time. No formatting, clocks, transport, or state changes. */
 export function selectForecast(scope: SelectionScope, input: SelectionInput, asOfMs: number): ForecastSelection {
   const profile = viewedCityProfile(scope.country).priority;
@@ -267,7 +332,14 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
   const weatherClock = currentClock(input.weatherClock, scope, asOfMs);
   const airClock = currentClock(input.airClock, scope, asOfMs);
   const changes = [weatherClock?.eligibleUntilMs ?? Infinity, airClock?.eligibleUntilMs ?? Infinity];
-  if (scope.status === "live" && input.reevaluateAtMs !== undefined && input.reevaluateAtMs > asOfMs) {
+  if (scope.status === "live") {
+    for (const clock of [input.weatherClock, input.airClock]) {
+      if (clock && Number.isSafeInteger(clock.atMs) && asOfMs < clock.atMs && clock.atMs < (clock.eligibleUntilMs ?? Infinity)) {
+        changes.push(clock.atMs);
+      }
+    }
+  }
+  if ((scope.status === "live" || scope.status === "failed") && input.reevaluateAtMs !== undefined && input.reevaluateAtMs > asOfMs) {
     changes.push(input.reevaluateAtMs);
   }
   const grouped = new Set<string>();
@@ -307,8 +379,10 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
     (a.topic === "warning" && b.topic === "warning" ? (a.sourceOrder ?? 0) - (b.sourceOrder ?? 0) : a.atMs - b.atMs) ||
     (a.sourceOrder ?? 0) - (b.sourceOrder ?? 0) || lexical(a.id, b.id));
 
-  const candidates = distinctFacts(active, grouped);
+  const distinct = distinctFacts(active, grouped);
+  const candidates = scope.country === "FR" ? orderVigilance(distinct, asOfMs) : distinct;
   const warnings = candidates.filter(fact => fact.topic === "warning");
+  const vigilance = vigilanceDecision(warnings, asOfMs);
   const selected: SelectionFact[] = [];
   const quiet = (f: SelectionFact) => f.kind === "comparison" && !number(f.canonicalValue, 3);
   for (const fact of candidates) {
@@ -361,6 +435,7 @@ export function selectForecast(scope: SelectionScope, input: SelectionInput, asO
     airEligibleUntilMs: airClock?.eligibleUntilMs ?? null,
     weatherPrecision: weatherClock?.precision ?? null,
     supportingFacts,
+    ...(vigilance ? {vigilance} : {}),
     rankedPhrases: rankedRows.map(item => item.text),
     additionalWarningCount: new Set(warnings.map(f => f.hazard).filter(h => h && h !== warnings[0]?.hazard)).size,
     weatherClock, airClock,

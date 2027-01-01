@@ -1,0 +1,88 @@
+{
+  "source": "VC",
+  "country": "FR",
+  "timezone": {
+    "timezoneId": "Europe/Paris"
+  },
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "C",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow"
+  },
+  "pubDate": {
+    "VC": "2026-09-27T15:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 17,
+      "dateObj": "2026.09.27 17:00",
+      "stnDateTime": "2026.09.27 17:00"
+    }
+  ],
+  "hourly": [],
+  "daily": [],
+  "shortest": [
+    {
+      "dateObj": "2026-09-28T17:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-28T18:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-28T19:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-28T20:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-28T21:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-28T22:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-28T23:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-29T00:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-29T01:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-29T02:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-29T03:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-29T04:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-29T05:00:00.000Z",
+      "temp_c": 20
+    },
+    {
+      "dateObj": "2026-09-29T06:00:00.000Z",
+      "temp_c": 20
+    }
+  ]
+}

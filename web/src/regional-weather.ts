@@ -141,10 +141,11 @@ export class SelectionProducts {
   resolve(scope: SelectionScope, targets: SelectionTarget[]) {
     if (!this.scope || this.scope.country !== scope.country || this.scope.placeId !== scope.placeId ||
         this.scope.language !== scope.language || this.scope.airUnit !== scope.airUnit || this.scope.version !== scope.version ||
-        !["live", "failed"].includes(scope.status)) {
+        !["live", "failed"].includes(this.scope.status) || !["live", "failed"].includes(scope.status)) {
       this.enter(scope, targets);
       return;
     }
+    this.scope = Object.freeze({...scope});
     for (const [product, previous] of this.targets) {
       const target = targets.find(t => t.product === product);
       if (!target || identity(scope, target) !== identity(scope, previous)) {

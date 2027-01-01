@@ -1,0 +1,36 @@
+{
+  "source": "VC",
+  "country": "FR",
+  "timezone": {
+    "timezoneId": "Europe/Paris"
+  },
+  "location": {
+    "lat": 48.85,
+    "long": 2.35
+  },
+  "units": {
+    "temperatureUnit": "F",
+    "windSpeedUnit": "m/s",
+    "airUnit": "airnow"
+  },
+  "pubDate": {
+    "VC": "2026-09-27T15:00:00Z"
+  },
+  "thisTime": [
+    {},
+    {
+      "date": "20260927",
+      "time": 17,
+      "dateObj": "2026.09.27 17:00",
+      "stnDateTime": "2026.09.27 17:00"
+    }
+  ],
+  "hourly": [],
+  "daily": [
+    {
+      "date": "20260927",
+      "tmn": 32,
+      "tmx": 53.6
+    }
+  ]
+}

@@ -43,12 +43,13 @@ class SelectionProducts {
     /** Resolve newly available products while keeping a compatible warning from first load. */
     fun resolve(current: ForecastSelectionScope, available: List<SelectionTarget>) {
         if (scope?.copy(generation = current.generation, status = current.status) != current ||
-            current.status !in setOf("live", "failed")) return enter(current, available)
+            scope?.status !in setOf("live", "failed") || current.status !in setOf("live", "failed")) return enter(current, available)
         val updated = available.associateBy { it.product }
         for ((product, target) in targets) if (target != updated[product]) {
             pending.remove(product)
             accepted.remove(product)
         }
+        scope = current
         targets = updated
     }
 
@@ -56,6 +57,7 @@ class SelectionProducts {
         val current = scope ?: return null
         val target = targets[product] ?: return null
         if (current.status !in setOf("live", "failed") || current.version != WeatherRequests.VERSION) return null
+        if (product == SelectionProduct.WARNINGS && current.country == "KR") return null
         return Dispatch(visit, current, current.identity(target)).also { pending[product] = it }
     }
 

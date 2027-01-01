@@ -1,6 +1,6 @@
 import {
   SELECTION_HOUR_MS as hour, type SelectionClock, type SelectionFact, type SelectionInput,
-  type SelectionRankedRow, type SelectionScope, type SelectionTopic,
+  type SelectionRankedRow, type SelectionScope, type SelectionTopic, type VigilancePeriod,
 } from "./forecastSelection";
 import { decodeCoordinateWarnings } from "./warnings";
 import { normalizeCoordinatePollenForecast } from "./pollen";
@@ -181,7 +181,11 @@ function temp(value: unknown, unit: unknown, domestic: boolean) {
 
 // KMA floors after rounding to tenths. Use the minimum gap, never a precise inverse.
 function gap(a: number, b: number, rounded: boolean) {
-  return rounded ? Math.max(0, Math.abs(a - b) - 1) * 5 / 9 : Math.abs(a - b);
+  if (rounded) return Math.max(0, Math.abs(a - b) - 1) * 5 / 9;
+  if (Number.isSafeInteger(a * 10) && Number.isSafeInteger(b * 10)) return Math.abs(a * 10 - b * 10) / 10;
+  // Only recover Fahrenheit tenths that round-trip exactly. Never quantize a higher precision pair.
+  const x = Math.round(a * 18 + 320), y = Math.round(b * 18 + 320);
+  return (x / 10 - 32) * 5 / 9 === a && (y / 10 - 32) * 5 / 9 === b ? Math.abs(x - y) / 18 : Math.abs(a - b);
 }
 
 function warnTopic(issuer: string, code: unknown): SelectionTopic[] {
@@ -214,25 +218,34 @@ function aligned(supplement: SelectionSupplement | undefined, scope: SelectionSc
 function coordinateWarnings(supplement: SelectionSupplement | undefined, scope: SelectionScope): SelectionFact[] {
   if (!supplement || !aligned(supplement, scope)) return [];
   const decoded = decodeCoordinateWarnings(supplement.payload, {lat: supplement.lat, lon: supplement.lon});
-  if (!decoded || decoded.location.country && decoded.location.country !== scope.country) return [];
+  if (!decoded || !scope.country || scope.country === "KR" || decoded.location.country !== scope.country) return [];
   return decoded.warnings.flatMap((row, sourceOrder) => {
     const source = decoded.sources.find(item => item.issuer === row.issuer && item.state === "current");
     const fresh = absolute(source?.freshUntil);
     const atMs = absolute(row.effectiveAt);
     const expires = absolute(row.expiresAt);
     if (fresh === undefined || atMs === undefined || expires === undefined) return [];
-    const endsAt = min(expires, absolute(row.endsAt));
+    const exactEnd = absolute(row.endsAt);
+    const endsAt = min(expires, exactEnd);
     const detail = object(row), area = object(detail.area);
     const code = detail.eventCode;
-    const known = row.issuer === "meteo-france" && area.type === "department" && text(area.code) &&
+    const known = scope.country === "FR" && row.issuer === "meteo-france" && area.type === "department" && text(area.code) &&
       (typeof code === "number" || typeof code === "string") && /^[1-9]$/.test(String(code));
+    if (known && detail.severity === "Vert") return [];
     const onset = row.onsetAt ?? detail.periodStartsAt;
     const periodStartMs = absolute(onset);
     const timed = onset == null || periodStartMs !== undefined && periodStartMs < endsAt;
+    const severity = detail.severity;
+    const vigilance: VigilancePeriod | undefined = known && timed && periodStartMs !== undefined ? {
+      id: row.id, department: String(area.code), eventCode: String(code),
+      ...(severity === "Rouge" || severity === "Orange" || severity === "Jaune" ? {severity} : {}),
+      startMs: periodStartMs, timing: row.onsetAt != null ? "interval" : "period-maximum",
+      ...(row.onsetAt != null && exactEnd === endsAt ? {endsAtMs: exactEnd} : {}),
+    } : undefined;
     return [{
       id: row.id, topic: "warning", kind: "warning", canonicalValue: null, source: row.issuer, sourceOrder,
       atMs, untilMs: endsAt, eligibleUntilMs: min(endsAt, fresh), action: "warnings",
-      periodStartMs: timed ? periodStartMs : undefined,
+      vigilance, periodStartMs: timed ? periodStartMs : undefined,
       hazard: known ? [row.issuer, area.code, code].join(":") : undefined,
       covers: known && timed ? warnTopic(row.issuer, code) : [],
     }];
@@ -298,12 +311,12 @@ function supplementaryAir(supplement: SelectionSupplement | undefined, scope: Se
     const pollutants = ["pm25", "pm10", "o3", "no2", "so2", "co"].filter(k => (num(object(item.pollutants)[k]) ?? -1) >= 0);
     if (!pollutants.length || value === undefined || value < 0 ||
         scale === "owm" && (!Number.isInteger(value) || value < 1 || value > 5) || scale === "uaqi" && value > 100) continue;
-    const signature = JSON.stringify([item.source ?? source, item.station, item.stationName, item.model, item.issuedAt ?? wire.issuedAt, pollutants]);
+    const signature = JSON.stringify([item.source ?? source, item.station ?? wire.station, item.stationName ?? wire.stationName, item.model ?? wire.model, item.issuedAt ?? wire.issuedAt, pollutants]);
     series.set(atMs, series.has(atMs) && series.get(atMs) !== signature ? null : signature);
     facts.push({
       id: "air-forecast:" + source + ":" + scale + ":" + atMs,
       topic: "aqi", kind: "forecast", atMs, canonicalValue: value, action: "air", source, scale,
-      retrievedAtMs, publicationAtMs, standardCode: explicit ? code : undefined, eligibleUntilMs: expiry, eligibleFromMs: retrievedAtMs,
+      retrievedAtMs, publicationAtMs, attribution, standardCode: explicit ? code : undefined, eligibleUntilMs: expiry, eligibleFromMs: retrievedAtMs,
     });
   }
   const elevated = (fact: SelectionFact) => fact.scale === "epa" ? fact.canonicalValue! >= 101
@@ -342,20 +355,28 @@ function supplementaryPollen(supplement: SelectionSupplement | undefined, scope:
   const publicationAtMs = cams ? absolute(payload.referenceTime) : undefined;
   if (!basis || cams && (formatter(payload.timeZone)?.resolvedOptions().timeZone !== zone?.resolvedOptions().timeZone ||
       publicationAtMs === undefined || publicationAtMs > now)) return [];
-  const day = basis.format(now).slice(0, 10);
-  const start = civilStart(day, basis), end = nextLocalDay(basis, now);
-  if (start === undefined || end === undefined) return [];
-  const match = payload.days.find(row => ("dateLocal" in row ? row.dateLocal : row.dateUtc) === day);
-  return (match ? [...match.plants, ...match.types] : []).flatMap(row => {
-    const canonicalValue = cams ? row.concentration : row.index;
-    if (canonicalValue === undefined) return [];
-    return [{
-      id: "pollen:" + payload.source + ":" + day + ":" + row.code, topic: "pollen", kind: "day",
-      canonicalValue, atMs: start, untilMs: end, eligibleUntilMs: min(end, retrievedAtMs + 24 * hour),
-      source: payload.source, species: row.code, scale: cams ? "cams" : "google", dateBasis: cams ? "local" : "utc",
-      retrievedAtMs, publicationAtMs, attribution: payload.attribution, authority: cams ? 1 : 0,
-    }];
-  });
+  const facts: SelectionFact[] = [];
+  // A later day may start before the original receipt expires, even across a DST change.
+  const expiry = retrievedAtMs + 24 * hour;
+  for (let cursor = now; cursor < expiry;) {
+    const day = basis.format(cursor).slice(0, 10);
+    const start = civilStart(day, basis), end = nextLocalDay(basis, cursor);
+    if (start === undefined || end === undefined || end <= cursor) break;
+    cursor = end;
+    const match = payload.days.find(row => ("dateLocal" in row ? row.dateLocal : row.dateUtc) === day);
+    if (!match) continue;
+    for (const row of [...match.plants, ...match.types]) {
+      const canonicalValue = cams ? row.concentration : row.index;
+      if (canonicalValue === undefined) continue;
+      facts.push({
+        id: "pollen:" + payload.source + ":" + day + ":" + row.code, topic: "pollen", kind: "day",
+        canonicalValue, atMs: start, untilMs: end, eligibleFromMs: Math.max(start, retrievedAtMs), eligibleUntilMs: min(end, expiry),
+        source: payload.source, species: row.code, scale: cams ? "cams" : "google", dateBasis: cams ? "local" : "utc",
+        retrievedAtMs, publicationAtMs, attribution: payload.attribution, authority: cams ? 1 : 0,
+      });
+    }
+  }
+  return facts;
 }
 
 function localDate(value: unknown) {
@@ -365,7 +386,8 @@ function localDate(value: unknown) {
 
 function outlookFacts(wire: ObjectValue, row: ObjectValue, units: ObjectValue, zone: Intl.DateTimeFormat,
   weather: SelectionClock | null, scope: SelectionScope, now: number, domestic: boolean,
-  forecastUntil: number | undefined, hourlyIssue: number | undefined, schedule: (edge: number) => void,
+  forecastUntil: number | undefined, hourlyIssue: number | undefined, shortIssue: number | undefined,
+  schedule: (edge: number) => void,
 ) {
   const result: SelectionFact[] = [];
   const day = zone.format(now).slice(0, 10);
@@ -393,6 +415,12 @@ function outlookFacts(wire: ObjectValue, row: ObjectValue, units: ObjectValue, z
   const low = temp(daily?.tempMin_c, "C", domestic) ?? temp(daily?.tmn, units.temperatureUnit, domestic);
   const high = temp(daily?.tempMax_c, "C", domestic) ?? temp(daily?.tmx, units.temperatureUnit, domestic);
   if (forecastUntil === undefined) return result;
+  // A sample can switch from the overnight limit to the current-day horizon before it rolls into range.
+  const scheduleDayChange = (at: number, cutoff: number) => {
+    if (at < end + 12 * hour) return;
+    const dayStart = civilStart(zone.format(at).slice(0, 10), zone);
+    if (dayStart !== undefined && dayStart <= at - 12 * hour && dayStart < cutoff) schedule(dayStart);
+  };
   const dailyUntil = Math.min(end, forecastUntil);
   if (end < forecastUntil && dailyRows.some(item => localDate(object(item).date) === zone.format(end).slice(0, 10))) {
     schedule(end);
@@ -429,6 +457,18 @@ function outlookFacts(wire: ObjectValue, row: ObjectValue, units: ObjectValue, z
   if (!domestic && viewedCityProfile(scope.country).priority.includes("night_heat")) {
     const wall = zone.format(now);
     const localHour = Number(wall.slice(11, 13));
+    if (localHour < 6) {
+      const from = local(day + " 19:00", zone), until = local(zone.format(end).slice(0, 10) + " 09:00", zone);
+      const reveal = local(day + " 16:00", zone);
+      if (from !== undefined && until !== undefined && reveal !== undefined) {
+        let at = from;
+        for (; at < until; at += hour) {
+          const point = periods.get(at);
+          if ((temp(point?.temp_c, "C", false) ?? temp(point?.t1h, units.temperatureUnit, false) ?? -Infinity) < 20) break;
+        }
+        if (at === until) schedule(reveal);
+      }
+    }
     const nightDay = localHour >= 6 ? day : new Date(Date.parse(day + "T00:00:00Z") - 24 * hour).toISOString().slice(0, 10);
     const morningDay = localHour < 6 ? day : new Date(Date.parse(day + "T00:00:00Z") + 24 * hour).toISOString().slice(0, 10);
     const night = local(nightDay + " 19:00", zone), morning = local(morningDay + " 09:00", zone);
@@ -450,9 +490,9 @@ function outlookFacts(wire: ObjectValue, row: ObjectValue, units: ObjectValue, z
         if (value === undefined) complete = false;
         else temperatures.push(value);
       }
-      if (lastGap !== undefined && lastGap < cutoff && current !== undefined && current >= 20) schedule(lastGap + 1);
+      if (scope.status === "live" && lastGap !== undefined && lastGap < cutoff && current !== undefined && current >= 20) schedule(lastGap + 1);
       // At exact equality the first sample is still part of the minimum.
-      if (complete && now >= night && first === now &&
+      if (scope.status === "live" && complete && now >= night && first === now &&
           temperatures[1] < Math.min(temperatures[0], ...temperatures.slice(2))) schedule(now + 1);
       if (complete && temperatures.length) result.push({
         id: "night:" + night, topic: "night_heat", kind: "interval", canonicalValue: Math.min(...temperatures),
@@ -471,33 +511,48 @@ function outlookFacts(wire: ObjectValue, row: ObjectValue, units: ObjectValue, z
     const amount = domestic ? units.precipitationUnit === "mm" ? num(item?.rn1) : undefined : num(item?.precip);
     const transition = at > now && num(prior?.pty) === 0 && (amount ?? 0) > 0;
     const horizonHours = at < end ? 24 : 12;
+    scheduleDayChange(at, hourlyIssue === undefined ? Infinity : hourlyIssue + 3 * hour);
     result.push({
       id: "rain-hour:" + at, topic: "rain", kind: transition ? "onset" : "forecast",
       canonicalValue: type, wetType: type, atMs: at, horizonHours,
+      ...(domestic ? {publicationAtMs: hourlyIssue} : {}),
       eligibleFromMs: Math.max(start, at - horizonHours * hour + 1),
       eligibleUntilMs: Math.min(transition ? at : at + 1, domestic && hourlyIssue !== undefined ? hourlyIssue + 3 * hour : Infinity),
     });
     break;
   }
 
-  if (domestic) return result;
-  // VC's hourly row at H summarizes three labels, not a continuous interval.
+  if (domestic && (shortIssue === undefined || wire.shortest != null && !Array.isArray(wire.shortest))) return result;
+  // Server1 can overwrite part of a short group. Expiry cannot undo this merge.
+  let covered = -Infinity;
+  if (domestic) for (const value of list(wire.shortest)) {
+    const item = object(value), at = slot(item, zone, true);
+    if (at === undefined || typeof item.time !== "string" || at % hour ||
+        item.dateObj != null && local(item.dateObj, zone) !== at) return result;
+    covered = Math.max(covered, at);
+  }
   const groups = new Map<number, number | null>();
-  for (const item of list(wire.hourly).map(object)) {
-    const last = slot(item, zone, false), type = num(item.pty);
-    if (last === undefined || last - 2 * hour < now || (num(item.time) ?? -1) % 3 !== 0 ||
-        item.dateObj != null && local(item.dateObj, zone) !== last ||
-        item.pubDate != null && absolute(item.pubDate) !== absolute(object(wire.pubDate).VC)) continue;
-    groups.set(last, groups.has(last) && groups.get(last) !== type ? null : type ?? null);
+  for (const item of list(domestic ? wire.short : wire.hourly).map(object)) {
+    const last = slot(item, zone, domestic), type = num(item.pty);
+    if (last === undefined || last - 2 * hour < now || (num(item.time) ?? -1) % 3 !== 0) continue;
+    const valid = (item.dateObj == null || local(item.dateObj, zone) === last) &&
+      (item.pubDate == null || (domestic ? kmaStamp(item.pubDate, zone, true) === shortIssue
+        : absolute(item.pubDate) === absolute(object(wire.pubDate).VC)));
+    groups.set(last, !valid || groups.has(last) && groups.get(last) !== type ? null : type ?? null);
   }
   for (const [last, type] of [...groups].sort((a, b) => a[0] - b[0])) {
     const first = last - 2 * hour;
-    if (!type || ![1, 2, 3].includes(type) || hours.some(at => first <= at && at <= last)) continue;
+    if (!type || !Number.isInteger(type) || type < 1 || type > (domestic ? 7 : 3) ||
+        first <= covered || hours.some(at => first <= at && at <= last)) continue;
     const horizon = last < end ? 24 : 12;
+    const cutoff = shortIssue === undefined ? Infinity : shortIssue + 6 * hour;
+    scheduleDayChange(last, cutoff);
     result.push({id: "rain-group:" + first, topic: "rain", kind: "interval", atMs: first, lastSampleMs: last,
-      eligibleFromMs: Math.max(start, last - horizon * hour + 1), eligibleUntilMs: first + 1, canonicalValue: null});
+      eligibleFromMs: Math.max(start, last - horizon * hour + 1), eligibleUntilMs: Math.min(first + 1, cutoff),
+      ...(domestic ? {publicationAtMs: shortIssue} : {}), canonicalValue: null});
     break;
   }
+  if (domestic) return result;
   const rise = local(daily?.sunrise, zone);
   const set = local(daily?.sunset, zone);
   if (rise !== undefined && set !== undefined && rise >= start && set <= end && rise < set) {
@@ -524,7 +579,7 @@ function outlookFacts(wire: ObjectValue, row: ObjectValue, units: ObjectValue, z
       atMs: window.start, untilMs: window.end, eligibleFromMs: start, peakAtMs: window.peakAt,
       updateMs: window.start > now ? window.start : Math.min(window.end, window.peakAt + hour),
     });
-    else if (!windowProfile && weather && weather.atMs >= rise && weather.atMs < set && now >= rise && now < set) {
+    if (!windowProfile && weather && weather.atMs >= rise && weather.atMs < set && now >= rise && now < set) {
       const uv = num(row.uvIndex ?? row.ultrv);
       if (uv !== undefined) result.push({
         id: "uv-current:" + weather.atMs, topic: "uv", kind: "observation", canonicalValue: uv,
@@ -587,7 +642,7 @@ export function adaptForecastSelection(
   const wire = object(payload);
   if (text(wire.country) && wire.country !== scope.country) return {facts: []};
   const domestic = wire.source === "KMA" && scope.country === "KR";
-  const world = scope.version === "v000903" && (wire.source === "VC" || (!wire.source && object(wire.pubDate).VC !== undefined));
+  const world = scope.version === "v000903" && (wire.source === "VC" || (wire.source == null && object(wire.pubDate).VC != null));
   if (!world && !domestic) return { facts: coordinateWarnings(extra.warnings, scope) };
   const row = object(domestic ? wire.current : list(wire.thisTime)[1]);
   const units = object(wire.units);
@@ -608,7 +663,9 @@ export function adaptForecastSelection(
     reevaluateAtMs = Math.min(reevaluateAtMs ?? edge, edge);
   }
   if (world && issue !== undefined && issue > asOfMs) schedule(issue);
-  if (domestic) facts.push(...kmaWarnings(asOfMs, row, weatherClock, zone, schedule));
+  if (domestic) facts.push(...kmaWarnings(asOfMs, row, weatherClock, zone, edge => {
+    if (scope.status === "live") schedule(edge);
+  }));
   const hourlyIssue = domestic ? kmaStamp(wire.shortestPubDate, zone, true) : undefined;
   const shortIssue = domestic ? kmaStamp(wire.shortPubDate, zone, true) : undefined;
   const fresh = (published: number | undefined, hours: number) =>
@@ -618,7 +675,7 @@ export function adaptForecastSelection(
   const forecastUntil = verifiedWorld ? Infinity : Math.max(
     hourly === undefined ? 0 : hourly + 3 * hour, short === undefined ? 0 : short + 6 * hour);
   if (zone) facts.push(...outlookFacts(wire, row, units, zone, weatherClock, scope, asOfMs, domestic,
-    forecastUntil || undefined, hourly, schedule));
+    forecastUntil || undefined, hourly, short, schedule));
   if (domestic && zone) {
     const chosen = new Map<string, SelectionFact | null>();
     for (const [series, published, life] of [["shortest", hourlyIssue, 3], ["short", shortIssue, 6]] as const) {
@@ -651,20 +708,25 @@ export function adaptForecastSelection(
     for (const fact of chosen.values()) if (fact) facts.push(fact);
   }
   if (verifiedWorld) {
-    const hourly = new Map<number, ObjectValue>();
+    const samples: SelectionFact[] = [];
     for (const value of list(wire.hourly)) {
       const item = object(value);
       const atMs = local(item.at, zone) ?? local(item.dateObj, zone) ?? slot(item, zone, false);
-      if (atMs !== undefined) hourly.set(atMs, item);
+      if (atMs !== undefined) addWeatherFacts(samples, item, units, {atMs}, "forecast", false);
     }
-    const details = new Map<number, ObjectValue>();
     for (const value of list(wire.hourlyDetails)) {
       const detail = object(value);
       const atMs = absolute(detail.at);
-      if (atMs !== undefined) details.set(atMs, detail);
+      if (atMs !== undefined) addWeatherFacts(samples, {}, units, {atMs}, "forecast", false, detail);
     }
-    for (const atMs of new Set([...hourly.keys(), ...details.keys()])) {
-      addWeatherFacts(facts, hourly.get(atMs) ?? {}, units, {atMs}, "forecast", false, details.get(atMs));
+    // Resolve each metric independently. Conflicting or low gusts still preclude sustained fallback.
+    const unique = new Map<string, SelectionFact | null>();
+    for (const sample of samples) {
+      const previous = unique.get(sample.id);
+      unique.set(sample.id, previous === undefined || JSON.stringify(previous) === JSON.stringify(sample) ? sample : null);
+    }
+    for (const sample of unique.values()) {
+      if (sample && !(sample.kind === "sustained" && unique.has("gust:" + sample.atMs))) facts.push(sample);
     }
   }
   return {

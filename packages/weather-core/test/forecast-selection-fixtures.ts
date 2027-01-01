@@ -24,7 +24,7 @@ export function selectionProjection(result: ForecastSelection) {
 export function saveSelectionResults(layer: string, vectors: Record<string, object>) {
   const ids = selectionVectors.filter(v => v.layer === layer).map(v => v.id).sort();
   const digestIds = createHash("sha256").update(ids.join("\n")).digest("hex");
-  const expected = layer === "raw" ? "ba4fbcdf84369512b9d2e9d240cd82f282b63d59bf2bab267a93159d0e6bf47f" : "12dc8629583a52a0bb3bf4d56549d3b7f17c088f9a1bd35701d3d6e32bd79fe0";
+  const expected = layer === "raw" ? "62cf965316e6e08b42fa28ab8a5a27d5abb83724966d541e21a1508a4e30a293" : "12dc8629583a52a0bb3bf4d56549d3b7f17c088f9a1bd35701d3d6e32bd79fe0";
   if (digestIds !== expected || JSON.stringify(Object.keys(vectors).sort()) !== JSON.stringify(ids)) {
     throw new Error("Incomplete selection coverage for " + layer);
   }

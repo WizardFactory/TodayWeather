@@ -45,6 +45,47 @@ public struct HazardPeriod: Codable, Equatable, Sendable {
     }
 }
 
+public struct VigilancePeriod: Codable, Equatable, Sendable {
+    public let id: String
+    public let department: String
+    public let eventCode: String
+    public let severity: String?
+    public let timing: String
+    public let startMs: Int64
+    public let endsAtMs: Int64?
+
+    public init(id: String, department: String, eventCode: String, severity: String?, timing: String,
+                startMs: Int64, endsAtMs: Int64?) {
+        self.id = id
+        self.department = department
+        self.eventCode = eventCode
+        self.severity = severity
+        self.timing = timing
+        self.startMs = startMs
+        self.endsAtMs = endsAtMs
+    }
+
+    var level: Int {
+        switch severity {
+        case "Rouge": 3
+        case "Orange": 2
+        case "Jaune": 1
+        default: 0
+        }
+    }
+}
+
+public struct VigilanceUpgrade: Codable, Equatable, Sendable {
+    public let next: VigilancePeriod
+    public let peak: VigilancePeriod?
+}
+
+public struct VigilanceDecision: Codable, Equatable, Sendable {
+    public let lead: VigilancePeriod
+    public let upgrades: [VigilanceUpgrade]
+    public let continuationIds: [String]
+}
+
 public struct ForecastSelectionFact: Codable, Equatable, Sendable {
     public let id: String
     public var topic: String
@@ -89,6 +130,7 @@ public struct ForecastSelectionFact: Codable, Equatable, Sendable {
     public var species: String?
     public var station: String?
     public var periodStartMs: Int64?
+    public var vigilance: VigilancePeriod?
     public var updateMs: Int64?
     public var dependsOnCurrent: Bool?
     public var coverage: [HazardPeriod]?
@@ -159,11 +201,60 @@ public struct ForecastSelectionResult: Equatable, Sendable {
     public let airClock: ForecastSelectionClock?
     public let rankedPhrases: [String]
     public let additionalWarningCount: Int
+    public let vigilance: VigilanceDecision?
     public var supportingIds: [String] { Set(supportingFacts.map(\.id)).sorted() }
 }
 
 /// Select using the caller's accepted scope and clock. Existing renderers continue to own their presentation.
 public enum ForecastSelector {
+    // Only reorder French bulletin slots. Preserve detail and other issuers in source order.
+    private static func orderVigilance(_ facts: [ForecastSelectionFact], _ now: Int64) -> [ForecastSelectionFact] {
+        func french(_ fact: ForecastSelectionFact) -> Bool { fact.source == "meteo-france" && fact.topic == "warning" }
+        let ordered = facts.filter(french).sorted { a, b in
+            guard let x = a.vigilance, let y = b.vigilance else { return a.vigilance != nil }
+            if (x.startMs > now) != (y.startMs > now) { return x.startMs <= now }
+            if x.level != y.level { return x.level > y.level }
+            return x.startMs < y.startMs
+        }
+        var index = 0
+        return facts.map { fact in
+            guard french(fact) else { return fact }
+            defer { index += 1 }
+            return ordered[index]
+        }
+    }
+
+    private static func vigilanceDecision(_ warnings: [ForecastSelectionFact], _ now: Int64) -> VigilanceDecision? {
+        guard let lead = warnings.first?.vigilance else { return nil }
+        let periods = warnings.compactMap(\.vigilance)
+        let byHazard = Dictionary(grouping: periods) { $0.department + ":" + $0.eventCode }
+        var upgrades: [VigilanceUpgrade] = []
+        for group in byHazard.values {
+            guard let baseline = group.first(where: { $0.startMs <= now && $0.level > 0 }) else { continue }
+            let higher = group.filter { $0.startMs > now && $0.level > baseline.level && $0.id != baseline.id }
+            // Severity first, then time and source order. The first minimum wins a tie.
+            guard let peak = higher.first, let next = higher.min(by: { $0.startMs < $1.startMs }) else { continue }
+            upgrades.append(VigilanceUpgrade(next: next, peak: next.id == peak.id ? nil : peak))
+        }
+        upgrades.sort { a, b in
+            let left = (a.peak ?? a.next).level, right = (b.peak ?? b.next).level
+            if left != right { return left > right }
+            if a.next.startMs != b.next.startMs { return a.next.startMs < b.next.startMs }
+            if a.next.department != b.next.department { return a.next.department < b.next.department }
+            return a.next.eventCode < b.next.eventCode
+        }
+        var continuation: [String] = []
+        var end = lead.endsAtMs
+        while lead.level > 0, let boundary = end, let following = periods.first(where: {
+            $0.department == lead.department && $0.eventCode == lead.eventCode && $0.level == lead.level &&
+                $0.startMs == boundary && $0.timing == "interval" && $0.id != lead.id
+        }), !continuation.contains(following.id) {
+            continuation.append(following.id)
+            end = following.endsAtMs
+        }
+        return VigilanceDecision(lead: lead, upgrades: upgrades, continuationIds: continuation)
+    }
+
     public static let hour: Int64 = 3_600_000
     private static let thermal: Set<String> = ["heat_feels", "night_heat", "wbgt_heat"]
     private static let rankedKinds: Set<String> = ["air", "warning", "weather", "thermal", "uv", "term", "range", "comparison"]
@@ -332,7 +423,14 @@ public enum ForecastSelector {
         let weather = validClock(input.weatherClock, scope, now)
         let air = validClock(input.airClock, scope, now)
         var next = min(weather?.eligibleUntilMs ?? .max, air?.eligibleUntilMs ?? .max)
-        if scope.status == "live", let edge = input.reevaluateAtMs, edge > now { next = min(next, edge) }
+        if scope.status == "live" {
+            for clock in [input.weatherClock, input.airClock].compactMap({ $0 }) {
+                if safeEpoch(clock.atMs), now < clock.atMs, clock.atMs < (clock.eligibleUntilMs ?? .max) {
+                    next = min(next, clock.atMs)
+                }
+            }
+        }
+        if scope.status == "live" || scope.status == "failed", let edge = input.reevaluateAtMs, edge > now { next = min(next, edge) }
         let rankedContext = input.rankedContext == true && scope.country == "KR" &&
             scope.language.lowercased().split(omittingEmptySubsequences: false, whereSeparator: { "-_,;".contains($0) }).first == "ko" &&
             scope.version == TWModel.apiVersion
@@ -352,7 +450,8 @@ public enum ForecastSelector {
             return true
         }.sorted { before($0, $1, profile) }
         var grouped: Set<String> = []
-        let candidates = distinct(active, &grouped)
+        let resolved = distinct(active, &grouped)
+        let candidates = scope.country == "FR" ? orderVigilance(resolved, now) : resolved
         let warnings = candidates.filter { $0.topic == "warning" }
         var selected: [ForecastSelectionFact] = []
         func quiet(_ fact: ForecastSelectionFact) -> Bool {
@@ -405,6 +504,7 @@ public enum ForecastSelector {
             owner: !ranked.isEmpty ? "ranked" : rows.isEmpty ? "compatibility" : "structured",
             rows: rows, supportingFacts: supporting, groupedIds: rankedContext ? [] : grouped.sorted(),
             nextChangeMs: next == .max ? nil : next, pairing: pairing, weatherClock: weather, airClock: air,
-            rankedPhrases: ranked.map(\.text), additionalWarningCount: Set(warnings.compactMap { $0.hazard }.filter { $0 != warnings.first?.hazard }).count)
+            rankedPhrases: ranked.map(\.text), additionalWarningCount: Set(warnings.compactMap { $0.hazard }.filter { $0 != warnings.first?.hazard }).count,
+            vigilance: vigilanceDecision(warnings, now))
     }
 }

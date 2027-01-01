@@ -26,6 +26,17 @@ class ForecastSelectionRawTest {
             (vector["evidence"] as? JsonObject)?.let { expected ->
                 val fact = result.supportingFacts.single { it.id == expected.required("id") }
                 val actual = buildJsonObject {
+                    put("source", fact.source)
+                    put("scale", fact.scale)
+                    put("station", fact.station)
+                    put("standardCode", fact.standardCode)
+                    put("attribution", fact.attribution)
+                    put("dateBasis", fact.dateBasis)
+                    put("retrievedAtMs", fact.retrievedAtMs)
+                    put("eligibleFromMs", fact.eligibleFromMs)
+                    put("eligibleUntilMs", fact.eligibleUntilMs)
+                    put("periodStartMs", fact.periodStartMs)
+                    put("hazard", fact.hazard)
                     put("kmaWeather", fact.kmaWeather)
                     put("kmaLevel", fact.kmaLevel)
                     put("id", fact.id)
@@ -56,7 +67,7 @@ class ForecastSelectionRawTest {
         }
         val ids = results.keys.sorted().joinToString("\n")
         val idDigest = MessageDigest.getInstance("SHA-256").digest(ids.toByteArray()).joinToString("") { "%02x".format(it) }
-        assertEquals("ba4fbcdf84369512b9d2e9d240cd82f282b63d59bf2bab267a93159d0e6bf47f", idDigest)
+        assertEquals("62cf965316e6e08b42fa28ab8a5a27d5abb83724966d541e21a1508a4e30a293", idDigest)
         System.getenv("TW_SELECTION_RESULTS")?.let { directory ->
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             File(directory, "kotlin-raw.json").writeText(buildJsonObject {
@@ -75,9 +86,33 @@ class ForecastSelectionRawTest {
     private fun JsonObject.required(key: String) = checkNotNull(text(key))
     private fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull
 
+    private fun VigilancePeriod.projection() = buildJsonObject {
+        put("id", id)
+        put("department", department)
+        put("eventCode", eventCode)
+        severity?.let { put("severity", it) }
+        put("timing", timing)
+        put("startMs", startMs)
+        endsAtMs?.let { put("endsAtMs", it) }
+    }
+
     private fun ForecastSelectionResult.projection() = buildJsonObject {
         put("owner", owner)
         put("additionalWarningCount", additionalWarningCount)
+        vigilance?.let { decision ->
+            putJsonObject("vigilance") {
+                put("lead", decision.lead.projection())
+                putJsonArray("continuationIds") { decision.continuationIds.forEach { add(it) } }
+                putJsonArray("upgrades") {
+                    decision.upgrades.forEach { upgrade ->
+                        addJsonObject {
+                            put("next", upgrade.next.projection())
+                            upgrade.peak?.let { put("peak", it.projection()) }
+                        }
+                    }
+                }
+            }
+        }
         putJsonArray("rankedPhrases") { rankedPhrases.forEach { add(it) } }
         put("weatherBasis", weatherClock?.basis)
         put("airBasis", airClock?.basis)

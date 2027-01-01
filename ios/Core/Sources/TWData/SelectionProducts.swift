@@ -80,7 +80,7 @@ public final class SelectionProducts {
     public func resolve(_ current: ForecastSelectionScope, available: [SelectionTarget]) {
         guard let scope, current.placeId == scope.placeId, current.country == scope.country,
               current.language == scope.language, current.airUnit == scope.airUnit, current.version == scope.version,
-              ["live", "failed"].contains(current.status) else {
+              ["live", "failed"].contains(scope.status), ["live", "failed"].contains(current.status) else {
             enter(current, targets: available)
             return
         }
@@ -90,12 +90,13 @@ public final class SelectionProducts {
             pending[product] = nil
             accepted[product] = nil
         }
+        self.scope = current
         targets = updated
     }
 
     public func dispatch(_ product: SelectionProduct) -> Dispatch? {
         guard let scope, let target = targets[product], ["live", "failed"].contains(scope.status),
-              scope.version == TWModel.apiVersion else { return nil }
+              product != .warnings || scope.country != "KR", scope.version == TWModel.apiVersion else { return nil }
         let ticket = Dispatch(visit, scope, identity(scope, target))
         pending[product] = ticket
         return ticket

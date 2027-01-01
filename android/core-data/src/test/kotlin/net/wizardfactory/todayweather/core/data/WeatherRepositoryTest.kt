@@ -68,6 +68,113 @@ class WeatherRepositoryTest {
     private var now = 1_000_000L
 
     @Test
+    fun parisSelectionAcrossProductBoundaries() = runTest {
+        now = 1_794_614_410_000
+        val place = london.copy(name = "Paris", address = "Paris", country = "FR", location = Location(48.85, 2.35))
+        val weather = """
+            {"source":"VC","country":"FR","location":{"lat":48.85,"long":2.35},"timezone":{"timezoneId":"Europe/Paris"},
+             "units":{"temperatureUnit":"C","airUnit":"airkorea"},"pubDate":{"VC":"2026-11-14T00:00:00.000Z"},
+             "thisTime":[{},{"date":"20261114","time":1}],"hourly":[],"daily":[],"airForecastAvailable":true,"pollenForecastAvailable":true}
+        """
+        val warning = """
+            {"location":{"lat":48.851,"lon":2.351,"country":"FR"},"checkedAt":"2026-11-14T00:00:10.000Z",
+             "sources":[{"issuer":"meteo-france","state":"current","asOf":"2026-11-14T00:00:00.000Z","freshUntil":"2026-11-14T00:05:10.000Z"}],
+             "warnings":[{"issuer":"meteo-france","event":"Orages","id":"now","area":{"type":"department","code":"75"},"eventCode":"3",
+               "severity":"Jaune","effectiveAt":"2026-11-14T00:00:00.000Z","onsetAt":"2026-11-14T00:00:00.000Z","expiresAt":"2026-11-14T00:03:00.000Z"},
+              {"issuer":"meteo-france","event":"Orages","id":"next","area":{"type":"department","code":"75"},"eventCode":"3",
+               "severity":"Rouge","effectiveAt":"2026-11-14T00:00:00.000Z","onsetAt":"2026-11-14T00:03:00.000Z","expiresAt":"2026-11-14T02:00:00.000Z"}]}
+        """
+        val air = """
+            {"source":"google","attribution":"Source: Includes air quality data from Google","retrievedAt":"2026-11-14T00:00:10.000Z",
+             "rows":[{"at":"2026-11-14T00:00:00.000Z","pollutants":{"pm25":2},"indexes":{"uaqi":70}},
+                     {"at":"2026-11-14T01:00:00.000Z","pollutants":{"pm25":40},"indexes":{"uaqi":26}},
+                     {"at":"2026-11-14T02:00:00.000Z","pollutants":{"pm25":41},"indexes":{"uaqi":25}}]}
+        """
+        val pollen = """
+            {"source":"google","attribution":"Google Maps","region":"FR","retrievedAt":"2026-11-14T00:00:10.000Z",
+             "days":[{"dateUtc":"2026-11-15","plants":[{"code":"OAK","index":4}],"types":[]}]}
+        """
+        val calls = mutableListOf<String>()
+        val repo = repository({ url, _ ->
+            calls += url
+            when {
+                url.endsWith("warnings") -> warning
+                url.endsWith("air-forecast") -> air
+                url.endsWith("pollen-forecast") -> pollen
+                else -> weather
+            }
+        })
+        val pending = ForecastSelectionScope(WeatherRepository.key(place), "FR", "pending", "fr",
+            units.airUnit, WeatherRequests.VERSION, "live")
+        val targets = SelectionProduct.entries.map {
+            val point = if (it == SelectionProduct.WARNINGS) Location(48.851, 2.351) else place.location!!
+            SelectionTarget(it, point.lat, point.long, "fr", "", it.name)
+        }
+        val products = SelectionProducts()
+        products.enter(pending, targets)
+        val w = assertNotNull(products.dispatch(SelectionProduct.WARNINGS))
+        val district = place.copy(location = Location(48.851, 2.351))
+        val warnings = assertNotNull(repo.coordinateWarnings(district, listOf("fr")))
+        assertTrue(products.accept(w, warnings, now))
+        val before = ForecastSelector.select(pending, products.input(pending, now), now)
+        assertEquals("warnings", before.rows.single().action)
+        assertEquals(0, before.additionalWarningCount)
+        assertEquals("next", before.vigilance?.upgrades?.single()?.next?.id)
+        val loaded = assertIs<LoadResult.Loaded>(repo.load(place, units, listOf("fr"), true))
+        val evidence = assertNotNull(loaded.entry.selectionEvidence)
+        val live = pending.copy(generation = evidence.generation)
+        products.resolve(live, targets)
+        val a = assertNotNull(products.dispatch(SelectionProduct.AIR))
+        val p = assertNotNull(products.dispatch(SelectionProduct.POLLEN))
+        val decodedAir = assertNotNull(repo.coordinateAirForecast(loaded, listOf("fr")))
+        val decodedPollen = assertNotNull(repo.coordinatePollenForecast(loaded, listOf("fr")))
+        assertTrue(products.accept(p, decodedPollen, now, null))
+        assertTrue(products.accept(a, decodedAir, now))
+        val failed = live.copy(status = "failed")
+        products.resolve(failed, targets)
+        fun select(at: Long) = ForecastSelector.select(failed, products.input(failed, at, evidence), at)
+        val onset = select(now).supportingFacts.single { it.kind == "onset" }
+        assertEquals("Source: Includes air quality data from Google", onset.attribution)
+        assertEquals("now", select(now + 169_999).vigilance?.lead?.id)
+        assertEquals("next", select(now + 170_000).vigilance?.lead?.id)
+        assertNull(select(now + 300_000).vigilance)
+        val midnight = now + 86_390_000
+        assertEquals(midnight, select(midnight - 1).nextChangeMs)
+        assertEquals(listOf("pollen"), select(midnight).rows.map { it.topic })
+        assertTrue(select(midnight + 10_000).rows.isEmpty())
+        assertEquals(4, calls.size)
+    }
+
+    @Test
+    fun selectionRecoversAtTheSamePlace() {
+        val base = ForecastSelectionScope("paris", "FR", "1", "fr", "airnow", WeatherRequests.VERSION, "live")
+        val targets = SelectionProduct.entries.map { SelectionTarget(it, 48.85, 2.35, "fr", "", it.name) }
+        val visit = SelectionProducts()
+        visit.enter(base.copy(country = "KR"), targets)
+        assertNull(visit.dispatch(SelectionProduct.WARNINGS))
+        visit.enter(base.copy(country = null), targets)
+        val unresolved = assertNotNull(visit.dispatch(SelectionProduct.WARNINGS))
+        visit.resolve(base, targets)
+        assertFalse(visit.empty(unresolved))
+        val pending = assertNotNull(visit.dispatch(SelectionProduct.WARNINGS))
+        visit.resolve(base.copy(generation = "2", status = "failed"), targets)
+        assertEquals("2", visit.dispatch(SelectionProduct.AIR)?.scope?.generation)
+        assertTrue(visit.empty(pending))
+        val stale = assertNotNull(visit.dispatch(SelectionProduct.WARNINGS))
+        visit.resolve(base.copy(status = "offline"), emptyList())
+        visit.resolve(base, targets)
+        assertFalse(visit.empty(stale))
+        for (inactive in listOf("cache", "offline", "unavailable")) {
+            for (status in listOf("live", "failed")) {
+                val products = SelectionProducts()
+                products.enter(base.copy(status = inactive), emptyList())
+                products.resolve(base.copy(status = status), targets)
+                for (target in targets) assertNotNull(products.dispatch(target.product))
+            }
+        }
+    }
+
+    @Test
     fun independentSelectionReceiptsAcrossWeatherVisits() = runTest {
         now = 1_794_614_400_000
         val calls = mutableListOf<String>()

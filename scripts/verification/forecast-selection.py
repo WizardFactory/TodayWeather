@@ -53,7 +53,22 @@ def validate():
         layer = vector["layer"]
         layers[layer][identifier] = vector["expected"]
         scenarios.add(vector["scenario"])
-        require(set(vector["expected"]) == RESULT_FIELDS, f"{identifier}: wrong result projection")
+        require(set(vector["expected"]) - {"vigilance"} == RESULT_FIELDS, f"{identifier}: wrong result projection")
+        result = vector["expected"]
+        if "vigilance" in result:
+            decision = result["vigilance"]
+            require(set(decision) == {"lead", "upgrades", "continuationIds"}, f"{identifier}: incomplete vigilance")
+            require(result["rows"][0]["id"] == decision["lead"]["id"], f"{identifier}: wrong warning")
+            periods = [decision["lead"]]
+            for upgrade in decision["upgrades"]:
+                require(set(upgrade) in ({"next"}, {"next", "peak"}), f"{identifier}: wrong upgrade")
+                periods.extend(upgrade.values())
+            references = [period["id"] for period in periods] + decision["continuationIds"]
+            require(len(set(references)) == len(references) and set(references) <= set(result["supportingIds"]),
+                    f"{identifier}: duplicate or unknown period")
+            for period in periods:
+                require({"id", "department", "eventCode", "startMs", "timing"} <= period.keys() and
+                        period["timing"] in ("interval", "period-maximum"), f"{identifier}: invalid period")
         row_ids = set()
         for row in vector["expected"]["rows"]:
             require(set(row) == ROW_FIELDS, f"{identifier}: wrong row projection")

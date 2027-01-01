@@ -21,6 +21,23 @@ data class ForecastSelectionClock(
 
 data class HazardPeriod(val start: Long, val end: Long?)
 
+data class VigilancePeriod(
+    val id: String, val department: String, val eventCode: String, val severity: String?,
+    val timing: String, val startMs: Long, val endsAtMs: Long?,
+) {
+    val level: Int get() = when (severity) {
+        "Rouge" -> 3
+        "Orange" -> 2
+        "Jaune" -> 1
+        else -> 0
+    }
+}
+
+data class VigilanceUpgrade(val next: VigilancePeriod, val peak: VigilancePeriod?)
+data class VigilanceDecision(
+    val lead: VigilancePeriod, val upgrades: List<VigilanceUpgrade>, val continuationIds: List<String>,
+)
+
 data class ForecastSelectionFact(
     val id: String,
     val topic: String,
@@ -65,6 +82,7 @@ data class ForecastSelectionFact(
     val species: String? = null,
     val station: String? = null,
     val periodStartMs: Long? = null,
+    val vigilance: VigilancePeriod? = null,
     val updateMs: Long? = null,
     val dependsOnCurrent: Boolean? = null,
     val coverage: List<HazardPeriod>? = null,
@@ -99,12 +117,48 @@ data class ForecastSelectionResult(
     val airClock: ForecastSelectionClock?,
     val rankedPhrases: List<String>,
     val additionalWarningCount: Int,
+    val vigilance: VigilanceDecision? = null,
 ) {
     val supportingIds get() = supportingFacts.map { it.id }.distinct().sorted()
 }
 
 /** One deterministic decision at the caller's time and scope, alongside the existing display contract. */
 object ForecastSelector {
+    // Only reorder French bulletin slots. Preserve detail and other issuers in source order.
+    private fun orderVigilance(facts: List<ForecastSelectionFact>, now: Long): List<ForecastSelectionFact> {
+        fun french(fact: ForecastSelectionFact) = fact.source == "meteo-france" && fact.topic == "warning"
+        val ordered = facts.filter(::french).sortedWith(
+            compareBy<ForecastSelectionFact> { it.vigilance == null }
+                .thenBy { (it.vigilance?.startMs ?: 0) > now }
+                .thenByDescending { it.vigilance?.level }
+                .thenBy { it.vigilance?.startMs }
+        ).iterator()
+        return facts.map { if (french(it)) ordered.next() else it }
+    }
+
+    private fun vigilanceDecision(warnings: List<ForecastSelectionFact>, now: Long): VigilanceDecision? {
+        val lead = warnings.firstOrNull()?.vigilance ?: return null
+        val periods = warnings.mapNotNull { it.vigilance }
+        val upgrades = periods.groupBy { it.department to it.eventCode }.values.mapNotNull { group ->
+            val baseline = group.firstOrNull { it.startMs <= now && it.level > 0 } ?: return@mapNotNull null
+            // Severity first, then time and source order. The first minimum wins a tie.
+            val higher = group.filter { it.startMs > now && it.level > baseline.level && it.id != baseline.id }
+            val next = higher.minByOrNull { it.startMs } ?: return@mapNotNull null
+            VigilanceUpgrade(next, higher.first().takeUnless { it.id == next.id })
+        }.sortedWith(compareByDescending<VigilanceUpgrade> { (it.peak ?: it.next).level }
+            .thenBy { it.next.startMs }.thenBy { it.next.department }.thenBy { it.next.eventCode })
+        val continuation = mutableListOf<String>()
+        var end = lead.endsAtMs
+        while (lead.level > 0 && end != null) {
+            val following = periods.firstOrNull { it.department == lead.department && it.eventCode == lead.eventCode &&
+                it.level == lead.level && it.startMs == end && it.timing == "interval" && it.id != lead.id } ?: break
+            if (following.id in continuation) break
+            continuation += following.id
+            end = following.endsAtMs
+        }
+        return VigilanceDecision(lead, upgrades, continuation)
+    }
+
     const val HOUR_MS = 3_600_000L
     private val thermal = setOf("heat_feels", "night_heat", "wbgt_heat")
     private val rankedKinds = setOf("air", "warning", "weather", "thermal", "uv", "term", "range", "comparison")
@@ -236,7 +290,12 @@ object ForecastSelector {
         val weather = validClock(input.weatherClock, scope, asOfMs)
         val air = validClock(input.airClock, scope, asOfMs)
         var next = minOf(weather?.eligibleUntilMs ?: Long.MAX_VALUE, air?.eligibleUntilMs ?: Long.MAX_VALUE)
-        if (scope.status == "live") input.reevaluateAtMs?.takeIf { it > asOfMs }?.let { next = minOf(next, it) }
+        if (scope.status == "live") for (clock in listOfNotNull(input.weatherClock, input.airClock)) {
+            if (clock.atMs in safeEpoch && asOfMs < clock.atMs && clock.atMs < (clock.eligibleUntilMs ?: Long.MAX_VALUE)) {
+                next = minOf(next, clock.atMs)
+            }
+        }
+        if (scope.status == "live" || scope.status == "failed") input.reevaluateAtMs?.takeIf { it > asOfMs }?.let { next = minOf(next, it) }
         val rankedContext = input.rankedContext && scope.country == "KR" &&
             scope.language.substringBefore('-').substringBefore('_').substringBefore(',').substringBefore(';').equals("ko", ignoreCase = true)
         val active = supporting.filter { fact ->
@@ -255,7 +314,8 @@ object ForecastSelector {
             true
         }.sortedWith(priorities(profile))
         val grouped = mutableSetOf<String>()
-        val candidates = distinct(active, grouped)
+        val resolved = distinct(active, grouped)
+        val candidates = if (scope.country == "FR") orderVigilance(resolved, asOfMs) else resolved
         val warnings = candidates.filter { it.topic == "warning" }
         val selected = mutableListOf<ForecastSelectionFact>()
         fun quiet(f: ForecastSelectionFact) = f.kind == "comparison" && (f.canonicalValue ?: 0.0) < 3
@@ -297,6 +357,7 @@ object ForecastSelector {
             owner = if (ranked.isNotEmpty()) "ranked" else if (rows.isNotEmpty()) "structured" else "compatibility",
             rows = rows, supportingFacts = supporting, groupedIds = if (rankedContext) emptyList() else grouped.sorted(),
             nextChangeMs = next.takeUnless { it == Long.MAX_VALUE }, pairing = pairing, weatherClock = weather, airClock = air,
+            vigilance = vigilanceDecision(warnings, asOfMs),
             rankedPhrases = ranked.map { it.text }, additionalWarningCount =
                 warnings.mapNotNull { it.hazard }.filter { it != warnings.firstOrNull()?.hazard }.distinct().size,
         )

@@ -38,7 +38,7 @@ struct ForecastSelectionRawTests {
                 let values = try #require(JSONSerialization.jsonObject(with: json) as? [String: NSObject])
                 for (key, value) in fields { #expect(values[key] == value, Comment(rawValue: vector.id)) }
             }
-            let projection = self.projection(result)
+            let projection = try self.projection(result)
             let target = try #require(expected.first { $0["id"] as? String == vector.id }?["expected"] as? [String: Any])
             #expect(NSDictionary(dictionary: projection) == NSDictionary(dictionary: target), Comment(rawValue: vector.id))
             #expect(outputs[vector.id] == nil, Comment(rawValue: vector.id))
@@ -46,7 +46,7 @@ struct ForecastSelectionRawTests {
         }
         let ids = outputs.keys.sorted().joined(separator: "\n")
         let idDigest = SHA256.hash(data: Data(ids.utf8)).map { String(format: "%02x", $0) }.joined()
-        #expect(idDigest == "ba4fbcdf84369512b9d2e9d240cd82f282b63d59bf2bab267a93159d0e6bf47f")
+        #expect(idDigest == "62cf965316e6e08b42fa28ab8a5a27d5abb83724966d541e21a1508a4e30a293")
         if let path = ProcessInfo.processInfo.environment["TW_SELECTION_RESULTS"] {
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             let actual = try JSONSerialization.data(withJSONObject: ["digest": digest, "vectors": outputs], options: [.sortedKeys])
@@ -74,9 +74,9 @@ struct ForecastSelectionRawTests {
         return evidence.input(scope: vector.scope, at: vector.asOfMs, supplements: supplements)
     }
 
-    private func projection(_ result: ForecastSelectionResult) -> [String: Any] {
+    private func projection(_ result: ForecastSelectionResult) throws -> [String: Any] {
         func nullable<T>(_ value: T?) -> Any { value.map { $0 as Any } ?? NSNull() }
-        return [
+        var projection: [String: Any] = [
             "owner": result.owner, "rankedPhrases": result.rankedPhrases,
             "additionalWarningCount": result.additionalWarningCount,
             "weatherBasis": nullable(result.weatherClock?.basis), "airBasis": nullable(result.airClock?.basis),
@@ -92,5 +92,9 @@ struct ForecastSelectionRawTests {
             "airEligibleUntilMs": nullable(result.airClock?.eligibleUntilMs),
             "weatherPrecision": nullable(result.weatherClock?.precision),
         ]
+        if let vigilance = result.vigilance {
+            projection["vigilance"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(vigilance))
+        }
+        return projection
     }
 }
