@@ -122,7 +122,9 @@ final class WeatherScreens {
             _ = session.selected?.photo
             _ = session.selected
             _ = session.repository.weather
-            _ = session.selected.map(session.repository.presentationLoadFailed)
+            if let place = session.selected, let units = session.state?.units {
+                _ = session.repository.presentationLoad(place, units: units, language: shell.locale.acceptLanguage)
+            }
             _ = selectedRecord()
             _ = shell.holder.state?.units
             // The units page's air standard goes to the air visit as it is (`changeAirUnitEvent`).
@@ -244,7 +246,6 @@ final class WeatherScreens {
         if focusDate != nil {
             regionalVisitSequence += 1
             // The date is shown on the weather chart, not on another metric chosen before.
-            regional.choosePill(.weather)
         }
         self.regionalReading = regionalReading
         regionalTab = isRegional ? (inlineAir ? .forecast : tab) : nil

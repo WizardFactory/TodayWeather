@@ -120,7 +120,6 @@ import net.wizardfactory.todayweather.core.domain.settings.About
 import net.wizardfactory.todayweather.core.domain.settings.Handoffs
 import net.wizardfactory.todayweather.core.domain.settings.SettingLists
 import net.wizardfactory.todayweather.core.domain.shell.AppLanguage
-import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.RegionalPolicy
 import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.shell.Tab
@@ -598,16 +597,9 @@ fun AppContent(
     val viewedKey = selectedPlace?.let { WeatherRepository.locationKey(it) }
     val regional = if (regionalWeather != null) {
         rememberRegionalForecast(regionalWeather, selectedPlace, selectedEntry, viewedCountry,
-            active = navigation.selected != Tab.LOCATIONS, weatherFailed = retry, units = state.units, now = forecastNow)
+            active = navigation.selected != Tab.LOCATIONS, retryShown = retry, units = state.units, now = forecastNow)
     } else null
-    var hourlyMetric by rememberSaveable { mutableStateOf(HourlyPill.WEATHER) }
-    var metricCity by rememberSaveable { mutableStateOf(viewedKey) }
-    LaunchedEffect(viewedKey, selectedEntry?.liveWeather, regional?.policy?.pills, regional?.feedsPending) {
-        if (viewedKey != metricCity && selectedEntry?.liveWeather != null && regional?.feedsPending == false) {
-            if (hourlyMetric !in regional.policy.pills) hourlyMetric = HourlyPill.WEATHER
-            metricCity = viewedKey
-        }
-    }
+
     var inlineAir by remember(viewedKey) { mutableStateOf<String?>(null) }
     var airLinkTarget by rememberSaveable { mutableStateOf<String?>(null) }
     // PR-1, E-8 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
@@ -791,6 +783,7 @@ fun AppContent(
     val shareTab by rememberUpdatedState(navigation.selected)
     val sharePollutant by rememberUpdatedState(airShown ?: airCode)
     val sharePresentation by rememberUpdatedState(regional?.presentAt)
+    val shareCompatibility by rememberUpdatedState(regional?.allowsCompatibility != false)
     // The system's share sheet covers the app from the tap until the app is resumed again (BA-6, CODEX-3271-4); then the
     // other cover conditions decide on their own. Saved with the screens' state: an activity recreated under the sheet keeps
     // it (it is never resumed in between), and only an actual return (ON_RESUME) ends it.
@@ -808,7 +801,7 @@ fun AppContent(
                 val view = when (shareTab) { Tab.DAILY -> WeatherView.DAILY; Tab.AIR -> WeatherView.AIR; else -> WeatherView.HOURLY }
                 val code = if (view == WeatherView.AIR) sharePollutant else null
                 val messages = if (code != null || view == WeatherView.AIR) null else sharePresentation?.invoke(forecastNow())
-                    ?.takeUnless { it.owner == "compatibility" }?.messages?.map { it.text }
+                    ?.takeUnless { it.owner == "compatibility" && shareCompatibility }?.messages?.map { it.text }
                 val opened = shareForecast?.invoke(view, code, messages) ?: share(view, code)
                 if (opened) shareSheet.value = true
             }),
@@ -854,7 +847,6 @@ fun AppContent(
                     }
                     focusDate = (link.regional as? RegionalEntry.Forecast)?.date
                     // The date is shown on the weather chart, not on another metric chosen before.
-                    if (link.regional is RegionalEntry.Forecast) hourlyMetric = HourlyPill.WEATHER
                     regionalAir = link.regional as? RegionalEntry.Air
                     if (link.regional != null || hadRegional) regionalVisit++
                     regionalTab = tab.takeIf { link.regional != null }
@@ -1153,12 +1145,7 @@ fun AppContent(
                     },
                     onRegionalWarning = { area -> openNation(NationRoutes.WARNINGS, area) },
                     regional = regional, footerLink = capabilities.officialWarningLinks(viewedCountry, regional?.hasWarning == true).footer,
-                    onExternal = handoffs.openSystem, hourlyMetric = hourlyMetric,
-                    onMetric = { metric ->
-                        hourlyMetric = metric
-                        metricCity = viewedKey
-                        if (tab == Tab.DAILY) navigation.selected = Tab.HOURLY
-                    }) }
+                    onExternal = handoffs.openSystem) }
                 Tab.AIR -> key(airLinks) {
                     rememberAirTab(state, entries, loading, theme, bellHost, airCode, applies, onWeather = { navigation.selected = airBack?.origin ?: Tab.HOURLY },
                         onUnits = openUnits, locating = locating, onShown = { airShown = it }, regional = regional,

@@ -11,8 +11,8 @@ const rows = [
     "ko-KR",
     "바람 지도",
     "현지 공식 기상특보",
-    "시간별 예보 항목",
-    "바람·돌풍",
+    "바람·습도 보기",
+    "간단히 보기",
     "대기질 상세",
     "기상특보",
     "공식 출처",
@@ -22,8 +22,8 @@ const rows = [
     "en-US",
     "Wind map",
     "Official warnings",
-    "Hourly metrics",
-    "Wind & Gusts",
+    "Show wind and humidity",
+    "Show less",
     "Air details",
     "Weather warning",
     "Official source",
@@ -33,8 +33,8 @@ const rows = [
     "ja-JP",
     "風の地図",
     "気象機関の警報・注意報",
-    "時間別予報の項目",
-    "風と突風",
+    "風と湿度を表示",
+    "簡易表示",
     "大気質の詳細",
     "公式の気象警報",
     "公式情報源",
@@ -44,8 +44,8 @@ const rows = [
     "fr-FR",
     "Carte des vents",
     "Alertes météo officielles",
-    "Indicateurs horaires",
-    "Vent et rafales",
+    "Afficher le vent et l’humidité",
+    "Afficher moins",
     "Détails sur la qualité de l’air",
     "Alerte météo officielle",
     "Source officielle",
@@ -55,8 +55,8 @@ const rows = [
     "es-ES",
     "Mapa del viento",
     "Avisos meteorológicos oficiales",
-    "Indicadores por hora",
-    "Viento y rachas",
+    "Mostrar viento y humedad",
+    "Mostrar menos",
     "Detalles de la calidad del aire",
     "Aviso meteorológico oficial",
     "Fuente oficial",
@@ -66,8 +66,8 @@ const rows = [
     "de-DE",
     "Windkarte",
     "Amtliche Wetterwarnungen",
-    "Stündliche Messgrößen",
-    "Wind und Böen",
+    "Wind und Feuchtigkeit anzeigen",
+    "Weniger anzeigen",
     "Details zur Luftqualität",
     "Amtliche Wetterwarnung",
     "Offizielle Quelle",
@@ -77,8 +77,8 @@ const rows = [
     "pt-BR",
     "Mapa de ventos",
     "Alertas meteorológicos oficiais",
-    "Indicadores por hora",
-    "Vento e rajadas",
+    "Mostrar vento e umidade",
+    "Mostrar menos",
     "Detalhes da qualidade do ar",
     "Alerta meteorológico oficial",
     "Fonte oficial",
@@ -90,8 +90,8 @@ for (const [
   locale,
   windMap,
   official,
-  metric,
-  wind,
+  showWind,
+  hideWind,
   air,
   warning,
   source,
@@ -149,7 +149,7 @@ for (const [
       await page.goto("/weather/p_48.857_2.352/hourly");
       await expect(page.locator(".temperature")).toBeVisible();
       const windLink = page.getByRole("link", { name: windMap, exact: true });
-      const tablist = page.getByRole("tablist", { name: metric });
+      const expander = page.getByRole("button", { name: showWind, exact: true });
       await localized(windLink).toHaveAttribute(
         "href",
         /earth\.nullschool\.net/,
@@ -163,16 +163,10 @@ for (const [
             .locator(".sidebar")
             .getByRole("link", { name: official, exact: true }),
         ).toBeVisible();
-      await localized(tablist).toBeVisible();
-      const windTab = tablist.getByRole("tab", { name: wind, exact: true });
-      await localized(windTab).toBeVisible();
-      if (await windTab.count()) {
-        await windTab.click();
-        await expect(
-          page.getByRole("tabpanel", { name: wind, exact: true }),
-        ).toBeVisible();
-        await windTab.press("ArrowLeft");
-      }
+      await localized(expander).toBeVisible();
+      await expander.press("Enter");
+      await localized(page.getByRole("button", { name: hideWind, exact: true })).toHaveAttribute("aria-expanded", "true");
+      await localized(page.locator(".chart-extras")).toBeVisible();
       if (locale !== "ko-KR") {
         await page.locator(".air-summary button").press("Enter");
         const dialog = page.getByRole("dialog");

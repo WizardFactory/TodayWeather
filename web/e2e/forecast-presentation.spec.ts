@@ -119,6 +119,7 @@ for (const standalone of [false, true]) {
 }
 
 for (const scenario of [
+  { id: "b-fr-unknown", text: /Orages.*Rouge/i, coverage: false },
   { id: "b-fr-tier", text: /Autres phénomènes\s*:\s*1/, coverage: false },
   { id: "b-fr-flood", text: /Crues.*Rouge.*Niveau maximal de la période|Crues.*Orange.*Niveau maximal de la période/, coverage: true },
 ]) {
@@ -141,3 +142,47 @@ for (const scenario of [
     }
   });
 }
+
+test("C10 opens the independent saved-city warning before weather and after the first failure", async ({ page }) => {
+  const sample = vectors.vectors.find(({ id }) => id === "b-fr-next-peak")!;
+  const bulletin = sample.inputs!.warnings!;
+  const point = { lat: 48.85, long: 2.35 };
+  await page.addInitScript(() => Object.defineProperty(navigator, "languages", { get: () => ["fr-FR"] }));
+  await page.addInitScript(() => {
+    const saved = { id: "p_48.85_2.35", lat: 48.85, lon: 2.35, name: "Paris", address: "Paris", country: "FR" };
+    localStorage.setItem("tw.web.v1.preferences", JSON.stringify({
+      version: 1, places: [saved], selectedId: saved.id, settings: { startup: "overview" },
+    }));
+  });
+  await page.clock.install({ time: new Date(sample.asOfMs) });
+  await page.route(legacyApiPath(/^\/geocode\/v000903\/coord\//), route => route.fulfill({
+    json: { name: "Paris", country: "FR", address: "Paris", location: point },
+  }));
+  let releaseWeather!: () => void;
+  const pendingWeather = new Promise<void>(resolve => { releaseWeather = resolve; });
+  let warningStarts = 0;
+  await page.route(weather, async route => {
+    await pendingWeather;
+    await route.fulfill({ status: 503, body: "fixture unavailable" });
+  });
+  await page.route(warnings, route => {
+    warningStarts += 1;
+    return route.fulfill({ json: bulletin });
+  });
+  await page.goto("/weather/p_48.85_2.35/overview");
+  const action = page.getByRole("button", { name: /Orages.*Jaune.*Rouge/i });
+  await expect(action).toBeVisible();
+  await action.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Orange");
+  await expect(dialog).toContainText("UTC");
+  await page.keyboard.press("Escape");
+  await expect(action).toBeFocused();
+  releaseWeather();
+  await expect(page.getByRole("button", { name: /réessayer/i })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(action).toBeVisible();
+  await action.click();
+  await expect(dialog).toContainText("Orange");
+  expect(warningStarts).toBe(1);
+});

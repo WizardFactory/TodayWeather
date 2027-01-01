@@ -41,6 +41,10 @@ internal data class RegionalHour(
     val precipitation: Double? = null,
     val precipitationBasis: String? = null,
     val rainChance: Double? = null,
+    val rainHours: Double? = null,
+    val snowDepth: Double? = null,
+    val snowfall: Double? = null,
+    val snowHours: Double? = null,
 )
 internal data class RegionalAirHour(val at: Long, val values: Map<String, Double>)
 internal data class RegionalAirStation(
@@ -67,6 +71,15 @@ internal data class RegionalDay(
     val pollen: RegionalPollen?,
     val kmaPollen: Boolean,
     val humidity: Double? = null,
+    val wind: Double? = null,
+    val sunrise: String? = null,
+    val sunset: String? = null,
+    val kmaPollenRows: List<PollenRow> = emptyList(),
+    val foodSafety: String? = null,
+    val rainHours: Double? = null,
+    val snowDepth: Double? = null,
+    val snowfall: Double? = null,
+    val snowHours: Double? = null,
 )
 
 internal data class RegionalWarning(
@@ -82,6 +95,9 @@ internal data class RegionalWarning(
     val url: String?,
     val french: Boolean = false,
     val maximum: Boolean = false,
+    val hazard: Int? = null,
+    val level: Int? = null,
+    val publication: Long? = null,
 )
 
 /** Maps the viewed response into RX-1's SI policy inputs and preserves the display data's provenance. */
@@ -105,6 +121,8 @@ internal class RegionalForecast private constructor(
     val presentation: ForecastPresentation?,
     val presentAt: ((Long) -> ForecastPresentation)?,
     val country: String?,
+    val warningZone: TimeZone?,
+    val allowsCompatibility: Boolean,
 ) {
     val hasWarning get() = warnings.isNotEmpty()
     val hasAir get() = airStations.isNotEmpty() || !airSummary.isNullOrBlank() || airForecast != null
@@ -129,14 +147,12 @@ internal class RegionalForecast private constructor(
             air: CoordinateAirForecast?, pollen: CoordinatePollenForecast?, feedsPending: Boolean = false,
             presentation: ForecastPresentation? = null, presentAt: ((Long) -> ForecastPresentation)? = null,
             weatherFailed: Boolean = false,
+            allowsCompatibility: Boolean = true,
         ): RegionalForecast {
             val weather = entry?.liveWeather ?: entry?.weather
-            val zone = zone(entry?.timeZoneId) ?: TimeZone.getTimeZone(when (country) {
-                "KR" -> "Asia/Seoul"
-                "FR" -> "Europe/Paris"
-                "ES" -> "Europe/Madrid"
-                else -> "UTC"
-            })
+            val warningZone = zone(entry?.timeZoneId) ?: UTC.takeIf { country != "FR" && country != "ES" }
+                ?.let { if (country == "KR") TimeZone.getTimeZone("Asia/Seoul") else it }
+            val zone = warningZone ?: UTC
             val date = localDate(now, zone)
             val today = checkNotNull(dayWindow(date, zone))
             val tempUnit = entry?.temperatureUnit ?: units.temperatureUnit
@@ -170,7 +186,10 @@ internal class RegionalForecast private constructor(
                 return RegionalHour(row.metrics(tempUnit, windUnit, at, details[at]),
                     row.nonnegative("wsd").takeIf { windUnit == units.windSpeedUnit },
                     rainMm?.let { if (units.precipitationUnit == "in") it / 25.4 else it }, basis,
-                    row.number("pop")?.takeIf { at >= now && it in 0.0..100.0 })
+                    row.number("pop")?.takeIf { at >= now && it in 0.0..100.0 },
+                    row.number("r06Hours")?.takeIf { !useObserved && it > 0 }, row.nonnegative("sn1"),
+                    row.nonnegative("s06")?.takeUnless { row.number("s06Hours") == 0.0 },
+                    row.number("s06Hours")?.takeIf { it > 0 })
             }
             val hourRows = weather?.objects("timeTable").orEmpty().mapNotNull(::reading)
             val usedHours = hourRows.mapNotNull { it.metrics.atMs }.toSet()
@@ -178,7 +197,8 @@ internal class RegionalForecast private constructor(
                 .map { (at, row) -> RegionalHour(row.metrics(tempUnit, windUnit, at, row), null) }
             val history = weather?.objects("timeChart")?.firstOrNull { it.text("name") == "yesterday" }
                 ?.objects("values").orEmpty().mapNotNull { it.obj("value")?.let(::reading) }
-            val readingHours = (hourRows + history + extraDetails).distinctBy { it.metrics.atMs }.sortedBy { it.metrics.atMs }
+            val precise = entry?.preciseHours.orEmpty().mapNotNull(::reading)
+            val readingHours = (hourRows + history + extraDetails + precise).distinctBy { it.metrics.atMs }.sortedBy { it.metrics.atMs }
             val hours = (hourRows + extraDetails).filter { (it.metrics.atMs ?: Double.NaN) in (now - HOUR)..(now + 24 * HOUR) }
                 .sortedBy { it.metrics.atMs }
             val airStations = airStations(weather, current, zone, now)
@@ -238,9 +258,13 @@ internal class RegionalForecast private constructor(
                     sourceRain ?: displayedRain?.let { if (precipitationUnit == "in") it * 25.4 else it },
                     rainBasis,
                     row.uv(),
-                    active.any { warning -> warning.from?.let { it < window.endMs } == true && warning.end?.let { it > window.startMs } == true },
+                    warningZone != null && active.any { warning -> warning.from?.let { it < window.endMs } == true && warning.end?.let { it > window.startMs } == true },
                     RegionalPolicy.validateCoordinatePollen(country, now.toDouble(), pollenContext.copy(todayLocal = day, todayUtc = day)),
-                    kma && row.domesticPollen().isNotEmpty(), row.nonnegative("reh"))
+                    kma && row.domesticPollen().isNotEmpty(), row.nonnegative("reh"), row.nonnegative("wsd"),
+                    row.text("sunrise"), row.text("sunset"), if (kma) row.domesticPollen().map { it.second } else emptyList(),
+                    row.text("fsnStr"), row.number("r06Hours")?.takeIf { observedRain == null && it > 0 },
+                    row.nonnegative("sn1"), row.nonnegative("s06")?.takeUnless { row.number("s06Hours") == 0.0 },
+                    row.number("s06Hours")?.takeIf { it > 0 })
             }
             val feelsPeak = (listOfNotNull(currentMetrics) + input.hourly.filter { it.atMs?.let { at -> at in now.toDouble()..(now + 12 * HOUR) } == true })
                 .mapNotNull { row ->
@@ -255,7 +279,7 @@ internal class RegionalForecast private constructor(
                 .mapNotNull { it.wbgtC }.maxOrNull()
             return RegionalForecast(policy, active, hours, readingHours, days, airStations,
                 current?.text("summaryAir"), airForecast, zone, units, now, feelsPeak, uvPeak, wbgtPeak,
-                if (kma) ForecastFormat.pollenRows(todayRow) ?: todayRow?.domesticPollen()?.map { it.second }.orEmpty() else emptyList(), feedsPending, presentation, presentAt, country)
+                if (kma) ForecastFormat.pollenRows(todayRow) ?: todayRow?.domesticPollen()?.map { it.second }.orEmpty() else emptyList(), feedsPending, presentation, presentAt, country, warningZone, allowsCompatibility)
         }
     }
 }
@@ -417,11 +441,13 @@ private fun CoordinatePollenForecast.payload() = buildJsonObject {
 private fun domesticWarnings(current: JsonObject?): List<RegionalWarning> {
     val rows = current?.objects("specialInfo").orEmpty().ifEmpty { current?.objects("special").orEmpty() }
     return rows.mapIndexedNotNull { index, row ->
-        val event = row.warningText("event") ?: row.warningText("weatherStr") ?: row.warningText("name") ?: return@mapIndexedNotNull null
+        val event = row.warningText("weatherStr")?.let { it + row.warningText("levelStr").orEmpty() }
+            ?: row.warningText("event") ?: row.warningText("name") ?: return@mapIndexedNotNull null
         RegionalWarning(row.text("id") ?: "KMA-$index", event, "KMA", row.text("levelStr"),
             parseInstant(row.text("effectiveAt"))?.toLong(), parseInstant(row.text("endsAt"))?.toLong(),
             row.warningText("description") ?: row.warningText("comment"), row.warningText("instruction"),
-            row.warningText("locationName") ?: row.warningText("region"), RegionalPolicy.officialWarningPortal("KR"))
+            row.warningText("locationName") ?: row.warningText("region"), RegionalPolicy.officialWarningPortal("KR"),
+            hazard = row.text("weather")?.toIntOrNull(), level = row.text("level")?.toIntOrNull())
     }
 }
 
@@ -444,5 +470,5 @@ private fun CoordinateWarnings.Warning.presentation(country: String?): RegionalW
         payload.text("level") ?: payload.text("severity"), from, effectiveEnd, payload.warningText("description"),
         payload.warningText("instruction"), area?.text("name") ?: area?.text("code") ?: payload.text("scope"),
         source.takeIf { allowed } ?: portal, french, french && payload.text("onsetAt") == null &&
-        payload.text("periodStartsAt") != null)
+        payload.text("periodStartsAt") != null, publication = effectiveAt)
 }

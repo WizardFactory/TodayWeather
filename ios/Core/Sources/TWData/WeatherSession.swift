@@ -149,7 +149,10 @@ public final class WeatherSession {
         guard let s = holder.state, let place = selected else { return nil }
         switch sender {
         case .resume, .search:
-            if !repository.canLoad(place) { return nil }
+            if !repository.canLoad(place) {
+                repository.noPresentationAttempt(place, units: s.units, language: acceptLanguage())
+                return nil
+            }
         case .locationOn:
             if !place.currentPosition { return nil }
         case .refreshInterval:
@@ -291,9 +294,13 @@ public final class WeatherSession {
         guard let s = holder.state else { return nil }
         restartTimer(s)
         applies += 1
-        guard let place = selected, repository.canLoad(place) else { return nil }
+        guard let place = selected else { return nil }
         let units = s.units
         let language = acceptLanguage()
+        guard repository.canLoad(place) else {
+            repository.noPresentationAttempt(place, units: units, language: language)
+            return nil
+        }
         let visit = widgetVisits
         let weather = Task { @MainActor [weak self] in
             guard let self else { return }

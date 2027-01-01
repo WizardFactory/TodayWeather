@@ -701,12 +701,13 @@ export function HourlyChart({ weather: w, focusDate, visitKey, onPick, gusts = [
   );
 }
 
-type DailyRegional = { forecast: RegionalForecast; warnings: ActiveWarning[] };
+type DailyRegional = { forecast: RegionalForecast; warnings: ActiveWarning[]; warningZone?: string };
 
 function dailyIndicators(point: Point, weather: Weather, regional: DailyRegional | undefined) {
   const date = point.at.slice(0, 10);
   const time = regional?.forecast.time;
   const warning = regional?.warnings.some(({ effective, starts, end, french }) => {
+    if (!regional.warningZone) return false;
     const start = french ? starts : effective;
     return time && start !== undefined && end !== undefined && start < end &&
       time.wallStamp(start).slice(0, 10) <= date && time.wallStamp(end - 1).slice(0, 10) >= date;
@@ -727,9 +728,10 @@ function dailyIndicators(point: Point, weather: Weather, regional: DailyRegional
   return { warning, pollen, uv, night, labels };
 }
 
-export function DailyChart({ weather: w, focusDate, visitKey, regional, contextStrip, onPick }: ForecastChartProps & {
+export function DailyChart({ weather: w, focusDate, visitKey, regional, contextStrip, selectedDate, onPick }: ForecastChartProps & {
   regional?: DailyRegional;
   contextStrip?: ReactNode;
+  selectedDate?: string;
 }) {
   const model = useMemo(() => dailyChart(w), [w]),
     n = model.rows.length,
@@ -899,7 +901,7 @@ export function DailyChart({ weather: w, focusDate, visitKey, regional, contextS
             {model.rows.map((r, i) => (
               <div
                 className={`chart-column ${r.today ? "today-column" : ""} ${r.past ? "past" : ""}`}
-                aria-current={i === focusIndex ? "date" : undefined}
+                aria-current={(selectedDate ? selectedDate === forecastDate(r.point.at) : i === focusIndex) ? "date" : undefined}
                   data-forecast-date={focusDate && i === focusIndex ? forecastDate(r.point.at) : undefined}
                   data-forecast-index={i}
                   data-forecast-at={r.point.at}

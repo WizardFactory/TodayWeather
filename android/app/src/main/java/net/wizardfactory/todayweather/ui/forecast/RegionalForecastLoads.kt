@@ -6,10 +6,12 @@ import android.net.NetworkCapabilities
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -25,11 +27,13 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.core.data.ForecastPresentation
 import net.wizardfactory.todayweather.core.data.SelectionProduct
 import net.wizardfactory.todayweather.core.data.SelectionProducts
 import net.wizardfactory.todayweather.core.data.SelectionTarget
+import net.wizardfactory.todayweather.core.domain.ForecastSelectionInput
 import net.wizardfactory.todayweather.core.domain.ForecastSelectionScope
 import net.wizardfactory.todayweather.core.domain.ForecastSelector
 import net.wizardfactory.todayweather.core.data.CoordinateAirForecast
@@ -62,7 +66,7 @@ internal fun rememberRegionalForecast(
     entry: WeatherEntry?,
     country: String?,
     active: Boolean,
-    weatherFailed: Boolean,
+    retryShown: Boolean,
     units: UnitSettings,
     now: () -> Long = System::currentTimeMillis,
 ): RegionalForecast {
@@ -80,45 +84,61 @@ internal fun rememberRegionalForecast(
     val key = place?.let(WeatherRepository::locationKey)
     val point = entry?.warningLocation ?: place?.location
     val requestPoint = place?.copy(location = point)
-    val network = online && !weatherFailed && active
+    val connectedVisit = online && active
+    val network = connectedVisit && !retryShown
+    val revision by repository.presentationChanges.collectAsState()
+    val load = remember(repository, place, units, language, revision) {
+        place?.let { repository.presentationLoad(it, units, language) } ?: WeatherRepository.PresentationLoad.NO_ATTEMPT
+    }
+    val weatherFailed = load == WeatherRepository.PresentationLoad.FAILED
+    val cacheOnly = load == WeatherRepository.PresentationLoad.NO_ATTEMPT && entry?.selectionEvidence == null
     val showWarnings = active && (entry == null || entry.liveWeather != null || country != "KR")
     var warnings by remember(repository, key, point, country, language, units) { mutableStateOf<CoordinateWarnings?>(null) }
     var air by remember(repository, key, entry?.selectionEvidence?.generation, language) { mutableStateOf<CoordinateAirForecast?>(null) }
     var pollen by remember(repository, key, entry?.selectionEvidence?.generation, language) { mutableStateOf<CoordinatePollenForecast?>(null) }
     val products = remember(repository) { SelectionProducts() }
     var acceptedWeather by remember(repository, key, point, country, language, units) { mutableStateOf<WeatherEntry?>(null) }
-    val evidence = entry?.selectionEvidence ?: acceptedWeather?.selectionEvidence
+    val liveEntry = entry?.takeIf { it.selectionEvidence != null } ?: acceptedWeather
+    val evidence = liveEntry?.selectionEvidence
     val scope = ForecastSelectionScope(place?.let(WeatherRepository::key).orEmpty(), country,
         evidence?.generation.orEmpty(), language, units.airUnit, WeatherRequests.VERSION,
         when {
             !online -> "offline"
             weatherFailed -> "failed"
-            entry != null && entry.selectionEvidence == null -> if (evidence == null) "cache" else "failed"
+            cacheOnly -> "cache"
             else -> "live"
         })
     val targets = buildList {
-        if (online && active) {
+        if (connectedVisit && !cacheOnly) {
             if (point != null && country != "KR") add(SelectionTarget(SelectionProduct.WARNINGS, point.lat, point.long,
                 language, WeatherRequests.warningUnitsQuery(units), "warnings"))
-            val weatherPoint = entry?.responseLocation ?: place?.location
+            val weatherPoint = liveEntry?.responseLocation ?: place?.location
             if (weatherPoint != null && evidence != null) {
-                if (entry?.coordinateAirForecastAvailable == true) add(SelectionTarget(
+                if (liveEntry?.coordinateAirForecastAvailable == true) add(SelectionTarget(
                     SelectionProduct.AIR, weatherPoint.lat, weatherPoint.long, language, "", evidence.generation))
-                if (entry?.coordinatePollenForecastAvailable == true && country != null && country !in listOf("CO", "UY"))
+                if (liveEntry?.coordinatePollenForecastAvailable == true && country != null && country !in listOf("CO", "UY"))
                     add(SelectionTarget(SelectionProduct.POLLEN, weatherPoint.lat, weatherPoint.long, language, "", evidence.generation))
             }
         }
     }
     val visit = remember(repository, key, point, country, language, units, active, online, scope.status == "cache") { Any() }
-    val receiptBook = remember(repository) { WarningReceiptBook() }
+    val receiptBook = remember(repository) { RegionalReceipts() }
+    val synchronization = Triple(visit, scope, targets)
+    var synchronized by remember(repository) { mutableStateOf<Triple<Any, ForecastSelectionScope, List<SelectionTarget>>?>(null) }
     var proof by remember(visit) { mutableStateOf<CoordinateWarnings?>(null) }
-    SideEffect {
+    val synchronizeProducts by rememberUpdatedState(newValue = {
         if (entry?.selectionEvidence != null && online) acceptedWeather = entry
         if (!online) acceptedWeather = null
         if (receiptBook.visit !== visit) {
             receiptBook.visit = visit
             products.enter(scope, targets)
-            if (!online || scope.status == "cache") receiptBook.warnings.clear()
+            if (!online || cacheOnly) receiptBook.clear()
+            receiptBook.air.entries.removeAll { it.value.second.validUntilMillis <= now() }
+            receiptBook.pollen.entries.removeAll { it.value.second.validUntilMillis <= now() }
+            for (target in targets) {
+                receiptBook.air[target]?.let { if (products.reuse(it.first, now())) air = it.second }
+                receiptBook.pollen[target]?.let { if (products.reuse(it.first, now(), liveEntry?.timeZoneId)) pollen = it.second }
+            }
             val at = now()
             receiptBook.warnings.entries.removeAll { !ForecastPresentation.authoritative(it.value.second,
                 (it.value.second.selectionPayload?.get("location") as? JsonObject)?.get("country")?.toString()?.trim('"'), at) }
@@ -130,10 +150,14 @@ internal fun rememberRegionalForecast(
                     warnings = receipt.second
                 }
             }
-        } else products.resolve(scope, targets)
-    }
-    LaunchedEffect(repository, key, point, country, language, network, foreground, units) {
+        } else if (synchronized != synchronization) products.resolve(scope, targets)
+        synchronized = synchronization
+    })
+    SideEffect { synchronizeProducts() }
+    LaunchedEffect(repository, key, point, country, language, connectedVisit, foreground, units) {
         if (network && foreground && country != "KR" && point != null && requestPoint != null) {
+            // The effect can start during the first apply, before its SideEffect runs.
+            synchronizeProducts()
             val ticket = products.dispatch(SelectionProduct.WARNINGS)
             val result = repository.coordinateWarnings(requestPoint, listOf(language), units)
             ensureActive()
@@ -144,7 +168,8 @@ internal fun rememberRegionalForecast(
                         receiptBook.warnings.remove(ticket.target)
                         proof = null
                         warnings = result
-                    } else if (products.accept(ticket, result, at)) {
+                    } else if (ForecastPresentation.canReplace(result.selectionPayload, ticket.target, scope, at) &&
+                        products.accept(ticket, result, at)) {
                         receiptBook.warnings[ticket.target] = ticket to result
                         proof = result
                         warnings = result
@@ -159,14 +184,21 @@ internal fun rememberRegionalForecast(
     var pollenSettled by remember(repository, key, entry, language, network, hasPollenFeed) { mutableStateOf(false) }
     LaunchedEffect(repository, key, entry, language, network, foreground, hasPollenFeed) {
         if (!network || !foreground || place == null || entry?.liveWeather == null || key == null) return@LaunchedEffect
+        synchronizeProducts()
         val loaded = LoadResult.Loaded(key, entry, place)
         if (hasAirFeed && !airSettled) launch {
             val ticket = products.dispatch(SelectionProduct.AIR)
             val result = repository.coordinateAirForecast(loaded, listOf(language))
             ensureActive()
-            if (result != null) {
-                if (ticket != null) products.accept(ticket, result, now())
-                air = result
+            if (result != null && receiptBook.visit === visit) {
+                val at = now()
+                if (ticket != null && ForecastPresentation.canReplace(result.selectionPayload, ticket.target, scope, at) &&
+                    products.accept(ticket, result, at)) {
+                    receiptBook.air[ticket.target] = ticket to result
+                    air = result
+                } else if (air == null) {
+                    air = result
+                }
             }
             airSettled = true
         }
@@ -174,28 +206,31 @@ internal fun rememberRegionalForecast(
             val ticket = products.dispatch(SelectionProduct.POLLEN)
             val result = repository.coordinatePollenForecast(loaded, listOf(language))
             ensureActive()
-            if (result != null) {
-                if (ticket != null) products.accept(ticket, result, now(), entry.timeZoneId)
-                pollen = result
+            if (result != null && receiptBook.visit === visit) {
+                val at = now()
+                if (ticket != null && ForecastPresentation.canReplace(result.selectionPayload, ticket.target, scope, at, entry.timeZoneId) &&
+                    products.accept(ticket, result, at, entry.timeZoneId)) {
+                    receiptBook.pollen[ticket.target] = ticket to result
+                    pollen = result
+                } else if (pollen == null) {
+                    pollen = result
+                }
             }
             pollenSettled = true
         }
     }
 
     val zone = entry?.timeZoneId?.takeIf { it in TimeZone.getAvailableIDs() }?.let(TimeZone::getTimeZone)
-        ?: when (country) {
-            "KR" -> TimeZone.getTimeZone("Asia/Seoul")
-            "FR" -> TimeZone.getTimeZone("Europe/Paris")
-            "ES" -> TimeZone.getTimeZone("Europe/Madrid")
-            else -> null
-        }
+        ?: TimeZone.getTimeZone("Asia/Seoul").takeIf { (entry?.liveWeather?.get("source") as? JsonPrimitive)?.content == "KMA" }
     val locale = context.resources.configuration.locales[0] ?: Locale.ENGLISH
     val evaluate: (Long) -> ForecastPresentation = { at ->
-        val input = products.input(scope, at, evidence, zone?.id)
+        val matched = synchronized == synchronization && receiptBook.visit === visit
+        val input = if (matched) products.input(scope, at, evidence, zone?.id)
+            else ForecastSelectionInput()
         val result = ForecastSelector.select(scope, input, at)
-        val domestic = ((entry?.liveWeather?.get("currentWeather") as? JsonObject)
-            ?.get("specialInfo") as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-        ForecastPresentation.build(result, proof?.current(at)?.warnings.orEmpty(), domestic, at, zone, units, locale) {
+        val current = liveEntry?.liveWeather?.get("currentWeather") as? JsonObject
+        val domestic = ((current?.get("specialInfo") ?: current?.get("special")) as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+        ForecastPresentation.build(result, proof?.takeIf { matched }?.current(at)?.warnings.orEmpty(), domestic, at, zone, units, locale) {
             forecastMessageText(context, it)
         }
     }
@@ -223,12 +258,21 @@ internal fun rememberRegionalForecast(
     val presentation = evaluate(time)
     return RegionalForecast.of(entry, country, units, time, allowWarnings = showWarnings,
         warnings = warnings, air = air, pollen = pollen, feedsPending = feedsPending,
-        presentation = presentation, presentAt = evaluate, weatherFailed = weatherFailed || !online)
+        presentation = presentation, presentAt = evaluate, weatherFailed = weatherFailed || !online,
+        allowsCompatibility = !weatherFailed && (!connectedVisit || cacheOnly || evidence != null))
 }
 
-private class WarningReceiptBook {
+private class RegionalReceipts {
     var visit: Any? = null
     val warnings = mutableMapOf<SelectionTarget, Pair<SelectionProducts.Dispatch, CoordinateWarnings>>()
+    val air = mutableMapOf<SelectionTarget, Pair<SelectionProducts.Dispatch, CoordinateAirForecast>>()
+    val pollen = mutableMapOf<SelectionTarget, Pair<SelectionProducts.Dispatch, CoordinatePollenForecast>>()
+
+    fun clear() {
+        warnings.clear()
+        air.clear()
+        pollen.clear()
+    }
 }
 
 private fun ConnectivityManager.isOnline(): Boolean =

@@ -340,55 +340,32 @@ struct IPadFitTests {
         #expect(Array(pixel[0..<3]) == rgb, "the status bar's color at its middle: \(pixel)")
     }
 
-    @Test func thirdWidthHourlyPickerScrollsAndSelectsItsLastControl() async throws {
+    @Test func thirdWidthHourlyPickerRemainsReachableAndOpensExactTime() async throws {
         let third = try #require(Self.sizes.first { $0.0 == "third" })
         let app = try App(language: "en-US", size: third)
         defer { app.close() }
         try #require(try await app.wait("start-page"))
         try await app.tap("popup-button-0")
         try await app.tap("start-shortcut-0")
-        let last = "regional-pill-airPollen"
-        try #require(try await app.wait(last))
+        try #require(try await app.wait("chart-expander"))
         #expect(app.launch.shell?.selected == .forecast)
         #expect(app.hosted.window.bounds.size == third.1)
         try app.check("S03")
-        let first = try #require(app.hosted.element("regional-pill-weather"))
-        let before = try #require(app.hosted.element(last))
-        #expect(first.accessibilityTraits.contains(.selected))
-        #expect(before.accessibilityFrame.maxX > third.1.width)
 
-        // Locate the actual horizontal scroll view around the visible first pill, independently of the weather chart.
-        let firstCenter = CGPoint(x: first.accessibilityFrame.midX, y: first.accessibilityFrame.midY)
-        var descendants = [app.hosted.host.view!]
-        var picker: UIScrollView?
-        while let view = descendants.popLast() {
-            if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
-               scroll.convert(scroll.bounds, to: nil).contains(firstCenter) {
-                picker = scroll
-                break
-            }
-            descendants.append(contentsOf: view.subviews)
-        }
-        let scroll = try #require(picker)
-        let viewport = scroll.convert(scroll.bounds, to: nil)
-        #expect(app.hosted.window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(viewport))
         let requests = app.server.requests.count
-        let end = scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right
-        scroll.setContentOffset(CGPoint(x: end, y: scroll.contentOffset.y), animated: false)
-        try await app.hosted.settle()
-
-        let reachable = try #require(app.hosted.element(last))
+        try await app.tap("chart-expander")
+        #expect(app.launch.weather?.scope?.expand == true)
+        try await app.tap("forecast-hour-list")
+        let choice = app.hosted.elements().compactMap(HostedView.identifier).first { $0.hasPrefix("forecast-hour-choice-") }
+        let key = try #require(choice)
+        let reachable = try await app.hosted.visibleElement(key)
         let frame = reachable.accessibilityFrame
         #expect(frame.width >= 44 && frame.height >= 44)
         #expect(app.hosted.window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame))
-        #expect(viewport.insetBy(dx: -0.5, dy: -0.5).contains(frame))
-        let hit = try #require(app.hosted.window.hitTest(CGPoint(x: frame.midX, y: frame.midY), with: nil))
-        #expect(hit === scroll || hit.isDescendant(of: scroll))
-        try await app.tap(last)
-        #expect(app.hosted.element(last)?.accessibilityTraits.contains(.selected) == true)
-        let regional = try #require(app.launch.weather?.regional)
-        let forecast = try #require(regional.forecast)
-        #expect(regional.pill(in: forecast.policy) == .airPollen)
+        try await app.tap(key)
+        try #require(try await app.wait("forecast-reading-picker"))
+        let selected = app.launch.weather?.regional.reading?.timeIntervalSince1970
+        #expect(selected.map { "forecast-hour-choice-\($0)" } == key)
         #expect(app.server.requests.count == requests)
         let image = UIGraphicsImageRenderer(bounds: app.hosted.window.bounds).image { _ in
             app.hosted.window.drawHierarchy(in: app.hosted.window.bounds, afterScreenUpdates: true)

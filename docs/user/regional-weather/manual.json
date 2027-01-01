@@ -46,17 +46,17 @@
     },
     {
       "title": "Inspect a day in the forecast",
-      "instruction": "Open Daily and tap a date in the chart or the three-day comparison. Use Previous, Next or the date picker to change days. Close to return to the forecast.",
+      "instruction": "Open Daily and tap a date in the chart or the three-day comparison. Use the date picker, Previous or Next to change days. Choose Hourly when readings are available for that date.",
       "screenshot": "screenshots/web-daily-reading.png",
       "caption": "This Seoul example labels the high and low separately and shows 0 mm of measured precipitation on December 13.",
-      "expected": "Each date shows the readings available for that day. Precipitation amounts identify their basis when the source provides it."
+      "expected": "Return from the hourly reading to the selected day. Closing the date detail keeps your selection and returns focus to the control that opened it."
     },
     {
       "title": "Read each published warning period",
-      "instruction": "Tap the warning message or open Weather warnings below the forecast. Read the level and local published period on each original entry.",
+      "instruction": "Tap the warning message or open Weather warnings below the forecast. Read the original levels, publication time and coverage periods.",
       "screenshot": "screenshots/web-vigilance-periods.png",
       "caption": "In this Paris example, the forecast summary shows yellow with a later increase to red. The original list shows the yellow, orange and red periods.",
-      "expected": "The detail retains every published period and its source. The published time range describes the period the bulletin covers."
+      "expected": "The list identifies the issuing agency and retains the original warning periods. Times are marked UTC until the app knows the location's time zone."
     }
   ]
 }

@@ -179,6 +179,8 @@ fun WeatherPage(
     chartScroll: ScrollState? = null,
     chartFocus: Modifier = Modifier,
     forecastAir: ((String, String) -> Unit)? = null,
+    compactAir: Boolean = false,
+    datedDetails: Boolean = false,
     forecastFocus: (String) -> Modifier = { Modifier },
 ) {
     val daily = content.type == ForecastType.MID
@@ -218,17 +220,20 @@ fun WeatherPage(
         @Composable
         fun card(title: String?, action: PageAction? = null, body: @Composable ColumnScope.() -> Unit) =
             Card(colors, title, Modifier.testTag(ForecastTags.block(block++)), action?.let { { onAction(it) } }, body)
-        page.hourlyAqi?.let { cells -> card(page.hourlyAqiTitle, PageAction.AirInfo("aqi")) { AqiTable(cells, colors, null) } }
-        page.currentAir?.let { cells -> card(null) { AqiTable(cells, colors, onAction) } }
+        page.hourlyAqi?.takeUnless { compactAir }?.let { cells -> card(page.hourlyAqiTitle, PageAction.AirInfo("aqi")) { AqiTable(cells, colors, null) } }
+        page.currentAir?.takeUnless { compactAir }?.let { cells -> card(null) { AqiTable(cells, colors, onAction) } }
         page.detailWeather?.let { rows -> card(page.detailWeatherTitle) { WeatherRows(rows, theme, colors, onAction) } }
-        page.detailAir?.let { rows -> card(page.detailAirTitle) { AirRows(rows, colors, onAction) } }
-        page.dailyAqi?.let { aqi ->
+        page.detailAir?.let { rows ->
+            val visibleRows = if (compactAir) rows.filter { it.action is PageAction.AirForecastInfo || it.action == PageAction.Units } else rows
+            if (visibleRows.isNotEmpty()) card(page.detailAirTitle) { AirRows(visibleRows, colors, onAction) }
+        }
+        page.dailyAqi?.takeUnless { compactAir }?.let { aqi ->
             card(aqi.title) {
                 aqi.cells?.let { cells -> AqiTable(cells, colors, null, Modifier.clickable { onAction(PageAction.AirInfo("aqi")) }) }
                 aqi.legacyRows?.let { rows -> DustRows(rows, colors, onAction) }
             }
         }
-        page.dayDetails?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors, content.regionalDate) } }
+        page.dayDetails?.takeUnless { datedDetails }?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors, content.regionalDate) } }
         page.attribution?.let { Box(Modifier.testTag(ForecastTags.block(block++))) { Attribution(it, colors, onAction) } }
         footer()
     }

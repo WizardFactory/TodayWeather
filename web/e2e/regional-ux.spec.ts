@@ -235,7 +235,7 @@ test.describe("international device", () => {
     ).toBeVisible();
   });
 
-  test("SC-5 SC-6 SC-7 SC-8 FC-3 FC-6 FC-7 FC-10 PL-2 PL-5 forecast pills, access and air sheet @candidate", async ({
+  test("SC-5 SC-6 SC-7 SC-8 FC-3 FC-6 FC-7 FC-10 PL-2 PL-5 forecast expansion, dated reading and air sheet @candidate", async ({
     page,
   }) => {
     await page.clock.install({ time: now });
@@ -289,16 +289,23 @@ test.describe("international device", () => {
     page.on("request", (req) => {
       if (req.url().startsWith(api)) requests.push(req.url());
     });
-    const wind = page.getByRole("tab", { name: "Wind & Gusts" });
+    const wind = page.getByRole("button", { name: "Show wind and humidity" });
     await wind.click();
-    await expect(wind).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tabpanel")).toContainText("26.8 mph");
-    expect((await wind.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await wind.press("ArrowRight");
-    await expect(page.getByRole("tabpanel")).toContainText("WBGT");
-    await page.getByRole("tab", { name: "Air & Pollen" }).click();
-    await expect(page.getByRole("tabpanel")).toContainText("2026-04-15 (UTC)");
-    await expect(page.getByRole("tabpanel")).toContainText("Google Maps");
+    await expect(page.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    const timeList = page.locator(".forecast-slot-list");
+    await timeList.locator("summary").click();
+    const gust = timeList.getByRole("button", { name: /11:00 AM/i }).first();
+    await gust.click();
+    const reading = page.getByRole("dialog");
+    await expect(reading).toContainText("26.8 mph");
+    await expect(reading).toContainText("WBGT");
+    expect((await gust.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Escape");
+    await expect(gust).toBeFocused();
+    await pollen.getByRole("button", { name: "Forecast details" }).click();
+    await expect(reading).toContainText("2026-04-15 (UTC)");
+    await expect(reading).toContainText("Google Maps");
+    await page.keyboard.press("Escape");
     expect(requests).toEqual([]);
     await page
       .locator(".view-tabs button")
@@ -457,7 +464,7 @@ test.describe("regional forecast smoke", () => {
     await expect(
       page.locator(".forecast-timed-evidence dd").filter({ hasText: /UV ≥ 3/ }),
     ).toHaveCount(1);
-    await expect(page.locator(".hourly-metrics")).toBeVisible();
+    await expect(page.getByRole("button", { name: /show wind and humidity/i })).toBeVisible();
     await weather(page, "DE", {
       timezone: { timezoneId: "Europe/Berlin" },
       pollenForecastAvailable: true,
@@ -532,9 +539,9 @@ test.describe("RX-2 review regressions in English", () => {
     };
     await weather(page, "JP", { airInfoList: [station] });
     await page.goto("/weather/tokyo/hourly");
-    const toggle = page.getByRole("tab", { name: "Air & Pollen" });
+    const toggle = page.locator('[data-weather-air="hourly"]').getByRole("button", { name: "Air details" });
     await toggle.click();
-    const panel = page.getByRole("tabpanel");
+    const panel = page.getByRole("dialog", { name: "Air details" });
     const observed = panel.getByRole("table", {
       name: "Observed",
       exact: true,

@@ -53,6 +53,7 @@ data class WeatherEntry(
     /** Exact response fields for regional UI. Legacy rendering still uses the merged weather. */
     val liveWeather: JsonObject? = null,
     val selectionEvidence: ForecastWireEvidence? = null,
+    val preciseHours: List<JsonObject> = emptyList(),
 )
 
 /** An optional short-lived server1 response. Keep it out of the place weather cache. */
@@ -139,6 +140,31 @@ class WeatherRepository(
 
     /** Keys of the places awaiting HTTP (the title's spinner). */
     val loading: StateFlow<Set<String>> = running.asStateFlow()
+
+    enum class PresentationLoad { UNDECIDED, RUNNING, PUBLISHED, FAILED, NO_ATTEMPT }
+
+    private data class PresentationTarget(val place: String, val location: String, val settings: RequestSettings)
+    private val settledPresentation = mutableMapOf<PresentationTarget, PresentationLoad>()
+    private val pendingPresentation = mutableMapOf<PresentationTarget, Long>()
+    private val presentationRevision = MutableStateFlow(0L)
+    val presentationChanges: StateFlow<Long> = presentationRevision.asStateFlow()
+
+    fun presentationLoad(place: Place, units: UnitSettings, language: String): PresentationLoad = synchronized(this) {
+        val target = PresentationTarget(key(place), locationKey(place), RequestSettings(units, language))
+        val settled = settledPresentation[target]
+        when {
+            settled == PresentationLoad.FAILED -> PresentationLoad.FAILED
+            target in pendingPresentation -> PresentationLoad.RUNNING
+            else -> settled ?: PresentationLoad.UNDECIDED
+        }
+    }
+
+    internal fun noPresentationAttempt(place: Place, units: UnitSettings, languages: List<String>) = synchronized(this) {
+        val target = PresentationTarget(key(place), locationKey(place), RequestSettings(units, WeatherRequests.acceptLanguage(languages)))
+        if (target !in pendingPresentation && settledPresentation.putIfAbsent(target, PresentationLoad.NO_ATTEMPT) == null) {
+            presentationRevision.update { it + 1 }
+        }
+    }
 
     /**
      * The ten-minute gate applies to the place's most recent load in the same language and units.
@@ -266,16 +292,26 @@ class WeatherRepository(
         place: Place, units: UnitSettings, languages: List<String>, force: Boolean, reserveWidgetAttempt: (() -> Boolean)?,
     ): LoadResult {
         val settings = RequestSettings(units, WeatherRequests.acceptLanguage(languages))
+        val target = PresentationTarget(key(place), locationKey(place), settings)
         // Widget admission only checks the cache until the duplicate and budget checks allow it to start.
         if (place.disable) return LoadResult.Skipped
         val foreground = reserveWidgetAttempt == null
         if (!force && !canLoad(place, settings, foreground)) {
-            if (foreground) selectCached(place, settings)
+            if (foreground) {
+                noPresentationAttempt(place, units, languages)
+                selectCached(place, settings)
+            }
             return LoadResult.Skipped
         }
         val started = clock()
         val url = WeatherRequests.url(baseUrl, place, units) ?: run {
-            if (reserveWidgetAttempt == null) fetched("invalid_input", started)
+            if (foreground) {
+                fetched("invalid_input", started)
+                synchronized(this) {
+                    settledPresentation[target] = PresentationLoad.FAILED
+                    presentationRevision.update { it + 1 }
+                }
+            }
             return LoadResult.Failed(IllegalArgumentException("no location or address"))
         }
         val key = key(place)
@@ -305,6 +341,10 @@ class WeatherRepository(
                 latestLocationRequest[location] = attempt
                 activeRequestLocations[it] = setOf(key, location)
                 running.update { it + key }
+                if (foreground) {
+                    pendingPresentation[target] = it
+                    presentationRevision.update { revision -> revision + 1 }
+                }
             }
         }
         return try {
@@ -336,8 +376,16 @@ class WeatherRepository(
             val converted = parsed.mapCatching { withContext(compute) { WeatherConverter.convert(it) } }
                 .onFailure { if (it is CancellationException) throw it }
             if (!latest(key, location, request)) return LoadResult.Superseded
-            val city = converted.getOrNull() ?: return LoadResult.Failed(converted.exceptionOrNull() ?: body.exceptionOrNull(), network = body.isFailure,
-                unconvertible = parsed.isSuccess)
+            val city = converted.getOrNull() ?: run {
+                synchronized(this) {
+                    if (foreground && ownsRequest(key, location, request)) {
+                        settledPresentation[target] = PresentationLoad.FAILED
+                        presentationRevision.update { it + 1 }
+                    }
+                }
+                return LoadResult.Failed(converted.exceptionOrNull() ?: body.exceptionOrNull(), network = body.isFailure,
+                    unconvertible = parsed.isSuccess)
+            }
             // One answer at a time is stored, and only while it is the latest of its place, so a slower write of an
             // older answer cannot follow a newer one in memory or in the cache.
             commits.withLock {
@@ -372,6 +420,8 @@ class WeatherRepository(
                     liveWeather = city,
                     selectionEvidence = response?.let { ForecastWireEvidence(it, request.toString(), key(updated), units.airUnit,
                         settings.language, version = WeatherRequests.VERSION) },
+                    preciseHours = if (country == "KR") (response?.get("shortest") as? JsonArray)
+                        ?.filterIsInstance<JsonObject>().orEmpty() else emptyList(),
                 )
                 val newKey = key(updated)
                 val resolvedLocation = locationKey(updated)
@@ -390,7 +440,13 @@ class WeatherRepository(
                     latestLocationRequest[resolvedLocation] = latestLocationRequest.getValue(location)
                     val stamp = LoadStamp(entry.loadedAt, settings, locations)
                     cacheKeys.forEach { loadStamps[it] = stamp }
+                    if (foreground) {
+                        settledPresentation[target] = PresentationLoad.PUBLISHED
+                        settledPresentation[PresentationTarget(newKey, resolvedLocation, settings)] = PresentationLoad.PUBLISHED
+                        pendingPresentation.remove(target, request)
+                    }
                     entries.update { it + cacheKeys.associateWith { published } }
+                    if (foreground) presentationRevision.update { it + 1 }
                     cacheKeys to published
                 }
                 writeAliases(cacheKeys, published)
@@ -398,7 +454,13 @@ class WeatherRepository(
                 LoadResult.Loaded(key, published, updated)
             }
         } finally {
-            synchronized(this) { activeRequestLocations.remove(request) }
+            synchronized(this) {
+                activeRequestLocations.remove(request)
+                if (pendingPresentation.remove(target, request)) {
+                    settledPresentation.putIfAbsent(target, PresentationLoad.NO_ATTEMPT)
+                    presentationRevision.update { it + 1 }
+                }
+            }
         }
     }
 

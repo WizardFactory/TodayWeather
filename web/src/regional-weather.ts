@@ -579,7 +579,7 @@ export function regionalForecast(
   }
   for (const row of normalized.daily) {
     const date = row.at.slice(0, 10);
-    dailyUv.set(date, Math.max(dailyUv.get(date) ?? 0, row.uvIndex ?? 0));
+    if (row.uvIndex != null) dailyUv.set(date, Math.max(dailyUv.get(date) ?? 0, row.uvIndex));
   }
   const todayUv = Math.max(current.uvIndex ?? 0, dailyUv.get(localDate) ?? 0);
   const dailyLow = new Map(

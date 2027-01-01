@@ -352,6 +352,7 @@ class WeatherSession(
 
     private fun canFetch(place: Place, units: UnitSettings, tags: List<String>): Boolean {
         if (repository.canLoad(place, units, tags)) return true
+        repository.noPresentationAttempt(place, units, tags)
         scope.launch { repository.selectCached(place, units, tags) }
         return false
     }

@@ -28,8 +28,8 @@ In **Hourly**, expand wind and humidity to read a gust at its forecast time. Sel
 
 When daylight saving repeats an hour, check the UTC offset in the time list. The hourly details show the preceding day's same-hour temperature when that reading is available.
 
-In **Daily**, select a date in the chart or in the three-day comparison. The details identify a day's high and low and label measured and forecast precipitation by their source and period when available. Choose another date or close the detail to return to the forecast.
+In **Daily**, select a date in the chart or in the three-day comparison. The details identify the day's high and low and label precipitation by its source and period when available. Choose another date with the picker. When the day has hourly readings, open **Hourly** and use **Back** to return to that day. Close the detail to return to the opening control with your last date selected.
 
 Open **Air quality details** from either forecast tab. Change the pollutant to inspect its values, then close the sheet or return to the forecast tab you opened it from.
 
-For French Vigilance, the summary shows the applicable level and any selected later increase. Open the warning to read the original coverage periods in city time and follow the issuing agency's link.
+For French Vigilance, the summary shows the strongest applicable level first and names a verified later increase or alert when available. Open the warning to read each original coverage period and follow the issuing agency's link. The list labels times in UTC until the location's time zone is known.

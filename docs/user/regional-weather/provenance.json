@@ -60,54 +60,58 @@
       "sha256": "13bdcb09fc8acfa51303590346fe739f444cb53f110d88ad4aeac31a27e21097"
     },
     "screenshots/web-hourly-gust.png": {
-      "platform": "WebApp on Ego Lite, loopback fixture server",
+      "platform": "WebApp on Ego Lite with loopback fixtures",
       "scenario": "C3",
+      "locale": "en-US",
       "size": [
         393,
         852
       ],
-      "locale": "en-US",
       "as_of": "2026-12-14T00:20:00Z",
       "fixture_sha256": "eb8c87dd34d97aaa07d10b87c87698d0cdd3d9c6147559deb5d070c7f2cb2ac9",
       "input_sha256": [
         "eb8c87dd34d97aaa07d10b87c87698d0cdd3d9c6147559deb5d070c7f2cb2ac9"
       ],
-      "sha256": "8f7c3d869e5d378ecbaba1da63c2a14e266ea9259a7679d7c847076045828851"
+      "sha256": "f54223a151bb6c2d5a8fe0444fb6cf63f078cbfbace75c462fda833adfe8d1cf",
+      "clock_epoch_ms": 1797207600000,
+      "notification_cleared_after_ms": 5157
     },
     "screenshots/web-daily-reading.png": {
-      "platform": "WebApp on Ego Lite, loopback fixture server",
+      "platform": "WebApp on Ego Lite with loopback fixtures",
       "scenario": "C5",
+      "locale": "ko-KR",
       "size": [
         393,
         852
       ],
-      "locale": "ko-KR",
       "as_of": "2026-12-14T00:20:00Z",
       "fixture_sha256": "28283c4092291fd5aeeec14d58df6565da0c8f39b28bdcfd47986f13d471b159",
       "input_sha256": [
         "28283c4092291fd5aeeec14d58df6565da0c8f39b28bdcfd47986f13d471b159"
       ],
-      "sha256": "d00b15bf6c566f6048db91cf6b25e18706d8e2551aab94051e0b5b8085bf1bb9"
+      "sha256": "47f5089c0915b38a78364ec6c9fc4f72b26874ab4781dc775a43ac688eae3a90",
+      "clock_epoch_ms": 1797207600000,
+      "notification_cleared_after_ms": 5123
     },
     "screenshots/web-vigilance-periods.png": {
-      "platform": "WebApp on Ego Lite, loopback fixture server",
+      "platform": "WebApp on Ego Lite with loopback fixtures",
       "scenario": "C12",
+      "locale": "fr-FR",
       "size": [
         393,
         852
       ],
-      "locale": "fr-FR",
       "as_of": "2026-12-14T00:20:00Z",
       "fixture_sha256": "610410a571ba9f18f32de751bb05018b4dcf1bd72c39ab98850b25a5129317d4",
       "input_sha256": [
         "4e7e50dc5fb5c5f9d07b38d9b4046042c19f62a9a23f4faa9824391fb729a4d4",
         "610410a571ba9f18f32de751bb05018b4dcf1bd72c39ab98850b25a5129317d4"
       ],
-      "sha256": "b6c1853707175acef58dee35b865e204b485f20f88c2574e9ae75d299d013bf9"
+      "sha256": "4a5a5fe9fc891524e3a365a714864981dc8b03c6e41fa9666f089b544acb0e73"
     }
   },
-  "manual_sha256": "91a6bec74b5044d9ea2300f622af3d13d43fc820390522aa06d4d2ad6ad2d6db",
-  "pdf_sha256": "b5ef741338fbe490fee3689f6ebb3fef5eaacba65ddb296ad9a91fef4e4a7e5f",
+  "manual_sha256": "6263ad5fdb8d77843c5d26462f631b1673474f9aaaa865761998d97065fcaba1",
+  "pdf_sha256": "2df2f71e92f66aa69a5a39805cacd0764ac505103b0d96c8d7c762d63bb87112",
   "sources": {
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/RegionalNavigationDeviceTest.kt": "b750f28e86562454d604ca1141317873d895dec616aa8beb7b92849f3ac5184b",
     "ios/TodayWeatherTests/RegionalNavigationTests.swift": "4210d2553586e7a295b9d024844867430a75b1d43928f412b60ed7af58a55288",
@@ -118,14 +122,22 @@
     "change": "#2613 C / #3464",
     "base": "3896dec3ad90819e28c385186359eb0ee4c2c56b",
     "date": "2027-01-01",
-    "data": "Saved weather and synthetic, local warning and station fixtures",
-    "web_release_manifest_sha256": "47002b94a495eb18d2abe328dccc098fcb707eb26adda1bc36605a2c66a08722",
+    "data": "Archived weather, simulated official periods and isolated loopback transport. Paris air unit envelope matches the fixture request.",
+    "web_release_manifest_sha256": "9bd9fe92aa7f8a9e67f9f82869c6f00e9f193ea39e3435c9c8e8975ad2531bb9",
     "candidate_web_sources": {
-      "web/src/Charts.tsx": "9e85f24231bf710b697a9f13e8ae973cff0d48cb64f74a38a98ec62690bad777",
-      "web/src/ForecastReading.tsx": "800c1c27918d2deeaea7e672787f677da8b9e41fcdd90229f6f2ba8b2332c293",
-      "web/src/forecast-presentation.ts": "4873048aeeddf18aa47473d119114ef7506986761fc5562a744585c033df6ec0",
-      "web/src/Weather.tsx": "2fa551237d7d84bd25511e21cf48c2dbeccc607d796de2d0d00b948057acec61",
-      "web/src/regional-weather.ts": "db3c845bf67abb05b8afe47b0f154124e06559ba94c7f4aa5866a5a829cae858"
-    }
+      "web/src/Charts.tsx": "f73e0a1bc958ffddb238be7c25cdbc83b2b7bafb6bc0d3da6c76e7c3fa93c5ae",
+      "web/src/ForecastReading.tsx": "5e2b7b874f8413670d6cbb151962346fb7c49ce6f89e337f1006aa2db9154a04",
+      "web/src/RegionalForecast.tsx": "951a6661a5b4761362e67f6f8e0d4b8447d78b9308b5c17cecf61734d2b6830f",
+      "web/src/Weather.tsx": "f4e4963e669435f2e8f3251985f45aba2fd6e413aafe959dc3cfa8566cc8ad65",
+      "web/src/forecast-presentation.ts": "b7b00b5c8091f176d43ed08c773301b48ff9afa4292781c86b66c9d4c6385937",
+      "web/src/i18n/en.ts": "0fce48ad6480331dde029dc167dee928c8954b1395f4380d36cfab5465f709da",
+      "web/src/i18n/fr.ts": "efa294f454f0ec958aec5c52b9b8a7fe088b4494cecfbd46d8a03a853da9340d",
+      "web/src/i18n/ko.ts": "a2adeae5f50059912bdf8bed8c1faf8efdc718b4f2a0f651376e3bcdb2eca518",
+      "web/src/locale.ts": "9b6808fed36a2f62758fe030ac806087bf4ad2c6b98d522d848855df192dc01f",
+      "web/src/regional-weather.ts": "3d556595ca7fe23418ce11dcfcf2febf71a9d194c716d5bfa33a1754a41682c4",
+      "web/src/style.css": "12df67392f33b3db2d3c169b7984e811b00b0b2e17a1ea41db39d86a06d5dacf",
+      "web/src/use-regional-weather.ts": "79e0e6b9c87d990b9d6640483ae3e805c02cb0e2b25e9da927615798e5fb9358"
+    },
+    "corrects": "d80a31486619ec3ddebcea05beb2133038132021"
   }
 }

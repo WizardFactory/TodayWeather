@@ -47,11 +47,13 @@ public struct WeatherEntry: Sendable, Equatable {
     public let viewedLocation: Location?
     public let isLive: Bool
     public let selectionEvidence: ForecastWireEvidence?
+    public let preciseHours: [JSONValue]
 
     public init(weather: JSONObject, loadedAt: Date, coordinateAirForecastAvailable: Bool = false,
                 coordinatePollenForecastAvailable: Bool = false, timeZoneId: String? = nil,
                 summaryRequest: String? = nil, viewedCountry: String? = nil, viewedLocation: Location? = nil,
-                isLive: Bool = false, requestLanguage: String? = nil, selectionEvidence: ForecastWireEvidence? = nil) {
+                isLive: Bool = false, requestLanguage: String? = nil, selectionEvidence: ForecastWireEvidence? = nil,
+                preciseHours: [JSONValue] = []) {
         self.summaryRequest = summaryRequest
         self.requestLanguage = requestLanguage
         self.weather = weather
@@ -63,6 +65,7 @@ public struct WeatherEntry: Sendable, Equatable {
         self.viewedLocation = viewedLocation
         self.isLive = isLive
         self.selectionEvidence = selectionEvidence
+        self.preciseHours = preciseHours
     }
 }
 
@@ -184,11 +187,40 @@ public final class WeatherRepository {
     /// Every place's next gated load runs (a unit or setting change resets `loadTime` of every city).
     public func invalidateAll() { loadTimes.removeAll() }
 
-    private var failedWeatherKeys: Set<String> = []
+    public enum PresentationLoad: Equatable, Sendable {
+        case undecided, running, published, failed, noAttempt
+    }
 
-    /// Presentation status of the latest completed request for this place. The cached entry retains its own authority.
-    public func presentationLoadFailed(_ place: Place) -> Bool {
-        failedWeatherKeys.contains(Self.key(place))
+    private struct PresentationRequest: Hashable {
+        let key: String
+        let location: Location?
+        let units: UnitSettings
+        let language: String
+
+        init(_ place: Place, _ units: UnitSettings, _ language: String) {
+            self.key = WeatherRepository.key(place)
+            self.location = place.location
+            self.units = units
+            self.language = language
+        }
+    }
+
+    private var settledPresentation: [PresentationRequest: PresentationLoad] = [:]
+    private var pendingPresentation: [PresentationRequest: Int] = [:]
+
+    public func presentationLoad(_ place: Place, units: UnitSettings, language: String) -> PresentationLoad {
+        let target = PresentationRequest(place, units, language)
+        let settled = settledPresentation[target]
+        if settled == .failed { return .failed }
+        if pendingPresentation[target] != nil { return .running }
+        return settled ?? .undecided
+    }
+
+    func noPresentationAttempt(_ place: Place, units: UnitSettings, language: String) {
+        let target = PresentationRequest(place, units, language)
+        if settledPresentation[target] == nil && pendingPresentation[target] == nil {
+            settledPresentation[target] = .noAttempt
+        }
     }
 
     /// The weather `place` has: from this process, else from the cache.
@@ -209,19 +241,31 @@ public final class WeatherRepository {
     /// Loads `place` unless the gate stops it (`force` bypasses the gate, as a manual refresh, the retry button and the timer
     /// do, after `reloadCity`). `acceptLanguage` is the WebView's header (`ShellLocale.acceptLanguage`).
     public func load(_ place: Place, units: UnitSettings, acceptLanguage: String, force: Bool) async -> LoadResult {
-        if place.disable || (!force && !canLoad(place)) { return .skipped }
+        if place.disable || (!force && !canLoad(place)) {
+            noPresentationAttempt(place, units: units, language: acceptLanguage)
+            return .skipped
+        }
+        let target = PresentationRequest(place, units, acceptLanguage)
         let started = clock.now
         let location = place.location
         guard let text = WeatherRequests.url(base: baseURL ?? "", lat: location?.lat, long: location?.long,
                                              address: place.address, units: UnitSettings.keys.map { ($0, units.value($0)) })
         else {
             fetched("invalid_input", since: started)
+            settledPresentation[target] = .failed
             return .failed(network: false, unconvertible: false)
         }
         let key = Self.key(place)
         requests += 1
         let request = requests
         latestRequest[key] = request
+        pendingPresentation[target] = request
+        defer {
+            if pendingPresentation[target] == request {
+                pendingPresentation[target] = nil
+                if settledPresentation[target] == nil { settledPresentation[target] = .noAttempt }
+            }
+        }
         loading.insert(key)
         // The route is public; the place's coordinates or address are the user's and stay private in the log.
         let route = text.contains("/coord/") ? "coord" : text.contains("/kma/addr") ? "kma-addr" : "addr"
@@ -252,13 +296,13 @@ public final class WeatherRepository {
         fetched(outcome.isNetwork ? "network_error" : "success", since: started)
         Self.log.info("weather response \(request, privacy: .public) \(String(describing: outcome.label), privacy: .public)")
         // An answer to a request a later one replaced counts for nothing, a failure included.
-        guard latestRequest[key] == request else { return .superseded }
+        guard latestRequest[key] == request, !Task.isCancelled else { return .superseded }
         switch outcome {
         case .network:
-            failedWeatherKeys.insert(key)
+            settledPresentation[target] = .failed
             return .failed(network: true, unconvertible: false)
         case .unconvertible:
-            failedWeatherKeys.insert(key)
+            settledPresentation[target] = .failed
             return .failed(network: false, unconvertible: true)
         case .converted(let city, let airForecastAvailable, let pollenForecastAvailable, let timeZoneId, let raw):
             // Stored at once on the main actor, so a slower answer of an older request cannot follow a newer one.
@@ -277,10 +321,11 @@ public final class WeatherRepository {
                                      viewedCountry: country, viewedLocation: updated.location, isLive: true, requestLanguage: acceptLanguage,
                                      selectionEvidence: ForecastWireEvidence(raw: raw, generation: String(request),
                                                                             placeId: Self.key(updated), airUnit: units.airUnit,
-                                                                            language: acceptLanguage, version: TWModel.apiVersion))
+                                                                            language: acceptLanguage, version: TWModel.apiVersion),
+                                     preciseHours: country == "KR" ? raw["shortest"]?.arrayValue ?? [] : [])
             let newKey = Self.key(updated)
-            failedWeatherKeys.remove(key)
-            failedWeatherKeys.remove(newKey)
+            settledPresentation[target] = .published
+            settledPresentation[PresentationRequest(updated, units, acceptLanguage)] = .published
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.
             if newKey != key { loadTimes[newKey] = entry.loadedAt }

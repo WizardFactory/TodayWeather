@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { selectForecast, type Place, type SelectionScope, type Units, type Weather } from "@todayweather/core";
 import { fetchCoordinateAirForecast, fetchCoordinatePollenForecast, fetchCoordinateWarnings } from "./api";
@@ -42,12 +42,13 @@ export function useRegionalWeather(
   const uiLanguage = language();
   const unitsKey = warningUnitQuery(units);
   const target = place?.warningLocation ?? place;
-  const country = weather?.location.country || place?.country || null;
+  const queryCountry = weather?.location.country || place?.country || null;
   const key = JSON.stringify([place?.id, place?.lat, place?.lon, units, requestLanguage, uiLanguage]);
   const request = weather && selectionRequestForWeather(weather);
   const last = useRef<{ key: string; weather: Weather }>(undefined);
   const acceptedWeather = !languageReady ? undefined
     : request && !isSnapshot && !pendingWeather ? weather : last.current?.key === key ? last.current.weather : undefined;
+  const country = acceptedWeather?.location.country || place?.country || null;
   const acceptedRequest = acceptedWeather && selectionRequestForWeather(acceptedWeather);
   const scope: SelectionScope = {
     placeId: place?.id ?? "",
@@ -56,12 +57,16 @@ export function useRegionalWeather(
     language: requestLanguage,
     airUnit: acceptedRequest?.airUnit ?? units.airUnit,
     version: acceptedRequest?.version ?? "v000903",
-    status: !online ? "offline" : !liveMode || isSnapshot && !acceptedWeather ? "cache" :
-      weatherFailed || isSnapshot ? acceptedWeather ? "failed" : pendingWeather ? "live" : "unavailable" : "live",
+    status: !online ? "offline" : !liveMode ? "cache" :
+      weatherFailed ? "failed" : pendingWeather ? "live" : isSnapshot ? "cache" : "live",
   };
   const live = liveMode && online && !isSnapshot;
   const proof = scope.status === "live" || scope.status === "failed";
-  const zone = acceptedWeather?.source === "KMA" ? "Asia/Seoul" : acceptedWeather?.timeZoneId;
+  const zone = useMemo(() => {
+    if (!acceptedWeather || !acceptedWeather.timeZoneId && acceptedWeather.source !== "KMA") return undefined;
+    const clock = cityTime(acceptedWeather);
+    return clock.zone !== "UTC" || acceptedWeather.timeZoneId === "UTC" ? clock.zone : undefined;
+  }, [acceptedWeather]);
   const point = weather?.location;
   const scopeKey = JSON.stringify([key, proof, forecastView, scope.status === "offline"]);
   useLayoutEffect(() => {
@@ -89,7 +94,7 @@ export function useRegionalWeather(
   const warnings = useQuery({
     queryKey: warningKey,
     queryFn: ({ signal }) => complete("warnings", warningKey, () => fetchCoordinateWarnings(place!, signal, units)),
-    enabled: live && forecastView && !!place && !!country && country !== "KR",
+    enabled: live && forecastView && !!place && !!queryCountry && queryCountry !== "KR",
     staleTime: 60_000,
     retry: false,
   });
@@ -122,11 +127,11 @@ export function useRegionalWeather(
   const input = owner.input(visit, scope, now, acceptedWeather);
   // Normalization verifies the requested display units before exposing server-ranked text.
   const selection = selectForecast(scope, { ...input, ranked: acceptedWeather?.rankedSummary ? input.ranked : undefined }, now);
-  const messages = forecastMessages(selection, acceptedWeather, acceptedWarnings, zone ?? (country === "FR" ? "Europe/Paris" : undefined), now);
+  const messages = forecastMessages(selection, acceptedWeather, acceptedWarnings, zone, now);
   const response = receipt ?? cachedBulletin;
   const deadlines = [
     ...(response?.sources ?? []).map(source => Date.parse(source.freshUntil ?? "")),
-    ...(response?.warnings ?? []).flatMap(warning => [Date.parse(warning.effectiveAt), warningEnd(warning)]),
+    ...(response?.warnings ?? []).flatMap(warning => [Date.parse(warning.effectiveAt), Date.parse(warning.onsetAt ?? (warning as { periodStartsAt?: string }).periodStartsAt ?? ""), warningEnd(warning)]),
     Date.parse(air.data?.retrievedAt ?? "") + 3_600_000,
     Date.parse(pollen.data?.retrievedAt ?? "") + 86_400_000,
     ...(air.data?.rows ?? []).map(row => Date.parse(row.at)),
@@ -136,6 +141,7 @@ export function useRegionalWeather(
     const date = clock.wallStamp(now).slice(0, 10);
     const tomorrow = new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10);
     deadlines.push(clock.wallToInstant(tomorrow + " 00:00:00"));
+    deadlines.push(now - now % 86_400_000 + 86_400_000);
     const localMinute = Number(clock.wallStamp(now).slice(14, 16));
     // Check the next real hour, including an offset jump or repeat.
     deadlines.push(now - now % 60_000 + (60 - localMinute) * 60_000);
@@ -156,12 +162,11 @@ export function useRegionalWeather(
     };
   }, [place?.id, next]);
   return {
-    active, selection, messages,
+    active, selection, messages, warningZone: zone, cacheCompatibility: !online || scope.status === "cache",
     warningCached: !!cachedBulletin && !receipt,
     forecast: weather
       ? regionalForecast(weather, now, active.length > 0, live && weather.coordinateAirForecastAvailable ? air.data ?? undefined : undefined,
         live && weather.coordinatePollenForecastAvailable ? pollen.data ?? undefined : undefined)
       : undefined,
-    pendingAirPollen: live && (air.isLoading || pollen.isLoading),
   };
 }

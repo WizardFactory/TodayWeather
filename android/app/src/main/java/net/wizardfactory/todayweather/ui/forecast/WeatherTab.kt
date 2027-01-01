@@ -95,7 +95,6 @@ import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.data.WeatherEntry
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.cityRecord
-import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
@@ -200,8 +199,8 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                        locating: Boolean = false, onNoPlace: () -> Unit = {}, onWarnings: () -> Unit = {},
                        now: () -> Long = System::currentTimeMillis, regionalDate: String? = null,
                        onRegionalWarning: ((String?) -> Unit)? = null, regional: RegionalForecast? = null,
-                       footerLink: String? = null, onExternal: (String) -> Unit = {}, hourlyMetric: HourlyPill = HourlyPill.WEATHER,
-                       onMetric: (HourlyPill) -> Unit = {}, tabReturn: ForecastTabReturn? = null,
+                       footerLink: String? = null, onExternal: (String) -> Unit = {},
+                       tabReturn: ForecastTabReturn? = null,
                        finishReturn: (ForecastTabReturn) -> Unit = {}, captureAir: ((ForecastReturnPosition) -> Unit)? = null,
                        airSheetOpen: Boolean = false, hasAirTab: Boolean = true): TabContent {
     val type = if (tab == Tab.DAILY) ForecastType.MID else ForecastType.SHORT
@@ -319,7 +318,6 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         if (regional?.hasWarning != true) warningOpen = false
     }
     val colors = ForecastColors.of(theme, type == ForecastType.MID)
-    val metric = hourlyMetric.takeIf { regional?.policy?.pills?.contains(it) == true } ?: HourlyPill.WEATHER
     var reading by rememberSaveable(place?.location) { mutableStateOf(tabReturn?.position?.reading) }
     var readingOpen by rememberSaveable(place?.location) { mutableStateOf(false) }
     var detailOrigin by rememberSaveable(place?.location, stateSaver = ForecastReturnPosition.Saver) {
@@ -442,15 +440,10 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                         host.onExpand(visit.expand)
                     },
                     onPrevious = host.onPrevious, onNext = host.onNext, onAction = onAction, scrollState = scroll,
-                    beforeChart = {
-                        if (regional != null && place?.disable == false) {
-                            if (type == ForecastType.SHORT && regional.policy.pills.size > 1) {
-                                RegionalMetricTabs(regional.policy.pills, metric, colors, onMetric)
-                            }
-                        }
-                    },
-                    messages = regional?.presentation?.takeUnless { it.owner == "compatibility" }?.messages,
+                    messages = regional?.presentation?.takeUnless { it.owner == "compatibility" && regional.allowsCompatibility }?.messages,
                     onForecastWarning = { warningOpen = true },
+                    compactAir = regional?.hasAir == true,
+                    datedDetails = regional?.days?.isNotEmpty() == true,
                     gusts = if (expanded && type == ForecastType.SHORT && regional != null) {
                         val times = chartRows.orEmpty().map { (it as? JsonObject)?.forecastPoint(regional.zone, daily = false)?.toLong() }
                         forecastGustMarkers(regional, times)
@@ -468,16 +461,17 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                     },
                     afterChart = {
                         if (regional != null) {
-                            if (type == ForecastType.SHORT && metric != HourlyPill.WEATHER)
-                                RegionalHourlyMetrics(regional, metric, colors, texts, { openAir("aqi", "regional-inline-air") }, { pollen = regional.kmaPollen })
-                            ForecastReadingRoutes(regional, colors, daily = type == ForecastType.MID, selected = reading,
+                            if (type == ForecastType.SHORT && regional.kmaPollen.isNotEmpty()) {
+                                RegionalAction(stringResource(R.string.LOC_POLLEN_RISK), colors.link, colors.card) { pollen = regional.kmaPollen }
+                            }
+                            ForecastReadingRoutes(regional, colors, daily = type == ForecastType.MID, selected = reading, requestedDate = regionalDate,
                                 focusModifier = ::focusModifier, select = ::openReading)
                             if (regional.hasAir) {
                                 RegionalAction(stringResource(R.string.regional_air_details), colors.link, colors.card,
                                     Modifier.padding(horizontal = 12.dp).testTag("regional-inline-air").then(focusModifier("regional-inline-air"))) {
                                     openAir("aqi", "regional-inline-air")
                                 }
-                                RegionalAirContent(regional, "aqi", colors.text)
+                                CompactForecastAir(regional, colors.text)
                             }
                             if (regional.hasWarning || regional.country == "KR") {
                                 RegionalAction(stringResource(R.string.LOC_FORECAST_WARNINGS), colors.link, colors.card,

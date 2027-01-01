@@ -1,18 +1,17 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import {
   convertValue,
   formatValue,
   type CoordinateAirForecast,
-  type HourlyPill,
   type RegionalPollen,
   type Weather,
 } from "@todayweather/core";
+import { kmaWarningName, pollenSpecies } from "./forecast-presentation";
 import { ExternalLink } from "./navigation";
 import { coreText, t } from "./i18n";
 import { dateText, hourText, instantText } from "./locale";
 import { pollutantUnit } from "./air";
-import { windText } from "./format";
 import {
   kmaGrades,
   stationTrendCodes,
@@ -37,13 +36,25 @@ export function DetailDialog({
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const scroll = { x: window.scrollX, y: window.scrollY };
+    const width = window.innerWidth;
+    const anchorY = trigger?.getBoundingClientRect().top;
     const chart = trigger?.closest<HTMLElement>(".chart-scroll");
     const chartOffset = chart?.scrollLeft;
+    const anchor = chart && [...chart.querySelectorAll<HTMLElement>("[data-forecast-at]")]
+      .find(column => column.offsetLeft + column.offsetWidth > chart.scrollLeft);
+    const chartInset = anchor && chartOffset !== undefined ? anchor.offsetLeft - chartOffset : undefined;
     dialog.showModal();
     return () => {
       dialog.close();
-      if (chart && chartOffset !== undefined) chart.scrollLeft = chartOffset;
-      window.scrollTo(scroll.x, scroll.y);
+      if (chart && chartOffset !== undefined) {
+        const resolved = width !== window.innerWidth && anchor?.dataset.forecastAt
+          ? [...chart.querySelectorAll<HTMLElement>("[data-forecast-at]")]
+            .find(column => column.dataset.forecastAt === anchor.dataset.forecastAt) : undefined;
+        chart.scrollLeft = resolved && chartInset !== undefined ? resolved.offsetLeft - chartInset : chartOffset;
+      }
+      const y = width !== window.innerWidth && anchorY !== undefined && trigger?.isConnected
+        ? window.scrollY + trigger.getBoundingClientRect().top - anchorY : scroll.y;
+      window.scrollTo(scroll.x, y);
       if (trigger) {
         const target = trigger.isConnected
           ? trigger
@@ -86,20 +97,24 @@ export function WarningDetails({
   continuationIds = [],
 }: {
   warnings: ActiveWarning[];
-  zone: string;
+  zone?: string;
   continuationIds?: readonly string[];
 }) {
   return warnings.map((warning) => (
     <section key={warning.key} className="warning-detail">
-      <h3>{warning.headline || warning.event}</h3>
+      <h3>{warning.issuerId === "kma" ? kmaWarningName(warning) : warning.headline || warning.event}</h3>
+      {warning.issuerId === "kma" && kmaWarningName(warning) !== warning.event && <p>{warning.event}</p>}
       <p>
         {[warning.issuer, warning.severity, warning.scope]
           .filter(Boolean)
           .join(" · ")}
       </p>
-      {validity(warning, zone) && <p>
+      {warning.effective !== undefined && Number.isFinite(warning.effective) && (
+        <p>{t("forecast.text.published")} · {instantText(new Date(warning.effective), zone ?? "UTC")} {!zone && "UTC"}</p>
+      )}
+      {validity(warning, zone ?? "UTC") && <p>
         {warning.french && <>{t(warning.periodMaximum ? "forecast.periodMax" : "forecast.coverage")} · </>}
-        {validity(warning, zone)}
+        {validity(warning, zone ?? "UTC")}
       </p>}
       {warning.id && continuationIds.includes(warning.id) && <p>{t("forecast.continuation")}</p>}
       {warning.description && <p>{warning.description}</p>}
@@ -115,10 +130,6 @@ export function WarningDetails({
 
 function temperature(value: number, unit: string) {
   return `${formatValue(convertValue(value, "temperature", "C", unit), 1)}°${unit}`;
-}
-
-function speed(value: number, unit: string) {
-  return `${formatValue(convertValue(value, "wind", "m/s", unit), 1)} ${unit === "bft" ? "Bft" : unit}`;
 }
 
 export function warningTone(severity: string | undefined) {
@@ -174,11 +185,6 @@ export function ForecastTimedEvidence({ forecast, weather }: { forecast: Regiona
   </dl>;
 }
 
-const speciesLabels = {
-  BIRCH: "regional.birch",
-  JAPANESE_CEDAR: "regional.japaneseCedar",
-} as const;
-
 export function PollenDetails({
   pollen,
   kma,
@@ -225,11 +231,9 @@ export function PollenDetails({
           )}
           <ul>
             {[...row.plants, ...row.types].map((entry, index) => {
-              const key =
-                speciesLabels[entry.code as keyof typeof speciesLabels];
               return (
                 <li key={`${entry.code}:${index}`}>
-                  {key ? t(key) : entry.code.replaceAll("_", " ")}
+                  {pollenSpecies(entry.code) ?? t("regional.pollen")}
                   {entry.concentration !== undefined &&
                     ` · ${formatValue(entry.concentration, 1)} grains/m³`}
                   {entry.index !== undefined && ` · ${entry.index}/5`}
@@ -368,7 +372,7 @@ function StationTrendTable({
   );
 }
 
-function StationTrend({ data }: { data: StationTrendData }) {
+export function StationTrend({ data }: { data: StationTrendData }) {
   const { station, current, observed, forecast } = data;
   return (
     <>
@@ -405,152 +409,6 @@ function StationTrend({ data }: { data: StationTrendData }) {
           .filter(Boolean)
           .join(" · ")}
       />
-    </>
-  );
-}
-
-export function HourlyMetrics({
-  weather,
-  forecast,
-  active,
-  onChange,
-  onAir,
-  children,
-}: {
-  weather: Weather;
-  forecast: RegionalForecast;
-  active: HourlyPill;
-  onChange: (pill: HourlyPill) => void;
-  onAir?: (trigger: HTMLElement) => void;
-  children: ReactNode;
-}) {
-  const id = useId();
-  const { pills, hourly, time, pointsByInstant, freshAir, coordinatePollen } =
-    forecast;
-  const selected = pills.includes(active) ? active : "weather";
-  const tempUnit = weather.units.temperatureUnit;
-  const windUnit = weather.units.windSpeedUnit;
-  return (
-    <>
-      <div
-        className="hourly-metrics"
-        role="tablist"
-        aria-label={t("regional.metric")}
-        onKeyDown={(event) => {
-          const index = pills.indexOf(selected);
-          const next =
-            event.key === "Home"
-              ? 0
-              : event.key === "End"
-                ? pills.length - 1
-                : event.key === "ArrowRight"
-                  ? (index + 1) % pills.length
-                  : event.key === "ArrowLeft"
-                    ? (index + pills.length - 1) % pills.length
-                    : -1;
-          if (next < 0) return;
-          event.preventDefault();
-          onChange(pills[next]);
-          event.currentTarget.querySelectorAll("button")[next].focus();
-        }}
-      >
-        {pills.map((pill) => (
-          <button
-            key={pill}
-            type="button"
-            role="tab"
-            id={`${id}-${pill}`}
-            aria-controls={`${id}-panel`}
-            aria-selected={selected === pill}
-            tabIndex={selected === pill ? 0 : -1}
-            onClick={() => onChange(pill)}
-          >
-            {t(`regional.${pill}`)}
-          </button>
-        ))}
-      </div>
-      <div
-        role="tabpanel"
-        id={`${id}-panel`}
-        aria-labelledby={`${id}-${selected}`}
-        tabIndex={0}
-      >
-        {children}
-        {selected === "weather" ? null : selected === "airPollen" ? (
-          <>
-            {onAir && (
-              <button
-                className="button"
-                onClick={(event) => onAir(event.currentTarget)}
-              >
-                {t("regional.airDetails")}
-              </button>
-            )}
-            {forecast.stationTrend && (
-              <StationTrend data={forecast.stationTrend} />
-            )}
-            {freshAir && <AirForecastTable data={freshAir} zone={time.zone} />}
-            <PollenDetails
-              pollen={coordinatePollen ? [coordinatePollen] : []}
-              kma={forecast.kmaPollen}
-            />
-          </>
-        ) : (
-          <ul className="hourly-metric-rows">
-            {hourly.map((row) => {
-              const point = pointsByInstant.get(row.atMs);
-              const at = time.wallStamp(row.atMs);
-              const values =
-                selected === "wind"
-                  ? [
-                      row.windMps !== undefined
-                        ? `${t("regional.windSpeed")} ${speed(row.windMps, windUnit)}`
-                        : point?.wind != null
-                          ? `${t("regional.windSpeed")} ${formatValue(point.wind, 1)} Bft`
-                          : "",
-                      row.windGustMps !== undefined
-                        ? `${t("regional.gust")} ${speed(row.windGustMps, windUnit)}`
-                        : "",
-                      row.windDegrees !== undefined
-                        ? `${t("regional.direction")} ${windText(point?.windDirection ?? "")} ${row.windDegrees}°`
-                        : "",
-                    ]
-                  : [
-                      row.feelsLikeC !== undefined
-                        ? `${t("metric.feelsLike")} ${temperature(row.feelsLikeC, tempUnit)}`
-                        : "",
-                      row.humidity !== undefined
-                        ? `${t("metric.humidity")} ${row.humidity}%`
-                        : "",
-                      row.uvIndex !== undefined ? `UV ${row.uvIndex}` : "",
-                      row.wbgtC !== undefined
-                        ? `${t("regional.wbgt")} ${temperature(row.wbgtC, tempUnit)}`
-                        : "",
-                    ];
-              const supported = values.filter(Boolean);
-              return (
-                supported.length > 0 && (
-                  <li key={row.atMs}>
-                    <strong>
-                      {dateText(at)} {hourText(at)}
-                    </strong>
-                    {selected === "wind" && row.windDegrees !== undefined && (
-                      <ArrowUp
-                        size={16}
-                        aria-hidden="true"
-                        style={{
-                          transform: `rotate(${row.windDegrees + 180}deg)`,
-                        }}
-                      />
-                    )}
-                    <span>{supported.join(" · ")}</span>
-                  </li>
-                )
-              );
-            })}
-          </ul>
-        )}
-      </div>
     </>
   );
 }

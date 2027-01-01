@@ -26,4 +26,59 @@
     <string name="LOC_FORECAST_CONTINUATION" formatted="false">La période se poursuit</string>
     <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">Niveau maximal de la période</string>
     <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">Nuit tropicale</string>
+    <string name="LOC_FORECAST_OWM" formatted="false">Catégorie OpenWeather</string>
+    <string name="LOC_FORECAST_OWM_FAIR" formatted="false">Assez bonne</string>
+    <string name="LOC_FORECAST_OWM_POOR" formatted="false">Mauvaise</string>
+    <string name="LOC_FORECAST_OWM_VERY_POOR" formatted="false">Très mauvaise</string>
+    <string name="LOC_FORECAST_AIR_ONSET" formatted="false">La qualité de l’air commence à se dégrader</string>
+    <string name="LOC_FORECAST_AIR_MODELED" formatted="false">Estimation du modèle</string>
+    <string name="LOC_FORECAST_POLLEN_INDEX" formatted="false">Indice pollinique</string>
+    <string name="LOC_FORECAST_POLLEN_CONCENTRATION" formatted="false">grains/m³</string>
+    <string name="LOC_FORECAST_POLLEN_TREE" formatted="false">Pollen d’arbres</string>
+    <string name="LOC_FORECAST_POLLEN_GRASS" formatted="false">Pollen de graminées</string>
+    <string name="LOC_FORECAST_POLLEN_WEED" formatted="false">Pollen d’herbacées</string>
+    <string name="LOC_FORECAST_GRADE_GOOD" formatted="false">Bon</string>
+    <string name="LOC_FORECAST_GRADE_MODERATE" formatted="false">Modéré</string>
+    <string name="LOC_FORECAST_GRADE_UNHEALTHY" formatted="false">Mauvais</string>
+    <string name="LOC_FORECAST_GRADE_VERY_UNHEALTHY" formatted="false">Très mauvais</string>
+    <string name="LOC_FORECAST_POLLEN_LOW" formatted="false">Faible</string>
+    <string name="LOC_FORECAST_POLLEN_MODERATE" formatted="false">Modéré</string>
+    <string name="LOC_FORECAST_POLLEN_HIGH" formatted="false">Élevé</string>
+    <string name="LOC_FORECAST_POLLEN_VERY_HIGH" formatted="false">Très élevé</string>
+    <string name="LOC_FORECAST_BACK" formatted="false">Retour</string>
+    <string name="LOC_FORECAST_POLLEN_OAK" formatted="false">Chêne</string>
+    <string name="LOC_FORECAST_POLLEN_PINE" formatted="false">Pin</string>
+    <string name="LOC_FORECAST_POLLEN_WEEDS" formatted="false">Herbacées</string>
+    <string name="LOC_FORECAST_POLLEN_BIRCH" formatted="false">Bouleau</string>
+    <string name="LOC_FORECAST_POLLEN_ALDER" formatted="false">Aulne</string>
+    <string name="LOC_FORECAST_POLLEN_MUGWORT" formatted="false">Armoise</string>
+    <string name="LOC_FORECAST_POLLEN_OLIVE" formatted="false">Olivier</string>
+    <string name="LOC_FORECAST_POLLEN_RAGWEED" formatted="false">Ambroisie</string>
+    <string name="LOC_FORECAST_POLLEN_JAPANESE_CEDAR" formatted="false">Cèdre du Japon</string>
+    <string name="LOC_FORECAST_KMA_NAME" formatted="false">{level} : {hazard}</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_1" formatted="false">Vents forts</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_2" formatted="false">Fortes vagues</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_3" formatted="false">Fortes pluies</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_4" formatted="false">Fortes chutes de neige</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_5" formatted="false">Sécheresse</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_6" formatted="false">Submersion marine</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_7" formatted="false">Surcote marine</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_8" formatted="false">Tsunami</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_9" formatted="false">Vague de froid</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_10" formatted="false">Typhon</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_11" formatted="false">Poussières asiatiques</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_12" formatted="false">Chaleur extrême</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_13" formatted="false">Nuit tropicale</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_1" formatted="false">Avis</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_2" formatted="false">Alerte</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_3" formatted="false">Préalerte</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_4" formatted="false">Alerte grave</string>
+    <string name="LOC_FORECAST_AIR_OBSERVED" formatted="false">Mesures</string>
+    <string name="LOC_FORECAST_AIR_FORECAST" formatted="false">Prévisions</string>
+    <string name="LOC_FORECAST_AIR_REFERENCE" formatted="false">Heure de référence</string>
+    <string name="LOC_FORECAST_PUBLISHED" formatted="false">Publié</string>
+    <string name="forecast_wbgt_label" formatted="false">Stress thermique (WBGT)</string>
+    <string name="LOC_FORECAST_SNOW_DEPTH" formatted="false">Hauteur de neige</string>
+    <string name="LOC_FORECAST_SHOW_WIND" formatted="false">Afficher les détails horaires</string>
+    <string name="LOC_FORECAST_HIDE_WIND" formatted="false">Masquer les détails horaires</string>
 </resources>

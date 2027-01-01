@@ -71,10 +71,10 @@ struct RegionalWeatherTests {
             } })
             #expect(f.server.requests.allSatisfy { $0.1["Accept-Language"] == tag })
             let tab = try #require(hosted.element("shell-tab-forecast"))
-            let wind = try #require(hosted.element("regional-pill-wind"))
+            let wind = try #require(hosted.element("chart-expander"))
             #expect(tab.accessibilityFrame.height >= 48)
-            #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 44)
-            #expect(wind.accessibilityLabel == catalog("LOC_REGIONAL_WIND_PILL"))
+            #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 24)
+            #expect(wind.accessibilityLabel == catalog("LOC_NATIVE_EXPAND_HOURLY"))
             let tabFrame = tab.accessibilityFrame, windFrame = wind.accessibilityFrame
             try capture(hosted, "localized-hourly-madrid-\(tag)")
             try hosted.tap("regional-warning")
@@ -242,6 +242,147 @@ struct RegionalWeatherTests {
         #expect(f.screens.regional.officialFooter?.host == "www.aemet.es")
     }
 
+    enum WarningStartupOrder: String, CaseIterable {
+        case warningThenWeather, acceptedThenReplacementFails, weatherThenLateWarning, weatherFailureThenWarning
+
+        var warningFirst: Bool { self == .warningThenWeather || self == .acceptedThenReplacementFails }
+    }
+
+    @Test(arguments: WarningStartupOrder.allCases)
+    func startupWarningKeepsItsReceiptUntilAnActualReplacement(_ order: WarningStartupOrder) async throws {
+        let now = Date(timeIntervalSince1970: 1_797_294_000)
+        let clock = StartupClock(now: now)
+        let original = Self.warning(now, expires: 50)
+        let replacement = Data(String(decoding: original, as: UTF8.self)
+            .replacingOccurrences(of: "\"one\"", with: "\"two\"").replacingOccurrences(of: "Strong wind", with: "Snow").utf8)
+        let body = Self.weather(now, country: "ES")
+        let http = StartupHTTP(lateWarning: original)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tw-startup-warning-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var state = ShellFixture.state()
+        state.places[1] = Self.madrid
+        let shell = ShellFixture.shell(state, languages: ["en-US"])
+        let units = state.units
+        let language = shell.locale.acceptLanguage
+        let seed = WeatherRepository(baseURL: "https://offline-fixture.test", cacheDirectory: directory,
+                                     http: WeatherTabTests.Server { _ in .answer(0, body) },
+                                     clock: StartupClock(now: now.addingTimeInterval(-900)))
+        _ = await seed.load(Self.madrid, units: units, acceptLanguage: language, force: true)
+        let repository = WeatherRepository(baseURL: "https://offline-fixture.test", cacheDirectory: directory, http: http, clock: clock)
+        #expect(repository.regionalEntry(Self.madrid)?.isLive == false)
+        let session = WeatherSession(repository: repository, holder: shell.holder, acceptLanguage: { language }, clock: clock)
+        let screens = WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852))
+        defer { screens.regional.synchronize(active: false) }
+        try #require(await AirLiveTests.wait(2) { http.starts == ["warnings-1"] })
+        #expect(screens.regional.presentation?.messages.isEmpty == true)
+        screens.handle(.launch)
+        try #require(await AirLiveTests.wait(2) { http.starts == ["warnings-1", "weather-1"] })
+
+        func shows(_ id: String) -> Bool { screens.regional.presentation?.messages.contains { $0.id == id } == true }
+        if order.warningFirst {
+            http.answer("warnings-1", original)
+            try #require(await AirLiveTests.wait(2) { shows("one") })
+        }
+        if order == .weatherFailureThenWarning {
+            http.answer("weather-1", nil)
+            try #require(await AirLiveTests.wait(2) { session.retry })
+            session.closeRetry()
+            http.answer("warnings-1", original)
+            try #require(await AirLiveTests.wait(2) { shows("one") })
+            #expect(http.starts == ["warnings-1", "weather-1"])
+            #expect(http.cancellations.isEmpty)
+            #expect(screens.regional.forecast?.hasWarning == true)
+            print("\(order.rawValue) starts=\(http.starts) cancelled=\(http.cancellations) finished=\(http.finished)")
+            session.reload(.retry)
+            try #require(await AirLiveTests.wait(2) { http.starts.last == "weather-2" })
+            #expect(!screens.regional.allowsCompatibility)
+            #expect(shows("one"))
+            http.answer("weather-2", nil)
+            try #require(await AirLiveTests.wait(2) { session.retry })
+            session.closeRetry()
+            #expect(!screens.regional.allowsCompatibility)
+            #expect(shows("one"))
+            session.reload(.retry)
+            try #require(await AirLiveTests.wait(2) { http.starts.last == "weather-3" })
+            #expect(!screens.regional.allowsCompatibility)
+            http.answer("weather-3", body)
+            try #require(await AirLiveTests.wait(2) { http.starts.last == "warnings-2" })
+            #expect(screens.regional.allowsCompatibility)
+            #expect(shows("one"))
+            http.answer("warnings-2", nil)
+            try #require(await AirLiveTests.wait(2) { http.finished.contains("warnings-2") })
+        } else {
+            http.answer("weather-1", body)
+            try #require(await AirLiveTests.wait(2) { http.starts == ["warnings-1", "weather-1", "warnings-2"] })
+            if order == .weatherThenLateWarning {
+                try #require(await AirLiveTests.wait(2) { http.cancellations == ["warnings-1"] })
+                #expect(!shows("one"))
+            } else {
+                #expect(http.cancellations.isEmpty)
+                #expect(shows("one"))
+            }
+            if order == .acceptedThenReplacementFails {
+                http.answer("warnings-2", nil)
+                try #require(await AirLiveTests.wait(2) { http.finished.contains("warnings-2") })
+                #expect(shows("one"))
+            } else {
+                http.answer("warnings-2", replacement)
+                try #require(await AirLiveTests.wait(2) { shows("two") })
+                #expect(!shows("one"))
+            }
+        }
+        let report = "\(order.rawValue) starts=\(http.starts) cancelled=\(http.cancellations) finished=\(http.finished)"
+        print(report)
+        #expect(screens.regional.presentation(at: now.addingTimeInterval(50))?.messages.contains { $0.action == "warnings" } == false)
+    }
+
+    private struct StartupClock: AppClock {
+        let now: Date
+        func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration) }
+    }
+
+    private final class StartupHTTP: WeatherHTTP, @unchecked Sendable {
+        private enum Answer { case success(Data), failure }
+        private let lock = NSLock()
+        private let lateWarning: Data
+        private var requested: [String] = []
+        private var cancelled: [String] = []
+        private var completed: [String] = []
+        private var answers: [String: Answer] = [:]
+
+        init(lateWarning: Data) { self.lateWarning = lateWarning }
+        var starts: [String] { lock.withLock { requested } }
+        var cancellations: [String] { lock.withLock { cancelled } }
+        var finished: [String] { lock.withLock { completed } }
+
+        func answer(_ request: String, _ data: Data?) {
+            lock.withLock { answers[request] = data.map(Answer.success) ?? .failure }
+        }
+
+        func get(_ url: URL, headers: [String: String]) async throws -> Data {
+            let prefix = url.lastPathComponent == "warnings" ? "warnings-" : "weather-"
+            let request = lock.withLock {
+                let name = prefix + String(requested.filter { $0.hasPrefix(prefix) }.count + 1)
+                requested.append(name)
+                return name
+            }
+            defer { lock.withLock { completed.append(request) } }
+            do {
+                while true {
+                    switch lock.withLock({ answers[request] }) {
+                    case .success(let data): return data
+                    case .failure: throw URLSessionGet.StatusError(status: 503)
+                    case nil: try await Task.sleep(for: .milliseconds(10))
+                    }
+                }
+            } catch is CancellationError {
+                lock.withLock { cancelled.append(request) }
+                if request == "warnings-1" { return lateWarning }
+                throw CancellationError()
+            }
+        }
+    }
+
     @Test func MN_8_lateWarningCannotFollowCitySwitch() async throws {
         let now = Date()
         let f = fixture(places: [Self.madrid, Self.tokyo], tag: "ko-KR") { url in
@@ -267,18 +408,18 @@ struct RegionalWeatherTests {
                                     size: CGSize(width: 393, height: 852), dynamicType: .xxxLarge)
         defer { hosted.close() }
         f.screens.handle(.launch)
-        try await wait(hosted, "regional-pill-wind")
+        try await wait(hosted, "chart-expander")
         #expect(await AirLiveTests.wait(5) { f.screens.regional.forecast?.hasAir == true })
         #expect(f.screens.regional.forecast?.policy.tier1Keys.contains(.wbgtHeat) == true)
         let tab = try #require(hosted.element("shell-tab-forecast"))
-        let wind = try #require(hosted.element("regional-pill-wind"))
+        let wind = try #require(hosted.element("chart-expander"))
         #expect(tab.accessibilityFrame.width >= 48 && tab.accessibilityFrame.height >= 48)
-        #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 44, "Wind target: \(wind.accessibilityFrame)")
+        #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 24, "Wind target: \(wind.accessibilityFrame)")
         #expect(tab.accessibilityTraits.contains(.selected))
         let requests = f.server.requests.count
-        try hosted.tap("regional-pill-wind")
-        try await wait(hosted, "regional-hourly-wind")
-        #expect(f.screens.regional.pill == .wind && f.server.requests.count == requests)
+        try hosted.tap("chart-expander")
+        #expect(await AirLiveTests.wait(5) { f.screens.scope?.expand == true })
+        #expect(f.server.requests.count == requests)
         try capture(hosted, "tokyo-hourly-wind-large-type")
         f.shell.select(.dailyforecast)
         try await hosted.settle()
@@ -314,10 +455,9 @@ struct RegionalWeatherTests {
                                     content: f.screens.content, region: fold), size: size, dynamicType: .accessibility1)
         defer { hosted.close() }
         f.screens.handle(.launch)
-        try await wait(hosted, "regional-pill-wind")
+        try await wait(hosted, "chart-expander")
         try await wait(hosted, "test-banner")
-        for id in ["shell-tab-search", "shell-tab-forecast", "shell-tab-dailyforecast", "regional-pill-weather",
-                   "regional-pill-wind", "test-banner"] {
+        for id in ["shell-tab-search", "shell-tab-forecast", "shell-tab-dailyforecast", "chart-expander", "test-banner"] {
             let frame = try #require(hosted.element(id)).accessibilityFrame
             #expect(!frame.intersects(fold), "\(id) \(frame) intersects \(fold)")
         }
@@ -345,15 +485,14 @@ struct RegionalWeatherTests {
         #expect(areas.contains("서귀포시동부"))
         try hosted.tap("regional-sheet-close")
         try await hosted.settle(450)
-        try hosted.tap("regional-pill-airPollen")
+        try hosted.tap("regional-inline-air")
+        #expect(f.shell.selected == .air)
         try await wait(hosted, "regional-station-observed-0")
         let observed = try #require(hosted.element("regional-station-observed-0")?.accessibilityLabel)
         let modeled = try #require(hosted.element("regional-station-modeled-0")?.accessibilityLabel)
         #expect(observed.contains("AQI · 47") && observed.contains("0.041 ppm"))
         #expect(modeled.contains("AQI · 89") && modeled.contains("Published"))
         try capture(hosted, "domestic-air-station-observed-and-modeled")
-        try hosted.tap("regional-inline-air")
-        #expect(f.shell.selected == .air)
     }
 
     @Test func modeledCurrentAirKeepsSourceAndIsNeverLabeledObserved() async throws {

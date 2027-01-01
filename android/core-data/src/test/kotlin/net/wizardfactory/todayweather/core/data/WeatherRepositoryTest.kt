@@ -59,6 +59,26 @@ import net.wizardfactory.todayweather.core.storage.UnitSettings
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WeatherRepositoryTest {
+    @Test fun rejectedSupplementDoesNotQualifyAsAReplacement() {
+        val now = java.time.Instant.parse("2026-12-14T00:00:00Z").toEpochMilli()
+        val scope = ForecastSelectionScope("Paris", "FR", "1", "fr-FR", "airnow", WeatherRequests.VERSION, "live")
+        val air = SelectionTarget(SelectionProduct.AIR, 48.85, 2.35, "fr-FR", "", "1")
+        val pollen = air.copy(product = SelectionProduct.POLLEN)
+        val airPayload = Json.parseToJsonElement("""
+            {"source":"openweather","attribution":"OpenWeather","retrievedAt":"2026-12-14T00:00:00Z",
+             "rows":[{"at":"2026-12-14T02:00:00Z","indexes":{"owm":4},"pollutants":{"pm25":20}}]}
+        """.trimIndent()).jsonObject
+        val pollenPayload = Json.parseToJsonElement("""
+            {"source":"google","attribution":"Google Maps","region":"FR","retrievedAt":"2026-12-14T00:00:00Z",
+             "days":[{"dateUtc":"2026-12-14","plants":[{"code":"BIRCH","index":4}]}]}
+        """.trimIndent()).jsonObject
+        assertTrue(ForecastPresentation.canReplace(airPayload, air, scope, now + 3_599_999))
+        assertFalse(ForecastPresentation.canReplace(airPayload, air, scope, now + 3_600_000))
+        assertTrue(ForecastPresentation.canReplace(pollenPayload, pollen, scope, now))
+        val foreign = JsonObject(pollenPayload + ("region" to JsonPrimitive("ES")))
+        assertFalse(ForecastPresentation.canReplace(foreign, pollen, scope, now))
+    }
+
     private val corpus = File(javaClass.getResource("/corpus")!!.toURI())
     private val seoulBody = File(corpus, "inputs/kma-seoul.json").readText()
     private val londonBody = File(corpus, "inputs/vc-london.json").readText()
@@ -66,6 +86,38 @@ class WeatherRepositoryTest {
     private val seoul = Place(currentPosition = false, disable = false, name = "서울", address = "대한민국 서울특별시 중구", location = Location(37.5665, 126.978))
     private val london = Place(currentPosition = false, disable = false, name = "런던", address = "영국 런던", location = Location(51.51, -0.13))
     private var now = 1_000_000L
+
+    @Test
+    fun presentationKeepsFailureUntilTheRetryPublishes() = runTest {
+        val replies = List(3) { CompletableDeferred<String>() }
+        var starts = 0
+        val tags = listOf("ko-KR")
+        val repository = repository({ _, _ -> replies[starts++].await() })
+        fun status() = repository.presentationLoad(seoul, units, WeatherRequests.acceptLanguage(tags))
+
+        assertEquals(WeatherRepository.PresentationLoad.UNDECIDED, status())
+        val first = async { repository.load(seoul, units, tags, force = true) }
+        runCurrent()
+        assertEquals(WeatherRepository.PresentationLoad.RUNNING, status())
+        replies[0].complete("{")
+        assertIs<LoadResult.Failed>(first.await())
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status())
+
+        val retry = async { repository.load(seoul, units, tags, force = true) }
+        runCurrent()
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status())
+        replies[1].complete("{")
+        assertIs<LoadResult.Failed>(retry.await())
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status())
+
+        val recovery = async { repository.load(seoul, units, tags, force = true) }
+        runCurrent()
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status())
+        replies[2].complete(seoulBody)
+        assertIs<LoadResult.Loaded>(recovery.await())
+        assertEquals(WeatherRepository.PresentationLoad.PUBLISHED, status())
+        assertEquals(3, starts)
+    }
 
     @Test
     fun parisSelectionAcrossProductBoundaries() = runTest {
@@ -1100,14 +1152,14 @@ class WeatherRepositoryTest {
             val reopened = repository({ _, _ -> londonBody }, dir)
             assertNotNull(seoulEntry.selectionEvidence)
             assertEquals(seoulEntry, initial.cached(current))
-            assertEquals(seoulEntry.copy(liveWeather = null, selectionEvidence = null), reopened.cachedForWidget(seoul))
+            assertEquals(seoulEntry.copy(liveWeather = null, selectionEvidence = null, preciseHours = emptyList()), reopened.cachedForWidget(seoul))
             assertNull(reopened.cachedForWidget(london))
             assertNull(reopened.cachedForWidget(moved))
             val currentName = MessageDigest.getInstance("SHA-256").digest("current".toByteArray())
                 .joinToString("") { "%02x".format(it) } + ".json"
             val currentFile = File(dir, currentName)
             val serialized = Json.parseToJsonElement(currentFile.readText()).jsonObject
-            assertFalse("liveWeather" in serialized || "selectionEvidence" in serialized)
+            assertFalse("liveWeather" in serialized || "selectionEvidence" in serialized || "preciseHours" in serialized)
             val old = JsonObject(serialized - "currentLocationKey")
             val legacyDir = File(dir, "legacy").apply { mkdir() }
             File(legacyDir, currentName).writeText(old.toString())

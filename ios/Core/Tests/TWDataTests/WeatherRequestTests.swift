@@ -13,6 +13,29 @@ extension ClockedDataTests {
 struct WeatherRequestTests {
     static let server = "https://server.test.invalid"
 
+    @Test func rejectedSupplementDoesNotQualifyAsAReplacement() throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-14T00:00:00Z"))
+        let stamp = ForecastPresentation.milliseconds(now)
+        let scope = ForecastSelectionScope(placeId: "Paris", country: "FR", generation: "1", language: "fr-FR",
+                                           airUnit: "airnow", version: TWModel.apiVersion, status: "live")
+        let air = SelectionTarget(product: .air, lat: 48.85, lon: 2.35, language: "fr-FR", units: "", key: "1")
+        let pollen = SelectionTarget(product: .pollen, lat: 48.85, lon: 2.35, language: "fr-FR", units: "", key: "1")
+        let airPayload = try JSONValue.parse(Data("""
+            {"source":"openweather","attribution":"OpenWeather","retrievedAt":"2026-12-14T00:00:00Z",
+             "rows":[{"at":"2026-12-14T02:00:00Z","indexes":{"owm":4},"pollutants":{"pm25":20}}]}
+            """.utf8))
+        let pollenText = """
+            {"source":"google","attribution":"Google Maps","region":"FR","retrievedAt":"2026-12-14T00:00:00Z",
+             "days":[{"dateUtc":"2026-12-14","plants":[{"code":"BIRCH","index":4}]}]}
+            """
+        let pollenPayload = try JSONValue.parse(Data(pollenText.utf8))
+        let foreign = try JSONValue.parse(Data(pollenText.replacingOccurrences(of: "\"FR\"", with: "\"ES\"").utf8))
+        #expect(ForecastPresentation.canReplace(airPayload, target: air, scope: scope, at: stamp + 3_599_999))
+        #expect(!ForecastPresentation.canReplace(airPayload, target: air, scope: scope, at: stamp + 3_600_000))
+        #expect(ForecastPresentation.canReplace(pollenPayload, target: pollen, scope: scope, at: stamp))
+        #expect(!ForecastPresentation.canReplace(foreign, target: pollen, scope: scope, at: stamp))
+    }
+
     private func behaviors(_ c: JSONValue, body: Data) -> [ScriptedWeatherHTTP.Behavior] {
         (c["behaviors"]?.arrayValue ?? []).map { b in
             if let ms = b["answer"]?.numberValue { return .answer(Int64(ms.double), body) }
@@ -803,3 +826,11 @@ final class Done: @unchecked Sendable {
     func set() { lock.withLock { flag = true } }
 }
 func int(_ v: JSONValue?) -> Int { Int(v?.numberValue?.double ?? 0) }
+
+@Test(arguments: ["FR", "ES"])
+func countryAloneDoesNotEstablishAWarningClock(_ country: String) {
+    let at = Date(timeIntervalSince1970: 1_797_200_000)
+    let forecast = RegionalForecast(record: JSONObject(), country: country, units: AppState().units,
+                                    timeZoneId: nil, now: at)
+    #expect(forecast.zone.secondsFromGMT(for: at) == 0)
+}

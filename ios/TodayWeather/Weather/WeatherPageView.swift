@@ -123,7 +123,9 @@ struct WeatherPageView: View {
         let stack = VStack(spacing: 0) {
             VStack(spacing: 0) {
                 let decision = regional?.state.presentation
-                let messages = decision.flatMap { $0.owner == "compatibility" ? nil : $0.messages }
+                let messages = decision.flatMap {
+                    $0.owner == "compatibility" && regional?.state.allowsCompatibility == true ? nil : $0.messages
+                }
                 WeatherBlockView(block: .header, content: content, theme: theme, actions: controls,
                                  messages: messages, warningAction: regional?.state.openWarnings)
                 Spacer().frame(height: WeatherMetrics.gap)
@@ -154,8 +156,6 @@ struct WeatherPageView: View {
                     let hourly = content.type == .short
                     VStack(alignment: .leading, spacing: 8) {
                         if hourly {
-                            HourlyMetricPicker(forecast: forecast, presentation: regional)
-                            HourlyMetricRows(forecast: forecast, presentation: regional)
                             readingList(forecast, presentation: regional, daily: false)
                         } else {
                             readingList(forecast, presentation: regional, daily: true)
@@ -167,7 +167,7 @@ struct WeatherPageView: View {
                             .accessibilityIdentifier("regional-inline-air")
                             .accessibilityFocused($forecastFocus, equals: "regional-inline-air")
                             .focused($keyboardFocus, equals: "regional-inline-air")
-                            RegionalAirDetails(forecast: forecast, catalog: regional.catalog, limit: 3)
+                            CompactForecastAir(forecast: forecast, catalog: regional.catalog)
                         }
                         if forecast.hasWarning || forecast.country == "KR" {
                             Button {
@@ -189,7 +189,12 @@ struct WeatherPageView: View {
             .background(colors.card.color)
             .cardShadow()
             Spacer().frame(height: WeatherMetrics.gap)
-            ForEach(content.blocks.dropFirst(2), id: \.self) { block in
+            let hidesRepeatedAir = regional?.state.forecast?.hasAir == true
+            let airBlocks: Set<WeatherBlock> = [.hourlyAqi, .currentAir, .detailAir, .dailyAqi]
+            let hasDatedReadings = regional?.state.forecast?.weather.dayTable.isEmpty == false
+            ForEach(content.blocks.dropFirst(2).filter {
+                (!hidesRepeatedAir || !airBlocks.contains($0)) && (!hasDatedReadings || $0 != .dayDetails)
+            }, id: \.self) { block in
                 WeatherBlockView(block: block, content: content, theme: theme, actions: controls)
                 if block != .attribution { Spacer().frame(height: WeatherMetrics.gap) }
             }

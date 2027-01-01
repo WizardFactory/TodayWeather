@@ -101,7 +101,7 @@ class RegionalForecastPresentationTest {
         fun warning(id: String, event: String, code: String, grade: String, maximum: Boolean): CoordinateWarnings.Warning {
             val startKey = if (maximum) "periodStartsAt" else "onsetAt"
             return CoordinateWarnings.Warning("meteo-france", id, event, start, end, end, json(
-                """{"$startKey":"${Instant.ofEpochMilli(start)}","severity":"$grade","eventCode":"$code","area":{"code":"75"}}""",
+                """{"$startKey":"${Instant.ofEpochMilli(start)}","severity":"$grade","eventCode":"$code","area":{"type":"department","code":"75"}}""",
             ))
         }
         fun render(rows: List<CoordinateWarnings.Warning>, maximum: Boolean): ForecastPresentation {
@@ -140,12 +140,21 @@ class RegionalForecastPresentationTest {
 
     @Test
     fun frenchCurrentLevelAndLaterPeakShareOneAccessibleAction() {
+        assertFrenchLead("Jaune", "Jaune")
+    }
+
+    @Test
+    fun frenchUnknownLevelRetainsTheLeadAndNamesTheLaterAlert() {
+        assertFrenchLead("red", null)
+    }
+
+    private fun assertFrenchLead(rawGrade: String, knownGrade: String?) {
         val source = CoordinateWarnings.Source("meteo-france", CoordinateWarnings.State.Current, now, now + 60_000, json("{}"))
         fun period(id: String, grade: String, starts: Long, ends: Long) = CoordinateWarnings.Warning(
             "meteo-france", id, "Orages", now, ends, ends,
             json("""{"onsetAt":"${Instant.ofEpochMilli(starts)}","severity":"$grade","eventCode":"3","area":{"type":"department","code":"75"}}"""),
         )
-        val current = period("current", "Jaune", now - 3_600_000, now + 3_600_000)
+        val current = period("current", rawGrade, now - 3_600_000, now + 3_600_000)
         val peak = period("peak", "Rouge", now + 3_600_000, now + 7_200_000)
         val response = CoordinateWarnings(48.85, 2.35, now, listOf(source), listOf(peak, current))
         val input = ForecastSelectionInput(listOf(
@@ -156,14 +165,15 @@ class RegionalForecastPresentationTest {
             ForecastSelectionFact("current", "warning", "warning", null, now,
                 untilMs = current.effectiveEnd, eligibleUntilMs = now + 60_000, source = "meteo-france", action = "warnings",
                 hazard = "meteo-france:75:3", periodStartMs = now - 3_600_000,
-                vigilance = VigilancePeriod("current", "75", "3", "Jaune", "interval", now - 3_600_000, current.effectiveEnd)),
+                vigilance = VigilancePeriod("current", "75", "3", knownGrade, "interval", now - 3_600_000, current.effectiveEnd)),
         ))
         val decision = ForecastSelector.select(ForecastSelectionScope("paris", "FR", "1", "fr", "airnow", "v000903", "live"), input, now)
         val presentation = ForecastPresentation.build(decision, response.warnings, emptyList(), now,
             TimeZone.getTimeZone("Europe/Paris"), UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow"), Locale.FRANCE) { forecastMessageText(rule.activity, it) }
         rule.setContent { ForecastMessages(presentation.messages, colors, onAction = {}, onWarning = {}) }
         rule.onNodeWithTag("regional-warning").assertHasClickAction()
-        rule.onNodeWithText("Jaune", substring = true).assertExists()
+        rule.onNodeWithText("Orages", substring = true).assertExists()
+        if (knownGrade != null) rule.onNodeWithText(knownGrade, substring = true).assertExists()
         rule.onNodeWithText("Rouge", substring = true).assertExists()
     }
 

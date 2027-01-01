@@ -44,11 +44,11 @@ final class RegionalWeatherState {
     @ObservationIgnored private let products = SelectionProducts()
     @ObservationIgnored private var warningTicket: SelectionProducts.Dispatch?
     @ObservationIgnored private var warningMemory: [SelectionTarget: (SelectionProducts.Dispatch, CoordinateWarnings)] = [:]
+    @ObservationIgnored private var airMemory: [SelectionTarget: (SelectionProducts.Dispatch, CoordinateAirForecast)] = [:]
+    @ObservationIgnored private var pollenMemory: [SelectionTarget: (SelectionProducts.Dispatch, CoordinatePollenForecast)] = [:]
     @ObservationIgnored private var selectionScope: ForecastSelectionScope?
     private var presentationRevision = 0
-    private var chosenPill: HourlyPill = .weather
     private var pendingAir: City?
-    private var reconcilePillOnLoad = false
     var sheet: Sheet?
     private(set) var sheetDismissals = 0
 
@@ -79,16 +79,30 @@ final class RegionalWeatherState {
         City(key: WeatherRepository.key(place), location: place.location, country: entry?.viewedCountry ?? place.country)
     }
 
+    private func weatherLoad(_ place: Place, units: UnitSettings) -> WeatherRepository.PresentationLoad {
+        session.repository.presentationLoad(place, units: units, language: shell.locale.acceptLanguage)
+    }
+
+    var allowsCompatibility: Bool {
+        guard let place = session.selected, let units = session.state?.units else { return true }
+        switch weatherLoad(place, units: units) {
+        case .failed: return false
+        case .undecided, .running:
+            return !connected || session.repository.regionalEntry(place)?.isLive == true
+        case .published, .noAttempt: return true
+        }
+    }
+
     private func scope(for place: Place, entry: WeatherEntry?, units: UnitSettings) -> ForecastSelectionScope {
-        let status = !connected ? "offline" : session.repository.presentationLoadFailed(place) ? "failed"
-            : entry?.isLive == false ? "cache" : "live"
+        let outcome = weatherLoad(place, units: units)
+        let status = !connected ? "offline" : outcome == .failed ? "failed" : outcome == .noAttempt && entry?.isLive != true ? "cache" : "live"
         return ForecastSelectionScope(placeId: WeatherRepository.key(place), country: entry?.viewedCountry ?? place.country,
             generation: entry?.selectionEvidence?.generation ?? "", language: shell.locale.acceptLanguage,
             airUnit: units.airUnit, version: TWModel.apiVersion, status: status)
     }
 
     private func targets(_ place: Place, entry: WeatherEntry?, units: UnitSettings, scope: ForecastSelectionScope) -> [SelectionTarget] {
-        guard let location = place.location, connected else { return [] }
+        guard let location = place.location, connected, scope.status != "cache" else { return [] }
         var targets: [SelectionTarget] = []
         if scope.country == "FR" || scope.country == "ES" || scope.country == nil {
             let query = units.warningQueryUnits.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
@@ -96,11 +110,11 @@ final class RegionalWeatherState {
                                  language: scope.language, units: query, key: "warnings"))
         }
         let weatherKey = entry?.selectionEvidence?.generation ?? ""
-        if entry?.coordinateAirForecastAvailable == true {
+        if entry?.isLive == true, entry?.coordinateAirForecastAvailable == true {
             targets.append(.init(product: .air, lat: location.lat, lon: location.long,
                                  language: scope.language, units: "", key: weatherKey))
         }
-        if entry?.coordinatePollenForecastAvailable == true {
+        if entry?.isLive == true, entry?.coordinatePollenForecastAvailable == true {
             targets.append(.init(product: .pollen, lat: location.lat, lon: location.long,
                                  language: scope.language, units: "", key: weatherKey))
         }
@@ -121,6 +135,10 @@ final class RegionalWeatherState {
         if newVisit {
             products.enter(current, targets: available)
             warningTicket = nil
+            air = nil
+            pollen = nil
+            airMemory = airMemory.filter { $0.value.1.validUntil > now }
+            pollenMemory = pollenMemory.filter { $0.value.1.validUntil > now }
             warningMemory = warningMemory.filter { _, receipt in
                 receipt.1.sources.contains { ($0.freshUntil ?? .distantPast) > now }
             }
@@ -130,10 +148,23 @@ final class RegionalWeatherState {
                 warningTicket = receipt.0
                 warnings = receipt.1
             }
+            for target in available {
+                if let receipt = airMemory[target], products.reuse(receipt.0, at: instant, zone: entry?.timeZoneId) {
+                    air = receipt.1
+                }
+                if let receipt = pollenMemory[target], products.reuse(receipt.0, at: instant, zone: entry?.timeZoneId) {
+                    pollen = receipt.1
+                }
+            }
         } else {
             products.resolve(current, available: available)
         }
-        if !connected { warningMemory.removeAll() }
+        if !connected {
+            warningMemory.removeAll()
+            airMemory.removeAll()
+            pollenMemory.removeAll()
+            warnings = nil
+        }
     }
 
     func connectionChanged(online: Bool) {
@@ -162,11 +193,11 @@ final class RegionalWeatherState {
                                              zone: entry?.timeZoneId) : ForecastSelectionInput()
         let result = ForecastSelector.select(current, input, at: instant)
         let accepted = warningTicket == nil ? [] : warnings?.current(at: time).warnings ?? []
-        let domestic = entry?.weather["currentWeather"]?["specialInfo"]?.arrayValue ?? []
+        let record = entry?.weather["currentWeather"]
+        let domestic = record?["specialInfo"]?.arrayValue ?? record?["special"]?.arrayValue ?? []
         let catalog = Catalog(locale: shell.locale)
         let zone = entry?.timeZoneId.flatMap(TimeZone.init(identifier:)) ??
-            ["KR": "Asia/Seoul", "FR": "Europe/Paris", "ES": "Europe/Madrid"][current.country ?? ""]
-                .flatMap(TimeZone.init(identifier:))
+            (entry?.weather["source"]?.stringValue == "KMA" ? TimeZone(identifier: "Asia/Seoul") : nil)
         return ForecastPresentation.build(result, warnings: accepted, domestic: domestic, at: time, zone: zone,
             units: state.units, locale: Locale(identifier: shell.locale.acceptLanguage), text: { catalog($0) })
     }
@@ -182,9 +213,10 @@ final class RegionalWeatherState {
             now: now, air: matches && entry?.coordinateAirForecastAvailable == true ? air : nil,
             pollen: matches && entry?.coordinatePollenForecastAvailable == true ? pollen : nil,
             warnings: matches ? warnings : nil,
-            includeDomesticWarnings: connected && !session.repository.presentationLoadFailed(place) &&
+            includeDomesticWarnings: connected && weatherLoad(place, units: state.units) != .failed &&
                 (entry.map { $0.isLive && (now.timeIntervalSince($0.loadedAt) < 600 ||
-                    presentation?.messages.contains { $0.action == "warnings" && !$0.isRanked } == true) } ?? false))
+                    presentation?.messages.contains { $0.action == "warnings" && !$0.isRanked } == true) } ?? false),
+            preciseHours: entry?.preciseHours ?? [])
     }
 
     var officialFooter: URL? {
@@ -193,16 +225,6 @@ final class RegionalWeatherState {
         let link = shell.capabilities.officialWarningLinks(country: country, activeWarning: forecast?.hasWarning == true).footer
         return link.flatMap { URL(string: $0) }
     }
-
-    func pill(in policy: RegionalForecastPolicy) -> HourlyPill {
-        policy.pills.contains(chosenPill) ? chosenPill : .weather
-    }
-
-    var pill: HourlyPill {
-        forecast.map { pill(in: $0.policy) } ?? .weather
-    }
-
-    func choosePill(_ pill: HourlyPill) { chosenPill = pill }
 
     func openAir(pollutant: String?, fromLink: Bool = false) {
         preferredPollutant = pollutant
@@ -224,12 +246,12 @@ final class RegionalWeatherState {
         now = session.now
         guard active, let place = session.selected, !place.disable, let state = session.state else {
             sheet = nil
-            if !active {
-                pendingAir = nil
-                selectionActive = false
-                warningTicket = nil
-                if let selectionScope { products.enter(selectionScope, targets: []) }
-            }
+            pendingAir = nil
+            selectionActive = false
+            warningTicket = nil
+            if let selectionScope { products.enter(selectionScope, targets: []) }
+            load?.cancel()
+            warningLoad?.cancel()
             return
         }
         let entry = session.repository.regionalEntry(place)
@@ -257,12 +279,11 @@ final class RegionalWeatherState {
         }
         if cityChanged {
             sheet = nil
-            reconcilePillOnLoad = true
         }
         let warningContextChanged = cityChanged || preferencesChanged || refresh
         if (cityChanged || preferencesChanged) && warningTicket == nil { warnings = nil }
-        if cityChanged || entry?.coordinateAirForecastAvailable != true { air = nil }
-        if cityChanged || entry?.coordinatePollenForecastAvailable != true { pollen = nil }
+        if entry?.coordinateAirForecastAvailable != true { air = nil }
+        if entry?.coordinatePollenForecastAvailable != true { pollen = nil }
         request = next
         if warningContextChanged || (weatherChanged && !warningAlreadyRequested) {
             loadWarnings(place, request: next)
@@ -274,6 +295,7 @@ final class RegionalWeatherState {
         let language = next.locale
         let airTicket = products.dispatch(.air)
         let pollenTicket = products.dispatch(.pollen)
+        let dispatchedScope = selectionScope
         scheduleDeadline()
         load = Task { [weak self] in
             await withTaskGroup(of: Supplement.self) { group in
@@ -285,21 +307,27 @@ final class RegionalWeatherState {
                 }
                 for await result in group {
                     guard let self, self.accepts(revision) else { return }
+                    let at = ForecastPresentation.milliseconds(self.session.now)
                     switch result {
                     case .air(let response):
-                        if let response {
+                        if let response, let airTicket, let dispatchedScope,
+                           ForecastPresentation.canReplace(response.selectionPayload, target: airTicket.target,
+                                                           scope: dispatchedScope, at: at),
+                           self.products.accept(airTicket, air: response, at: at) {
                             self.air = response
-                            if let airTicket {
-                                _ = self.products.accept(airTicket, air: response, at: ForecastPresentation.milliseconds(self.session.now))
-                            }
+                            self.airMemory[airTicket.target] = (airTicket, response)
+                        } else if self.air == nil {
+                            self.air = response
                         }
                     case .pollen(let response):
-                        if let response {
+                        if let response, let pollenTicket, let dispatchedScope,
+                           ForecastPresentation.canReplace(response.selectionPayload, target: pollenTicket.target,
+                                                           scope: dispatchedScope, at: at, zone: entry?.timeZoneId),
+                           self.products.accept(pollenTicket, pollen: response, at: at, zone: entry?.timeZoneId) {
                             self.pollen = response
-                            if let pollenTicket {
-                                _ = self.products.accept(pollenTicket, pollen: response,
-                                    at: ForecastPresentation.milliseconds(self.session.now), zone: entry?.timeZoneId)
-                            }
+                            self.pollenMemory[pollenTicket.target] = (pollenTicket, response)
+                        } else if self.pollen == nil {
+                            self.pollen = response
                         }
                     }
                     self.presentationRevision += 1
@@ -308,10 +336,6 @@ final class RegionalWeatherState {
                     self.scheduleDeadline()
                 }
                 guard let self, self.accepts(revision) else { return }
-                if self.reconcilePillOnLoad, entry != nil {
-                    self.chosenPill = self.pill
-                    self.reconcilePillOnLoad = false
-                }
                 self.reconcileAvailability()
             }
         }
@@ -325,11 +349,12 @@ final class RegionalWeatherState {
         guard city.country == "FR" || city.country == "ES" || city.country == nil, city.location != nil else { return }
         let repository = session.repository
         let ticket = products.dispatch(.warnings)
+        let dispatchedScope = selectionScope
         warningLoad = Task { [weak self] in
             guard !Task.isCancelled else { return }
             let response = await repository.coordinateWarnings(place: place, acceptLanguage: request.locale,
                                                                includeUpcoming: true, units: request.units)
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.selectionActive else { return }
             self.warningLoad = nil
             guard let selected = self.session.selected, let state = self.session.state,
                   self.city(selected, entry: self.session.repository.regionalEntry(selected)) == city,
@@ -342,7 +367,10 @@ final class RegionalWeatherState {
                         self.warningMemory[ticket.target] = nil
                         self.warningTicket = nil
                     }
-                } else if self.products.accept(ticket, warnings: response, at: ForecastPresentation.milliseconds(self.now)) {
+                } else if let dispatchedScope,
+                          ForecastPresentation.canReplace(response.selectionPayload, target: ticket.target, scope: dispatchedScope,
+                                                          at: ForecastPresentation.milliseconds(self.now)),
+                          self.products.accept(ticket, warnings: response, at: ForecastPresentation.milliseconds(self.now)) {
                     self.warnings = response
                     self.warningTicket = ticket
                     self.warningMemory[ticket.target] = (ticket, response)

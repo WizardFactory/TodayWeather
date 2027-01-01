@@ -72,6 +72,7 @@ struct HourlyChartPinned: View {
     let chart: HourlyChart
     let expanded: Bool
     let colors: ChartColors
+    var showsExpander = true
 
     var body: some View {
         let layout = HourlyChartLayout(chart, expanded: expanded)
@@ -93,8 +94,10 @@ struct HourlyChartPinned: View {
                     // The row is 13 pt high; its text starts at the top with the line box's ascent.
                     CssText.draw(row.0, x: box.minX + 23, baseline: top + CssText.metrics(row.2, size: CssText.legend).ascent, in: cg)
                 }
-                MaterialIcons.draw(expanded ? "expand_less" : "expand_more", x: (size.width - 24) / 2, top: layout.expanderTop,
-                                   color: colors.expander, in: cg)
+                if showsExpander {
+                    MaterialIcons.draw(expanded ? "expand_less" : "expand_more", x: (size.width - 24) / 2, top: layout.expanderTop,
+                                       color: colors.expander, in: cg)
+                }
             }
         }
         .frame(height: layout.wrapperHeight)
@@ -150,13 +153,17 @@ struct HourlyChartView: View {
     var pickColumn: ((Int) -> Void)? = nil
     var viewport: ForecastViewport? = nil
     var preservingPosition = false
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
         let layout = HourlyChartLayout(chart, expanded: expanded)
         let (markers, trackHeight) = gustTrack()
+        let namedExpander = pickColumn != nil
+        let expanderHeight = namedExpander ? (dynamicType.isAccessibilitySize ? 64.0 : 44.0) : 24.0
+        let chartHeight = layout.expanderTop + expanderHeight
         ZStack(alignment: .topLeading) {
             colors.background.color
-            OpeningScrollView(width: chart.width, height: layout.contentHeight + trackHeight, opening: chart.openingOffset,
+            OpeningScrollView(width: chart.width, height: chartHeight + trackHeight, opening: chart.openingOffset,
                               applyCount: applyCount, regional: regional,
                               regionalOpening: regionalColumn.map { Double($0) * chart.columnWidth },
                               viewport: viewport, preservingPosition: preservingPosition) {
@@ -174,20 +181,35 @@ struct HourlyChartView: View {
                             }
                         }
                         .frame(width: chart.width, height: trackHeight, alignment: .topLeading)
+                        .padding(.top, chartHeight - layout.contentHeight)
                     }
                 }
             }
-            HourlyChartPinned(chart: chart, expanded: expanded, colors: colors)
-            // The whole 24 pt row is the expander, as the Cordova `ng-click` element.
+            HourlyChartPinned(chart: chart, expanded: expanded, colors: colors, showsExpander: !namedExpander)
             Button(action: onToggleExpanded) {
-                Color.clear.frame(height: 24).contentShape(Rectangle())
+                Group {
+                    if namedExpander {
+                        HStack(spacing: 6) {
+                            Text(toggleLabel).lineLimit(2)
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(colors.expander.color)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 44, maxWidth: 320, alignment: .leading)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(height: expanderHeight)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .offset(y: layout.expanderTop)
             .accessibilityLabel(toggleLabel)
             .accessibilityIdentifier("chart-expander")
         }
-        .frame(height: trackHeight > 0 ? layout.contentHeight + trackHeight : layout.wrapperHeight, alignment: .topLeading)
+        .frame(height: namedExpander || trackHeight > 0 ? chartHeight + trackHeight : layout.wrapperHeight, alignment: .topLeading)
         .clipped()
     }
 

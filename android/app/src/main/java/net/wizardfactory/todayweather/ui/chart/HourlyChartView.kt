@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -25,13 +26,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.floor
+import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.chart.HourlyChart
 import net.wizardfactory.todayweather.ui.text.CssMetrics
 
@@ -105,7 +109,10 @@ fun HourlyChartView(
         if (lane == laneEnds.size) laneEnds += left else laneEnds[lane] = left
         GustTrackPoint(marker, left, lane * 48)
     }
-    val height = if (track.isEmpty()) layout.wrapperHeight else layout.contentHeight + laneEnds.size * 48
+    val namedExpander = pickColumn != null
+    val expanderHeight = if (namedExpander) 48 else 24
+    val chartHeight = layout.expanderTop + expanderHeight
+    val height = if (!namedExpander && track.isEmpty()) layout.wrapperHeight else chartHeight + laneEnds.size * 48
     Box(modifier.fillMaxWidth().height(height.dp).clipToBounds().background(colors.background)) {
         Box(Modifier.horizontalScroll(scrollState)) {
             Canvas(Modifier.size(chart.width.dp, layout.contentHeight.dp).forecastColumnTap(chart.columnWidth, pickColumn)) {
@@ -117,7 +124,7 @@ fun HourlyChartView(
                 drawRect(prepared.separatorColor, Offset(0f, prepared.secondSeparatorY), Size(size.width, prepared.separatorHeight), alpha = 0.3f)
             }
             if (pickGust != null) for (point in track) {
-                Box(Modifier.offset(point.left.dp, (layout.contentHeight + point.top).dp).size(86.dp, 48.dp)
+                Box(Modifier.offset(point.left.dp, (chartHeight + point.top).dp).size(86.dp, 48.dp)
                     .clickable { pickGust(point.marker.instant) }
                     .semantics { contentDescription = point.marker.label }
                     .testTag("chart-gust-${point.marker.instant}"),
@@ -127,14 +134,18 @@ fun HourlyChartView(
             }
         }
         Legend(prepared.legend, Modifier.align(Alignment.TopEnd).offset(x = (-10).dp, y = (chart.chart.height - 10).dp))
-        // The whole 24 dp row is the expander, as the Cordova `ng-click` element; the icon is centered.
-        Box(Modifier.offset(y = layout.expanderTop.dp).fillMaxWidth().height(24.dp).clickable(onClick = onToggleExpanded)
+        val label = stringResource(if (expanded) R.string.LOC_FORECAST_HIDE_WIND else R.string.LOC_FORECAST_SHOW_WIND)
+        Box(Modifier.offset(y = layout.expanderTop.dp).fillMaxWidth().height(expanderHeight.dp)
+            .clickable(role = Role.Button, onClick = onToggleExpanded)
+            .semantics { if (!namedExpander) contentDescription = label }
             .testTag(EXPANDER_TAG)) {
+            if (namedExpander) Text(label, color = colors.expander, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp, end = 32.dp))
             Icon(
                 if (expanded) ChartIcons.expandLess else ChartIcons.expandMore,
                 contentDescription = null,
                 tint = colors.expander,
-                modifier = Modifier.align(Alignment.Center).size(24.dp),
+                modifier = Modifier.align(if (namedExpander) Alignment.CenterEnd else Alignment.Center).size(24.dp),
             )
         }
     }

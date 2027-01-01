@@ -48,6 +48,12 @@ Earlier review builds promoted up to two regional items independently of the ser
 
 The hourly detail uses the viewed city's clock. Exact readings at a repeated local hour carry distinct UTC offsets. Native details can look up earlier rows already preserved in the historical chart series while regional metrics still use their forecast window. Same-hour comparisons use matching readings from consecutive civil dates.
 
+## Regional presentation correction for #3563
+
+WebApp and native clients consume the same B forecast selection through presentation adapters. An independently authorized warning can open before the first weather response. A stored preview cannot supply live evidence. Same-scope weather failure keeps an eligible independent bulletin on its original clock, while compatibility prose that depends on the failed weather is suppressed through retry.
+
+Hourly offers a dated reading for each supported instant and keeps the temperature plot when wind and humidity are expanded. Daily keeps a three-day comparison and opens a detail for the chosen civil date. Each populated forecast section or native page provides a compact Air action. The full Air details retain source, basis and supported separate measurements. This changes consumption and rendering within clients while retaining the existing request routes and field contracts.
+
 ## What travels with a forecast fact
 
 Keep the place or warning footprint, phenomenon, observation or forecast status, local instant or interval, publication time, source, measurement scale, units and any detail action together. A translated label loses most of this context. An interval amount and a point temperature can occupy adjacent positions without sharing a time basis.

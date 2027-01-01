@@ -99,3 +99,14 @@ it("MN-5 MN-6 restricts citations to the agency and clears the warning before ex
   expect(regionalWarnings(weather, true, response, ms + 450)).toEqual([]);
   expect(regionalWarnings(weather, false, response, ms)).toEqual([]);
 });
+
+it("omits absent daily UV while preserving a reported zero", () => {
+  const raw = { ...demo, daily: [
+    { date: "20260415", tmx: 19, tmn: 11 },
+    { date: "20260416", tmx: 20, tmn: 12, uvIndex: 0 },
+  ] };
+  const weather = normalizeWeather(raw);
+  const { dailyUv } = regionalForecast(weather, Date.parse("2026-04-15T00:00:00Z"), false, undefined, undefined);
+  expect(dailyUv.has("2026-04-15")).toBe(false);
+  expect(dailyUv.get("2026-04-16")).toBe(0);
+});

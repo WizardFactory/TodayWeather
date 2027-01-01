@@ -58,6 +58,8 @@ public struct RegionalForecast {
         public let title: String
         public let area: String?
         public let comment: String?
+        public let hazard: Int?
+        public let level: Int?
     }
 
     public enum WarningLevel: Int {
@@ -91,6 +93,7 @@ public struct RegionalForecast {
     public let country: String?
     public let units: UnitSettings
     public let zone: TimeZone
+    public let warningZone: TimeZone?
     public let now: Date
     public let hours: [Hour]
     public let readingHours: [Hour]
@@ -104,12 +107,12 @@ public struct RegionalForecast {
 
     public init(record: JSONObject, country: String?, units: UnitSettings, timeZoneId: String?, now: Date,
                 air: CoordinateAirForecast? = nil, pollen: CoordinatePollenForecast? = nil,
-                warnings: CoordinateWarnings? = nil, includeDomesticWarnings: Bool = false) {
+                warnings: CoordinateWarnings? = nil, includeDomesticWarnings: Bool = false,
+                preciseHours: [JSONValue] = []) {
         let weather = PlaceWeather(json: record)
-        let issuerZone = ["KR": "Asia/Seoul", "FR": "Europe/Paris", "ES": "Europe/Madrid"]
-        let zone = timeZoneId.flatMap(TimeZone.init(identifier:))
-            ?? country.flatMap { issuerZone[$0] }.flatMap(TimeZone.init(identifier:))
-            ?? .gmt
+        let warningZone = timeZoneId.flatMap(TimeZone.init(identifier:))
+            ?? (country == "KR" ? TimeZone(identifier: "Asia/Seoul") : nil)
+        let zone = warningZone ?? .gmt
         let air = air.flatMap { now < $0.validUntil ? $0 : nil }
         let pollen = pollen.flatMap { now < $0.validUntil ? $0 : nil }
         let published = warnings?.current(at: now).warnings ?? []
@@ -154,6 +157,7 @@ public struct RegionalForecast {
         self.country = country
         self.units = units
         self.zone = zone
+        self.warningZone = warningZone
         self.now = now
         self.air = air
         self.pollen = pollen
@@ -164,7 +168,15 @@ public struct RegionalForecast {
             guard let at = Self.pointDate(point, zone: zone), seen.insert(at).inserted else { return nil }
             return Hour(at: at, point: point, sample: Self.sample(point, details: nil, at: at, units: units))
         }
-        readingHours = (hours + earlier).sorted { $0.at < $1.at }
+        let occupied = Set((hours + earlier).map(\.at))
+        var added = Set<Date>()
+        let precise = preciseHours.compactMap { row -> Hour? in
+            guard let json = row.objectValue else { return nil }
+            let point = WeatherPoint(json: json)
+            guard let at = Self.pointDate(point, zone: zone), !occupied.contains(at), added.insert(at).inserted else { return nil }
+            return Hour(at: at, point: point, sample: Self.sample(point, details: nil, at: at, units: units))
+        }
+        readingHours = (hours + earlier + precise).sorted { $0.at < $1.at }
         self.airHours = airHours
         self.stationAir = stationAir
         self.warnings = active
@@ -220,19 +232,18 @@ public struct RegionalForecast {
     }
 
     private static func domesticWarnings(_ current: CurrentWeather?) -> [DomesticWarning] {
-        let areas = (current?.json["specialInfo"]?.arrayValue ?? []).compactMap { row -> DomesticWarning? in
-            guard let weather = nonblank(row["weatherStr"]?.stringValue),
-                  let level = nonblank(row["levelStr"]?.stringValue) else { return nil }
-            return DomesticWarning(title: weather + level, area: nonblank(row["locationName"]?.stringValue), comment: nil)
-        }
-        if !areas.isEmpty { return areas }
-        guard let special = current?.json["special"] else { return [] }
-        return (special.arrayValue ?? [special]).compactMap { row in
-            let title = [row.stringValue, row["name"]?.stringValue, row["event"]?.stringValue].compactMap(nonblank).first
-            return title.map {
-                DomesticWarning(title: $0, area: nonblank(row["locationName"]?.stringValue),
-                                comment: nonblank(row["comment"]?.stringValue))
-            }
+        guard let current else { return [] }
+        let special = current.json["special"]
+        let structured = current.json["specialInfo"]?.arrayValue ?? []
+        let rows = structured.isEmpty ? special.map { $0.arrayValue ?? [$0] } ?? [] : structured
+        return rows.compactMap { row in
+            let hazard = row["weather"]?.numberValue.flatMap { Int(exactly: $0.double) }
+            let level = row["level"]?.numberValue.flatMap { Int(exactly: $0.double) }
+            let coded = nonblank(row["weatherStr"]?.stringValue).map { $0 + (nonblank(row["levelStr"]?.stringValue) ?? "") }
+            guard let title = coded ?? [row.stringValue, row["name"]?.stringValue, row["event"]?.stringValue].compactMap(nonblank).first
+                else { return nil }
+            return DomesticWarning(title: title, area: nonblank(row["locationName"]?.stringValue),
+                                   comment: nonblank(row["comment"]?.stringValue), hazard: hazard, level: level)
         }
     }
 
@@ -255,7 +266,10 @@ public struct RegionalForecast {
         let current = response.current(at: now).sources.filter { $0.state == .current }
         let issuers = Set(current.map(\.issuer))
         let times = response.warnings.filter { issuers.contains($0.issuer) }
-            .flatMap { [$0.effectiveAt, effectiveEnd($0)] } + current.compactMap(\.freshUntil)
+            .flatMap { row in
+                [row.effectiveAt, effectiveEnd(row), instant(row.payload["onsetAt"]?.stringValue
+                    ?? row.payload["periodStartsAt"]?.stringValue)].compactMap { $0 }
+            } + current.compactMap(\.freshUntil)
         return times.filter { $0 > now }.min()
     }
 

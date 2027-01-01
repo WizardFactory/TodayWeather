@@ -128,6 +128,12 @@ class RegionalNavigationDeviceTest {
         visible("regional-day-20261108", scroll = true)
         rule.onNodeWithTag("regional-day-20261108").assertIsSelected()
         capture("forecast-selected-day")
+        rule.onNodeWithTag("regional-day-20261108").performClick()
+        visible("forecast-reading-details")
+        capture("forecast-selected-reading")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("regional-day-20261108").assertIsSelected()
 
         open(MenuRow.NATIONAL_AIR)
         rule.onNodeWithTag(NationTags.tab("pm10")).performClick()

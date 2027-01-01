@@ -57,7 +57,9 @@ final class WeatherShare {
         }
         let now = screens.session.now
         let presentation = view == .air ? nil : screens.regional.presentation(at: now)
-        let rows = presentation.flatMap { $0.owner == "compatibility" ? nil : $0.messages.map(\.text) }
+        let rows = presentation.flatMap {
+            $0.owner == "compatibility" && screens.regional.allowsCompatibility ? nil : $0.messages.map(\.text)
+        }
         guard let message = ShareMessage.build(record, texts: ShareMessage.Texts({ catalog($0) }, localization: catalog.localization), view: view,
                                                pollutant: view == .air ? screens.airScope?.aqiCode : nil,
                                                now: now, forecastMessages: rows)

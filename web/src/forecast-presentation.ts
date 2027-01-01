@@ -5,7 +5,7 @@ import {
   type ForecastSelection,
   type Weather,
 } from "@todayweather/core";
-import { t } from "./i18n";
+import { language, t, type MessageKey } from "./i18n";
 import { dateText, hourText, instantText } from "./locale";
 import type { ActiveWarning } from "./regional-weather";
 
@@ -46,6 +46,9 @@ function matchingFact(selection: ForecastSelection, row: Row) {
     fact.canonicalValue === row.canonicalValue));
 }
 
+const vigilanceGrade = (severity: string | undefined) =>
+  severity === "Rouge" || severity === "Orange" || severity === "Jaune" ? severity : undefined;
+
 const grade = (period: Period) => period.severity === "Rouge" ? 3
   : period.severity === "Orange" ? 2 : period.severity === "Jaune" ? 1 : 0;
 const hazard = (period: Period) => `${period.department}:${period.eventCode}`;
@@ -70,13 +73,15 @@ function frenchText(
   const original = (period: Period) => unique(warnings.filter(warning =>
     warning.id === period.id && warning.issuerId === "meteo-france" &&
     warning.department === period.department && warning.eventCode === period.eventCode &&
-    warning.starts === period.startMs && warning.severity === period.severity));
+    warning.starts === period.startMs && vigilanceGrade(warning.severity) === period.severity &&
+    warning.periodMaximum === (period.timing === "period-maximum") &&
+    (warning.end ?? -Infinity) > Math.max(now, period.startMs)));
   const description = (period: Period) => [original(period)?.event, period.severity].filter(Boolean).join(" · ");
   const named = new Set<string>();
   const lead = original(decision.lead);
   const describePeriod = (period: Period) => period.timing === "period-maximum"
     ? [description(period), t("forecast.periodMax"), civilDate(period.startMs, zone)].filter(Boolean).join(" · ")
-    : [description(period), time(period.startMs)].join(" · ");
+    : [description(period), time(period.startMs)].filter(Boolean).join(" · ");
   const leadText = lead ? describePeriod(decision.lead) : t("regional.warning");
   const clauses = [lead && decision.lead.startMs > now ? t("forecast.laterAlert", { alert: leadText }) : leadText];
   const strongest = decision.upgrades[0];
@@ -112,6 +117,35 @@ function frenchText(
   return clauses.join(" · ");
 }
 
+function label(key: string, values?: Record<string, string>) {
+  return t(`forecast.text.${key}` as MessageKey, values);
+}
+
+export function kmaWarningName(warning: ActiveWarning) {
+  if (language() === "ko" || warning.weatherCode == null || !Number.isInteger(warning.weatherCode) ||
+      warning.weatherCode < 1 || warning.weatherCode > 13 || warning.levelCode == null ||
+      !Number.isInteger(warning.levelCode) || warning.levelCode < 1 || warning.levelCode > 4) return warning.event;
+  return label("kma_name", { hazard: label(`kma_hazard_${warning.weatherCode}`), level: label(`kma_level_${warning.levelCode}`) });
+}
+
+const species = {
+  flowerWoody: "oak", flowerPine: "pine", flowerWeeds: "weeds",
+  BIRCH: "birch", ALDER: "alder", GRASS: "grass", MUGWORT: "mugwort", OLIVE: "olive",
+  RAGWEED: "ragweed", JAPANESE_CEDAR: "japanese_cedar", TREE: "tree", WEED: "weed", OAK: "oak", PINE: "pine",
+} as const;
+
+export function pollenSpecies(code: string | undefined) {
+  const name = species[code as keyof typeof species];
+  return name ? label(`pollen_${name}`) : undefined;
+}
+
+const airGrades = ["grade_good", "grade_moderate", "grade_unhealthy", "grade_very_unhealthy"];
+const owmCategories = ["grade_good", "owm_fair", "grade_moderate", "owm_poor", "owm_very_poor"];
+const pollenGrades = ["pollen_low", "pollen_moderate", "pollen_high", "pollen_very_high"];
+const sources: Record<string, string> = {
+  airkorea: "AirKorea", openweather: "OpenWeather", google: "Google Maps", visualcrossing: "Visual Crossing", kma: "KMA", cams_europe: "CAMS",
+};
+
 const wetLabels = ["", "forecast.rain", "forecast.mixed", "forecast.snow", "forecast.shower",
   "forecast.rain", "forecast.mixed", "forecast.snow"] as const;
 
@@ -122,6 +156,7 @@ function textForFact(
   clock: (at: number) => string,
   zone: string | undefined,
   weatherClock: ForecastSelection["weatherClock"],
+  airClock: ForecastSelection["airClock"],
 ) {
   const units = weather?.units;
   const at = weatherClock?.basis === "reference" && weatherClock.atMs === row.atMs &&
@@ -139,11 +174,18 @@ function textForFact(
     return next(high && low ? t("forecast.rangeValues", { high, low }) : t("forecast.range"), civilDate(row.atMs, zone));
   }
   switch (row.topic) {
-    case "aqi":
-      return next(t("pollutant.aqi"),
-        row.kind === "onset" ? t("forecast.airOnset") : row.kind === "forecast" ? t("regional.pollutantTime") : undefined,
-        fact?.source === "airkorea" ? "AirKorea" : fact?.source,
-        fact?.station, fact?.standardCode ?? fact?.scale, numeric(value), at);
+    case "aqi": {
+      const basis = row.kind === "onset" ? "air_onset" : row.kind === "forecast" ? "air_forecast"
+        : airClock?.atMs === row.atMs ? { reference: "air_reference", observation: "air_observed", modeled: "air_modeled", unknown: undefined }[airClock.basis ?? "unknown"] : undefined;
+      const category = value == null ? undefined : (fact?.scale === "owm" ? owmCategories : airGrades)[value - 1];
+      const reading = fact?.scale === "airkorea" || fact?.scale === "owm"
+        ? category === undefined ? undefined : label(category)
+        : fact?.scale === "epa" || fact?.scale === "uaqi" ? numeric(value) : undefined;
+      const scale = fact?.scale === "owm" ? label("owm") : fact?.scale === "epa" ? "US EPA AQI"
+        : fact?.scale === "uaqi" ? t("regional.uaqi") : "AirKorea";
+      return next(fact?.scale ? scale : t("pollutant.aqi"), reading, basis && label(basis),
+        fact?.source && fact.source !== "airkorea" && fact.source !== "openweather" ? sources[fact.source] : undefined, fact?.station, at);
+    }
     case "rain": {
       if (row.kind === "interval")
         return next(t("forecast.precipitationSamples"), at, fact?.lastSampleMs === undefined ? undefined : clock(fact.lastSampleMs));
@@ -156,7 +198,7 @@ function textForFact(
     }
     case "wind_gust":
       return next(t(row.kind === "gust" ? "regional.gust" : "regional.sustained"),
-        value == null ? undefined : `${formatValue(convertValue(value, "wind", "m/s", units?.windSpeedUnit ?? "m/s"), 1)} ${units?.windSpeedUnit ?? "m/s"}`, at);
+        value == null ? undefined : `${formatValue(convertValue(value, "wind", "m/s", units?.windSpeedUnit ?? "m/s"), 1)} ${units?.windSpeedUnit === "bft" ? "Bft" : units?.windSpeedUnit ?? "m/s"}`, at);
     case "heat_feels":
       return next(t("metric.feelsLike"), temperature(fact?.feelsC, fact?.feelsF), at);
     case "comparison": {
@@ -164,7 +206,7 @@ function textForFact(
         ? (convertValue(fact.highC, "temperature", "C", units?.temperatureUnit ?? "C") ?? fact.highC) -
           (convertValue(fact.lowC, "temperature", "C", units?.temperatureUnit ?? "C") ?? fact.lowC)
         : fact?.highF !== undefined && fact.lowF !== undefined ? fact.highF - fact.lowF : undefined;
-      const unit = fact?.highF !== undefined ? "F" : units?.temperatureUnit ?? "C";
+      const unit = fact?.highC !== undefined && fact.lowC !== undefined ? units?.temperatureUnit ?? "C" : "F";
       return next(t("forecast.priorHour"), delta === undefined ? undefined : `${delta > 0 ? "+" : ""}${formatValue(delta, 1)}°${unit}`, at);
     }
     case "uv":
@@ -173,9 +215,15 @@ function textForFact(
       return next(t("regional.wbgt"), temperature(value ?? undefined), at);
     case "night_heat":
       return next(t("regional.nightHeat"), temperature(value ?? undefined), at, row.untilMs ? clock(row.untilMs) : undefined);
-    case "pollen":
-      return next(t("regional.pollen"), fact?.species, numeric(value), fact?.scale, fact?.source,
-        fact?.dateBasis === "utc" ? t("regional.utcDate", { day: new Date(row.atMs).toISOString().slice(0, 10) }) : at);
+    case "pollen": {
+      const grade = value == null ? undefined : pollenGrades[value];
+      const quantity = fact?.scale === "kma" ? grade && label(grade)
+        : fact?.scale === "cams" && value != null ? `${numeric(value)} ${label("pollen_concentration")}`
+        : fact?.scale === "google" && value != null ? `${label("pollen_index")} ${numeric(value)}` : undefined;
+      const date = fact?.dateBasis === "utc"
+        ? t("regional.utcDate", { day: new Date(row.atMs).toISOString().slice(0, 10) }) : civilDate(row.atMs, zone);
+      return next(t("regional.pollen"), pollenSpecies(fact?.species), quantity, fact?.source && sources[fact.source], date, fact?.attribution);
+    }
     default:
       return next(t("weather.now"), at);
   }
@@ -188,12 +236,12 @@ export function forecastMessages(
   zone: string | undefined,
   now: number,
 ): ForecastMessage[] {
-  const clock = (at: number) => zone ? instantText(new Date(at), zone) : new Date(at).toISOString();
+  const clock = (at: number) => zone ? instantText(new Date(at), zone) : "";
   return selection.rows.map((row, index) => {
     const message = { id: row.id, action: row.action };
     if (selection.owner === "ranked") return { ...message, ranked: true, text: selection.rankedPhrases[index] };
     const fact = matchingFact(selection, row);
-    if (row.topic !== "warning") return { ...message, text: textForFact(fact, row, weather, clock, zone, selection.weatherClock) };
+    if (row.topic !== "warning") return { ...message, text: textForFact(fact, row, weather, clock, zone, selection.weatherClock, selection.airClock) };
     if (selection.vigilance?.lead.id === row.id)
       return { ...message, severity: selection.vigilance.lead.severity, text: frenchText(selection, warnings, now, clock, zone) };
     const warning = fact?.source === "kma"
@@ -202,7 +250,7 @@ export function forecastMessages(
     const until = warning?.issuerId !== "meteo-france" && warning?.hazardEnd !== undefined &&
       warning.hazardEnd === row.untilMs ? clock(warning.hazardEnd) : undefined;
     return { ...message, severity: warning?.severity, text: [
-      warning?.event ?? t("regional.warning"), warning?.severity, warning?.scope,
+      warning ? (warning.issuerId === "kma" ? kmaWarningName(warning) : warning.event) : t("regional.warning"), warning?.severity, warning?.scope,
       fact?.periodStartMs === undefined ? undefined : clock(fact.periodStartMs), until,
       selection.additionalWarningCount ? t("forecast.moreWarnings", { count: selection.additionalWarningCount }) : undefined,
     ].filter(Boolean).join(" · ") };

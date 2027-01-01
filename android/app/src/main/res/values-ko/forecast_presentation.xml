@@ -26,4 +26,59 @@
     <string name="LOC_FORECAST_CONTINUATION" formatted="false">적용 시간 이어짐</string>
     <string name="LOC_FORECAST_PERIOD_MAX" formatted="false">기간 내 최고 등급</string>
     <string name="LOC_FORECAST_NIGHT_HEAT" formatted="false">열대야</string>
+    <string name="LOC_FORECAST_OWM" formatted="false">OpenWeather 등급</string>
+    <string name="LOC_FORECAST_OWM_FAIR" formatted="false">양호</string>
+    <string name="LOC_FORECAST_OWM_POOR" formatted="false">나쁨</string>
+    <string name="LOC_FORECAST_OWM_VERY_POOR" formatted="false">매우 나쁨</string>
+    <string name="LOC_FORECAST_AIR_ONSET" formatted="false">대기질이 나빠지기 시작</string>
+    <string name="LOC_FORECAST_AIR_MODELED" formatted="false">모델 추정</string>
+    <string name="LOC_FORECAST_POLLEN_INDEX" formatted="false">꽃가루 지수</string>
+    <string name="LOC_FORECAST_POLLEN_CONCENTRATION" formatted="false">입자/m³</string>
+    <string name="LOC_FORECAST_POLLEN_TREE" formatted="false">나무 꽃가루</string>
+    <string name="LOC_FORECAST_POLLEN_GRASS" formatted="false">벼과 꽃가루</string>
+    <string name="LOC_FORECAST_POLLEN_WEED" formatted="false">잡초 꽃가루</string>
+    <string name="LOC_FORECAST_GRADE_GOOD" formatted="false">좋음</string>
+    <string name="LOC_FORECAST_GRADE_MODERATE" formatted="false">보통</string>
+    <string name="LOC_FORECAST_GRADE_UNHEALTHY" formatted="false">나쁨</string>
+    <string name="LOC_FORECAST_GRADE_VERY_UNHEALTHY" formatted="false">매우나쁨</string>
+    <string name="LOC_FORECAST_POLLEN_LOW" formatted="false">낮음</string>
+    <string name="LOC_FORECAST_POLLEN_MODERATE" formatted="false">보통</string>
+    <string name="LOC_FORECAST_POLLEN_HIGH" formatted="false">높음</string>
+    <string name="LOC_FORECAST_POLLEN_VERY_HIGH" formatted="false">매우 높음</string>
+    <string name="LOC_FORECAST_BACK" formatted="false">뒤로</string>
+    <string name="LOC_FORECAST_POLLEN_OAK" formatted="false">참나무</string>
+    <string name="LOC_FORECAST_POLLEN_PINE" formatted="false">소나무</string>
+    <string name="LOC_FORECAST_POLLEN_WEEDS" formatted="false">잡초류</string>
+    <string name="LOC_FORECAST_POLLEN_BIRCH" formatted="false">자작나무</string>
+    <string name="LOC_FORECAST_POLLEN_ALDER" formatted="false">오리나무</string>
+    <string name="LOC_FORECAST_POLLEN_MUGWORT" formatted="false">쑥</string>
+    <string name="LOC_FORECAST_POLLEN_OLIVE" formatted="false">올리브나무</string>
+    <string name="LOC_FORECAST_POLLEN_RAGWEED" formatted="false">돼지풀</string>
+    <string name="LOC_FORECAST_POLLEN_JAPANESE_CEDAR" formatted="false">삼나무</string>
+    <string name="LOC_FORECAST_KMA_NAME" formatted="false">{hazard}{level}</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_1" formatted="false">강풍</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_2" formatted="false">풍랑</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_3" formatted="false">호우</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_4" formatted="false">대설</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_5" formatted="false">건조</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_6" formatted="false">해일</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_7" formatted="false">폭풍해일</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_8" formatted="false">지진해일</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_9" formatted="false">한파</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_10" formatted="false">태풍</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_11" formatted="false">황사</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_12" formatted="false">폭염</string>
+    <string name="LOC_FORECAST_KMA_HAZARD_13" formatted="false">열대야</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_1" formatted="false">주의보</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_2" formatted="false">경보</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_3" formatted="false">예비특보</string>
+    <string name="LOC_FORECAST_KMA_LEVEL_4" formatted="false">중대경보</string>
+    <string name="LOC_FORECAST_AIR_OBSERVED" formatted="false">관측</string>
+    <string name="LOC_FORECAST_AIR_FORECAST" formatted="false">예보</string>
+    <string name="LOC_FORECAST_AIR_REFERENCE" formatted="false">기준 시각</string>
+    <string name="LOC_FORECAST_PUBLISHED" formatted="false">발표 시각</string>
+    <string name="forecast_wbgt_label" formatted="false">습구흑구온도(WBGT)</string>
+    <string name="LOC_FORECAST_SNOW_DEPTH" formatted="false">적설량</string>
+    <string name="LOC_FORECAST_SHOW_WIND" formatted="false">시간별 상세 펼치기</string>
+    <string name="LOC_FORECAST_HIDE_WIND" formatted="false">시간별 상세 접기</string>
 </resources>
