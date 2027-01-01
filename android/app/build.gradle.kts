@@ -73,8 +73,8 @@ android {
         targetSdk = 36
         // Above the Cordova 1.1.1 build (100091) so the native build installs as an update.
         // AN-19 sets the release value above every active Play track.
-        versionCode = 202020
-        versionName = "2.2.2"
+        versionCode = 202030
+        versionName = "2.2.3"
         testInstrumentationRunner = "net.wizardfactory.todayweather.TestRunner"
         if (weatherAppFunctions) {
             buildConfigField("String", "ASSISTANT_WEATHER_SOURCES", "\"$weatherAppFunctionSources\"")
