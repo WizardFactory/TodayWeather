@@ -183,6 +183,20 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* Guide tables of three columns hold readings and short texts, not grade ranges. Their longest words fit a 320px screen. */
+table:not(.city-table) th:first-child:nth-last-child(3),
+table:not(.city-table) th:first-child:nth-last-child(3) ~ * {
+  min-width: 0;
+  padding-inline: clamp(var(--tw-space-1), 5vw - .75rem, var(--tw-space-4));
+  overflow-wrap: break-word;
+}
+
+/* A temperature stays on one line with its sign and unit. */
+table:not(.city-table) tbody th:first-child:nth-last-child(3),
+table:not(.city-table) tbody th:first-child:nth-last-child(3) ~ :last-child {
+  white-space: nowrap;
+}
+
 .site-main:lang(ko) {
   word-break: keep-all;
 }
