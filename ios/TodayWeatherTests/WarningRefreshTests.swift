@@ -292,6 +292,48 @@ extension HostedShellTests {
             }
         }
 
+        /// Trace the mounted window's two traversal paths. SwiftUI may expose one element through
+        /// both UIKit containment and an accessibility container, so retain both incoming edges.
+        private func warningAccessibilityTrace(_ hosted: HostedView, matching terms: [String]) -> [String] {
+            var visited = Set<ObjectIdentifier>()
+            var found: [String] = []
+            func visit(_ element: NSObject, path: String) {
+                let id = HostedView.identifier(element) ?? "-"
+                let node = "\(type(of: element))[\(id)]"
+                let route = path + node
+                if let label = element.accessibilityLabel,
+                   id == "warning-detail-loading" || terms.contains(where: label.contains) {
+                    let container = (element as? UIAccessibilityElement)?.accessibilityContainer
+                        .map { String(describing: type(of: $0)) } ?? "-"
+                    found.append("\(route) label=\(label) frame=\(element.accessibilityFrame) " +
+                        "element=\(element.isAccessibilityElement) hidden=\(element.accessibilityElementsHidden) " +
+                        "traits=\(element.accessibilityTraits.rawValue) container=\(container)")
+                }
+                guard visited.insert(ObjectIdentifier(element)).inserted else { return }
+                if let children = element.accessibilityElements as? [NSObject] {
+                    for child in children { visit(child, path: route + "/ax[]/") }
+                } else {
+                    let count = element.accessibilityElementCount()
+                    if count > 0, count != NSNotFound {
+                        for index in 0..<count {
+                            if let child = element.accessibilityElement(at: index) as? NSObject {
+                                visit(child, path: route + "/ax[\(index)]/")
+                            }
+                        }
+                    }
+                }
+                if let view = element as? UIView {
+                    for child in view.subviews { visit(child, path: route + "/view/") }
+                }
+            }
+            visit(hosted.window, path: "")
+            return found
+        }
+
+        private func includesImageSubview(_ view: UIView) -> Bool {
+            view is UIImageView || view.subviews.contains { includesImageSubview($0) }
+        }
+
         /// The warnings page with `first` as its answer and the line `line` chosen in it.
         private func choose(_ line: String, in first: [Notice], through http: ReleasedWarningsHTTP,
                             hint: String? = nil) async throws -> (app: AppLaunch, nation: NationScreens, hosted: HostedView) {
@@ -320,10 +362,19 @@ extension HostedShellTests {
             #expect(nation.warningSelection?.area == "Nov 7 경상북도")
             #expect(label(hosted, "warning-affected-area") == "Affected area: Nov 7 경상북도")
 
+            let oldTerms = ["Dry conditions", "first", "경상북도"]
+            print("Warning AX before refresh: \(warningAccessibilityTrace(hosted, matching: oldTerms))")
             app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-KR"]))
             try #require(await shown(hosted) { http.requests(to: Self.nationalPath).count >= 2 })
             let french = try await request(to: Self.nationalPath, number: 2, through: http)
             expectPersonalizedWarningRequest(french.request, language: "fr-KR", units: .defaults(region: "KR"))
+            // Capture before the held French reply and before more snapshots/layout passes.
+            #expect(nation.warningSelection == nil)
+            #expect(label(hosted, "warning-detail-loading") == Catalog(locale: ShellLocale(preferredLanguages: ["fr-KR"]))("LOC_NATIVE_LOADING"))
+            let warningScroll = try #require(hosted.element("nation-scroll") as? UIView)
+            #expect(!includesImageSubview(warningScroll), "The pending indicator must not host a UIKit image whose text can be inferred.")
+            print("Warning AX first pending: \(warningAccessibilityTrace(hosted, matching: oldTerms))")
+            #expect(!reads(hosted, "Dry conditions", "first", "경상북도"))
             try await hosted.settle()
             // Nothing of the earlier answer shows while the new one loads.
             #expect(nation.warningSelection == nil)
@@ -331,10 +382,12 @@ extension HostedShellTests {
             #expect(hosted.element("warning-detail-loading") != nil)
             let oldLabels = hosted.elements().compactMap { element -> String? in
                 guard let label = element.accessibilityLabel,
-                      ["Dry conditions", "first", "경상북도"].contains(where: label.contains) else { return nil }
+                      oldTerms.contains(where: label.contains) else { return nil }
                 return "\(HostedView.identifier(element) ?? "unidentified") \(label) at \(element.accessibilityFrame)"
             }
-            #expect(oldLabels.isEmpty, "Content retained during locale refresh: \(oldLabels)")
+            let pending = warningAccessibilityTrace(hosted, matching: oldTerms)
+            print("Warning AX settled pending: \(pending)")
+            #expect(oldLabels.isEmpty, "Content retained during locale refresh: \(oldLabels). Tree: \(pending)")
 
             // The same notice in French, behind a newer bulletin, with its lines the other way round.
             var translated = Notice()

@@ -70,6 +70,30 @@ class RegionalForecastPresentationTest {
     }
 
     @Test
+    fun warningDetailsUseExplicitUtcUntilTheCityZoneIsKnown() {
+        val source = CoordinateWarnings.Source("AEMET", CoordinateWarnings.State.Current, now - 1_800_000,
+            now + 1_800_000, json("{}"))
+        val warning = CoordinateWarnings.Warning("AEMET", "one", "Wind", now - 1_800_000,
+            now + 5_400_000, null, json("""{"area":{"name":"Madrid"}}"""))
+        val warnings = CoordinateWarnings(40.4, -3.7, now, listOf(source), listOf(warning))
+        val weather = json("""{"dayChart":[{"values":[{"date":"20260415","tmn":10,"tmx":20}]}]}""")
+        val entry = WeatherEntry(weather, now, liveWeather = weather)
+        val withZone = mutableStateOf(false)
+        rule.setContent {
+            val forecast = RegionalForecast.of(entry.copy(timeZoneId = "Atlantic/Canary".takeIf { withZone.value }),
+                null, UnitSettings.defaults("ES"), now, true, warnings, null, null)
+            assertEquals(if (withZone.value) "Atlantic/Canary" else null, forecast.warningZone?.id)
+            assertEquals(withZone.value, forecast.days.single().warning)
+            RegionalWarningDetails(forecast, onClose = {}, onExternal = {})
+        }
+        rule.onAllNodesWithText("UTC", substring = true).assertCountEquals(2)
+        rule.onNodeWithText("Madrid").assertExists()
+        rule.runOnIdle { withZone.value = true }
+        rule.onAllNodesWithText("UTC", substring = true).assertCountEquals(0)
+        rule.onNodeWithText("Madrid").assertExists()
+    }
+
+    @Test
     fun frenchRangeSharesHighThenLowOnCivilDate() {
         val date = Instant.parse("2026-12-13T23:00:00Z").toEpochMilli()
         val instant = Instant.parse("2026-12-14T00:20:00Z").toEpochMilli()

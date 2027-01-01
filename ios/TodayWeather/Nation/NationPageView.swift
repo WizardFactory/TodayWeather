@@ -137,10 +137,10 @@ struct NationPageFrame: View {
                 if let warning {
                     RegionalWarningView(notice: warning, note: content.note, texts: regionalTexts)
                 } else if warningPending {
-                    ProgressView()
+                    // Draw the spinner without a UIKit image that can acquire the old warning's text.
+                    BubblesSpinner(label: loadingLabel)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 32)
-                        .accessibilityLabel(loadingLabel)
                         .accessibilityIdentifier("warning-detail-loading")
                 } else if warningLost {
                     VStack(spacing: 0) {

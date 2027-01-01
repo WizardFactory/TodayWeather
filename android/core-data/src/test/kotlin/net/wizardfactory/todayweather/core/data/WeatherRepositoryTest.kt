@@ -88,6 +88,86 @@ class WeatherRepositoryTest {
     private var now = 1_000_000L
 
     @Test
+    fun matchingWidgetPublicationClearsOnlyItsFailedTarget() = runTest {
+        val tags = listOf("ko-KR")
+        val language = WeatherRequests.acceptLanguage(tags)
+        val current = seoul.copy(currentPosition = true)
+        var body = "{"
+        var starts = 0
+        val repository = repository({ _, _ -> starts++; body })
+        fun status(place: Place) = repository.presentationLoad(place, units, language)
+
+        assertIs<LoadResult.Failed>(repository.load(current, units, tags, force = true))
+        assertIs<LoadResult.Failed>(repository.load(seoul, units, tags, force = true))
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status(current))
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status(seoul))
+        body = seoulBody
+        val previousRevision = repository.presentationChanges.value
+        val widget = assertIs<LoadResult.Loaded>(repository.loadFromWidget(seoul, units, tags) { true })
+        assertEquals(WeatherRepository.key(seoul), widget.entry.selectionEvidence?.placeId)
+        assertEquals(WeatherRepository.PresentationLoad.PUBLISHED, status(seoul))
+        assertTrue(repository.presentationChanges.value > previousRevision)
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status(current))
+        assertIs<LoadResult.Skipped>(repository.load(seoul, units, tags, force = false))
+        assertEquals(3, starts)
+        body = "{"
+        assertIs<LoadResult.Failed>(repository.load(seoul, units, tags, force = true))
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status(seoul))
+    }
+
+    @Test
+    fun exactCurrentWidgetCanRecoverButAnOlderWidgetCannotSettleANewerFailure() = runTest {
+        val tags = listOf("ko-KR")
+        val language = WeatherRequests.acceptLanguage(tags)
+        val current = seoul.copy(currentPosition = true, location = Location(37.56, 126.98))
+        val widgetReply = CompletableDeferred<String>()
+        var starts = 0
+        val repository = repository({ _, _ ->
+            when (starts++) {
+                1 -> widgetReply.await()
+                3 -> seoulBody
+                else -> "{"
+            }
+        })
+        fun status() = repository.presentationLoad(current, units, language)
+
+        assertIs<LoadResult.Failed>(repository.load(current, units, tags, force = true))
+        val oldWidget = async { repository.loadFromWidget(current, units, tags) { true } }
+        runCurrent()
+        assertEquals(2, starts)
+        assertIs<LoadResult.Failed>(repository.load(current, units, tags, force = true))
+        widgetReply.complete(seoulBody)
+        assertIs<LoadResult.Superseded>(oldWidget.await())
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, status())
+
+        val widget = assertIs<LoadResult.Loaded>(repository.loadFromWidget(current, units, tags) { true })
+        assertEquals("current", widget.entry.selectionEvidence?.placeId)
+        assertEquals(WeatherRepository.PresentationLoad.PUBLISHED, status())
+        assertIs<LoadResult.Skipped>(repository.load(current, units, tags, force = false))
+        assertEquals(4, starts)
+    }
+
+    @Test
+    fun movingWidgetTargetAndDifferentSettingsDoNotClearFailure() = runTest {
+        val tags = listOf("ko-KR")
+        val language = WeatherRequests.acceptLanguage(tags)
+        val current = seoul.copy(currentPosition = true, location = Location(37.55, 126.97))
+        var body = "{"
+        val repository = repository({ _, _ -> body })
+        assertIs<LoadResult.Failed>(repository.load(current, units, tags, force = true))
+        assertIs<LoadResult.Failed>(repository.loadFromWidget(current, units, tags) { true })
+        body = seoulBody
+        assertIs<LoadResult.Loaded>(repository.loadFromWidget(current, units, tags) { true })
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, repository.presentationLoad(current, units, language))
+        now += 3_600_001L
+        body = "{"
+        assertIs<LoadResult.Failed>(repository.load(seoul, units, tags, force = true))
+        body = seoulBody
+        assertIs<LoadResult.Loaded>(repository.loadFromWidget(seoul, units, listOf("en-KR")) { true })
+        assertEquals(WeatherRepository.PresentationLoad.FAILED, repository.presentationLoad(seoul, units, language))
+    }
+
+    @Test
     fun presentationKeepsFailureUntilTheRetryPublishes() = runTest {
         val replies = List(3) { CompletableDeferred<String>() }
         var starts = 0

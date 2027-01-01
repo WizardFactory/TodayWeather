@@ -50,3 +50,27 @@ it("distinguishes both exact readings in a repeated hour and leaves ambiguous wa
   expect(time.forecastInstant("2026-03-29 02:00")).toBeNaN();
   expect(time.forecastInstant("2026-03-29 04:00")).toBe(Date.parse("2026-03-29T04:00:00+02:00"));
 });
+
+it("uses the air clock when reference weather and AQI readings share an instant", async () => {
+  await setLanguage("en");
+  try {
+    const aqi = { id: "epa", topic: "aqi" as const, kind: "observation" as const, atMs: start,
+      canonicalValue: 122, scale: "epa" as const };
+    for (const basis of ["observation", "modeled", undefined] as const) {
+      const selection: ForecastSelection = {
+        ...range,
+        supportingFacts: [aqi],
+        rows: [{ ...aqi, action: null, untilMs: null, eligibleUntilMs: null }],
+        weatherClock: { atMs: start, basis: "reference" },
+        airClock: { atMs: start, basis },
+      };
+      const [air] = forecastMessages(selection, weather, [], "Europe/Paris", start);
+      expect(air.text).toContain("US EPA AQI · 122");
+      expect(air.text).not.toContain("Reference time");
+      expect(air.text.match(/00:00/g)).toHaveLength(1);
+      if (basis) expect(air.text).toMatch(basis === "observation" ? /observ/i : /model/i);
+    }
+  } finally {
+    await setLanguage("ko");
+  }
+});

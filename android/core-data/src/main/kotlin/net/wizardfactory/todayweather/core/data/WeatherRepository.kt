@@ -440,13 +440,16 @@ class WeatherRepository(
                     latestLocationRequest[resolvedLocation] = latestLocationRequest.getValue(location)
                     val stamp = LoadStamp(entry.loadedAt, settings, locations)
                     cacheKeys.forEach { loadStamps[it] = stamp }
+                    val widgetRecoversTarget = !foreground && settledPresentation[target] == PresentationLoad.FAILED &&
+                        key == newKey && location == resolvedLocation && entry.selectionEvidence?.placeId == target.place
+                    if (widgetRecoversTarget) settledPresentation[target] = PresentationLoad.PUBLISHED
                     if (foreground) {
                         settledPresentation[target] = PresentationLoad.PUBLISHED
                         settledPresentation[PresentationTarget(newKey, resolvedLocation, settings)] = PresentationLoad.PUBLISHED
                         pendingPresentation.remove(target, request)
                     }
                     entries.update { it + cacheKeys.associateWith { published } }
-                    if (foreground) presentationRevision.update { it + 1 }
+                    if (foreground || widgetRecoversTarget) presentationRevision.update { it + 1 }
                     cacheKeys to published
                 }
                 writeAliases(cacheKeys, published)

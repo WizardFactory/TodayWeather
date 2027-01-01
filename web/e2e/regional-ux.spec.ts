@@ -710,3 +710,29 @@ test("RX2-REV-04 Korean WBGT risk labels use Japanese guideline cutoffs @candida
     page.locator(".forecast-timed-evidence dd").filter({ hasText: "WBGT" }),
   ).toHaveText(/최고 31°C · 위험$/);
 });
+
+test("C3 chart gust announces Bft and opens the exact reading", async ({ page }) => {
+  await page.addInitScript((key) => {
+    Object.defineProperty(navigator, "languages", { get: () => ["en-US"] });
+    localStorage.setItem(key, JSON.stringify({ version: 1, places: [], settings: {
+      units: { temperatureUnit: "C", windSpeedUnit: "bft", pressureUnit: "hPa", distanceUnit: "km",
+        precipitationUnit: "mm", airUnit: "airnow" },
+    } }));
+  }, prefs);
+  await page.clock.install({ time: now });
+  await weather(page, "JP", {
+    units: { ...demo.units, windSpeedUnit: "m/s", airUnit: "airnow" },
+    hourly: [10, 11].map(time => ({ ...demo.thisTime[1], date: "20260415", time })),
+    hourlyDetails: [{ at: stamp(30), windGustMps: 12 }],
+  });
+  await page.goto("/weather/tokyo/hourly");
+  await page.getByRole("button", { name: "Show wind and humidity" }).click();
+  const gust = page.getByRole("button", { name: /gust.*10:30 AM.*6 Bft/i });
+  const marker = page.locator(".chart-gust-marker").filter({ hasText: /6 Bft/ });
+  await expect(marker).toHaveText("6 Bft");
+  await gust.click();
+  await expect(page.getByRole("dialog")).toContainText("10:30 AM");
+  await expect(page.getByRole("dialog")).toContainText("6 Bft");
+  await page.keyboard.press("Escape");
+  await expect(gust).toBeFocused();
+});

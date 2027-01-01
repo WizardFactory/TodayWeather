@@ -184,7 +184,7 @@ function textForFact(
       const scale = fact?.scale === "owm" ? label("owm") : fact?.scale === "epa" ? "US EPA AQI"
         : fact?.scale === "uaqi" ? t("regional.uaqi") : "AirKorea";
       return next(fact?.scale ? scale : t("pollutant.aqi"), reading, basis && label(basis),
-        fact?.source && fact.source !== "airkorea" && fact.source !== "openweather" ? sources[fact.source] : undefined, fact?.station, at);
+        fact?.source && fact.source !== "airkorea" && fact.source !== "openweather" ? sources[fact.source] : undefined, fact?.station, clock(row.atMs));
     }
     case "rain": {
       if (row.kind === "interval")

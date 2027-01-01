@@ -3,6 +3,7 @@ package net.wizardfactory.todayweather.ui.forecast
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,7 +21,10 @@ import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
@@ -73,7 +77,8 @@ internal fun rememberRegionalForecast(
     val context = LocalContext.current
     // The resource context contains the catalog language. Network negotiation also needs the raw device region.
     val language = WeatherRequests.acceptLanguage(AppLocale.systemTags())
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycle by lifecycleOwner.lifecycle.currentStateAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
     var online by remember(manager) { mutableStateOf(manager?.isOnline() == true) }
@@ -153,29 +158,75 @@ internal fun rememberRegionalForecast(
         } else if (synchronized != synchronization) products.resolve(scope, targets)
         synchronized = synchronization
     })
-    SideEffect { synchronizeProducts() }
-    LaunchedEffect(repository, key, point, country, language, connectedVisit, foreground, units) {
-        if (network && foreground && country != "KR" && point != null && requestPoint != null) {
-            // The effect can start during the first apply, before its SideEffect runs.
+    val warningRetry = remember(repository, key, point, country, language, connectedVisit, foreground, units) {
+        MutableStateFlow(WarningRetryWindow(visit, retryShown))
+    }
+    val warningVisit by rememberUpdatedState(visit)
+    val warningNow by rememberUpdatedState(now)
+    val warningConnected by rememberUpdatedState(newValue = {
+        online && manager?.isOnline() == true &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    })
+    SideEffect {
+        synchronizeProducts()
+        val previous = warningRetry.value
+        if (previous.visit !== visit) {
+            warningRetry.value = WarningRetryWindow(visit, retryShown)
+        } else if (previous.open != retryShown) {
+            warningRetry.value = if (retryShown) previous.copy(open = true)
+                else WarningRetryWindow(visit, false, WarningDismissal(now(), proof))
+        }
+    }
+    val acceptWarning by rememberUpdatedState(newValue = { ticket: SelectionProducts.Dispatch?, result: CoordinateWarnings ->
+        val at = now()
+        if (ticket != null && ForecastPresentation.authoritative(result, country, at)) {
+            if (result.warnings.isEmpty() && products.empty(ticket)) {
+                receiptBook.warnings.remove(ticket.target)
+                proof = null
+                warnings = result
+            } else if (ForecastPresentation.canReplace(result.selectionPayload, ticket.target, scope, at) &&
+                products.accept(ticket, result, at)) {
+                receiptBook.warnings[ticket.target] = ticket to result
+                proof = result
+                warnings = result
+            }
+        } else if (proof == null) warnings = result
+    })
+    LaunchedEffect(warningRetry) {
+        if (!connectedVisit || !foreground || country == "KR" || requestPoint == null) return@LaunchedEffect
+
+        var lastAnswer: WarningAnswer? = null
+        suspend fun requestWarning(targetVisit: Any, restoring: Boolean) {
+            ensureActive()
+            if (warningVisit !== targetVisit || !warningConnected() || warningRetry.value.open) return
+            // The first effect can start before its SideEffect. Restore with the current context and a new ticket.
             synchronizeProducts()
             val ticket = products.dispatch(SelectionProduct.WARNINGS)
+            if (restoring && ticket == null) return
             val result = repository.coordinateWarnings(requestPoint, listOf(language), units)
             ensureActive()
-            val at = now()
-            if (result != null && receiptBook.visit === visit) {
-                if (ticket != null && ForecastPresentation.authoritative(result, country, at)) {
-                    if (result.warnings.isEmpty() && products.empty(ticket)) {
-                        receiptBook.warnings.remove(ticket.target)
-                        proof = null
-                        warnings = result
-                    } else if (ForecastPresentation.canReplace(result.selectionPayload, ticket.target, scope, at) &&
-                        products.accept(ticket, result, at)) {
-                        receiptBook.warnings[ticket.target] = ticket to result
-                        proof = result
-                        warnings = result
-                    }
-                } else if (proof == null) warnings = result
+            if (warningVisit !== targetVisit || receiptBook.visit !== targetVisit || !warningConnected() || result == null) return
+            acceptWarning(ticket, result)
+            val receivedAt = warningNow()
+            if (result.satisfiesWarningOpportunity(country, receivedAt)) {
+                lastAnswer = WarningAnswer(targetVisit, result, receivedAt)
             }
+        }
+
+        // B reopened the effect on each dismissal. Consume each observed close once, keeping an
+        // in-flight request through the prompt and settling that close when the answer arrives.
+        val initial = warningRetry.value
+        if (!initial.open) requestWarning(initial.visit, restoring = false)
+        var handled = initial.dismissal
+        while (true) {
+            val reopened = warningRetry.first { !it.open && it.dismissal != null && it.dismissal !== handled }
+            val dismissal = checkNotNull(reopened.dismissal)
+            handled = dismissal
+            if (reopened.visit !== warningVisit) continue
+            val answer = lastAnswer?.takeIf { it.visit === reopened.visit }
+            if (answer?.response?.satisfiesWarningOpportunity(country, maxOf(dismissal.at, answer.receivedAt)) == true ||
+                dismissal.proof?.satisfiesWarningOpportunity(country, dismissal.at) == true) continue
+            requestWarning(reopened.visit, restoring = true)
         }
     }
     val hasAirFeed = entry?.coordinateAirForecastAvailable == true
@@ -262,6 +313,18 @@ internal fun rememberRegionalForecast(
         allowsCompatibility = !weatherFailed && (!connectedVisit || cacheOnly || evidence != null))
 }
 
+private data class WarningRetryWindow(val visit: Any, val open: Boolean, val dismissal: WarningDismissal? = null)
+private class WarningDismissal(val at: Long, val proof: CoordinateWarnings?)
+private data class WarningAnswer(val visit: Any, val response: CoordinateWarnings, val receivedAt: Long)
+
+private fun CoordinateWarnings.satisfiesWarningOpportunity(country: String?, at: Long): Boolean {
+    if (warnings.isEmpty()) return ForecastPresentation.authoritative(this, country, at)
+    return warnings.any { row ->
+        row.effectiveEnd > at &&
+            ForecastPresentation.authoritative(copy(sources = sources.filter { it.issuer == row.issuer }), country, at)
+    }
+}
+
 private class RegionalReceipts {
     var visit: Any? = null
     val warnings = mutableMapOf<SelectionTarget, Pair<SelectionProducts.Dispatch, CoordinateWarnings>>()
@@ -278,17 +341,45 @@ private class RegionalReceipts {
 private fun ConnectivityManager.isOnline(): Boolean =
     getNetworkCapabilities(activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
-private fun ConnectivityManager.onlineStates() = callbackFlow {
+internal fun ConnectivityManager.onlineStates() = callbackFlow {
+    val registration = Any()
+    var receivedDefaultEvent = false
     val listener = object : ConnectivityManager.NetworkCallback() {
+        private var observedDefault: Network? = null
+
+        override fun onAvailable(network: Network) {
+            synchronized(registration) {
+                receivedDefaultEvent = true
+                observedDefault = network
+                // On Nougat the default Internet network may arrive without a capabilities event.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) trySend(true)
+            }
+        }
+
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            trySend(isOnline())
+            synchronized(registration) {
+                if (observedDefault != null && observedDefault != network) return
+                receivedDefaultEvent = true
+                observedDefault = network
+                trySend(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+            }
         }
 
         override fun onLost(network: Network) {
-            trySend(isOnline())
+            synchronized(registration) {
+                if (observedDefault != null && observedDefault != network) return
+                receivedDefaultEvent = true
+                observedDefault = null
+                // The synchronous active-network snapshot can still point to the network just lost.
+                trySend(false)
+            }
         }
     }
     registerDefaultNetworkCallback(listener)
-    trySend(isOnline())
+    val onlineAtRegistration = isOnline()
+    synchronized(registration) {
+        // Sample after registering in case loss before registration did not produce a callback.
+        if (!receivedDefaultEvent) trySend(onlineAtRegistration)
+    }
     awaitClose { unregisterNetworkCallback(listener) }
-}
+}.distinctUntilChanged()

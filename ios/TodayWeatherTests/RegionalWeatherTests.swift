@@ -71,9 +71,9 @@ struct RegionalWeatherTests {
             } })
             #expect(f.server.requests.allSatisfy { $0.1["Accept-Language"] == tag })
             let tab = try #require(hosted.element("shell-tab-forecast"))
-            let wind = try #require(hosted.element("chart-expander"))
+            let wind = try await hosted.visibleElement("chart-expander")
             #expect(tab.accessibilityFrame.height >= 48)
-            #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 24)
+            #expect(wind.accessibilityFrame.width >= 44 && abs(wind.accessibilityFrame.height - 44) < 0.5)
             #expect(wind.accessibilityLabel == catalog("LOC_NATIVE_EXPAND_HOURLY"))
             let tabFrame = tab.accessibilityFrame, windFrame = wind.accessibilityFrame
             try capture(hosted, "localized-hourly-madrid-\(tag)")
@@ -397,7 +397,27 @@ struct RegionalWeatherTests {
         #expect(f.screens.regional.forecast?.hasWarning == false)
     }
 
+    private func verifyNamedExpanderAtAccessibilitySize() async throws {
+        let f = localizedMadrid("en-US")
+        let hosted = try Self.hostedLocalizedScene(f, type: .accessibility1)
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try await wait(hosted, "chart-expander")
+        let button = try await hosted.visibleElement("chart-expander")
+        let catalog = Catalog(locale: f.shell.locale)
+        #expect(button.accessibilityLabel == catalog("LOC_NATIVE_EXPAND_HOURLY"))
+        #expect(button.accessibilityTraits.contains(.button))
+        let frame = button.accessibilityFrame
+        #expect(frame.width >= 44 && abs(frame.height - 64) < 0.5, "Named accessibility target: \(frame)")
+        let requests = f.server.requests.count
+        try hosted.tap("chart-expander")
+        #expect(await AirLiveTests.wait(5) { f.screens.scope?.expand == true })
+        #expect(hosted.element("chart-expander")?.accessibilityLabel == catalog("LOC_NATIVE_COLLAPSE_HOURLY"))
+        #expect(f.server.requests.count == requests)
+    }
+
     @Test func SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet() async throws {
+        try await verifyNamedExpanderAtAccessibilitySize()
         let now = Date()
         let f = fixture(places: [Self.tokyo], tag: "en-US") { url in
             if url.path.hasSuffix("/air-forecast") { return .answer(0.03, Self.air(now)) }
@@ -412,9 +432,9 @@ struct RegionalWeatherTests {
         #expect(await AirLiveTests.wait(5) { f.screens.regional.forecast?.hasAir == true })
         #expect(f.screens.regional.forecast?.policy.tier1Keys.contains(.wbgtHeat) == true)
         let tab = try #require(hosted.element("shell-tab-forecast"))
-        let wind = try #require(hosted.element("chart-expander"))
+        let wind = try await hosted.visibleElement("chart-expander")
         #expect(tab.accessibilityFrame.width >= 48 && tab.accessibilityFrame.height >= 48)
-        #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 24, "Wind target: \(wind.accessibilityFrame)")
+        #expect(wind.accessibilityFrame.width >= 44 && abs(wind.accessibilityFrame.height - 44) < 0.5, "Wind target: \(wind.accessibilityFrame)")
         #expect(tab.accessibilityTraits.contains(.selected))
         let requests = f.server.requests.count
         try hosted.tap("chart-expander")

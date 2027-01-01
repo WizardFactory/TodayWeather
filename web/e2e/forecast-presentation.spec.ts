@@ -186,3 +186,83 @@ test("C10 opens the independent saved-city warning before weather and after the 
   await expect(dialog).toContainText("Orange");
   expect(warningStarts).toBe(1);
 });
+
+for (const { hour, code, locale, name } of [
+  { hour: "12", code: 1, locale: "en-KR", name: "Advisory: Strong winds" },
+  { hour: "23", code: 1, locale: "en-KR", name: "Advisory: Strong winds" },
+  { hour: "23", code: 99, locale: "en-KR", name: "강풍주의보" },
+  { hour: "23", code: 1, locale: "ko-KR", name: "강풍주의보" },
+]) {
+  test(`C1 fallback warning at the KST ${hour} observation boundary (${locale}, ${code})`, async ({ page }) => {
+    const observed = Date.parse(`2026-09-24T${hour}:00:00+09:00`);
+    const edge = Math.min(observed + 3 * 3_600_000, Date.parse("2026-09-25T00:00:00+09:00"));
+    await page.addInitScript((language) => Object.defineProperty(navigator, "languages", { get: () => [language] }), locale);
+    await page.clock.install({ time: edge - 10_000 });
+    await page.clock.pauseAt(edge - 9_000);
+    let requests = 0;
+    await page.route(weather, async route => {
+      requests++;
+      const current = { ...kma.response.current, date: "20260924", time: Number(hour),
+        dateObj: `2026.09.24 ${hour}:00`, stnDateTime: `2026.09.24.${hour}:00`,
+        specialInfo: [{ weather: code, level: 1, weatherStr: "강풍", levelStr: "주의보", locationName: "서울특별시 중구" }] };
+      await route.fulfill({ json: { ...kma.response, current } });
+    });
+    await page.goto("/weather/seoul/hourly");
+    const hero = page.locator('[data-weather-section="hero"]');
+    const promotion = hero.locator("[data-forecast-message] .regional-warning");
+    await expect.poll(async () => {
+      await page.clock.runFor(20);
+      return requests;
+    }).toBeGreaterThan(0);
+    await expect.poll(async () => {
+      await page.clock.runFor(20);
+      return hero.isVisible();
+    }).toBe(true);
+    const before = locale === "en-KR" && code === 1 ? promotion : page.getByRole("button", { name: new RegExp(name) });
+    await expect(before).toContainText(name);
+    await page.clock.runFor(edge - 1 - await page.evaluate(() => Date.now()));
+    await expect(before).toContainText(name);
+    const count = requests;
+    await page.clock.runFor(1);
+    const fallback = page.getByRole("button", { name, exact: true });
+    await expect(fallback).toBeVisible();
+    await page.clock.runFor(1);
+    await fallback.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect(dialog).toContainText("강풍주의보");
+    await expect(dialog).toContainText("서울특별시 중구");
+    await page.keyboard.press("Escape");
+    await expect(fallback).toBeFocused();
+    expect(requests).toBe(count);
+  });
+}
+
+for (const scenario of [
+  { id: "b-fr-join", caption: true },
+  { id: "b-fr-gap", caption: false },
+  { id: "b-fr-not-join", caption: false },
+]) {
+  test(`C12 dated warning continuation from original evidence (${scenario.id})`, async ({ page }) => {
+    const sample = vectors.vectors.find(({ id }) => id === scenario.id)!;
+    await page.addInitScript(() => Object.defineProperty(navigator, "languages", { get: () => ["en-US"] }));
+    await page.clock.install({ time: sample.asOfMs });
+    await page.route(legacyApiPath(/^\/geocode\/v000903\/coord\//), route => route.fulfill({
+      json: { name: "Paris", country: "FR", location: { lat: 48.85, long: 2.35 } },
+    }));
+    await page.route(weather, route => route.fulfill({
+      json: { ...paris, daily: [27, 28, 29].map(day => ({ date: `202609${day}`, time: 0, tmn: 9, tmx: 19 })) },
+    }));
+    await page.route(warnings, route => route.fulfill({ json: sample.inputs!.warnings! }));
+    await page.goto("/loc?lat=48.85&lon=2.35&name=Paris&view=daily");
+    const day = page.getByRole("group", { name: "Daily forecast", exact: true }).getByRole("button", { name: /9\/28/ });
+    await day.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator(".warning-detail").first()).toBeVisible();
+    await expect(dialog.getByText("Coverage continues", { exact: true })).toHaveCount(scenario.caption ? 1 : 0);
+    await page.keyboard.press("Escape");
+    const later = page.getByRole("group", { name: "Daily forecast", exact: true }).getByRole("button", { name: /9\/29/ });
+    await later.click();
+    await expect(dialog.locator(".warning-detail")).toHaveCount(0);
+  });
+}

@@ -1,5 +1,5 @@
 import { ReadingDialog, ThreeDayComparison, type Reading } from "./ForecastReading";
-import { forecastHourLabels, forecastSlotLabel, type ForecastMessage } from "./forecast-presentation";
+import { forecastHourLabels, forecastSlotLabel, kmaWarningName, type ForecastMessage } from "./forecast-presentation";
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { dateText, deviceRegion, hourText, requestLocale } from "./locale";
 import {
@@ -539,7 +539,7 @@ export default function WeatherPage({
   const warningAction = view !== "air" && (displayedWarnings.length > 0 || viewedCountry === "KR")
     ? <button className="button" type="button" onClick={event => openDetail("warning", event.currentTarget)}>
       {displayedWarnings[0]?.issuerId === "kma" && !messages.some(message => message.action === "warnings")
-        ? displayedWarnings[0].event : t("forecast.warnings")}
+        ? kmaWarningName(displayedWarnings[0]) : t("forecast.warnings")}
     </button>
     : undefined;
   // The reading of the region that was opened from the nation page: on the air page, or in the forecast's air detail.
@@ -686,7 +686,8 @@ export default function WeatherPage({
               />
               {modal === "reading" && reading && (
                 <ReadingDialog reading={reading} weather={data} forecast={forecast} trigger={open?.trigger}
-                  warnings={active} warningZone={warningZone} select={setReading} close={closeDetail} />
+                  warnings={active} warningZone={warningZone} continuationIds={selection.vigilance?.continuationIds}
+                  select={setReading} close={closeDetail} />
               )}
               {modal === "air" && (
                 <DetailDialog title={t("regional.airDetails")} trigger={open?.trigger} onDismiss={closeDetail}>

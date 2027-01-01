@@ -269,7 +269,7 @@ export function HourlyChart({ weather: w, focusDate, visitKey, onPick, gusts = [
         if (lane < 0) lane = gustLaneEnds.length;
         gustLaneEnds[lane] = left;
         const unit = w.units.windSpeedUnit;
-        const value = `${formatValue(convertValue(gust.speed, "wind", "m/s", unit), 1)} ${unit}`;
+        const value = `${formatValue(convertValue(gust.speed, "wind", "m/s", unit), 1)} ${unit === "bft" ? "Bft" : unit}`;
         return [{ at: gust.at, instant: gust.instant, left, top: lane * 44, value }];
       })
     : [];

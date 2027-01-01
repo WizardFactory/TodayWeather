@@ -150,8 +150,7 @@ internal class RegionalForecast private constructor(
             allowsCompatibility: Boolean = true,
         ): RegionalForecast {
             val weather = entry?.liveWeather ?: entry?.weather
-            val warningZone = zone(entry?.timeZoneId) ?: UTC.takeIf { country != "FR" && country != "ES" }
-                ?.let { if (country == "KR") TimeZone.getTimeZone("Asia/Seoul") else it }
+            val warningZone = zone(entry?.timeZoneId) ?: TimeZone.getTimeZone("Asia/Seoul").takeIf { country == "KR" }
             val zone = warningZone ?: UTC
             val date = localDate(now, zone)
             val today = checkNotNull(dayWindow(date, zone))

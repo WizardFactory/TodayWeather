@@ -34,7 +34,7 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$d
   '-only-testing:TodayWeatherTests/MatrixScreenshotTests/settingsPages(size:language:)' \
   '-only-testing:TodayWeatherTests/SettingsScreenshotTests/aboutMatchesTheCordovaPopup(language:)' \
   '-only-testing:TodayWeatherTests/HostedShellTests/IPadFitTests/theOracleCatchesWhatLeavesTheWindow()' \
-  '-only-testing:TodayWeatherTests/HostedShellTests/IPadFitTests/thirdWidthHourlyPickerScrollsAndSelectsItsLastControl()' \
+  '-only-testing:TodayWeatherTests/HostedShellTests/IPadFitTests/thirdWidthHourlyPickerRemainsReachableAndOpensExactTime()' \
   '-only-testing:TodayWeatherTests/WeatherTabTests/rankedSummaryUsesTheWeatherRequestAndKeepsAirAccessible()' \
   '-only-testing:TWDomainTests/ForecastScopeTests/rankedSummaryExpiresAtSeoulMidnight()' \
   '-only-testing:TWDataTests/ClockedDataTests/WeatherRequestTests/datedSummaryKeepsItsRequestWhenReopeningOffline()' \

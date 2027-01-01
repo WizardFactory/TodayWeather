@@ -67,7 +67,7 @@ export function ThreeDayComparison({ weather, forecast, selectedDate, open }: {
   );
 }
 
-export function ReadingDialog({ reading: selection, weather, forecast, trigger, select, close, warnings, warningZone }: {
+export function ReadingDialog({ reading: selection, weather, forecast, trigger, select, close, warnings, warningZone, continuationIds }: {
   reading: Reading;
   weather: Weather;
   forecast: RegionalForecast;
@@ -76,6 +76,7 @@ export function ReadingDialog({ reading: selection, weather, forecast, trigger, 
   close: () => void;
   warnings: ActiveWarning[];
   warningZone?: string;
+  continuationIds?: readonly string[];
 }) {
   const [subHour, setSubHour] = useState<number>();
   const reading: Reading = subHour === undefined ? selection : { kind: "hour", at: subHour };
@@ -158,7 +159,7 @@ export function ReadingDialog({ reading: selection, weather, forecast, trigger, 
           {change !== undefined && ` · ${change > 0 ? "+" : ""}${formatValue(change, 1)}°${temperatureUnit}`}</dd></div>}
         {details.map(([name, detail]) => <div key={name}><dt>{name}</dt><dd>{detail}</dd></div>)}
       </dl>
-      {dayWarnings.length > 0 && <WarningDetails warnings={dayWarnings} zone={warningZone} />}
+      {dayWarnings.length > 0 && <WarningDetails warnings={dayWarnings} zone={warningZone} continuationIds={continuationIds} />}
       {(pollen || row && kmaGrades(row).length > 0) && <PollenDetails pollen={pollen ? [pollen] : []} kma={row} />}
     </DetailDialog>
   );
