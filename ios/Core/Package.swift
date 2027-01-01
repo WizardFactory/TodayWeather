@@ -19,7 +19,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "TWModel"),
-        .target(name: "TWDomain", dependencies: ["TWModel"]),
+        .target(name: "TWDomain", dependencies: ["TWModel"], resources: [.copy("Assistant/AssistantAssets")]),
         .target(name: "TWWatch", dependencies: ["TWModel", "TWDomain"]),
         .target(name: "TWData", dependencies: ["TWModel", "TWDomain", "TWStorage"]),
         .target(name: "TWStorage", dependencies: ["TWModel"]),

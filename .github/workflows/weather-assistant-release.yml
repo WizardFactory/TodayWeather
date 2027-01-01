@@ -1,0 +1,131 @@
+name: Weather assistant release verification
+run-name: Weather assistant release verification ${{ inputs.ref }}
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Full SHA of the commit at the workflow ref
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.rev.outputs.sha }}
+    steps:
+      - id: rev
+        env:
+          REQUESTED: ${{ inputs.ref }}
+        run: |
+          if [[ ! $REQUESTED =~ ^[0-9a-f]{40}$ || $REQUESTED != "$GITHUB_SHA" ]]; then
+            echo "Dispatch from a branch or tag at the exact full SHA." >&2
+            exit 1
+          fi
+          echo "sha=$REQUESTED" >> "$GITHUB_OUTPUT"
+  pr-checks:
+    needs: scope
+    uses: ./.github/workflows/weather-assistant.yml
+    with:
+      ref: ${{ needs.scope.outputs.sha }}
+  browser:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WEB_E2E_DIST: web/dist-adfree
+      WEB_E2E_EXPECT: ad-free
+      WEB_E2E_OUTPUT: test-results-assistant
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck && npm test
+      - run: npm run build:web:adfree
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Prove the browser network cannot reach providers
+        run: |
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          scripts/web-e2e-offline.sh node scripts/web-e2e-online-check.mjs
+          scripts/web-e2e-offline.sh scripts/web-e2e-offline-proof.sh
+      - name: Desktop and standalone preview with local weather fixtures
+        run: scripts/web-e2e-offline.sh npx --no-install playwright test web/e2e/assistant-preview.spec.ts --project=chromium
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: weather-assistant-preview-${{ needs.scope.outputs.sha }}-${{ github.run_attempt }}
+          path: test-results-assistant/
+          retention-days: 14
+  android-artifacts:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TW_SERVER_URL: ''
+      TW_WEATHER_PHOTOS_URL: ''
+      TW_PLACES_API_KEY_ANDROID: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and inspect both package gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/assistant-apks"
+          mkdir "$evidence"
+          android/gradlew -p android :assistant-domain:test :core-domain:test :app:assembleDebug :app:assembleDebugAndroidTest -PtwWeatherAppFunctions=true
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$evidence/enabled.apk"
+          cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$evidence/enabled-tests.apk"
+          android/gradlew -p android :app:assembleDebug -PtwWeatherAppFunctions=false
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$evidence/default.apk"
+          python3 scripts/verification/weather-assistant-apk.py \
+            --enabled "$evidence/enabled.apk" --default "$evidence/default.apk" | tee "$evidence/verdict.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: weather-assistant-apks-${{ needs.scope.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assistant-apks/
+          retention-days: 14
+  ios-runtime:
+    needs: scope
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+          persist-credentials: false
+      - name: Run hosted intents with synthetic weather and verify the default build
+        run: |
+          bash scripts/verification/weather-assistant-ios.sh \
+            'platform=iOS Simulator,name=iPhone 17,OS=26.5' "$RUNNER_TEMP/assistant-ios"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: weather-assistant-ios-${{ needs.scope.outputs.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/assistant-ios/*.log
+            ${{ runner.temp }}/assistant-ios/hosted.json
+            ${{ runner.temp }}/assistant-ios/hosted.xcresult
+            ${{ runner.temp }}/assistant-ios/approval.json
+            ${{ runner.temp }}/assistant-ios/approval.xcresult
+            ${{ runner.temp }}/assistant-ios/enabled.actionsdata
+          retention-days: 14

@@ -294,6 +294,8 @@ open class TodayWeatherApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // A headless weather read uses its own process and reads saved preferences without running migration.
+        if (android.os.Build.VERSION.SDK_INT >= 28 && getProcessName() == "$packageName:weather_functions") return
         appEntries.register(this) { it is MainActivity }
         migration.start()
         NotificationChannels.ensure(this)

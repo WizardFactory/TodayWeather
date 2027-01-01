@@ -66,8 +66,49 @@ public enum WeatherConverter {
             if case .object(let p) = pubDate, p.contains("VC") { out["source"] = .string("VC") }
         }
         putAir(&out, obj)
-        if let details = obj["hourlyDetails"], details.arrayValue != nil { out["hourlyDetails"] = details }
+        if let details = obj["hourlyDetails"]?.arrayValue {
+            out["hourlyDetails"] = .array(hourlyDetails(details))
+        }
         return out
+    }
+
+    static func hourlyDetails(_ rows: [JSONValue]) -> [JSONValue] {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        func utcMilliseconds(_ text: String) -> Double? {
+            guard text.hasSuffix("Z"), text.count == 20 || text.count == 24 else { return nil }
+            let canonical = text.count == 20 ? String(text.dropLast()) + ".000Z" : text
+            guard let date = formatter.date(from: canonical), formatter.string(from: date) == canonical else {
+                return nil
+            }
+            return (date.timeIntervalSince1970 * 1000).rounded()
+        }
+
+        return rows.compactMap { row in
+            guard let at = row["at"]?.stringValue, let atMs = utcMilliseconds(at) else { return nil }
+            var detail = JSONObject([("at", .string(at))])
+            func copyMetric(_ key: String, min: Double = -.infinity, max: Double = .infinity) {
+                guard let number = row[key]?.numberValue,
+                      number.double.isFinite, number.double >= min, number.double <= max else { return }
+                detail[key] = .number(number)
+            }
+            for key in ["wbgtC", "temperatureC", "feelsLikeC"] { copyMetric(key) }
+            for key in ["uvIndex", "windGustMps", "solarRadiationWm2", "solarEnergyMjm2"] {
+                copyMetric(key, min: 0)
+            }
+            copyMetric("severeRisk", min: 0, max: 100)
+
+            if let from = row["precipFrom"]?.stringValue, let until = row["precipUntil"]?.stringValue,
+               utcMilliseconds(from) == atMs - 3_600_000, utcMilliseconds(until) == atMs {
+                copyMetric("precipAmountMm", min: 0)
+                copyMetric("precipProbabilityPct", min: 0, max: 100)
+                if detail.contains("precipAmountMm") || detail.contains("precipProbabilityPct") {
+                    detail["precipFrom"] = .string(from)
+                    detail["precipUntil"] = .string(until)
+                }
+            }
+            return detail.count > 1 ? .object(detail) : nil
+        }
     }
 
     private static func putAir(_ out: inout JSONObject, _ weather: JSONObject) {

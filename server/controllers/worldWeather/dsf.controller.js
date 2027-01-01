@@ -24,18 +24,26 @@ if(!VcRequester.isValidKey(config.keyString && config.keyString.vc_key) && typeo
     log.error('cDsf > VC_SECRET_KEY is not configured; overseas weather requests will fail');
 }
 
-const zoneFormats = {};
+const zoneFormats = new Map();
+function zoneFormatter(zone){
+    if(typeof zone !== 'string' || !/^[A-Za-z]/.test(zone)){
+        throw new RangeError('invalid IANA time zone');
+    }
+    let fmt = zoneFormats.get(zone);
+    if(!fmt){
+        fmt = new Intl.DateTimeFormat('en-US', {timeZone: zone, hour12: false, year: 'numeric',
+            month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+        zoneFormats.set(zone, fmt);
+    }
+    return fmt;
+}
+
 /**
  * UTC offset in minutes of an IANA zone at `ms` (Intl; verified on the Node 10.15.3 service runtime).
  */
 function zoneOffsetMinutes(zone, ms){
-    let fmt = zoneFormats[zone];
-    if(!fmt){
-        fmt = zoneFormats[zone] = new Intl.DateTimeFormat('en-US', {timeZone: zone, hour12: false, year: 'numeric',
-            month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'});
-    }
     let p = {};
-    fmt.formatToParts(new Date(ms)).forEach((x)=>{ p[x.type] = x.value; });
+    zoneFormatter(zone).formatToParts(new Date(ms)).forEach((x)=>{ p[x.type] = x.value; });
     let local = Date.UTC(+p.year, +p.month - 1, +p.day, p.hour === '24' ? 0 : +p.hour, +p.minute, +p.second);
     return Math.round((local - Math.floor(ms / 1000) * 1000) / 60000);
 }
@@ -752,7 +760,7 @@ class DsfController {
             let item = input[name];
             if(item){
                 // update TimeOffset
-                if(this._has(item, 'address.country')){
+                if(!output.dsfFromDayBeforeYesterday && this._has(item, 'address.country')){
                     if(!output.result.hasOwnProperty('timezone')){
                         output.result.timezone = {};
                     }
@@ -779,6 +787,19 @@ class DsfController {
                 res.data.push(item.data);
             }
         });
+
+        if(output.dsfFromDayBeforeYesterday && output.result.timezone){
+            const zone = res.address && res.address.country;
+            delete output.result.timezone.timezoneId;
+            if(zone){
+                try{
+                    zoneFormatter(zone);
+                    output.result.timezone.timezoneId = zone;
+                }catch(e){
+                    // Keep the numeric offset for the chart when the zone identifier is unknown.
+                }
+            }
+        }
 
         res.data.sort(function(a, b){
             if(a.current.date > b.current.date){

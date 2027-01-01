@@ -739,14 +739,24 @@ future one-hour Visual Crossing values for the viewed location in UTC order.
 | `solarRadiationWm2` | Irradiance in W/m² |
 | `solarEnergyMjm2` | Solar energy in MJ/m² |
 | `severeRisk` | Visual Crossing convective storm score on a 0–100 scale |
+| `temperatureC` | Signed air temperature in °C at `at` |
+| `feelsLikeC` | Signed apparent temperature in °C at `at` |
+| `precipAmountMm` | Liquid-equivalent total in mm for the hour ending at `at` |
+| `precipProbabilityPct` | Percent from 0 to 100 for a separately verified interval. The current adapter omits this field. |
+| `precipFrom`, `precipUntil` | ISO 8601 UTC bounds for any precipitation metric. The half-open interval is `[at − 1 hour, at)`. |
 
 The solar fields express radiation and energy. Official warning and
 sunshine-duration products have their own sources. Optional unavailable metrics
-are omitted. A valid zero remains zero. Pre-extension cache records remain
+are omitted. A valid zero remains zero. Detail units are fixed regardless of
+requested chart units. Both UTC instants of a repeated local hour remain in the
+array. When the provider time-zone identifier is unrecognized, v000903 omits
+`timezone.timezoneId` and preserves the numeric chart offset. Pre-extension cache records remain
 readable and gain data on a normal refresh. The legacy overseas `hourly[]`
 continues to contain three-hour chart rows with existing precipitation
 totals. The desktop/PWA weather model and native iOS/Android converters expose
-the supplemental series to their data consumers. [Request diagram](diagrams/mobile-weather-request.html) · [Response example](../user/weather-api/hourly-details/manual.pdf).
+the supplemental series to their data consumers. [Request diagram](diagrams/mobile-weather-request.html) · [Shared response samples](../../server/test/offline/fixtures/overseas-hourly-evidence.json) · [Original response example](../user/weather-api/hourly-details/manual.pdf)
+
+The [weather assistant readers](weather-assistant.md#weather-evidence-and-answers) consume optional measurements before presentation. Their decisions require qualified source times and evidence intervals.
 
 ### Overseas request-time air provider chain (#2628 PR 2)
 

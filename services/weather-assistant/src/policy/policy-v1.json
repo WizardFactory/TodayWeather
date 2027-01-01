@@ -1,0 +1,307 @@
+{
+  "version": "assistant-policy-1",
+  "scope": "conformance",
+  "geographicFit": "exact",
+  "requiresCredit": true,
+  "maxForecastAgeSeconds": 86400,
+  "maxObservationAgeSeconds": 5400,
+  "maxObservationSkewSeconds": 1800,
+  "maxLeadSeconds": 259200,
+  "sampleSeconds": 3600,
+  "maxSupportingFacts": 100,
+  "thresholdTolerance": 1e-09,
+  "ranking": {
+    "tieReason": "equivalent",
+    "tiedSubsetReason": "insufficient",
+    "unsafeBestReason": "unsafe_conditions"
+  },
+  "normalization": {
+    "C": {"scale": 1, "offset": 0},
+    "F": {"scale": 0.5555555555555556, "offset": -32},
+    "m/s": {"scale": 1, "offset": 0},
+    "km/h": {"scale": 0.2777777777777778, "offset": 0},
+    "mph": {"scale": 0.44704, "offset": 0},
+    "mm": {"scale": 1, "offset": 0},
+    "in": {"scale": 25.4, "offset": 0},
+    "index": {"scale": 1, "offset": 0}
+  },
+  "precipitationType": {"dry": 0, "snow": 1, "rain": 2, "sleet": 2, "ice": 3},
+  "warningValue": {"clear": "none", "clearScore": 0, "alertScore": 1},
+  "criteria": {
+    "temperature": {
+      "kind": "numeric",
+      "maxWindowSeconds": 172800,
+      "inputs": [{"metric": "temperature", "coverage": "instant"}],
+      "reduce": "mean",
+      "tieTolerance": 1e-09
+    },
+    "precipitation": {
+      "kind": "numeric",
+      "maxWindowSeconds": 172800,
+      "inputs": [{"metric": "precipitation_amount", "coverage": "period"}],
+      "reduce": "sum",
+      "tieTolerance": 1e-09
+    },
+    "air_quality": {
+      "kind": "numeric",
+      "maxWindowSeconds": 3600,
+      "inputs": [{"metric": "aqi", "coverage": "instant"}],
+      "reduce": "maximum",
+      "tieTolerance": 0
+    },
+    "umbrella": {
+      "kind": "activity",
+      "maxWindowSeconds": 172800,
+      "compare": true,
+      "inputs": [{"metric": "precipitation_type", "coverage": "period"}],
+      "rules": [
+        {
+          "action": "abstain",
+          "reason": "unsafe_conditions",
+          "rank": 0,
+          "anyOf": [{"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 3}]
+        },
+        {
+          "action": "bring_umbrella",
+          "reason": "rain_in_window",
+          "rank": 1,
+          "anyOf": [{"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 2}]
+        },
+        {
+          "action": "consider_umbrella",
+          "reason": "marginal_conditions",
+          "rank": 2,
+          "anyOf": [{"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 1}]
+        },
+        {"action": "low_need", "reason": "dry_window", "rank": 3, "anyOf": []}
+      ]
+    },
+    "clothing": {
+      "kind": "activity",
+      "maxWindowSeconds": 86400,
+      "compare": false,
+      "inputs": [{"metric": "feels_like", "coverage": "instant"}, {"metric": "wind", "coverage": "instant"}],
+      "rules": [
+        {
+          "action": "warmer_layers",
+          "reason": "cold_conditions",
+          "rank": 0,
+          "anyOf": [{"metric": "feels_like", "reduce": "minimum", "comparison": "lte", "threshold": 12}]
+        },
+        {
+          "action": "warmer_layers",
+          "reason": "marginal_conditions",
+          "rank": 0,
+          "anyOf": [{"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 8}]
+        },
+        {
+          "action": "lighter_layers",
+          "reason": "warm_conditions",
+          "rank": 0,
+          "anyOf": [{"metric": "feels_like", "reduce": "minimum", "comparison": "gte", "threshold": 25}]
+        },
+        {"action": "proceed", "reason": "suitable_conditions", "rank": 0, "anyOf": []}
+      ]
+    },
+    "outdoors": {
+      "kind": "activity",
+      "maxWindowSeconds": 86400,
+      "compare": true,
+      "inputs": [
+        {"metric": "feels_like", "coverage": "instant"},
+        {"metric": "wind", "coverage": "instant"},
+        {"metric": "precipitation_type", "coverage": "period"},
+        {"metric": "warning", "coverage": "period-or-point"}
+      ],
+      "rules": [
+        {
+          "action": "avoid",
+          "reason": "official_warning",
+          "rank": 0,
+          "anyOf": [{"metric": "warning", "reduce": "maximum", "comparison": "gte", "threshold": 1}]
+        },
+        {
+          "action": "avoid",
+          "reason": "unsafe_conditions",
+          "rank": 0,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 15},
+            {"metric": "feels_like", "reduce": "minimum", "comparison": "lte", "threshold": 0},
+            {"metric": "feels_like", "reduce": "maximum", "comparison": "gte", "threshold": 35},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 3}
+          ]
+        },
+        {
+          "action": "reconsider",
+          "reason": "marginal_conditions",
+          "rank": 1,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 8},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 1}
+          ]
+        },
+        {"action": "proceed", "reason": "suitable_conditions", "rank": 2, "anyOf": []}
+      ]
+    },
+    "travel": {
+      "kind": "activity",
+      "maxWindowSeconds": 172800,
+      "compare": true,
+      "inputs": [
+        {"metric": "feels_like", "coverage": "instant"},
+        {"metric": "wind", "coverage": "instant"},
+        {"metric": "precipitation_type", "coverage": "period"},
+        {"metric": "warning", "coverage": "period-or-point"}
+      ],
+      "rules": [
+        {
+          "action": "avoid",
+          "reason": "official_warning",
+          "rank": 0,
+          "anyOf": [{"metric": "warning", "reduce": "maximum", "comparison": "gte", "threshold": 1}]
+        },
+        {
+          "action": "avoid",
+          "reason": "unsafe_conditions",
+          "rank": 0,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 17},
+            {"metric": "feels_like", "reduce": "minimum", "comparison": "lte", "threshold": -5},
+            {"metric": "feels_like", "reduce": "maximum", "comparison": "gte", "threshold": 38},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 3}
+          ]
+        },
+        {
+          "action": "reconsider",
+          "reason": "marginal_conditions",
+          "rank": 1,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 9},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 1}
+          ]
+        },
+        {"action": "proceed", "reason": "suitable_conditions", "rank": 2, "anyOf": []}
+      ]
+    },
+    "hiking": {
+      "kind": "activity",
+      "maxWindowSeconds": 43200,
+      "compare": true,
+      "inputs": [
+        {"metric": "feels_like", "coverage": "instant"},
+        {"metric": "wind", "coverage": "instant"},
+        {"metric": "precipitation_type", "coverage": "period"},
+        {"metric": "warning", "coverage": "period-or-point"}
+      ],
+      "rules": [
+        {
+          "action": "avoid",
+          "reason": "official_warning",
+          "rank": 0,
+          "anyOf": [{"metric": "warning", "reduce": "maximum", "comparison": "gte", "threshold": 1}]
+        },
+        {
+          "action": "avoid",
+          "reason": "unsafe_conditions",
+          "rank": 0,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 13},
+            {"metric": "feels_like", "reduce": "minimum", "comparison": "lte", "threshold": 2},
+            {"metric": "feels_like", "reduce": "maximum", "comparison": "gte", "threshold": 33},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 3}
+          ]
+        },
+        {
+          "action": "reconsider",
+          "reason": "marginal_conditions",
+          "rank": 1,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 7},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 1}
+          ]
+        },
+        {"action": "proceed", "reason": "suitable_conditions", "rank": 2, "anyOf": []}
+      ]
+    },
+    "camping": {
+      "kind": "activity",
+      "maxWindowSeconds": 172800,
+      "compare": true,
+      "inputs": [
+        {"metric": "feels_like", "coverage": "instant"},
+        {"metric": "wind", "coverage": "instant"},
+        {"metric": "precipitation_type", "coverage": "period"},
+        {"metric": "warning", "coverage": "period-or-point"}
+      ],
+      "rules": [
+        {
+          "action": "avoid",
+          "reason": "official_warning",
+          "rank": 0,
+          "anyOf": [{"metric": "warning", "reduce": "maximum", "comparison": "gte", "threshold": 1}]
+        },
+        {
+          "action": "avoid",
+          "reason": "unsafe_conditions",
+          "rank": 0,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 12},
+            {"metric": "feels_like", "reduce": "minimum", "comparison": "lte", "threshold": 3},
+            {"metric": "feels_like", "reduce": "maximum", "comparison": "gte", "threshold": 34},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 3}
+          ]
+        },
+        {
+          "action": "reconsider",
+          "reason": "marginal_conditions",
+          "rank": 1,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 6},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 1}
+          ]
+        },
+        {"action": "proceed", "reason": "suitable_conditions", "rank": 2, "anyOf": []}
+      ]
+    },
+    "golf": {
+      "kind": "activity",
+      "maxWindowSeconds": 43200,
+      "compare": true,
+      "inputs": [
+        {"metric": "feels_like", "coverage": "instant"},
+        {"metric": "wind", "coverage": "instant"},
+        {"metric": "precipitation_type", "coverage": "period"},
+        {"metric": "warning", "coverage": "period-or-point"}
+      ],
+      "rules": [
+        {
+          "action": "avoid",
+          "reason": "official_warning",
+          "rank": 0,
+          "anyOf": [{"metric": "warning", "reduce": "maximum", "comparison": "gte", "threshold": 1}]
+        },
+        {
+          "action": "avoid",
+          "reason": "unsafe_conditions",
+          "rank": 0,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 14},
+            {"metric": "feels_like", "reduce": "minimum", "comparison": "lte", "threshold": 4},
+            {"metric": "feels_like", "reduce": "maximum", "comparison": "gte", "threshold": 35},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 3}
+          ]
+        },
+        {
+          "action": "reconsider",
+          "reason": "marginal_conditions",
+          "rank": 1,
+          "anyOf": [
+            {"metric": "wind", "reduce": "maximum", "comparison": "gte", "threshold": 8},
+            {"metric": "precipitation_type", "reduce": "maximum", "comparison": "gte", "threshold": 1}
+          ]
+        },
+        {"action": "proceed", "reason": "suitable_conditions", "rank": 2, "anyOf": []}
+      ]
+    }
+  }
+}

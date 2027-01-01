@@ -1,0 +1,14 @@
+$(SRCROOT)/Support/AssistantLocalizations/de.lproj/AppShortcuts.strings
+$(SRCROOT)/Support/AssistantLocalizations/de.lproj/Localizable.strings
+$(SRCROOT)/Support/AssistantLocalizations/en.lproj/AppShortcuts.strings
+$(SRCROOT)/Support/AssistantLocalizations/en.lproj/Localizable.strings
+$(SRCROOT)/Support/AssistantLocalizations/es.lproj/AppShortcuts.strings
+$(SRCROOT)/Support/AssistantLocalizations/es.lproj/Localizable.strings
+$(SRCROOT)/Support/AssistantLocalizations/fr.lproj/AppShortcuts.strings
+$(SRCROOT)/Support/AssistantLocalizations/fr.lproj/Localizable.strings
+$(SRCROOT)/Support/AssistantLocalizations/ja.lproj/AppShortcuts.strings
+$(SRCROOT)/Support/AssistantLocalizations/ja.lproj/Localizable.strings
+$(SRCROOT)/Support/AssistantLocalizations/ko.lproj/AppShortcuts.strings
+$(SRCROOT)/Support/AssistantLocalizations/ko.lproj/Localizable.strings
+$(SRCROOT)/Support/AssistantLocalizations/pt.lproj/AppShortcuts.strings
+$(SRCROOT)/Support/AssistantLocalizations/pt.lproj/Localizable.strings

@@ -52,7 +52,9 @@ struct CrashReportingSourceTests {
     @Test func theAnalyticsDefaultFollowsTheDeviceRegion() throws {
         let sources = Self.appSources()
         let regionReads = sources.filter { $0.value.contains("Locale.current.region") }.keys.sorted()
-        #expect(regionReads == ["Ads/Monetization.swift"])
+        #expect(regionReads == ["Ads/Monetization.swift", "Assistant/AssistantRuntime.swift"])
+        let assistant = try #require(sources["Assistant/AssistantRuntime.swift"])
+        #expect(assistant.contains("AssistantPresentation") && !assistant.contains("Firebase"))
         let monetization = try #require(sources["Ads/Monetization.swift"])
         #expect(monetization.contains("region: Locale.current.region?.identifier"))
         let enables = sources.filter { $0.value.contains("setAnalyticsCollectionEnabled(true)") }.keys.sorted()

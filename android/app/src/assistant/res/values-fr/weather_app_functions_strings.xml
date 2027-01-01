@@ -1,0 +1,4 @@
+<resources>
+    <string name="tw_app_functions_description">Consultez la météo, les précipitations et la qualité de l’air pour un lieu et une date.</string>
+    <string name="tw_app_functions_instructions">Indiquez un lieu public et une date ou une heure. Présentez les choix de lieu ou d’heure avant de poursuivre. Conservez les unités, les horaires et les limites de couverture. Ouvrez l’aperçu privé uniquement si la personne demande explicitement sa position actuelle ou un lieu enregistré.</string>
+</resources>

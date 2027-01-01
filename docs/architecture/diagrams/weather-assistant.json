@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Weather assistant read and optional preview",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "docs/architecture/diagrams/weather-assistant.html"
+  },
+  "participants": [
+    {"id":"host","type":"frontend","label":"MCP host","sublabel":"Optional card"},
+    {"id":"service","type":"backend","label":"MCP service","sublabel":"Separate Node runtime"},
+    {"id":"weather","type":"backend","label":"Weather API","sublabel":"Versioned coordinate read"},
+    {"id":"native","type":"frontend","label":"iOS or Android","sublabel":"On-device engine"},
+    {"id":"detail","type":"frontend","label":"Detail view","sublabel":"App or WebApp"}
+  ],
+  "segments": [
+    {"from":150,"to":400,"label":"MCP read"},
+    {"from":410,"to":630,"label":"Independent native read"}
+  ],
+  "messages": [
+    {"id":"tool","from":"host","to":"service","y":162,"label":"Read-only tool call","variant":"emphasis","note":"Require enabled profile and verified grant"},
+    {"id":"server-read","from":"service","to":"weather","y":225,"label":"Approved weather read","variant":"security","note":"Resolve location and time before fetching"},
+    {"id":"server-evidence","from":"weather","to":"service","y":281,"label":"Fields and coverage","variant":"return"},
+    {"id":"server-answer","from":"service","to":"host","y":317,"label":"Localized result","variant":"return","note":"Facts and gaps remain available in text"},
+    {"id":"public-preview","from":"host","to":"detail","y":382,"label":"User opens a verified public link","variant":"default"},
+    {"id":"native-read","from":"native","to":"weather","y":430,"label":"Authorized weather read","variant":"security","note":"Resolve saved places and current fixes locally"},
+    {"id":"native-evidence","from":"weather","to":"native","y":494,"label":"Fields and coverage","variant":"return","note":"Use the on-device reader and local dialog"},
+    {"id":"native-preview","from":"native","to":"detail","y":568,"label":"Explicit detail action","variant":"default","note":"Private actions recheck local access"}
+  ],
+  "activations": [
+    {"participant":"service","from":162,"to":321,"type":"backend"},
+    {"participant":"weather","from":225,"to":281,"type":"backend"},
+    {"participant":"weather","from":430,"to":494,"type":"backend"},
+    {"participant":"native","from":416,"to":543,"type":"frontend"}
+  ]
+}

@@ -274,6 +274,7 @@
 				7A1000000000000000000A01 /* Sources */,
 				7A1000000000000000000801 /* Frameworks */,
 				7A1000000000000000000B01 /* Resources */,
+				7A1000000000000000000E01 /* Assistant Localizations */,
 				7A1000000000000000200D01 /* Embed App Extensions */,
 				7A1000000000000000300D01 /* Embed Watch Content */,
 			);
@@ -459,7 +460,6 @@
 				Base,
 				ko,
 				ja,
-				de,
 				"zh-Hans",
 				"zh-Hant",
 			);
@@ -531,6 +531,27 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7A1000000000000000000E01 /* Assistant Localizations */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			inputFileListPaths = (
+				"$(SRCROOT)/Support/AssistantLocalizations/Inputs.xcfilelist",
+			);
+			inputPaths = (
+				"$(SRCROOT)/Support/install-assistant-localizations.sh",
+			);
+			name = "Assistant Localizations";
+			outputFileListPaths = (
+				"$(SRCROOT)/Support/AssistantLocalizations/Outputs.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/Support/install-assistant-localizations.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		7A1000000000000000000A01 /* Sources */ = {
@@ -724,6 +745,7 @@
 		7A1000000000000000001005 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				OTHER_SWIFT_FLAGS = "$(inherited) $(TW_ASSISTANT_SWIFT_FLAGS)";
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -760,6 +782,7 @@
 		7A1000000000000000111001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				OTHER_SWIFT_FLAGS = "$(inherited) $(TW_ASSISTANT_SWIFT_FLAGS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;

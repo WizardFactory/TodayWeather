@@ -49,6 +49,8 @@ consumer-specific bounds, official references and separate legacy/inactive statu
 7. [Push notifications](push-notifications.md): settings/token APIs, alarm and alert workers, provider selection and observed request errors.
 8. [EC2 SSH and AWS API access](ec2-access.md): connection commands, local credential locations, named AWS profile and CLI/SDK usage.
 
+[Weather assistant](weather-assistant.md) describes the independent service, native readers and optional detail handoff.
+
 [Forecast summary consumers](forecast-summaries.md) maps the current response fields to readers, legacy fallbacks, sharing, widgets, notifications and cache behavior.
 
 ## Interactive diagrams
@@ -73,6 +75,7 @@ Files ending in `.visual-check.html` are local screenshot contact sheets, not th
 | Server payment retirement (sequence) | [Existing fallback](diagrams/server-payment-retirement.html) | [JSON](diagrams/server-payment-retirement.json) |
 | Cordova advertising (sequence) | [After payment removal](diagrams/cordova-advertising.html) | [JSON](diagrams/cordova-advertising.sequence.json) |
 | WebApp ad delivery (sequence, #3277) | [Eligibility, single request and slot lifetime](diagrams/web-ad-delivery.html) | [JSON](diagrams/web-ad-delivery.sequence.json) |
+| Weather assistant | [Read and optional preview](diagrams/weather-assistant.html) | [JSON](diagrams/weather-assistant.json) |
 | Mobile request (sequence) | [Request lifecycle](diagrams/mobile-weather-request.html) | [JSON](diagrams/mobile-weather-request.json) |
 | KAQ image producer and consumer | [KAQ pipeline](diagrams/kaq-image-pipeline.html) | [JSON](diagrams/kaq-image-pipeline.json) |
 | Overseas air request (sequence) | [Shared provider chain](diagrams/world-air-request.html) | [JSON](diagrams/world-air-request.json) |

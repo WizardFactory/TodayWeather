@@ -1,0 +1,511 @@
+{
+  "version": 1,
+  "policyVersion": "assistant-policy-1",
+  "scope": "conformance",
+  "requestAt": "2026-04-15T04:00:00Z",
+  "time": {"kind": "interval", "until": "2026-04-15T06:00:00Z", "from": "2026-04-15T05:00:00Z"},
+  "sites": [{"id": "seoul_01", "zone": "Asia/Seoul"}, {"id": "new_york", "zone": "America/New_York"}],
+  "factDefaults": {
+    "source": "Fixture",
+    "credit": "Fixture source",
+    "basis": "forecast",
+    "issuedAt": "2026-04-15T04:00:00Z",
+    "retrievedAt": "2026-04-15T04:00:00Z",
+    "expiresAt": "2026-04-16T00:00:00Z"
+  },
+  "measurements": {
+    "temperature": [20, "C", "instant"],
+    "feels_like": [20, "C", "instant"],
+    "wind": [2, "m/s", "instant"],
+    "precipitation_type": ["dry", "category", "period"],
+    "warning": ["none", "category", "period"],
+    "precipitation_amount": [0, "mm", "period"],
+    "aqi": [42, "index", "instant", {"standard": "airnow"}]
+  },
+  "profiles": {
+    "umbrella": ["precipitation_type"],
+    "clothing": ["feels_like", "wind"],
+    "outdoor": ["feels_like", "wind", "precipitation_type", "warning"],
+    "temperature": ["temperature"],
+    "precipitation": ["precipitation_amount"],
+    "air_quality": ["aqi"]
+  },
+  "advice": [
+    {"id": "dry", "activity": "umbrella", "profile": "umbrella", "measurements": {}, "action": "low_need", "reason": "dry_window"},
+    {
+      "id": "rain",
+      "activity": "umbrella",
+      "profile": "umbrella",
+      "measurements": {"precipitation_type": ["rain", "category", "period"]},
+      "action": "bring_umbrella",
+      "reason": "rain_in_window"
+    },
+    {
+      "id": "snow",
+      "activity": "umbrella",
+      "profile": "umbrella",
+      "measurements": {"precipitation_type": ["snow", "category", "period"]},
+      "action": "consider_umbrella",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "icy",
+      "activity": "umbrella",
+      "profile": "umbrella",
+      "measurements": {"precipitation_type": ["ice", "category", "period"]},
+      "action": "abstain",
+      "reason": "unsafe_conditions",
+      "gap": "insufficient"
+    },
+    {
+      "id": "cold-boundary",
+      "activity": "clothing",
+      "profile": "clothing",
+      "measurements": {"feels_like": [12, "C", "instant"]},
+      "action": "warmer_layers",
+      "reason": "cold_conditions"
+    },
+    {
+      "id": "cold-boundary-fahrenheit",
+      "activity": "clothing",
+      "profile": "clothing",
+      "measurements": {"feels_like": [53.6, "F", "instant"]},
+      "action": "warmer_layers",
+      "reason": "cold_conditions"
+    },
+    {
+      "id": "above-cold-boundary",
+      "activity": "clothing",
+      "profile": "clothing",
+      "measurements": {"feels_like": [12.01, "C", "instant"]},
+      "action": "proceed",
+      "reason": "suitable_conditions"
+    },
+    {
+      "id": "warm-boundary",
+      "activity": "clothing",
+      "profile": "clothing",
+      "measurements": {"feels_like": [77, "F", "instant"]},
+      "action": "lighter_layers",
+      "reason": "warm_conditions"
+    },
+    {
+      "id": "below-warm-boundary",
+      "activity": "clothing",
+      "profile": "clothing",
+      "measurements": {"feels_like": [24.99, "C", "instant"]},
+      "action": "proceed",
+      "reason": "suitable_conditions"
+    },
+    {
+      "id": "wind-boundary-clothing",
+      "activity": "clothing",
+      "profile": "clothing",
+      "measurements": {"feels_like": [25, "C", "instant"], "wind": [28.8, "km/h", "instant"]},
+      "action": "warmer_layers",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "below-caution-wind",
+      "activity": "outdoors",
+      "profile": "outdoor",
+      "measurements": {"wind": [7.99, "m/s", "instant"]},
+      "action": "proceed",
+      "reason": "suitable_conditions"
+    },
+    {
+      "id": "caution-wind-boundary",
+      "activity": "outdoors",
+      "profile": "outdoor",
+      "measurements": {"wind": [8, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "below-avoid-wind",
+      "activity": "outdoors",
+      "profile": "outdoor",
+      "measurements": {"wind": [14.99, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "avoid-wind-boundary",
+      "activity": "outdoors",
+      "profile": "outdoor",
+      "measurements": {"wind": [15, "m/s", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "cold-boundary",
+      "activity": "outdoors",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [0, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "heat-boundary",
+      "activity": "outdoors",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [35, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "below-caution-wind",
+      "activity": "travel",
+      "profile": "outdoor",
+      "measurements": {"wind": [8.99, "m/s", "instant"]},
+      "action": "proceed",
+      "reason": "suitable_conditions"
+    },
+    {
+      "id": "caution-wind-boundary",
+      "activity": "travel",
+      "profile": "outdoor",
+      "measurements": {"wind": [9, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "below-avoid-wind",
+      "activity": "travel",
+      "profile": "outdoor",
+      "measurements": {"wind": [16.99, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "avoid-wind-boundary",
+      "activity": "travel",
+      "profile": "outdoor",
+      "measurements": {"wind": [17, "m/s", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "cold-boundary",
+      "activity": "travel",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [-5, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "heat-boundary",
+      "activity": "travel",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [38, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "below-caution-wind",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"wind": [6.99, "m/s", "instant"]},
+      "action": "proceed",
+      "reason": "suitable_conditions"
+    },
+    {
+      "id": "caution-wind-boundary",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"wind": [7, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "below-avoid-wind",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"wind": [12.99, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "avoid-wind-boundary",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"wind": [13, "m/s", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "cold-boundary",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [2, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "heat-boundary",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [33, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "below-caution-wind",
+      "activity": "camping",
+      "profile": "outdoor",
+      "measurements": {"wind": [5.99, "m/s", "instant"]},
+      "action": "proceed",
+      "reason": "suitable_conditions"
+    },
+    {
+      "id": "caution-wind-boundary",
+      "activity": "camping",
+      "profile": "outdoor",
+      "measurements": {"wind": [6, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "below-avoid-wind",
+      "activity": "camping",
+      "profile": "outdoor",
+      "measurements": {"wind": [11.99, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "avoid-wind-boundary",
+      "activity": "camping",
+      "profile": "outdoor",
+      "measurements": {"wind": [12, "m/s", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "cold-boundary",
+      "activity": "camping",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [3, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "heat-boundary",
+      "activity": "camping",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [34, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "below-caution-wind",
+      "activity": "golf",
+      "profile": "outdoor",
+      "measurements": {"wind": [7.99, "m/s", "instant"]},
+      "action": "proceed",
+      "reason": "suitable_conditions"
+    },
+    {
+      "id": "caution-wind-boundary",
+      "activity": "golf",
+      "profile": "outdoor",
+      "measurements": {"wind": [8, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "below-avoid-wind",
+      "activity": "golf",
+      "profile": "outdoor",
+      "measurements": {"wind": [13.99, "m/s", "instant"]},
+      "action": "reconsider",
+      "reason": "marginal_conditions"
+    },
+    {
+      "id": "avoid-wind-boundary",
+      "activity": "golf",
+      "profile": "outdoor",
+      "measurements": {"wind": [14, "m/s", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "cold-boundary",
+      "activity": "golf",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [4, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "heat-boundary",
+      "activity": "golf",
+      "profile": "outdoor",
+      "measurements": {"feels_like": [35, "C", "instant"]},
+      "action": "avoid",
+      "reason": "unsafe_conditions"
+    },
+    {
+      "id": "official-alert-overrides-suitable-weather",
+      "activity": "travel",
+      "profile": "outdoor",
+      "measurements": {"warning": ["Flood", "category", "period"]},
+      "action": "avoid",
+      "reason": "official_warning"
+    },
+    {
+      "id": "missing-warning-coverage",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"warning": null},
+      "action": "abstain",
+      "reason": "missing_field",
+      "gap": "missing_field"
+    },
+    {
+      "id": "missing-precipitation-coverage",
+      "activity": "golf",
+      "profile": "outdoor",
+      "measurements": {"precipitation_type": null},
+      "action": "abstain",
+      "reason": "missing_field",
+      "gap": "missing_field"
+    },
+    {
+      "id": "missing-temperature",
+      "activity": "clothing",
+      "profile": "clothing",
+      "measurements": {"feels_like": null},
+      "action": "abstain",
+      "reason": "missing_field",
+      "gap": "missing_field"
+    },
+    {
+      "id": "unqualified-warning-period",
+      "activity": "hiking",
+      "profile": "outdoor",
+      "measurements": {"warning": ["none", "category", "instant", {"basis": "derived", "observedAt": "2026-04-15T04:00:00Z"}]},
+      "action": "abstain",
+      "reason": "coverage_mismatch",
+      "gap": "coverage_mismatch"
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "same-temperature",
+      "criterion": "temperature",
+      "profile": "temperature",
+      "measurements": [{}, {}],
+      "kind": "tie",
+      "reason": "equivalent",
+      "direction": "higher"
+    },
+    {
+      "id": "colder-value",
+      "criterion": "temperature",
+      "profile": "temperature",
+      "measurements": [{}, {"temperature": [8, "C", "instant"]}],
+      "kind": "recommend",
+      "reason": "lower_value",
+      "direction": "lower",
+      "winner": "new_york"
+    },
+    {
+      "id": "mixed-temperature-units",
+      "criterion": "temperature",
+      "profile": "temperature",
+      "measurements": [{}, {"temperature": [77, "F", "instant"]}],
+      "kind": "abstain",
+      "reason": "coverage_mismatch",
+      "direction": "higher",
+      "gap": "coverage_mismatch"
+    },
+    {
+      "id": "direction-missing",
+      "criterion": "temperature",
+      "profile": "temperature",
+      "measurements": [{}, {}],
+      "kind": "abstain",
+      "reason": "direction_required",
+      "gap": "direction_required"
+    },
+    {
+      "id": "lower-measured-precipitation",
+      "criterion": "precipitation",
+      "profile": "precipitation",
+      "measurements": [{}, {"precipitation_amount": [2.54, "mm", "period"]}],
+      "kind": "recommend",
+      "reason": "lower_value",
+      "direction": "lower",
+      "winner": "seoul_01"
+    },
+    {
+      "id": "lower-air-index",
+      "criterion": "air_quality",
+      "profile": "air_quality",
+      "measurements": [{}, {"aqi": [40, "index", "instant", {"standard": "airnow"}]}],
+      "kind": "recommend",
+      "reason": "lower_value",
+      "direction": "lower",
+      "winner": "new_york"
+    },
+    {
+      "id": "incompatible-air-index",
+      "criterion": "air_quality",
+      "profile": "air_quality",
+      "measurements": [{}, {"aqi": [40, "index", "instant", {"standard": "aqicn"}]}],
+      "kind": "abstain",
+      "reason": "coverage_mismatch",
+      "direction": "lower",
+      "gap": "coverage_mismatch"
+    },
+    {
+      "id": "travel-choice",
+      "criterion": "travel",
+      "profile": "outdoor",
+      "measurements": [{}, {"wind": [9, "m/s", "instant"]}],
+      "kind": "recommend",
+      "reason": "suitable_conditions",
+      "winner": "seoul_01",
+      "action": "proceed"
+    },
+    {
+      "id": "hiking-choice",
+      "criterion": "hiking",
+      "profile": "outdoor",
+      "measurements": [{}, {"wind": [7, "m/s", "instant"]}],
+      "kind": "recommend",
+      "reason": "suitable_conditions",
+      "winner": "seoul_01",
+      "action": "proceed"
+    },
+    {"id": "camping-draw", "criterion": "camping", "profile": "outdoor", "measurements": [{}, {}], "kind": "tie", "reason": "equivalent"},
+    {
+      "id": "camping-missing-period",
+      "criterion": "camping",
+      "profile": "outdoor",
+      "measurements": [{}, {"warning": null}],
+      "kind": "abstain",
+      "reason": "missing_field",
+      "gap": "missing_field"
+    },
+    {
+      "id": "unsafe-golf",
+      "criterion": "golf",
+      "profile": "outdoor",
+      "measurements": [{"wind": [15, "m/s", "instant"]}, {"warning": ["Storm", "category", "period"]}],
+      "kind": "abstain",
+      "reason": "unsafe_conditions",
+      "gap": "insufficient"
+    },
+    {
+      "id": "unsupported-clothing-ranking",
+      "criterion": "clothing",
+      "profile": "clothing",
+      "measurements": [{}, {}],
+      "kind": "abstain",
+      "reason": "approval_missing",
+      "gap": "approval_missing"
+    }
+  ]
+}

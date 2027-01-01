@@ -1854,21 +1854,38 @@ function controllerWorldWeather() {
                 // twice when daylight saving time ends, and both provider forecasts are valid.
                 var byTime = new Map();
                 var now = req.cDate.getTime();
-                var fields = ['uvIndex', 'windGustMps', 'wbgtC', 'solarRadiationWm2', 'solarEnergyMjm2', 'severeRisk'];
+                var fields = ['uvIndex', 'windGustMps', 'wbgtC', 'solarRadiationWm2', 'solarEnergyMjm2', 'severeRisk',
+                    'temperatureC', 'feelsLikeC'];
                 dsf.data.forEach(function(item) {
                     item.hourly.data.forEach(function(row) {
-                        var validTime = new Date(row.forecastAtMs);
-                        if (!Number.isFinite(validTime.getTime()) || validTime.getTime() <= now) {
+                        var atMs = row.forecastAtMs;
+                        if (!Number.isSafeInteger(atMs) || atMs <= now || !Number.isFinite(new Date(atMs).getTime())) {
                             return;
                         }
-                        var detail = {at: validTime.toISOString()};
+                        var detail = {at: new Date(atMs).toISOString()};
                         fields.forEach(function(field) {
                             if (Number.isFinite(row[field])) {
                                 detail[field] = row[field];
                             }
                         });
+                        if (row.precipUntilMs === atMs && row.precipFromMs === atMs - 3600000) {
+                            if (Number.isFinite(row.precipAmountMm) && row.precipAmountMm >= 0) {
+                                detail.precipAmountMm = row.precipAmountMm;
+                            }
+                            if (Number.isFinite(row.precipProbabilityPct) && row.precipProbabilityPct >= 0 &&
+                                row.precipProbabilityPct <= 100) {
+                                detail.precipProbabilityPct = row.precipProbabilityPct;
+                            }
+                            if (detail.precipAmountMm !== undefined || detail.precipProbabilityPct !== undefined) {
+                                detail.precipFrom = new Date(row.precipFromMs).toISOString();
+                                detail.precipUntil = detail.at;
+                            }
+                        }
                         if (Object.keys(detail).length > 1) {
-                            byTime.set(row.forecastAtMs, detail);
+                            byTime.set(atMs, detail);
+                        } else {
+                            // A later record can revoke a prior detail at the same UTC instant.
+                            byTime.delete(atMs);
                         }
                     });
                 });

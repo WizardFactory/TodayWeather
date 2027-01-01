@@ -15,18 +15,19 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * Keeps [RequestPathsTest] complete (AC3 of #2897). The main sources of the app and the core modules send HTTP
  * requests only through the transports of the clients that test runs, write server paths only in their request
- * builders, and reach other hosts only as the register's E3 and E4 (`server-routes/exceptions.json`). A new request
+ * builders, and reach other hosts only as the register's E3 through E5 (`server-routes/exceptions.json`). A new request
  * site, path, SDK or library fails here until its requests are enumerated there and it is listed here.
  */
 class RequestSitesTest {
-    private val modules = listOf("app", "core-data", "core-storage", "core-domain", "core-model")
+    private val modules = listOf("app", "core-data", "core-storage", "core-domain", "core-model", "assistant-domain")
     private val register = Json.parseToJsonElement(File(javaClass.getResource("/server-routes/exceptions.json")!!.toURI()).readText())
         .jsonObject["exceptions"]!!.jsonArray.map { it.jsonObject }
 
-    /** The main Kotlin and Java sources by path under `android/`, without their comment lines. */
-    private val sources: Map<String, String> = modules.flatMap { module ->
-        File("../$module/src/main").walk().filter { it.isFile && it.extension in setOf("kt", "java") }.map { file ->
-            "$module/${file.relativeTo(File("../$module")).invariantSeparatorsPath}" to
+    /** Production Kotlin and Java sources, including the optional AppFunctions source set. */
+    private val sources: Map<String, String> = (modules.map { "$it/src/main" } + "app/src/assistant").flatMap { root ->
+        val android = File("..")
+        android.resolve(root).walk().filter { it.isFile && it.extension in setOf("kt", "java") }.map { file ->
+            file.relativeTo(android).invariantSeparatorsPath to
                 file.readLines().filterNot { line -> line.trimStart().let { it.startsWith("//") || it.startsWith("*") || it.startsWith("/*") } }
                     .joinToString("\n")
         }.toList()
@@ -42,6 +43,7 @@ class RequestSitesTest {
     fun httpRequestsGoThroughTheKnownTransports() {
         assertEquals(
             listOf(
+                ASSISTANT_PLACES_HTTPS,
                 "app/src/main/java/net/wizardfactory/todayweather/ui/forecast/PhotoLoader.kt",
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/Http.kt",
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/PushTransport.kt",
@@ -49,10 +51,12 @@ class RequestSitesTest {
             filesMatching(NETWORK),
             "the sources using a network API",
         )
-        assertEquals(entry("E3")["sites"]!!.jsonArray.map { it.jsonPrimitive.content }, filesMatching(NETWORK).filter { it.startsWith("app/") },
-            "E3: the feed's photos are the app's only own request outside the transports")
+        val independent = listOf("E3", "E5").flatMap { id -> entry(id)["sites"]!!.jsonArray.map { it.jsonPrimitive.content } }
+        assertEquals(independent.sorted(), filesMatching(NETWORK).filter { it.startsWith("app/") },
+            "E3 and E5: the only direct app network sites")
         assertEquals(
             listOf(
+                ANDROID_ASSISTANT,
                 "app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt",
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/GeocodeClient.kt",
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/Http.kt",
@@ -68,9 +72,51 @@ class RequestSitesTest {
     }
 
     @Test
+    fun assistantWeatherUsesTheExistingCoordinateGet() {
+        val call = Regex("""\bWeatherRequests\.url\(""")
+        assertEquals(listOf(ANDROID_ASSISTANT),
+            filesMatching(call).filter { it.startsWith("app/src/assistant/") || it.startsWith("assistant-domain/") })
+        val assistant = sources.getValue(ANDROID_ASSISTANT)
+        assertEquals(1, call.findAll(assistant).count())
+        assertTrue("Place(false, false, location = point)" in assistant)
+        assertTrue("transport.getOnce(url," in assistant)
+    }
+
+    @Test
+    fun onlyTheRegisteredPublicResolverUsesTheAssistantPost() {
+        val resolver = entry("E5")
+        val path = "/v1/places/resolve"
+        assertEquals("POST {approved HTTPS origin}$path", resolver.text("request"))
+        assertEquals("RequestSitesTest", resolver.text("observedBy"))
+        assertEquals(listOf(ASSISTANT_PLACES_HTTPS), resolver["sites"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(PLACES_REQUEST_BUILDER, resolver.text("builder"))
+        val match = resolver["match"]!!.jsonObject
+        assertEquals("POST", match.text("method"))
+        assertEquals("^$path$", match.text("path"))
+        val routes = sources.flatMap { (file, code) -> SERVER_PATH.findAll(code)
+            .filter { it.value.contains("/v1/places") }.map { file to it.value }.toList() }
+        val endpoint = "${'$'}origin$path"
+        val argument = "\"$endpoint\""
+        assertEquals(listOf(PLACES_REQUEST_BUILDER to argument), routes)
+        val builder = sources.getValue(PLACES_REQUEST_BUILDER)
+        assertTrue("transport.post($argument, grant.bearer, body.toString())" in builder)
+        val transport = sources.getValue(ASSISTANT_PLACES_HTTPS)
+        val post = Regex("""\.post\(""")
+        assertEquals(listOf(ASSISTANT_PLACES_HTTPS, PLACES_REQUEST_BUILDER), filesMatching(post)
+            .filter { it.startsWith("app/src/assistant/") || it.startsWith("assistant-domain/") })
+        assertEquals(1, post.findAll(builder).count())
+        assertEquals(1, post.findAll(transport).count())
+        assertTrue(".url(endpoint)" in transport)
+        assertTrue(".header(\"Authorization\", \"Bearer ${'$'}bearer\")" in transport)
+        assertTrue(".followRedirects(false)" in transport)
+        assertTrue(".followSslRedirects(false)" in transport)
+    }
+
+    @Test
     fun serverPathsAreWrittenOnlyInTheRequestBuilders() {
         assertEquals(
             listOf(
+                PLACES_REQUEST_BUILDER,
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/GeocodeClient.kt",
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/NationSource.kt",
                 "core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRequests.kt",
@@ -112,7 +158,7 @@ class RequestSitesTest {
             .associate { it.groupValues[1].replace('-', '.').replace('_', '.') to it.groupValues[2] }
         val libraries = modules.flatMap { module ->
             File("../$module/build.gradle.kts").readLines().mapNotNull { line ->
-                val dependency = DEPENDENCY.find(line) ?: return@mapNotNull null
+                val dependency = DEPENDENCY.find(line) ?: KSP_DEPENDENCY.find(line) ?: return@mapNotNull null
                 val notation = dependency.groupValues[1]
                 when {
                     notation.startsWith("project(") -> null
@@ -129,6 +175,11 @@ class RequestSitesTest {
     private fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.contentOrNull
 
     private companion object {
+        const val ANDROID_ASSISTANT = "app/src/assistant/kotlin/net/wizardfactory/todayweather/assistant/AndroidAssistant.kt"
+        const val ASSISTANT_PLACES_HTTPS = "app/src/assistant/kotlin/net/wizardfactory/todayweather/assistant/NativePlacesHttpsTransport.kt"
+        const val PLACES_REQUEST_BUILDER =
+            "assistant-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/assistant/NativePublicPlaces.kt"
+
         /** APIs that can send a request: OkHttp, `java.net` and `javax.net` connections, WebView, DownloadManager, other HTTP libraries. */
         val NETWORK = Regex(
             """\b(?:okhttp3\.|java\.net\.(?!URLEncoder\b|URLDecoder\b|URI\b)|javax\.net\.|android\.net\.http\.|android\.webkit\.WebView\b|""" +
@@ -139,7 +190,7 @@ class RequestSitesTest {
         val TRANSPORTS = Regex("""\b(?:OkHttpGet|HttpGet|HttpPushTransport|PushTransport|firstSettled)\b""")
 
         /** A server path or the API version written in a string. */
-        val SERVER_PATH = Regex(""""[^"\n]*(?:v0\d{5}|VERSION\}|/(?:weather|geocode|kma|nation|push)\b)[^"\n]*"""")
+        val SERVER_PATH = Regex(""""[^"\n]*(?:v0\d{5}|VERSION\}|/(?:weather|geocode|kma|nation|push|v1/places)\b)[^"\n]*"""")
 
         // User-facing official warning portals can contain a server-like path or host label.
         // Match the exact literal in the catalog so new request sites in that file still trigger the guard.
@@ -159,12 +210,15 @@ class RequestSitesTest {
 
         val CATALOG = Regex("""^([A-Za-z0-9_-]+)\s*=\s*\{\s*module\s*=\s*"([^"]+)"""")
         val DEPENDENCY = Regex("""^\s*(?:implementation|api|runtimeOnly|compileOnly|coreLibraryDesugaring|debugImplementation|releaseImplementation)\((.*)\)\s*$""")
+        val KSP_DEPENDENCY = Regex("""^\s*add\("ksp",\s*(.*)\)\s*$""")
         val LIBRARY = Regex("""^(?:platform\()?libs\.([A-Za-z0-9.]+)\)?$""")
         val COORDINATE = Regex(""""([^":]+):([^":]+)(?::[^"]*)?"""")
 
         /** The libraries that send no request themselves, with what they are for. */
         val NO_REQUESTS = mapOf(
             "androidx.activity:activity-compose" to "the activity's Compose content",
+            "androidx.appfunctions:appfunctions" to "Android AppSearch indexing and platform IPC",
+            "androidx.appfunctions:appfunctions-compiler" to "build-time KSP inventory and IPC binding generation",
             "androidx.compose.material3:material3" to "UI",
             "androidx.compose.ui:ui" to "UI",
             "androidx.compose.ui:ui-test-manifest" to "the Compose test activity of debug builds",

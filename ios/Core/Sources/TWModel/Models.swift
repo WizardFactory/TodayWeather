@@ -158,7 +158,7 @@ public struct ChartSeries: JSONView {
     public var displayItemCount: Double? { num("displayItemCount") }
 }
 
-/// Converted weather of one place, as `WeatherUtil.convertWeatherData` returns it.
+/// An overseas supplemental forecast hour in fixed physical units.
 public struct HourlyDetails: JSONView {
     public let json: JSONObject
     public init(json: JSONObject) { self.json = json }
@@ -169,8 +169,16 @@ public struct HourlyDetails: JSONView {
     public var solarRadiationWm2: Double? { num("solarRadiationWm2") }
     public var solarEnergyMjm2: Double? { num("solarEnergyMjm2") }
     public var severeRisk: Double? { num("severeRisk") }
+    public var temperatureC: Double? { num("temperatureC") }
+    public var feelsLikeC: Double? { num("feelsLikeC") }
+    public var precipAmountMm: Double? { num("precipAmountMm") }
+    public var precipProbabilityPct: Double? { num("precipProbabilityPct") }
+    /// UTC bounds of the one-hour precipitation period ending at `at`.
+    public var precipFrom: String? { str("precipFrom") }
+    public var precipUntil: String? { str("precipUntil") }
 }
 
+/// Converted weather of one place, as `WeatherUtil.convertWeatherData` returns it.
 public struct PlaceWeather: JSONView {
     public let json: JSONObject
     public init(json: JSONObject) { self.json = json }

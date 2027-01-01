@@ -31,11 +31,22 @@ object AppStateSerializer : Serializer<AppState> {
 
 /** The app's single DataStore, `files/app_state.json`. */
 object AppStateStore {
+    private fun stateFile(context: Context) = File(context.applicationContext.filesDir, "app_state.json")
+
+    /** Reads the last atomically written file without creating a DataStore or running migrations. */
+    suspend fun readSnapshot(context: Context): AppState? = try {
+        stateFile(context).inputStream().use { AppStateSerializer.readFrom(it) }
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+
     @Volatile private var instance: DataStore<AppState>? = null
 
     fun get(context: Context): DataStore<AppState> = instance ?: synchronized(this) {
         instance ?: DataStoreFactory.create(AppStateSerializer) {
-            File(context.applicationContext.filesDir, "app_state.json")
+            stateFile(context)
         }.also { instance = it }
     }
 }

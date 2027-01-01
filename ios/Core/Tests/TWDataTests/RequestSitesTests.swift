@@ -72,17 +72,31 @@ struct RequestSitesTests {
             "Core/Sources/TWData/PushTransport.swift",
             "Core/Sources/TWData/WeatherPhotoFeed.swift",
             "Core/Sources/TWWatch/WatchWeatherClient.swift",
+            "TodayWeather/Assistant/AssistantWeatherTransport.swift",
             "TodayWeather/Weather/WeatherPageView.swift",
             "WidgetRefresh/WidgetRefresh.swift",
         ], "the sources using a network API")
         #expect(Self.filesMatching(#"\bWeatherRequests\.url\b"#) == [
             "Core/Sources/TWData/WeatherRepository.swift",
             "Core/Sources/TWWatch/WatchWeatherClient.swift",
+            "TodayWeather/Assistant/AssistantWeatherTransport.swift",
             "TodayWeather/Weather/WidgetSharing.swift",
         ], "the app and widget use the weather routes covered by RequestPathsTests")
-        let sites = try Self.entry("E3")["sites"]?.arrayValue?.compactMap(\.stringValue)
-        #expect(Self.filesMatching(Self.network).filter { $0.hasPrefix("TodayWeather/") } == sites,
-                "E3: the feed's photos are the app's only own request outside the transports")
+        let photoSites = try #require(try Self.entry("E3")["sites"]?.arrayValue?.compactMap(\.stringValue))
+        let assistant = "TodayWeather/Assistant/AssistantWeatherTransport.swift"
+        let appSites = Self.filesMatching(Self.network).filter { $0.hasPrefix("TodayWeather/") }
+        #expect(appSites == ([assistant] + photoSites).sorted(),
+                "The photo feed and the gated coordinate weather reader own these app requests")
+        let transport = try #require(Self.sources[assistant])
+        #expect(transport.contains("URLSessionConfiguration.ephemeral"))
+        #expect(transport.contains("completionHandler(nil)"))
+        #expect(transport.contains("WeatherRequests.coordinateForecastURL"))
+        #expect(transport.contains("TW_WEATHER_ASSISTANT_FIXTURES && DEBUG && targetEnvironment(simulator)"))
+        #expect(!transport.contains("Device-Id") && !transport.contains("Authorization"))
+        let lookup = try #require(Self.sources["Core/Sources/TWDomain/Assistant/AssistantPublicLookup.swift"])
+        #expect(lookup.contains("enabled: Bool = false"))
+        #expect(lookup.contains(#"request.httpMethod = "POST""#))
+        #expect(lookup.contains(#"request.setValue("Bearer " + grant.bearer, forHTTPHeaderField: "Authorization")"#))
         #expect(Self.filesMatching(Self.transports) == [
             "Core/Sources/TWData/GeocodeClient.swift",
             "Core/Sources/TWData/NationSource.swift",
@@ -157,9 +171,13 @@ struct RequestSitesTests {
             "Core/Sources/TWData/WeatherRepository.swift",
             // App Open's allowance record (#3260), a local file.
             "Core/Sources/TWDomain/Ads/DailyAllowance.swift",
+            // Versioned assistant data copied into the package bundle.
+            "Core/Sources/TWDomain/Assistant/AssistantTypes.swift",
             "Core/Sources/TWStorage/AppStateStore.swift",
             "Core/Sources/TWStorage/FileProbe.swift",
             "TodayWeather/Ads/AnalyticsConsentFiles.swift",
+            // The unsigned simulator fixture build reads its synthetic weather from the app bundle.
+            "TodayWeather/Assistant/AssistantWeatherTransport.swift",
             "TodayWeather/Chart/ChartStyle.swift",
             "TodayWeather/Start/BundledTownLoader.swift",
         ], "the sources reading a URL's contents")

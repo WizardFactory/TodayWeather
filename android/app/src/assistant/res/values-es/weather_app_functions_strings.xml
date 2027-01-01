@@ -1,0 +1,4 @@
+<resources>
+    <string name="tw_app_functions_description">Consulta el tiempo, la precipitación y la calidad del aire para un lugar y un momento.</string>
+    <string name="tw_app_functions_instructions">Indica un lugar público y una hora o fecha. Muestra las opciones de lugar u hora antes de continuar. Conserva las unidades, las marcas de tiempo y las limitaciones de cobertura. Abre la vista privada solo si el usuario solicita explícitamente su ubicación actual o un lugar guardado.</string>
+</resources>

@@ -52,6 +52,18 @@ Durations are the wall time of successful pull-request runs read from GitHub Act
 
 This document defines the tiers for all targets. Android and iOS are split as described below; the other rows record where each target stands, and their splits are separate work.
 
+## Weather assistant
+
+[Assistant offline](../../.github/workflows/weather-assistant.yml) runs
+credential-free Node contracts, shared Swift and Kotlin asset comparisons, a
+loopback MCP replay and the Node 16.20.2 overseas producer check. The regular
+iOS, Android and WebApp PR workflows consume shared fixture changes. The
+assistant preview browser suite runs in [assistant release verification](../../.github/workflows/weather-assistant-release.yml),
+which repeats the applicable fast checks on the exact commit and adds browser,
+hosted iOS and Android package checks. The [assistant qualification and rollback
+runbook](../operations/weather-assistant.md) defines the separate emulator,
+host, account, provider approval and recovery evidence required before enablement.
+
 ## Android
 
 PR CI runs the JVM suites of every module, the imported-asset, corpus, route-table and reference consistency checks, the release tools' checks (among them `tools/release/test-release-ads.sh`: release packaging needs the app ID, banner and App Open units, with made-up IDs, #3262), and the build without `client/`. Both jobs compile the debug instrumentation test target and `:baselineprofile` (one variant; both share its sources), whose variants are release-type only, so `assembleDebug` alone would skip it (#3224); generating the profile needs a device and stays manual ([android/README.md](../../android/README.md#baseline-profile)).
