@@ -59,6 +59,9 @@ jobs:
       - run: npm test
       - name: Check deep-link contract and edge offline
         run: node --test scripts/verification/deeplink-golden.test.mjs scripts/verification/deeplink-edge.test.mjs scripts/verification/deeplink-deploy.test.mjs
+      # #3459 SC-7b: activation record, linked pages, release origin and restore.
+      - name: Check the release link guard offline
+        run: node --test scripts/verification/site-activation.test.mjs scripts/verification/site-links.test.mjs scripts/verification/site-target-check.test.mjs scripts/verification/site-target-pages.test.mjs scripts/verification/web-provenance.test.mjs scripts/verification/web-restore-guard.test.mjs
       # #3277 BC-6: the tracked release switch web/ads-release.json decides
       # whether the candidate gets the repository ad variables; only a push to
       # master with the switch on passes them. Pull requests and manual runs

@@ -6,7 +6,7 @@ interface CityLink {
   address: string;
 }
 
-export function cityIndexPage(language: Language, cities: readonly CityLink[], lastmod: string): PageEntry {
+export function cityIndexPage(language: Language, cities: readonly CityLink[]): PageEntry {
   const address = `/${language}/weather/`;
   const links = cities.filter((city) => city.address.startsWith(address));
   return {
@@ -15,7 +15,7 @@ export function cityIndexPage(language: Language, cities: readonly CityLink[], l
     language,
     title: catalogs[language].sectionWeather,
     description: catalogs[language].cityIndexDescription,
-    lastmod,
+    lastmod: null,
     body: ({ catalog, escape }) => {
       const heading = `    <h1>${escape(catalog.sectionWeather)}</h1>\n`;
       if (!links.length) return heading + `    <p>${escape(catalog.emptyCityIndex)}</p>`;

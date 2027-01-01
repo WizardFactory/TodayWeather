@@ -3,8 +3,12 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogs } from "./catalogs/index.ts";
+import { contentSourcePaths } from "./content-pages.ts";
+import { collectGitFacts, type GitFacts } from "./git-facts.ts";
 import { createManifest, pageFile, type PageEntry } from "./manifest.ts";
-import { pageProviders } from "./pages.ts";
+import { contentProviders, pageProviders } from "./pages.ts";
+import { renderSitemap } from "./sitemap.ts";
+import { structuredData } from "./structured-data.ts";
 import { escapeHtml } from "./templates/escape.ts";
 import { renderShell } from "./templates/shell.ts";
 
@@ -14,6 +18,10 @@ export interface BuildInputs {
   providers: readonly PageProvider[];
   tokenStylesheet: string;
   siteStylesheet: string;
+  /** The text of `landing/root/sitemap.xml`, the checked list of the marketing pages. */
+  marketingSitemap: string;
+  /** Required when a content provider runs. */
+  readonly gitFacts?: GitFacts;
 }
 
 export type PageProvider = (inputs: Readonly<BuildInputs>) => readonly PageEntry[];
@@ -35,11 +43,14 @@ export function buildSite(inputs: Readonly<BuildInputs>): SiteTree {
   for (const page of manifest.pages) {
     const { language } = page;
     const catalog = catalogs[language];
-    const body = findEntry.get(page.address)!.body({ language, catalog, manifest, escape: escapeHtml });
-    const html = renderShell(page, manifest, catalog, "/" + stylesheet, body);
+    const entry = findEntry.get(page.address)!;
+    const body = entry.body({ language, catalog, manifest, escape: escapeHtml });
+    const html = renderShell(page, manifest, catalog, "/" + stylesheet, body, entry.main,
+      structuredData(page, manifest, catalog, body, entry.faq));
     tree.set(pageFile(page.address), Buffer.from(lineFeeds(html)));
   }
   tree.set(stylesheet, css);
+  tree.set("sitemap.xml", Buffer.from(renderSitemap(manifest, inputs.marketingSitemap)));
   tree.set("manifest.json", Buffer.from(JSON.stringify(manifest, null, 2) + "\n"));
   return tree;
 }
@@ -79,12 +90,20 @@ export function readTree(dir: string): SiteTree {
   return tree;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+async function buildSources(): Promise<void> {
+  // Loaded here only: the city pages need installed packages, and buildSite is also imported without any.
+  const { cityProviders } = await import("./cities/provider.ts");
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const tree = buildSite({
-    providers: pageProviders,
+    providers: [...pageProviders, ...cityProviders, ...contentProviders],
     tokenStylesheet: readFileSync(join(root, "packages/design-tokens/generated/tokens.css"), "utf8"),
     siteStylesheet: readFileSync(join(root, "landing/site/styles/site.css"), "utf8"),
+    marketingSitemap: readFileSync(join(root, "landing/root/sitemap.xml"), "utf8"),
+    gitFacts: collectGitFacts(root, contentSourcePaths),
   });
   writeTree(tree, join(root, "site-dist"));
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void buildSources();
 }

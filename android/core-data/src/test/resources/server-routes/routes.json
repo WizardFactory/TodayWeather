@@ -207,7 +207,7 @@
    "caseSensitive": true,
    "layers": [
     {
-     "line": 419,
+     "line": 427,
      "kind": "route",
      "method": "GET",
      "path": "/weather/coord/:loc",
@@ -215,7 +215,7 @@
      "ignoreCase": false
     },
     {
-     "line": 420,
+     "line": 428,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000901|v000902|v000903)/coord/:loc",
@@ -223,7 +223,7 @@
      "ignoreCase": false
     },
     {
-     "line": 422,
+     "line": 430,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/air-forecast",
@@ -231,7 +231,7 @@
      "ignoreCase": false
     },
     {
-     "line": 426,
+     "line": 434,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/pollen-forecast",
@@ -239,7 +239,7 @@
      "ignoreCase": false
     },
     {
-     "line": 430,
+     "line": 438,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/warnings",
@@ -247,7 +247,7 @@
      "ignoreCase": false
     },
     {
-     "line": 448,
+     "line": 456,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000903)/coord/:loc",
@@ -255,7 +255,7 @@
      "ignoreCase": false
     },
     {
-     "line": 449,
+     "line": 457,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000901|v000903)/addr/*",
@@ -263,7 +263,7 @@
      "ignoreCase": false
     },
     {
-     "line": 452,
+     "line": 460,
      "kind": "route",
      "method": "ALL",
      "path": "OWN_PATH",
@@ -271,7 +271,7 @@
      "ignoreCase": false
     },
     {
-     "line": 459,
+     "line": 467,
      "kind": "middleware",
      "path": "/",
      "regex": "^\\/?(?=\\/|$)",
@@ -1405,7 +1405,16 @@
    "caseSensitive": false,
    "layers": [
     {
-     "line": 10,
+     "line": 12,
+     "kind": "middleware",
+     "path": "/",
+     "regex": "^\\/?(?=\\/|$)",
+     "ignoreCase": true,
+     "matchesAll": true,
+     "handler": "selectionGuard"
+    },
+    {
+     "line": 14,
      "kind": "middleware",
      "path": "/",
      "regex": "^\\/?(?=\\/|$)",
@@ -1415,7 +1424,7 @@
      "arity": 3
     },
     {
-     "line": 24,
+     "line": 28,
      "kind": "mount",
      "path": "/gather",
      "regex": "^\\/gather\\/?(?=\\/|$)",
@@ -1423,7 +1432,7 @@
      "router": "server/routes/v000001/routeGather.js"
     },
     {
-     "line": 26,
+     "line": 30,
      "kind": "mount",
      "path": "/daily",
      "regex": "^\\/daily\\/?(?=\\/|$)",
@@ -1431,7 +1440,7 @@
      "router": "server/routes/v000705/dailySummary.js"
     },
     {
-     "line": 27,
+     "line": 31,
      "kind": "mount",
      "path": "/push",
      "regex": "^\\/push\\/?(?=\\/|$)",
@@ -1439,7 +1448,7 @@
      "router": "server/routes/v000705/routePushNotification.js"
     },
     {
-     "line": 28,
+     "line": 32,
      "kind": "mount",
      "path": "/push-list",
      "regex": "^\\/push-list\\/?(?=\\/|$)",
@@ -1447,7 +1456,7 @@
      "router": "server/routes/v000902/route.push.update.list.js"
     },
     {
-     "line": 29,
+     "line": 33,
      "kind": "mount",
      "path": "/nation",
      "regex": "^\\/nation\\/?(?=\\/|$)",
@@ -1455,7 +1464,7 @@
      "router": "server/routes/v000803/route.nation.js"
     },
     {
-     "line": 31,
+     "line": 35,
      "kind": "mount",
      "path": "/kma",
      "regex": "^\\/kma\\/?(?=\\/|$)",
@@ -1463,7 +1472,7 @@
      "router": "server/routes/v000903/route.kma.v000903.js"
     },
     {
-     "line": 33,
+     "line": 37,
      "kind": "mount",
      "path": "/dsf/coord",
      "regex": "^\\/dsf\\/coord\\/?(?=\\/|$)",
@@ -1471,7 +1480,7 @@
      "router": "server/routes/v000903/route.dsf.coord.v000903.js"
     },
     {
-     "line": 38,
+     "line": 42,
      "kind": "route",
      "method": "POST",
      "path": "/",
@@ -1479,7 +1488,7 @@
      "ignoreCase": true
     },
     {
-     "line": 42,
+     "line": 46,
      "kind": "mount",
      "path": "/test",
      "regex": "^\\/test\\/?(?=\\/|$)",
@@ -1487,7 +1496,7 @@
      "router": "server/routes/v000803/route.test.js"
     },
     {
-     "line": 44,
+     "line": 48,
      "kind": "mount",
      "path": "/geo",
      "regex": "^\\/geo\\/?(?=\\/|$)",
@@ -1688,8 +1697,8 @@
   },
   {
    "path": "server/routes/gateway.js",
-   "commit": "bc7f15e8ef3952a9fba72f4f8aabf516f803ebf2",
-   "sha256": "a7427043220717c3754dcb451fa8445aa3d7b464c0f52b350a0109697d888668"
+   "commit": "1de0413860297c98fbbff1152e4d75bc2d79bc55",
+   "sha256": "9617c9910255157850607b6e1f924b30514a9e23eb95f03e204160153388c236"
   },
   {
    "path": "server/routes/v000001/index.js",
@@ -1788,8 +1797,8 @@
   },
   {
    "path": "server/routes/v000903/index.js",
-   "commit": "b9090518b479bc124931143701a4b576b2a7f46b",
-   "sha256": "898b628a7354ae5f90102ad85a05d3598d088f1d3a908d500502300cbaed840b"
+   "commit": "064bf0c24fc8f92ad09a4780879ad3c20e6c68a0",
+   "sha256": "6951cd0603ed1aca49f2c266c2910c458c0c4c2294d408d304c378b9fd554c6e"
   },
   {
    "path": "server/routes/v000903/route.dsf.coord.v000903.js",

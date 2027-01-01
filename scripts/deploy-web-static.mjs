@@ -1,5 +1,9 @@
-/** Explicit static artifact uploader. Defaults to dry-run; never provisions AWS resources. */
-import { readFile, readdir, writeFile } from "node:fs/promises";
+/**
+ * Explicit static artifact uploader. Defaults to an offline dry-run; never
+ * provisions AWS resources. `--execute` writes only the verified private copy of
+ * an approved master artifact (web-provenance.mjs).
+ */
+import { readFile, readdir } from "node:fs/promises";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join, extname, dirname } from "node:path";
@@ -11,6 +15,15 @@ import {
   readDocument,
   readHeader,
 } from "./web-csp.mjs";
+import {
+  artifactLinks,
+  recheckRelease,
+  requireValue,
+  verifyRelease,
+  withPrivateDirectory,
+  withReceipt,
+  writeProof,
+} from "./web-provenance.mjs";
 /** Must match web/vite.config.ts release.json and web/src/transport-config.ts defaults. */
 export const SITE_DOMAIN = "app.todayweather.ai";
 export { API_ORIGIN };
@@ -255,43 +268,82 @@ export function preflight(run, { bucket, distribution, dir = "web/dist" }) {
       `Artifact ${document.kind === "none" ? "without a document policy" : `with ${document.kind === "ads" ? "an ads" : "an ad-free"} document policy`} and response headers policy ${policyId} (${header.state} header) are not an allowed pair: ${problem}`,
     );
 }
-export async function main(argv) {
+/** The AWS CLI gets no GitHub token and no approval value. */
+export function awsEnvironment(env = process.env) {
+  const {
+    GH_TOKEN: _token,
+    GITHUB_TOKEN: _githubToken,
+    WEB_APPROVED_PROOF_SHA256: _proof,
+    WEB_APPROVED_SNAPSHOT_SHA256: _snapshot,
+    SITE_ACTIVATION_JSON: _activation,
+    ...rest
+  } = env;
+  return { ...rest, AWS_PAGER: "" };
+}
+function runAws(args) {
+  const p = spawnSync(process.env.AWS_CLI ?? "aws", args, {
+    encoding: "utf8",
+    env: awsEnvironment(),
+  });
+  if (p.error) throw p.error;
+  if (p.status !== 0) throw Error(p.stderr || "AWS CLI failed");
+  return p.stdout;
+}
+const readRelease = async (dir) =>
+  JSON.parse(await readFile(join(dir, "release.json"), "utf8"));
+/** `run` and `fetcher` are for tests; no option or variable replaces them. */
+export async function main(argv, { run = runAws, fetcher = fetch } = {}) {
   const options = {};
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
     if (key === "--execute") options.execute = true;
     else if (
-      ["--bucket", "--distribution", "--dir", "--receipt"].includes(key)
+      [
+        "--bucket",
+        "--distribution",
+        "--dir",
+        "--receipt",
+        "--approved-artifact",
+        "--retained-proof",
+        "--provenance-out",
+        "--site-activation",
+      ].includes(key)
     ) {
       if (!argv[i + 1] || argv[i + 1].startsWith("--"))
         throw Error("Missing value: " + key);
       options[key.slice(2)] = argv[++i];
     } else throw Error("Unknown option: " + key);
   }
+  const dir = resolve(options.dir ?? "web/dist");
   if (options.execute) {
     // Refuse before any planning or AWS call: a dirty build is not traceable.
-    const release = JSON.parse(
-      await readFile(
-        join(resolve(options.dir ?? "web/dist"), "release.json"),
-        "utf8",
-      ),
-    );
-    if (String(release.commit ?? "").endsWith("-dirty"))
+    if (String((await readRelease(dir)).commit ?? "").endsWith("-dirty"))
       throw Error(
         "Refusing to upload a build made from uncommitted changes (release commit ends with -dirty); build from a clean commit or use the CI artifact",
       );
   }
   const commands = await planUpload(options);
-  const { commit = "unknown", builtAt = "unknown" } = JSON.parse(
-    await readFile(join(options.dir ?? "web/dist", "release.json"), "utf8"),
-  );
   if (!options.execute) {
+    const { commit = "unknown", builtAt = "unknown" } = await readRelease(dir);
+    const siteLinks = await artifactLinks(dir);
     console.log(
       JSON.stringify(
         {
           dryRun: true,
+          permitsWrite: false,
           site: "https://" + SITE_DOMAIN,
           release: { commit, builtAt },
+          siteLinks,
+          waitingFor: [
+            "the approved master artifact or retained proof",
+            "the hosting and response header checks",
+            ...(siteLinks.length
+              ? [
+                  "the current site activation record",
+                  "the live check of the linked pages",
+                ]
+              : []),
+          ],
           commands,
         },
         null,
@@ -300,16 +352,47 @@ export async function main(argv) {
     );
     return;
   }
-  const run = (args) => {
-    const p = spawnSync(process.env.AWS_CLI ?? "aws", args, {
-      encoding: "utf8",
-      env: { ...process.env, AWS_PAGER: "" },
-    });
-    if (p.error) throw p.error;
-    if (p.status !== 0) throw Error(p.stderr || "AWS CLI failed");
-    return p.stdout;
+  requireValue(
+    options["provenance-out"],
+    "Supply --provenance-out with a file for the release proof",
+  );
+  const others = {
+    "--provenance-out": options["provenance-out"],
+    "--approved-artifact": options["approved-artifact"],
+    "--retained-proof": options["retained-proof"],
+    "--site-activation": options["site-activation"],
   };
+  const release = (receipt) => withPrivateDirectory(async (work) => {
+    const verified = await verifyRelease(
+      {
+        dir,
+        approvedArtifact: options["approved-artifact"],
+        retainedProof: options["retained-proof"],
+        approvedProofDigest: process.env.WEB_APPROVED_PROOF_SHA256,
+        siteActivation: options["site-activation"],
+        token: process.env.GH_TOKEN,
+        fetcher,
+      },
+      work,
+    );
+    await upload(verified, { ...options, dir: verified.dist, source: dir, receipt }, run, fetcher);
+  });
+  await withReceipt(options.receipt, others, dir, release);
+}
+/** Every step reads the verified private copy, never the given directory. */
+async function upload(verified, options, run, fetcher) {
+  const commands = await planUpload(options);
+  const { commit, builtAt = "unknown" } = await readRelease(options.dir);
   preflight(run, options);
+  const digest = await writeProof(
+    options["provenance-out"],
+    verified.proof,
+    options.source,
+  );
+  console.log(`Release proof SHA-256 for the private release log: ${digest}`);
+  await options.receipt?.check();
+  // Last step before the first public write: same bytes, working targets.
+  await recheckRelease(verified, { fetcher });
   let invalidationId;
   for (const command of commands) {
     const result = run(command);
@@ -321,11 +404,9 @@ export async function main(argv) {
         );
     }
   }
-  if (options.receipt)
-    await writeFile(
-      options.receipt,
-      JSON.stringify({ commit, builtAt, invalidationId }, null, 2) + "\n",
-    );
+  await options.receipt?.write(
+    JSON.stringify({ commit, builtAt, invalidationId }, null, 2) + "\n",
+  );
   console.log(
     `Uploaded static release ${commit} (built ${builtAt}) and requested CloudFront invalidation. Verify https://${SITE_DOMAIN} after invalidation completes.`,
   );

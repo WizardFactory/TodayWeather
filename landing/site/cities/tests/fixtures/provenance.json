@@ -1,0 +1,33 @@
+{
+  "purpose": "Synthetic answers for the city page tests (#3454, #3455). Weather, stations and places are test data. They are no observations and grant no right to publish.",
+  "files": [
+    {
+      "file": "kma-airkorea-hit.json",
+      "source": "server/test/offline/fixtures/air-selection/kma-airkorea-hit.json",
+      "commit": "c22f6375ead482d0c5dc935fcc7199719ee324b6",
+      "sha256": "6b13f245961e12b0e01abc797a2236326997288e04efba08806ea8d37faab844"
+    },
+    {
+      "file": "kma-wrong-source.json",
+      "source": "server/test/offline/fixtures/air-selection/kma-wrong-source.invalid.json",
+      "commit": "c22f6375ead482d0c5dc935fcc7199719ee324b6",
+      "sha256": "7daff1fbf3aad3ce8e16e2b289a8dfb190188d2ff6cdf8651f8250c42eb19ee7"
+    },
+    {
+      "file": "dsf-none.json",
+      "source": "server/test/offline/fixtures/air-selection/dsf-none.json",
+      "commit": "c22f6375ead482d0c5dc935fcc7199719ee324b6",
+      "sha256": "d64f0dbaf37fd73d0f48c0b938fc2a7017716d557349ed0645fe8eb7570930f0"
+    }
+  ],
+  "alterations": {
+    "every answer": "fixtures.ts takes the body of a sample: kma-airkorea-hit.json for a Korean city and dsf-none.json for any other one.",
+    "Korean answer": "fixtures.ts sets the exact coordinates and name of the city, replaces the internal LOC_CLEAR key with the Korean label 맑음, and sets the current and yesterday temperatures of the city's variant.",
+    "overseas answer": "fixtures.ts sets the exact coordinates, name, country and time zone of the city. All dates move by the same number of days, so that the current day of the sample is the city's local date at the fixed run time. The current row gets the local clock 15 minutes before the run, and yesterday's row the full hour. The hourly and daily rows keep their local hours and order.",
+    "overseas values": "The skies, chances and amounts of rain go through six conditions. As on the server, a row up to now carries its amount as rn1 and a later wet row as r06. The current and yesterday temperatures follow one of three variants. All other values, and the LOC_ texts, are those of the sample.",
+    "overseas units": "airUnit becomes the standard that the site requests for the country: airnow, or airkorea for a Korean point. The sample was requested with airkorea, and a test uses that value unchanged to show that the mismatch fails. The physical units stay C, m/s, hPa, km and mm.",
+    "airProvider none": "currentAir is removed and airSelection becomes {requested: none, source: null}, as in kma-none.json.",
+    "aligned answer": "stnDateTime moves from 08:50 to 09:00, so that a row lies exactly 24 hours after the data time.",
+    "wrong source": "currentAir and airSelection of kma-wrong-source.json are put into an otherwise valid answer. The sample itself has no weather."
+  }
+}

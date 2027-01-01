@@ -17,6 +17,8 @@ import { readTransportSettings } from "../src/transport-config";
 import { planUpload } from "../../scripts/deploy-web-static.mjs";
 // @ts-expect-error standalone policy module shared by the release tools
 import { templateCsp, scriptHash } from "../../scripts/web-csp.mjs";
+// @ts-expect-error synthetic releases shared with the script tests
+import { approval } from "../../scripts/verification/fixtures/web-release.mjs";
 const BOOTSTRAP = "/* bootstrap */";
 const BOOTSTRAP_HASH: string = scriptHash(BOOTSTRAP);
 /** index.html forms of an artifact (spec CS-6). */
@@ -382,6 +384,8 @@ const matching = () => ({
     },
   },
 });
+/** These cases start processes, which can take seconds on a busy machine. */
+const SUBPROCESS = { timeout: 30_000 };
 function runExecute(
   fixture: ReturnType<typeof matching>,
   receipt = false,
@@ -396,9 +400,11 @@ function runExecute(
     writeFileSync(cli, fakeAws, { mode: 0o755 });
     writeFileSync(join(dir, "fixture.json"), JSON.stringify(fixture));
     writeFileSync(join(dir, "log.jsonl"), "");
+    const approved = approval(dist, dir);
     const p = spawnSync(
       process.execPath,
       [
+        ...approved.nodeArgs,
         "scripts/deploy-web-static.mjs",
         "--dir",
         dist,
@@ -407,6 +413,7 @@ function runExecute(
         "--distribution",
         "D123",
         "--execute",
+        ...approved.args,
         ...(receipt ? ["--receipt", join(dir, "receipt.json")] : []),
       ],
       {
@@ -416,6 +423,7 @@ function runExecute(
           AWS_CLI: cli,
           FAKE_AWS_FIXTURE: join(dir, "fixture.json"),
           FAKE_AWS_LOG: join(dir, "log.jsonl"),
+          ...approved.env,
         },
       },
     );
@@ -443,7 +451,7 @@ const uploads = (calls: string[][]) =>
       (c[0] === "s3" && c[1] === "cp") ||
       (c[0] === "cloudfront" && c[1] === "create-invalidation"),
   );
-it("verifies the LIVE route function, CSP policy and origin path before uploading", () => {
+it("verifies the LIVE route function, CSP policy and origin path before uploading", SUBPROCESS, () => {
   const run = runExecute(matching());
   expect(run.status, run.stderr).toBe(0);
   const getFunction = run.calls.find(
@@ -585,7 +593,7 @@ it.each([
     },
     /CustomErrorResponses maps 403 to ResponsePagePath \/index\.html/,
   ],
-])("stops before any upload for %s", (_name, mutate, message) => {
+])("stops before any upload for %s", SUBPROCESS, (_name, mutate, message) => {
   const fixture = matching();
   mutate(fixture);
   const run = runExecute(fixture);
@@ -631,6 +639,7 @@ it.each([
   ["adFree", "reduced with a non-ASCII space", /not a recognized state/],
 ] as const)(
   "CS-6, CODEX-3283-3, -8, -10, -11: the uploader with an artifact of document policy %s under the %s header",
+  SUBPROCESS,
   (index, header, refusal) => {
     const fixture = matching();
     fixture.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
@@ -648,7 +657,7 @@ it.each([
   },
 );
 
-it("reports the release commit in dry-run and execute output", () => {
+it("reports the release commit in dry-run and execute output", SUBPROCESS, () => {
   const dir = mkdtempSync(join(tmpdir(), "tw-static-release-id-"));
   try {
     makeDist(dir);
@@ -972,7 +981,7 @@ it("accepts only the known precipitation labels in the live smoke", async () => 
   expect(smoke.dottedKmaTime("관측 시각 2026-09-26 14:00")).toBe(false);
 });
 
-it("records the exact returned invalidation ID and artifact commit for workflow waiting", () => {
+it("records the exact returned invalidation ID and artifact commit for workflow waiting", SUBPROCESS, () => {
   const result = runExecute(matching(), true);
   expect(result.status, result.stderr).toBe(0);
   expect(result.receipt).toMatchObject({

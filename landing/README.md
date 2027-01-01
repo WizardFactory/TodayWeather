@@ -16,17 +16,54 @@ live under `ko/compare/index.html` (`/ko/compare/`) and `ko/widget/index.html`
 (`/ko/widget/`); each declares its own canonical URL and `og:url` and is listed
 in `root/sitemap.xml`. CloudFront `viewer-request` routing in
 [`infra/landing/route-request.js`](../infra/landing/route-request.js) rewrites
-only explicitly allowlisted sub-pages to their `index.html` objects and
-redirects trailing-slash-free aliases (`301`) while preserving query strings so
-unknown paths continue to return `403`/`404`.
-Release packaging rewrites only the relative asset paths.
+these two sub-pages and the addresses of the [generated pages](#static-site-build)
+to their `index.html` objects and redirects trailing-slash-free aliases (`301`)
+while preserving query strings. A page that doesn't exist stays an error
+(`403`/`404`).
+Release packaging rewrites the relative asset paths. For the linked form it also
+adds the links below.
+
+## Release forms
+
+The checked-in pages never link to the generated pages. The release tool adds the
+links when it is asked for the `linked` form, so the pages can also be released
+without them:
+
+| Form | Difference from the checked-in text |
+| --- | --- |
+| `unlinked` | None |
+| `linked` | Three links at the end of the page menu: `/ko/weather/`, `/ko/guide/`, `/ko/help/`. `Organization` and `WebSite` JSON-LD on the home page |
+
+[`landing-links.mjs`](../scripts/landing-links.mjs) holds the change,
+[`landing-package.mjs`](../scripts/landing-package.mjs) the files and headers of a
+package, and [`landing-release.mjs`](../scripts/landing-release.mjs) the commands.
+To see a form, run this from the repository root. It needs no network:
+
+```bash
+LANDING_GA_ID="" node scripts/landing-release.mjs preview --commit "$(git rev-parse HEAD)" --form linked --out /tmp/landing-preview
+python3 -m http.server 8080 --bind 127.0.0.1 --directory /tmp/landing-preview/site
+```
+
+In the linked form the menu takes one more row on phones (two more on the home page).
+At 360 × 800 and 1280 × 800 the main button stays visible and usable on all three
+pages. At 320 × 640 the open consent panel covers it until the reader scrolls or
+answers; without links that happens on `/ko/widget/` only. All menu links stay
+visible at the top, and a scroll of 160 px uncovers the whole button. Moving the
+button above the panel would need a smaller hero or panel, not only another menu
+layout.
+
+The commit only names the asset folder here; the preview uses the files on disk.
+Upload and restore follow the [runbook](../docs/operations/landing-deploy.md).
 
 ## Font
 
 `assets/landing-sans.woff2` holds only the characters the pages render, about
-80 KB against 2 MB for the full variable font. After editing page copy, run
-`python3 scripts/landing-font-subset.py` (needs `fonttools` and `brotli`; the
-committed font was built with fonttools 4.60.2). Pretendard reserves its name
+90 KB against 2 MB for the full variable font. It covers both release forms.
+After editing page copy or the added links, run
+`python3 scripts/landing-font-subset.py` with Node.js 22 on the PATH. It needs
+`fonttools` 4.60.2 and `brotli` 1.2.0, as in the
+[landing workflow](../.github/workflows/landing.yml): that workflow builds the font
+again and compares its bytes. Pretendard reserves its name
 under the SIL OFL 1.1, so the subset is named TW Landing Sans. The script
 copies the license to `assets/landing-sans-OFL.txt`, which is published beside
 the font. Image alternative text is not part of the subset: it shows only when
@@ -81,11 +118,9 @@ The hero and Seoul forecast links use the [public link contract](../specs/deepli
 
 ## Landing measurement
 
-For the consented Korean release, rewrite the static asset URLs for the release
-first, then render the document with
-`node landing/src/analytics/render.mjs < packaged.html > index.html`.
-Set `LANDING_GA_ID` in the build environment to select the landing web stream.
-Publish the script beside the app icon. With an empty ID the render omits the
+The release tool rewrites the asset URLs and renders each page with
+[`render.mjs`](src/analytics/render.mjs). Set `LANDING_GA_ID` in its environment to
+select the landing web stream. With an empty ID the render omits the
 preferences and script. The consent notice and controls render in a single
 language (`ko`, `en`, or `ja`) selected from browser preferences (falling back
 to `<html lang>` / Korean). Every region requires an explicit grant.
@@ -103,27 +138,121 @@ The first rollout and its verification are tracked in [#3288](https://github.com
 - `root/og/ko-d785e0ab.png` and `assets/ios-hourly.webp` stay evergreen so reverting after winter is straightforward:
   1. In `ko/index.html`, restore the full hero `<section class="hero wrap">` intro and `<figure class="forecast">` card from baseline commit `324f92c3fe190188a7f446e36549744f9b6db890` (`git checkout 324f92c3fe190188a7f446e36549744f9b6db890 -- landing/ko/index.html`, or restore `<h1 id="intro">`, supporting `<p>`, `<div class="reading">` to `11.5°` / `구름많음` / `어제보다 +3°`, and `<img class="chart" width="720" height="492" src="../assets/ios-hourly.webp" alt="오늘 11월 17일 자정을 지나는 시간별 차트. 오전 6시는 오늘 11도, 어제 9도입니다. 파란색은 당일, 회색은 전일 기온입니다.">`). Do not swap `src` alone, or winter temperatures, dimensions (`486` vs `492`), and alt text would remain stale.
   2. In `scripts/verification/landing-page.test.mjs`, remove or replace the December winter assertion block (`'the Korean landing hero shows the December winter glove campaign while retaining evergreen assets'`) to match the restored evergreen copy/image.
-  3. Regenerate `assets/landing-sans.woff2` (`python3 scripts/landing-font-subset.py`), then run `npm run generate:tokens && npm run test:landing` (`0` failures) before packaging via `landing/src/analytics/render.mjs`.
+  3. Regenerate `assets/landing-sans.woff2` (`python3 scripts/landing-font-subset.py`), then run `npm run generate:tokens && npm run test:landing` (`0` failures) before a release.
 - For the full step-by-step operator deployment, CloudFront `viewer-request` / CSP behavior, live verification, and rollback procedure, follow the [landing deployment runbook](../docs/operations/landing-deploy.md).
-- Before production S3/CloudFront deployment, render each HTML document through `landing/src/analytics/render.mjs` with `LANDING_GA_ID`, hash-publish `landing.css` and `landing-analytics.js` alongside static assets under `/landing-assets/<release>/`, record prior mutable S3 `VersionId`s and CloudFront `DistributionConfig` for rollback, and invalidate changed mutable routes.
 
 ## Static site build
 
 From the repository root, `npm run build:site` generates the design tokens and
-rebuilds `site-dist/`. The source build currently produces the English
-`404.html`, its stylesheet and `manifest.json`. `npm run test:site` type-checks
+rebuilds `site-dist/`. The source build produces the help, about and updates
+pages, the guide index and the eight weather guides in seven languages, the English
+`404.html`, the stylesheet, `sitemap.xml` and `manifest.json`. `npm run test:site` type-checks
 the build, runs its unit tests and checks the generated tree and landing
 workflow. The marketing pages still use `npm run test:landing`.
+The source build also gives an empty city index in each of the seven languages, without any request.
+
+The WebApp may link to `/ko/weather/` only, or to none of the new sections. The
+marketing pages link to `/ko/weather/`, `/ko/guide/` and `/ko/help/` together,
+or to none of them. Any other combination is refused. Before such a link is
+published, `scripts/site-target-check.mjs` requests the page and compares its
+canonical address and heading with the fixed list in `scripts/site-links.mjs`.
+If you change one of these headings, change that list too: `npm run test:site`
+compares it with the built pages, and the landing workflow runs the offline
+tests of the check before it installs packages.
 
 Register page providers in [`site/pages.ts`](site/pages.ts). Providers supply
 page data and a body renderer. The build supplies the shared shell, navigation
 and language links from the manifest. Run
 [`checkTree`](site/check-tree.ts) on the exact tree intended for publication.
-If validation fails, SC-4 withholds stored answers and public site files and
-records the run summary.
+The hourly publisher ([`site/publish.ts`](site/publish.ts)) does that before it
+writes. If validation fails, it writes no answer and no public file, only the run
+summary. The [runbook](../docs/operations/landing-deploy.md#10-hourly-publication-of-the-generated-pages)
+says how the job is started, checked and stopped.
 
-For SC-2 and SC-4, register a city index for every language in the configured
-city list. Each index links to its language's city pages rendered in that run,
-and it can be empty. SC-2 starts with a Korean index. SC-3 adds the remaining
-six languages, including English. The source of a city index's `lastmod`
-remains open for SC-2.
+[Landing site build and routing](../docs/architecture/landing-site.md) shows how
+the build, the checks and the public routes fit together.
+
+### Sitemap and structured data
+
+[`site/sitemap.ts`](site/sitemap.ts) writes `sitemap.xml` from two inputs: the
+manifest, and the marketing pages listed in
+[`root/sitemap.xml`](root/sitemap.xml). A caller of `buildSite` or `checkTree`
+passes the text of that file as `marketingSitemap`; neither function reads it on
+its own. To list another marketing page, edit `root/sitemap.xml`. Keep its
+entries to an address only, because the build doesn't know when a marketing page
+was released. `404.html` is never listed.
+
+| Page in the sitemap | `lastmod` | Language versions |
+| --- | --- | --- |
+| Marketing page, such as `/ko/compare/` | none | none |
+| City, such as `/ko/weather/seoul/` | observation time | none |
+| City index, such as `/en/weather/` | none | seven, and `x-default` |
+| Guide index, guide, help, about, updates | the page's own date | seven, and `x-default` |
+
+With all 62 cities the file has 156 addresses. `npm run build:site` makes no city
+pages, so its file has 94.
+
+[`site/structured-data.ts`](site/structured-data.ts) adds JSON-LD to the page
+head. A city, guide, help, about or updates page has a `BreadcrumbList` with the
+names a reader sees in the header and the main heading:
+
+- `/ko/weather/seoul/`: brand, Korean city index, Seoul.
+- `/en/weather/london/`: English city index, London. Outside Korean the brand
+  links to the city index too, so that address appears once, under the index's
+  name.
+- `/en/guide/uv-index/`: brand, guide index, the guide.
+
+A help page also has a `FAQPage`. Each heading is a question and the paragraphs
+below it are the answer, without the links. The body and the answers come from
+one list in [`site/templates/help.ts`](site/templates/help.ts), so change the
+text there or in its catalogs. Indexes and `404.html` have no structured data.
+`checkTree` compares both blocks with the visible page, and the sitemap with the
+manifest, and refuses every other script.
+
+After `npm run build:site`, `site-dist/sitemap.xml` and the pages can be read as
+files. To follow the links between pages in a browser, serve the folder, for
+example with `python3 -m http.server --bind 127.0.0.1 --directory site-dist 8080`,
+and open `http://127.0.0.1:8080/en/help/`. That server doesn't run the routing
+function; `npm run test:landing` tests it.
+
+### Content pages
+
+The text is in `site/content/<language>/`, one file per page, and the page
+markup is in `site/templates/`. The help pages print the WebApp's own help text
+from `web/src/i18n/`, so change it there. External addresses are in
+[`site/content/sources.ts`](site/content/sources.ts).
+
+- The guides are ready in all seven languages. `guides` in
+  [`site/content/index.ts`](site/content/index.ts) needs every language and
+  topic, so a missing one fails the type check. The tests also check that
+  `pendingGuideLanguages` stays empty.
+- Grade ranges are in [`site/data/`](site/data). `npm run test:site` compares the
+  PM10 and PM2.5 files with `server/lib/aqi.converter.js` and the UV file with
+  `server/controllers/lifeIndexKmaController.js`. If a service threshold changes,
+  update the data file and read the guide text again.
+- The precipitation guides describe the daily values that
+  `server/lib/VC/vcConverter.js` passes on for places outside Korea. A test runs
+  that converter, and a change to any of these three files starts the landing
+  workflow.
+  The PM2.5 ranges of the US setting are the scale EPA used before 2024.
+- These pages show no air quality readings, because no provider is cleared for
+  them. The credits name the sources used in the apps and claim no permission.
+
+`npm run build:site` reads each page's `lastmod` from the last commit of its own
+text, template and data file and of the WebApp and site catalogs that its body
+prints. A catalog edit therefore dates every page that uses that file, in that
+language only. The shell, styles, shared block
+markup and link addresses don't change the date. The updates pages list the
+annotated `android/vX.Y.Z` and `ios/vX.Y.Z` tags and take the newest tag's date
+if it is later. The build therefore needs the full Git history and tags. It
+stops in a shallow clone and for a new content file that isn't committed yet.
+Unit tests pass fixed `gitFacts` to `buildSite` instead.
+
+### City pages
+
+[`site/cities/`](site/cities/README.md) builds the city weather pages from the
+city list in [`site/cities.json`](site/cities.json). Every language in the list
+has a city index, which links to the city pages rendered in that run and can be
+empty. The list has 62 cities in seven languages. Each city has one page, in its
+own language, so a city page has no alternates. A city page's `lastmod` is the observation time of its weather. A city index has a null
+`lastmod`: its links depend on the run, so no source gives it a date.

@@ -448,6 +448,58 @@ arpltnController.getArpLtnInfo = function (townInfo, dateTime, callback) {
     return this;
 };
 
+/** The normalized observation of one stored station record, or undefined when it cannot be used now (#3534). */
+arpltnController._selectedObservation = function (arpltn, now) {
+    var observedAt = this._parseDateTime(arpltn && arpltn.dataTime);
+    if (!this._checkDateTime(arpltn, now) || observedAt > now.getTime() ||
+        (arpltn.source !== undefined && arpltn.source !== 'airkorea')) {
+        return undefined;
+    }
+    var pollutants = {};
+    ['pm10', 'pm25'].forEach(function (code) {
+        var value = arpltn[code+'Value'];
+        // -1 is AirKorea's missing value
+        if (typeof value === 'number' && isFinite(value) && value >= 0) {
+            pollutants[code] = value;
+        }
+    });
+    return Object.keys(pollutants).length ?
+        {provider: 'airkorea', observedAt: new Date(observedAt).toISOString(), pollutants: pollutants} : undefined;
+};
+
+/**
+ * One AirKorea record for an explicit airProvider=airkorea (#3534): the latest record of the nearest
+ * station whose latest record is usable. Same stations and freshness as getArpLtnInfo, but stations
+ * are never combined and nothing beyond the local records is read.
+ * @param gCoord {lat, lon}
+ * @param now Date
+ * @param callback (err, observation|undefined) - lib/air/observation.js form
+ * @param isExpired function: true when nobody waits any more
+ */
+arpltnController.getSelectedObservation = function (gCoord, now, callback, isExpired) {
+    var self = this;
+    var since = new Date(now.getTime() - 24 * 3600000);
+
+    MsrStn.find({geo: {$near: [gCoord.lon, gCoord.lat], $maxDistance: 1}}).limit(6).lean().exec(function (err, stations) {
+        if (err) {
+            return callback(err);
+        }
+        var selected;
+        async.eachSeries(stations, function (station, next) {
+            if (selected || isExpired() || !station.stationName) {
+                return next();
+            }
+            Arpltn.find({stationName: station.stationName, date: {$gt: since}}, {_id: 0}).sort({date: -1}).limit(1).lean()
+                .exec(function (err, rows) {
+                    selected = err ? undefined : self._selectedObservation(rows[0], now);
+                    next(err);
+                });
+        }, function (err) {
+            callback(err, selected);
+        });
+    });
+};
+
 arpltnController._appendFromDb = function(town, current, callback) {
     var self = this;
 

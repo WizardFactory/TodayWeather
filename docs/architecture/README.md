@@ -78,6 +78,7 @@ Files ending in `.visual-check.html` are local screenshot contact sheets, not th
 | Overseas air request (sequence) | [Shared provider chain](diagrams/world-air-request.html) | [JSON](diagrams/world-air-request.json) |
 | Stored air forecast selection (sequence) | [KAQ to AirKorea](diagrams/air-forecast-selection.html) | [JSON](diagrams/air-forecast-selection.json) |
 | Domestic air fallback (sequence) | [AirKorea first, provider chain](diagrams/domestic-air-fallback.html) | [JSON](diagrams/domestic-air-fallback.json) |
+| Landing site (workflow, #3452) | [Build, checks and public routes](diagrams/landing-site.html) | [JSON](diagrams/landing-site.json) |
 | Regional UX & 21-market shell (#2613) | [Device region vs. viewed location](diagrams/regional-ux-2613.html) | [JSON](diagrams/regional-ux-2613.json) |
 
 The overview combines AWS-confirmed routing with repository logical roles. Dashed deployment connections remain unverified at the EC2 process/configuration level. The collection view focuses on domestic scheduled ingestion; world-weather cache fills are explained in the collection document. Auxiliary provider calls are omitted from the overview to keep it readable.
@@ -100,6 +101,7 @@ Use `architecture` for collection and `sequence` for mobile requests. Architectu
 - [Visual Crossing deployment checklist](../operations/visual-crossing-deploy.md): overseas weather (#2585) host configuration, `VC_SECRET_KEY`/`VC_DAILY_RECORD_LIMIT`, post-deploy smoke, usage and log monitoring, retention, kill switch and rollback.
 - [Gather runtime policy](../operations/gather-runtime-policy.md): `GATHER_*` environment variables for retry counts, retry delay, task flags and the KAQ minimum (#2588), production values, operator procedure and remaining host-only drift.
 - [Static web client](web-client.md): responsive PWA, direct existing-API reads, local persistence and S3/CloudFront deployment boundaries.
+- [Landing site build and routing](landing-site.md): generated pages of `todayweather.ai`, their hourly publication, sitemap, structured data, edge routes and the not-found page.
 - [Deep-link edge fallback](deeplink-edge.md): dedicated link host, association files and browser routing.
 
 The opt-in [S3 push coordinator](push-s3-design.md) has a separate [interactive diagram](diagrams/push-s3-proposal.html) and [Archify source](diagrams/push-s3-proposal.json); it is repository implementation, not a deployed-topology claim.

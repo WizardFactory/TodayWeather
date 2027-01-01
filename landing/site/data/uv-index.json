@@ -1,0 +1,21 @@
+{
+  "name": "KMA UV index levels",
+  "sources": [
+    "https://data.kma.go.kr/data/lwi/lwiRltmList.do?pgmNo=635"
+  ],
+  "note": "Equals the service grades in server/controllers/lifeIndexKmaController.js (_ultrvGrade).",
+  "levels": [
+    "low",
+    "moderate",
+    "high",
+    "veryHigh",
+    "hazard"
+  ],
+  "precision": 1,
+  "upperBounds": [
+    2,
+    5,
+    7,
+    10
+  ]
+}

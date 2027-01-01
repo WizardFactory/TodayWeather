@@ -1,3 +1,4 @@
+import type { AirProvider } from "@todayweather/core/weather-request";
 import type { Catalog } from "./catalogs/ko.ts";
 import type { escapeHtml } from "./templates/escape.ts";
 
@@ -36,7 +37,25 @@ export interface BodyContext {
   escape: typeof escapeHtml;
 }
 
+/** Attributes of a city page's `<main>`. The shell knows and escapes each of them. */
+export interface CityMain {
+  /** Printed as `data-air-source`: the source of the air on the page, or `none`. */
+  airSource: AirProvider;
+  /** Printed as `data-request`: the digest of the request that the page answers. */
+  request: string;
+}
+
+/** A visible question and the visible paragraphs that answer it, as text. */
+export interface Question {
+  name: string;
+  paragraphs: readonly string[];
+}
+
 export interface PageEntry extends PageDetails {
+  /** Rendering data of a city page. It is not part of the manifest. */
+  main?: CityMain;
+  /** The questions of a help page, repeated in its structured data. They are not part of the manifest. */
+  faq?: readonly Question[];
   body(context: BodyContext): string;
 }
 
@@ -50,7 +69,7 @@ export interface SiteManifest {
 
 export const siteOrigin = "https://todayweather.ai";
 
-function isInstant(value: string | null): boolean {
+export function isInstant(value: string | null): boolean {
   if (typeof value !== "string") return false;
   const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
   if (!match) return false;
@@ -59,6 +78,13 @@ function isInstant(value: string | null): boolean {
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   return Number(match[3]) <= days[month - 1];
+}
+
+/** The date rule of every page. The build and the tree check share it. */
+export function validLastmod({ kind, lastmod }: Pick<PageDetails, "kind" | "lastmod">): boolean {
+  // A city can leave an index and return without a source change, so an index has no date of its own.
+  const undated = kind === "not-found" || kind === "city-index";
+  return undated ? lastmod === null : isInstant(lastmod);
 }
 
 function validatePage(page: PageDetails): void {
@@ -76,9 +102,7 @@ function validatePage(page: PageDetails): void {
   }
   if (!title.trim()) throw new Error(`Missing title for ${address}`);
   if (!description.trim()) throw new Error(`Missing description for ${address}`);
-  if (kind === "not-found" ? lastmod !== null : !isInstant(lastmod)) {
-    throw new Error(`Invalid lastmod for ${address}`);
-  }
+  if (!validLastmod(page)) throw new Error(`Invalid lastmod for ${address}`);
 }
 
 export function createManifest(entries: readonly PageEntry[]): SiteManifest {

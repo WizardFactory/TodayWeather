@@ -3,7 +3,6 @@ import {
   exactCoordinates,
   decodeCoordinateWarnings,
   warningsAt,
-  DEFAULT_UNITS,
   normalizeWeather,
   normalizeCoordinateAirForecast,
   normalizeCoordinatePollenForecast,
@@ -15,6 +14,7 @@ import {
   shortenAddress,
   type Place,
 } from "@todayweather/core";
+import { weatherQuery, weatherRequest } from "@todayweather/core/weather-request";
 import type { TransportSettings } from "./transport-config";
 import { language, t } from "./i18n";
 import { placeSearchText } from "./places";
@@ -175,11 +175,6 @@ export async function directApi(
       return readJson(response);
     }
   };
-  const query = new URLSearchParams({
-    ...DEFAULT_UNITS,
-    airUnit: units.airUnit,
-    airForecastSource: "kaq",
-  }).toString();
   if (route === "/capabilities")
     return {
       mode,
@@ -273,7 +268,7 @@ export async function directApi(
             country: p.country,
             location: { lat: c.lat, long: c.lon },
           }
-        : await upstream(`/weather/v000903/coord/${c.lat},${c.lon}?${query}`);
+        : await upstream(weatherRequest({ ...c, airUnit: units.airUnit }));
     return normalizeWeather(raw, { units, mode, location: { ...p, ...c }, language: requestLanguage });
   }
   if (route === "/nation/KR") {
@@ -282,7 +277,7 @@ export async function directApi(
     const raw =
       mode === "demo" && DEMO_BUILD
         ? (await import("./demo/nation.json")).default
-        : await upstream("/v000903/nation/KR?" + query);
+        : await upstream("/v000903/nation/KR?" + weatherQuery({ airUnit: units.airUnit }));
     return normalizeNation(raw, { units, mode });
   }
   if (route === "/warnings/KR") {

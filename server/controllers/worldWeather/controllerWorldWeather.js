@@ -114,6 +114,9 @@ function controllerWorldWeather() {
         }
 
         log.info('## - ' + decodeURI(req.originalUrl) + ' Time[', (new Date()).toISOString() + '] sID=' + req.sessionID);
+        if (req.airSelection && !req.error && req.result) {
+            result = require('../../lib/air/airSelection').respond(req, result);
+        }
         res.json(result);
         return;
     };
@@ -707,6 +710,19 @@ function controllerWorldWeather() {
         }
     };
 
+    /** The one requested air source (#3534) into req.selectedAir; AirKorea has no overseas stations. */
+    self._getSelectedAir = function(req, cDate, callback) {
+        require('../../lib/air/airSelection').read(req, 'world', {
+            external: function (done) {
+                airFallback.getSelected(req.airSelection.requested, 'world',
+                    req.geocode ? {lat: Number(req.geocode.lat), lon: Number(req.geocode.lon)} : undefined, cDate, done);
+            }
+        }, function (observation) {
+            req.selectedAir = observation;
+            callback();
+        });
+    };
+
     self.queryTwoDaysWeather2 = function(req, res, next) {
         var cDate = new Date();
         var meta = {};
@@ -790,6 +806,9 @@ function controllerWorldWeather() {
                     dsfController.getDsfData(req, cDate, callback);
                 },
                 function(callback) {
+                    if (req.airSelection) {
+                        return self._getSelectedAir(req, cDate, callback);
+                    }
                     self._getAirFromChain(req, cDate, callback);
                 }
             ],

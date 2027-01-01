@@ -4,6 +4,7 @@ import {
   findSection,
   hreflangVersions,
   siteOrigin,
+  type CityMain,
   type Language,
   type ManifestPage,
   type SiteManifest,
@@ -28,6 +29,8 @@ export function renderShell(
   catalog: Catalog,
   stylesheetAddress: string,
   body: string,
+  main?: CityMain,
+  structuredData: readonly string[] = [],
 ): string {
   const { address, language, kind, title, description } = page;
   const home = homeAddress(language, manifest);
@@ -56,7 +59,7 @@ export function renderShell(
   <meta name="description" content="${escape(description)}">
   <link rel="canonical" href="${escape(siteOrigin + address)}">
   <link rel="stylesheet" href="${escape(stylesheetAddress)}">
-${alternates}${kind === "not-found" ? '  <meta name="robots" content="noindex">\n' : ""}</head>
+${alternates}${structuredData.map((block) => `  ${block}\n`).join("")}${kind === "not-found" ? '  <meta name="robots" content="noindex">\n' : ""}</head>
 <body>
   <a class="skip-link" href="#main">${escape(catalog.skipToContent)}</a>
   <header class="site-header">
@@ -64,7 +67,7 @@ ${alternates}${kind === "not-found" ? '  <meta name="robots" content="noindex">\
       <a class="brand" href="${escape(home)}">${escape(catalog.brandName)}</a>
 ${sectionLinks.length ? `      <nav aria-label="${escape(catalog.sectionNavigation)}">${sectionLinks.join("")}</nav>\n` : ""}    </div>
 ${languageLinks.length ? `    <nav class="site-inner language-navigation" aria-label="${escape(catalog.languageNavigation)}">${languageLinks.join("")}</nav>\n` : ""}  </header>
-  <main id="main" class="site-inner site-main">
+  <main id="main" class="site-inner site-main"${main ? ` data-air-source="${escape(main.airSource)}" data-request="${escape(main.request)}"` : ""}>
 ${body}
   </main>
   <footer class="site-footer">

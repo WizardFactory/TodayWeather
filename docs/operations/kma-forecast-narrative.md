@@ -77,7 +77,9 @@ The shared `ControllerTown24h` sender adds the matching office to assembled
 regional KMA responses, including v000901, v000902 and v000903 address paths and
 the corresponding coordinate-resolution paths. Selection uses resolved
 `regionName`; it does not guess a province from coordinates or a city substring.
-Older raw formats without this assembled result stay unchanged. Overseas weather
+Older raw formats without this assembled result stay unchanged. An explicit
+`airProvider` selection never carries the field
+([contract](../architecture/mobile-api.md#one-explicit-air-source-airprovider-3534)). Overseas weather
 and unknown regions do not gain Korean prose.
 
 ```json

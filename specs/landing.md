@@ -31,14 +31,21 @@ TodayWeather separates public web responsibilities across three hostnames:
 | `/{lang}` (no trailing slash) | Locale rollout: `301` redirect to `/{lang}/` (preserves query string such as UTM parameters) | `301` | `public, max-age=3600` |
 | `/ko/compare/`, `/ko/widget/` | Explicit Korean landing sub-page list in `infra/landing/route-request.js`, rewritten in `viewer-request` to `/ko/compare/index.html` and `/ko/widget/index.html` (valid before and after locale routes ship) | `200` | `public, max-age=0, must-revalidate` |
 | `/ko/compare`, `/ko/widget` (no trailing slash) | `301` redirect to `/ko/compare/` or `/ko/widget/` (preserves query string such as UTM parameters) | `301` | `public, max-age=3600` |
+| `/{lang}/{section}/` and `/{lang}/{section}/{name}/`, with `section` one of `weather`, `guide`, `help`, `about`, `updates` and `name` of up to 64 characters from `a-z`, `0-9` and `-` | Generated pages (#3452), built by `landing/site/`, written by the hourly job and not published yet. One rule in `infra/landing/route-request.js` rewrites every address of this form to its `index.html`. The rule doesn't know which pages exist: a missing one is an unknown path | `200` | `public, max-age=0, must-revalidate` |
+| The same addresses without the trailing slash | `301` redirect to the address with the slash (preserves query string such as UTM parameters) | `301` | `public, max-age=3600` |
+| `/site-assets/{hash}/site.css` | Stylesheet of the generated pages, served directly from S3 | `200` | `public, max-age=31536000, immutable` |
 | `/landing-assets/*` (hashed CSS/JS/fonts/images) | Served directly from S3 | `200` | `public, max-age=31536000, immutable` |
 | `/og/*.png`, `/favicon.ico`, `/apple-touch-icon.png` | Served directly from S3 | `200` | `public, max-age=86400` |
-| `/robots.txt`, `/sitemap.xml` | Served directly from S3 | `200` | `public, max-age=3600` |
+| `/robots.txt` | Served directly from S3 | `200` | `public, max-age=3600` |
+| `/sitemap.xml` | Served directly from S3. The hourly job of #3452 (SC-4) is its one writer. Until its first build, the file of the last manual release stays public | `200` | `public, max-age=3600` (current) / `public, max-age=0, must-revalidate` (hourly job) |
+| `/404.html` | Generated not-found page, an ordinary object at its own address. It declares `noindex` and is not in the sitemap | `200` | `public, max-age=0, must-revalidate` |
 | `/landing-release.json` | Build descriptor (commit, builtAt, siteOrigin, languages) | `200` | `public, max-age=0, must-revalidate` |
 | `/app-ads.txt` | **Pass-through untouched** (owned by `#2871` release script) | `200` | Managed externally (`public, max-age=300`) |
 | `/ads.txt` | **Pass-through untouched** (AdSense seller declaration for the web, owned by `#3277`; [monetization runbook](../docs/operations/monetization.md#webapp-ads-3277)) | `200` | Managed externally (`public, max-age=300`) |
 | `/mobile/*` | **Pass-through untouched** (owned by `#2660` / policy workflow) | `200` | Managed externally (`public, max-age=300`) |
-| Any unknown path | Pass through to S3 (403/404) or dedicated static `/404.html` without rewriting arbitrary paths to `200` | `404` / `403` | — |
+| Any unknown path, including a generated address without a page | The origin's error. Once `/404.html` is public, two custom error responses answer the origin's `403` and `404` with its content and status `404`. No unknown path ever answers `200` | `403` (current) / `404` (with the error responses) | Error caching of at most 5 minutes |
+
+The generated pages carry no analytics script, in Korean too. The consented GA4 header policy stays with the marketing pages (§6); the [runbook](../docs/operations/landing-deploy.md#6-cloudfront-function-and-behavior-updates-when-routing-changes) says which policy each prefix needs. [Landing site build and routing](../docs/architecture/landing-site.md) describes how the pages, the sitemap and the routes fit together.
 
 ### 2.2 Root `/` Language Auto-Redirect Rules (`infra/landing/route-request.js`)
 
@@ -204,7 +211,7 @@ Use only tested GA4 endpoint origins. Verify CSP on the actual browser routes, i
   - Localized `<title>`, `<meta name="description">`, `og:title`, `og:description`, `og:url`, `og:locale`, `og:image` (absolute `https://todayweather.ai/og/...`, named with the first eight hex digits of the image's SHA-256 so that a changed image gets a new URL past messenger preview caches), and `twitter:card=summary_large_image`.
   - Structured data describing `SoftwareApplication` and `Organization`. Validate the markup and browser behavior under the deployed CSP.
 - `/robots.txt`: Allows crawling of `/ko/`, `/en/`, `/ja/`, `/de/`, `/fr/`, `/pt/`, `/es/`, `/mobile/`, references `Sitemap: https://todayweather.ai/sitemap.xml`.
-- `/sitemap.xml`: Lists all 7 canonical locale URLs with `xhtml:link` `hreflang` alternates (and `/mobile/*` policy pages if desired).
+- `/sitemap.xml`: Lists all 7 canonical locale URLs with `xhtml:link` `hreflang` alternates (and `/mobile/*` policy pages if desired). Until the locale rollout, the generated sitemap lists the three marketing pages by address only and the generated pages of #3452 ([sitemap contract](issue-3452.md)).
 
 ---
 

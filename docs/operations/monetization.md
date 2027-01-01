@@ -347,9 +347,9 @@ On 2026-12-02 every check passed.
 | AdSense account | Reactivated on 2026-12-02 after acceptance of the current AdSense Online Terms (approved by AK) |
 | Site `todayweather.ai` | Ownership verified by `ads.txt`; review requested 2026-12-02; answered 2026-12-12: "Needs attention: low value content" ([#3277](https://github.com/WizardFactory/TodayWeather/issues/3277)); content work and then a re-review are chosen in response ([#3452](https://github.com/WizardFactory/TodayWeather/issues/3452)) |
 | Ad units, Auto ads off, Privacy & messaging | After approval (plan O2) |
-| WebApp ad code | Not released; tasks WA-2 to WA-7 of the plan |
+| WebApp ad code | WA-0 to WA-7 are merged. The switch, [`web/ads-release.json`](../../web/ads-release.json), is `false`, so the builds for release have no ads. This says nothing about the deployed version |
 
-Turning WebApp ads on or off and the production checks are part of the plan's ads release; this section gains them with WA-7.
+Turning WebApp ads on or off and the production checks are described in [WebApp advertising release](#webapp-advertising-release).
 
 ### Search and visit measurement (#3452)
 
@@ -368,6 +368,71 @@ Search Console daily dates are Pacific Time and arrive with a delay. Record the 
 A visit is one distinct pair of client address and user agent per KST day, among GET requests with status 200 and an HTML content type, excluding user agents that contain `bot`, `crawl`, `spider` or `slurp` (case-insensitive). The log `date` and `time` fields are UTC; convert them to KST (UTC+9) before grouping by host header and day. Record the extraction time with the counts. Log delivery is best effort and can lag by up to 24 hours, so recent days are labelled as based on the logs available at that time; the date bounds stay fixed.
 
 Access logging was enabled for both distributions on 2026-12-15 at 16:19 KST, so that day is partial and is labelled as such. The logs are kept in a private bucket for 90 days and hold 11 fields: date, time, client address, country, method, host header, path, status, content type, edge result and user agent. No query string, cookie or referrer is kept. Earlier days have no log data. The bucket name, account and delivery identifiers are in the operator's private record, not here. Only aggregates leave the bucket.
+
+### Readiness record for the re-review (#3460)
+
+This record is filled in after the launch, in two separate changes. Until then every date and result is empty. OP-1 and OP-2 were approved on 2026-12-13, and their submission status still has to be read again. The [launch checklist](landing-deploy.md#11-launch-checklist) has the steps.
+
+- An empty entry stays open. Rehearsals, local builds and test data are no evidence for it.
+- Write one short line for each result. Counts, console captures, account details and the full text of Google's answer stay in the private GTM workspace. Raw weather answers aren't kept at all.
+
+**First change, before the request.** Write it within two weeks after the 14 days end, because AWS keeps the history of an alarm for 30 days. Every entry has to be met. AK decides on two things only:
+
+- whether to go on without server text in Spanish, Portuguese and French
+- how to judge alarms that went off in the 14 days and are closed, and manual restores. They don't block by themselves
+
+Nothing else can be waived here. An alarm that is still open blocks the request.
+
+| Item | What has to be shown, and where to read it | Step | Date | Result |
+| --- | --- | --- | --- | --- |
+| Baseline | The KST and PT dates for each host, and every source without data ([measurement](#search-and-visit-measurement-3452)). Also the first publication: the earliest known write of a generated page and, separately, the first time that a page was seen in public. Partial and failed builds count. Name the KST and PT days of each period from then on. A day without complete proof is possible or unknown, and a missing run summary never means none. The periods stay as they are | SC-1, OP-5 | | |
+| Credits and permissions | The decisions of [the rights table](landing-deploy.md#111-weather-rights-and-kept-copies), and the credit and notices on a Korean and an overseas page | OP-API, OP-5 | | |
+| Storage deadlines | "Not stored", or the limit, deadline and evidence of every copy, by source | OP-API | | |
+| Public addresses | `npm run check:site-live` passes on the day of the record. Every sitemap address answers `200` with its content, all 62 cities are under six hours, and no page has an ad script | OP-5, OP-6 | | |
+| Data times | The pages over 90 minutes that the same run lists | OP-5 | | |
+| No open alarm | Neither alarm is open on the day of the record | OP-5 | | |
+| Pages without JavaScript | From `/` to a Korean city and to a guide within three links, and from the WebApp to the Korean city index | OP-6, OP-7 | | |
+| 24 runs and protected files | 24 scheduled builds in a row succeeded, a check after them found all 62 cities at most 90 minutes old, and the two [lists](landing-deploy.md#112-protected-files-over-24-runs) are equal | OP-5, OP-6 | | |
+| Three different days | The three dates on which a live check found all 62 cities at most 90 minutes old | OP-5 | | |
+| Alarms in the 14 days | Every time one of the two alarms went off, with date and cause | OP-5 | | |
+| Builds in the 14 days | Builds per day, failed builds, and gaps of more than three hours between successful builds. The cause of each failure comes from its log and run summary. It is a stale or missing city page only when they show that, and unknown when neither is available | OP-5 | | |
+| Manual restores | The date and keys of each restore in the 14 days, or none | OP-5 | | |
+| Languages | The server text of the `es`, `pt` and `fr` city pages is in their language ([#2612](https://github.com/WizardFactory/TodayWeather/issues/2612)), or AK's decision | OP-5 | | |
+| Indexing | Search Console shows city and guide pages as indexed. No counts here | OP-1 | | |
+| AdSense policy center | It shows no other issue | SC-8 | | |
+| User manual | The [captures](#captures-for-the-user-manual) and the PDF, read page by page | SC-8 | | |
+
+**Second change, after Google's answer.** These entries are no condition for the first change.
+
+| Later item | What to record | Step | Date | Result |
+| --- | --- | --- | --- | --- |
+| AK's approval | The decision to send the request, made after the first change is merged | OP-8 | | |
+| Review request | The time of the request, and that the site list then showed "Getting ready" | OP-8 | | |
+| Google's answer | One line. Check the status once a day until it arrives | OP-8 | | |
+
+The second change also puts the dated answer into the site's row under [State](#state), and #3277 gets a comment with it. An approval opens O2 and O3 of the [owner operations for ads](../../plans/issue-3277.md#owner-operations-ak). After a refusal, record the reason that Google states and what changed since the first review.
+
+Four of the periods answer different questions. They may overlap, but none replaces another.
+
+| Window | What it shows | What it doesn't show |
+| --- | --- | --- |
+| The 28 KST days before the schedule is enabled | Search and visits before the hourly schedule | Anything about the job. Generated pages can already be public on its last days |
+| 24 scheduled builds in a row, without a manual release | The job runs without a person and leaves the protected files alone | How old the pages are on other days |
+| Three different days with all 62 cities at most 90 minutes old | The pages reach the target for their age | What happened between the three checks |
+| The 14 days after the schedule is enabled | How the job ran, from its alarms and builds | The age of each page in that time, and what a manual restore published |
+
+#### Captures for the user manual
+
+These belong to the later SC-8 change, after OP-6. Take them from the public pages, at phone and desktop width, not from a preview or a fixture. They show no console, account or private data.
+
+| Scenario of the [plan](../../plans/issue-3452.md#user-scenarios) | Pages to capture |
+| --- | --- |
+| S1 | `/`, the Korean city index, Seoul, the guide index and one guide, without JavaScript |
+| S2 | Tokyo with its temperature, the comparison with yesterday when there is one, and its data time, then the WebApp opened from its link |
+| S3 | The fine-dust guide in Spanish, the same guide in Portuguese, then help |
+| S5 | `/en/weather/nowhere/` with the not-found page |
+
+Add the steps to `docs/user/landing/manual.json` and the images to its `screenshots/` folder, render `manual.pdf` again and read it page by page.
 
 ## AdMob eligibility recovery (#2871)
 

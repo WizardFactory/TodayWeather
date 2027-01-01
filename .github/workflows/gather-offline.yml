@@ -94,6 +94,8 @@ jobs:
           node server/test/offline/google-pollen-forecast.test.js
           node server/test/offline/cams-europe-pollen.test.js
           node server/test/offline/gateway-callers.test.js
+          TZ=UTC node server/test/offline/air-selection.test.js
+          TZ=UTC node server/test/offline/air-selection-routes.test.js
           node server/test/offline/airkorea-image.test.js
           node server/test/offline/airkorea-llm-calibrator.test.js
           node server/test/offline/airkorea-rejections.test.js

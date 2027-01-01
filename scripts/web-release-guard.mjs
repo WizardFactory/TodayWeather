@@ -1,26 +1,49 @@
-/** Read-only Release/build/environment guard. Artifact contents are data, never code. */
-import {
-  readFile,
-  writeFile,
-  appendFile,
-  mkdtemp,
-  mkdir,
-  rm,
-} from "node:fs/promises";
-import { resolve } from "node:path";
+/**
+ * Read-only Release/build/environment guard. Artifact contents are data, never
+ * code. The run, artifact and byte checks are in web-provenance.mjs, which the
+ * uploader uses too; this file adds the Release and the environment.
+ */
+import { readFile, writeFile, appendFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-export const REPOSITORY = "WizardFactory/TodayWeather";
+import { parseActivation } from "./site-activation.mjs";
+import { checkTargets } from "./site-target-check.mjs";
+import {
+  REPOSITORY,
+  TAG_PATTERN,
+  artifactLinks,
+  assertArtifactCommit,
+  assertSameFiles,
+  checkActivationUse,
+  checkPublished,
+  createCandidate,
+  downloadArtifact,
+  githubReader,
+  hashFiles,
+  isIdentity,
+  isReference,
+  parseCandidate,
+  requireValue,
+  validateBuild,
+  withPrivateDirectory,
+  writeActivation,
+} from "./web-provenance.mjs";
+export {
+  REPOSITORY,
+  assertArchiveDigest,
+  assertArtifactCommit,
+  downloadArtifact,
+} from "./web-provenance.mjs";
 export const ENVIRONMENT = "webapp-production";
-const sha = /^[a-f0-9]{40}$/;
-const digest = /^sha256:[a-f0-9]{64}$/;
-const tagPattern = /^webapp\/v\d+\.\d+\.\d+$/;
-const requireValue = (ok, message) => {
-  if (!ok) throw Error(message);
-};
+const MANIFEST_FIELDS = [
+  "schemaVersion",
+  "target",
+  "sourceCommit",
+  "buildRunId",
+  "artifactId",
+  "artifactDigest",
+  "rollbackReference",
+];
 export function parseManifest(body) {
   const blocks = [
     ...String(body ?? "").matchAll(
@@ -33,20 +56,16 @@ export function parseManifest(body) {
   );
   const m = JSON.parse(blocks[0][1]);
   requireValue(
-    m.schemaVersion === 1 && m.target === "webapp" && sha.test(m.sourceCommit),
-    "Manifest requires webapp and a full clean sourceCommit",
+    m !== null && typeof m === "object" && isIdentity(m),
+    "Manifest requires webapp, a full clean sourceCommit, immutable run/artifact IDs and SHA256 digest",
   );
   requireValue(
-    Number.isSafeInteger(m.buildRunId) &&
-      m.buildRunId > 0 &&
-      Number.isSafeInteger(m.artifactId) &&
-      m.artifactId > 0 &&
-      digest.test(m.artifactDigest),
-    "Manifest requires immutable run/artifact IDs and SHA256 digest",
-  );
-  requireValue(
-    /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(m.rollbackReference ?? ""),
+    isReference(m.rollbackReference),
     "Manifest requires an opaque rollbackReference",
+  );
+  requireValue(
+    Object.keys(m).every((field) => MANIFEST_FIELDS.includes(field)),
+    "Manifest has an unknown field",
   );
   return m;
 }
@@ -59,7 +78,7 @@ export function validateCandidate({
   artifact,
 }) {
   requireValue(
-    repository === REPOSITORY && tagPattern.test(tag),
+    repository === REPOSITORY && TAG_PATTERN.test(tag),
     "Only upstream webapp/vMAJOR.MINOR.PATCH releases qualify",
   );
   requireValue(
@@ -73,28 +92,7 @@ export function validateCandidate({
     tagCommit === m.sourceCommit,
     "Tag and Release sourceCommit differ",
   );
-  requireValue(
-    run.id === m.buildRunId &&
-      run.event === "push" &&
-      run.head_branch === "master" &&
-      run.head_sha === m.sourceCommit &&
-      run.status === "completed" &&
-      run.conclusion === "success" &&
-      run.path === ".github/workflows/web.yml" &&
-      run.repository?.full_name === repository &&
-      run.head_repository?.full_name === repository,
-    "Requires a successful upstream Web app master-push run for this commit",
-  );
-  requireValue(
-    artifact.id === m.artifactId &&
-      artifact.name === "web-static-dist" &&
-      artifact.expired === false &&
-      artifact.digest === m.artifactDigest &&
-      artifact.workflow_run?.id === run.id &&
-      artifact.workflow_run?.head_sha === m.sourceCommit &&
-      artifact.workflow_run?.head_branch === "master",
-    "Artifact identity, provenance, digest or expiry mismatch",
-  );
+  validateBuild(m, run, artifact);
   return m;
 }
 export function validateEnvironment(environment, policies) {
@@ -117,30 +115,9 @@ export function validateEnvironment(environment, policies) {
     "Environment must allow only the master branch",
   );
 }
-export function assertArtifactCommit(release, manifest) {
-  requireValue(
-    release.commit === manifest.sourceCommit,
-    "Artifact release.json commit must exactly equal Release sourceCommit",
-  );
-}
 export async function githubSnapshot(tag, token, fetcher = fetch) {
-  requireValue(tagPattern.test(tag), "Invalid webapp tag");
-  requireValue(token, "GitHub read token required");
-  const get = async (path) => {
-    const response = await fetcher(
-      `https://api.github.com/repos/${REPOSITORY}/${path}`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-      },
-    );
-    if (!response.ok)
-      throw Error(`GitHub read failed (${response.status}): ${path}`);
-    return response.json();
-  };
+  requireValue(TAG_PATTERN.test(tag), "Invalid webapp tag");
+  const get = githubReader(token, fetcher);
   const release = await get(`releases/tags/${encodeURIComponent(tag)}`);
   const m = parseManifest(release.body);
   let object = (await get(`git/ref/tags/${encodeURIComponent(tag)}`)).object;
@@ -165,101 +142,134 @@ export async function githubSnapshot(tag, token, fetcher = fetch) {
   validateCandidate(snapshot);
   return snapshot;
 }
-export function assertArchiveDigest(bytes, expected) {
-  requireValue(
-    digest.test(expected) &&
-      "sha256:" + createHash("sha256").update(bytes).digest("hex") === expected,
-    "Downloaded archive SHA256 mismatch",
-  );
-}
-export async function downloadArtifact(manifest, directory, token) {
-  requireValue(token, "GitHub read token required");
-  const response = await fetch(
-    `https://api.github.com/repos/${REPOSITORY}/actions/artifacts/${manifest.artifactId}/zip`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-      },
-    },
-  );
-  requireValue(response.ok, "Artifact download failed");
-  const bytes = Buffer.from(await response.arrayBuffer());
-  requireValue(bytes.length <= 500000000, "Artifact archive too large");
-  assertArchiveDigest(bytes, manifest.artifactDigest);
-  const tmp = await mkdtemp(join(tmpdir(), "tw-release-zip-"));
-  try {
-    const zip = join(tmp, "artifact.zip");
-    await writeFile(zip, bytes);
-    await mkdir(directory, { recursive: false });
-    const extraction = spawnSync(
-      "python3",
-      [
-        "-c",
-        `
-import pathlib, stat, sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as z:
-    seen = set()
-    assert sum(i.file_size for i in z.infolist()) <= 500000000, "Artifact expands beyond limit"
-    for i in z.infolist():
-        p = pathlib.PurePosixPath(i.filename)
-        assert not p.is_absolute() and ".." not in p.parts and "\\" not in i.filename, "Unsafe archive path"
-        assert i.filename not in seen, "Duplicate archive entry"
-        seen.add(i.filename)
-        mode = i.external_attr >> 16
-        assert not stat.S_ISLNK(mode), "Archive symlink forbidden"
-    z.extractall(sys.argv[2])
-`,
-        zip,
-        resolve(directory),
-      ],
-      { encoding: "utf8" },
-    );
-    requireValue(
-      !extraction.error && extraction.status === 0,
-      "Artifact extraction rejected unsafe/invalid archive",
-    );
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
-}
-export async function main(argv) {
-  const [command, input, output, artifactDir] = argv;
-  if (command === "download") {
-    const manifest = JSON.parse(await readFile(input, "utf8"));
-    await downloadArtifact(manifest, output, process.env.GH_TOKEN);
-    return;
-  }
-  let snapshot;
-  if (command === "fetch")
-    snapshot = await githubSnapshot(input, process.env.GH_TOKEN);
-  else if (command === "check")
-    snapshot = JSON.parse(await readFile(input, "utf8"));
-  else
-    throw Error(
-      "Usage: web-release-guard.mjs fetch TAG OUTPUT [DIST] | check SNAPSHOT OUTPUT [DIST]",
-    );
-  const manifest = validateCandidate(snapshot);
-  if (artifactDir)
+/**
+ * Downloads the pinned artifact, reads its links and binds the activation record
+ * of SITE_ACTIVATION_JSON to it. A given directory has to hold the same files.
+ */
+async function bindCandidate({ manifest, tag, releaseId }, directory, fetcher) {
+  const text = process.env.SITE_ACTIVATION_JSON ?? "";
+  const activation = text.trim() ? parseActivation(text) : null;
+  return withPrivateDirectory(async (work) => {
+    const dist = join(work, "dist");
+    await downloadArtifact(manifest, dist, process.env.GH_TOKEN, fetcher);
+    if (directory)
+      assertSameFiles(
+        await hashFiles(directory),
+        await hashFiles(dist),
+        "the approved artifact",
+      );
     assertArtifactCommit(
-      JSON.parse(await readFile(resolve(artifactDir, "release.json"), "utf8")),
+      JSON.parse(await readFile(join(dist, "release.json"), "utf8")),
       manifest,
     );
-  await writeFile(
-    output,
-    JSON.stringify(
-      { ...manifest, tag: snapshot.tag, releaseId: snapshot.release.id },
-      null,
-      2,
-    ) + "\n",
-  );
+    const links = await artifactLinks(dist);
+    checkActivationUse(links, activation);
+    return {
+      links,
+      candidate: createCandidate({ manifest, tag, releaseId, activation }),
+    };
+  });
+}
+/** A master artifact without a Release, for the manual path. */
+async function selectBuild(runId, artifactId, fetcher) {
+  for (const id of [runId, artifactId])
+    requireValue(/^[1-9]\d{0,15}$/.test(id ?? ""), "Give the numeric run and artifact IDs");
+  const get = githubReader(process.env.GH_TOKEN, fetcher);
+  const [run, artifact] = await Promise.all([
+    get(`actions/runs/${runId}`),
+    get(`actions/artifacts/${artifactId}`),
+  ]);
+  const manifest = {
+    schemaVersion: 1,
+    target: "webapp",
+    sourceCommit: run.head_sha,
+    buildRunId: Number(runId),
+    artifactId: Number(artifactId),
+    artifactDigest: artifact.digest,
+  };
+  requireValue(isIdentity(manifest), "The run or artifact has no full commit or SHA256 digest");
+  validateBuild(manifest, run, artifact);
+  return { manifest };
+}
+const readCandidate = async (file) => parseCandidate(await readFile(file, "utf8"));
+const USAGE =
+  "Usage: web-release-guard.mjs fetch TAG OUTPUT [DIST] | select RUN_ID ARTIFACT_ID OUTPUT | check SNAPSHOT OUTPUT [DIST] | download CANDIDATE DIST | activation CANDIDATE OUTPUT | targets CANDIDATE DIST | published PROOF";
+/** `fetcher` is for tests; no option or variable replaces it. */
+export async function main(argv, { fetcher = fetch } = {}) {
+  const [command, ...args] = argv;
+  if (command === "download") {
+    const [candidate, directory] = args;
+    return downloadArtifact(
+      await readCandidate(candidate),
+      directory,
+      process.env.GH_TOKEN,
+      fetcher,
+    );
+  }
+  if (command === "activation") {
+    const [candidate, output] = args;
+    const written = await writeActivation(await readCandidate(candidate), output);
+    console.log(written ? "Wrote the approved site activation" : "No site activation is needed");
+    return;
+  }
+  if (command === "targets") {
+    const [file, directory] = args;
+    const candidate = await readCandidate(file);
+    const links = await artifactLinks(directory);
+    checkActivationUse(links, candidate.siteActivation);
+    await checkTargets(links, { fetcher });
+    console.log(links.length ? `Linked pages are ready: ${links.join(", ")}` : "No linked page to check");
+    return;
+  }
+  if (command === "published") {
+    requireValue(args.length === 1, USAGE);
+    const { proof, digest, links } = await checkPublished(args[0], { fetcher });
+    console.log(
+      `Public release ${proof.sourceCommit} matches the release proof with SHA-256 ${digest}; ${links.length ? `linked pages are ready: ${links.join(", ")}` : "no linked page to check"}`,
+    );
+    return;
+  }
+  let selected;
+  let output;
+  let directory;
+  if (command === "fetch" || command === "check") {
+    const [input] = args;
+    [, output, directory] = args;
+    const snapshot =
+      command === "fetch"
+        ? await githubSnapshot(input, process.env.GH_TOKEN, fetcher)
+        : JSON.parse(await readFile(input, "utf8"));
+    selected = {
+      manifest: validateCandidate(snapshot),
+      tag: snapshot.tag,
+      releaseId: snapshot.release.id,
+    };
+    if (command === "check") {
+      if (directory)
+        assertArtifactCommit(
+          JSON.parse(await readFile(join(directory, "release.json"), "utf8")),
+          selected.manifest,
+        );
+      // Offline check of a saved GitHub snapshot. It binds no artifact bytes,
+      // so its output is not a candidate and the uploader refuses it.
+      await writeFile(output, JSON.stringify(selected, null, 2) + "\n");
+      console.log(`Checked the saved Release data of ${selected.tag}`);
+      return;
+    }
+  } else if (command === "select") {
+    output = args[2];
+    selected = await selectBuild(args[0], args[1], fetcher);
+  } else throw Error(USAGE);
+  requireValue(output, USAGE);
+  const { candidate, links } = await bindCandidate(selected, directory, fetcher);
+  await writeFile(output, JSON.stringify(candidate, null, 2) + "\n");
   if (process.env.GITHUB_OUTPUT)
     await appendFile(
       process.env.GITHUB_OUTPUT,
-      `source_commit=${manifest.sourceCommit}\nbuild_run_id=${manifest.buildRunId}\nartifact_id=${manifest.artifactId}\n`,
+      `source_commit=${candidate.sourceCommit}\nbuild_run_id=${candidate.buildRunId}\nartifact_id=${candidate.artifactId}\n`,
     );
   console.log(
-    `Verified ${snapshot.tag}: ${manifest.sourceCommit}, run ${manifest.buildRunId}, artifact ${manifest.artifactId}`,
+    `Verified ${candidate.tag ?? "manual selection"}: ${candidate.sourceCommit}, run ${candidate.buildRunId}, artifact ${candidate.artifactId}; ${links.length ? `links to ${links.join(", ")}, site activation bound` : "no link to the site"}`,
   );
 }
 if (
