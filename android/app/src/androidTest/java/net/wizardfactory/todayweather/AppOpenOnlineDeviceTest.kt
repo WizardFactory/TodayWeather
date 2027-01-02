@@ -2,6 +2,11 @@ package net.wizardfactory.todayweather
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.Rect
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.test.runner.lifecycle.Stage
 import android.app.Activity
 import android.graphics.Bitmap
@@ -89,8 +94,8 @@ class AppOpenOnlineDeviceTest {
         compose.waitForIdle()
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
         Thread.sleep(3_000)
-        assertEquals("one presentation, dismissed once", listOf("showed", "impression", "dismissed"),
-            AppOpenRecorder.callbacks.filter { it in setOf("showed", "impression", "dismissed", "failedToShow") })
+        assertEquals("one presentation, dismissed once without ad click", listOf("showed", "impression", "dismissed"),
+            AppOpenRecorder.callbacks.filter { it in setOf("showed", "impression", "clicked", "dismissed", "failedToShow") })
         // The return's one reload fails (the test app has no weather server) and its retry dialog covers the banner (BA-6,
         // #3259). Close it with an accessibility click, so that no touch reaches the app.
         if (compose.onAllNodes(hasTestTag(RETRY_DIALOG)).fetchSemanticsNodes().isNotEmpty()) {
@@ -107,20 +112,79 @@ class AppOpenOnlineDeviceTest {
     }
 
     /**
-     * Closes Google's App Open ad as a user does: the system's full-screen notice is acknowledged, then the ad's close
-     * control is tapped, found by the accessibility tree of every window; back while none is found.
+     * Closes Google's App Open ad safely (#3568): uses [AppOpenCloseSelector] so only an explicit system immersive-mode
+     * notice (inside `android`/`com.android.systemui`) or a compact unambiguous dismissal control inside this app's
+     * `AdActivity` window can be clicked; falls back to Back only after giving the ad's close button time to appear.
      */
     private fun close(ad: Activity) {
         val automation = device.instrumentation.uiAutomation
         automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
-        repeat(30) {
+        val metrics = device.app.resources.displayMetrics
+        val screen = AppOpenCloseSelector.Bounds(0, 0, metrics.widthPixels, metrics.heightPixels)
+        repeat(30) { attempt ->
             if (device.stage(ad) != Stage.RESUMED) return
-            val roots = automation.windows.mapNotNull { it.root } + listOfNotNull(automation.rootInActiveWindow)
-            val control = CLOSE_LABELS.firstNotNullOfOrNull { label ->
-                roots.firstNotNullOfOrNull { root -> root.findAccessibilityNodeInfosByText(label).firstNotNullOfOrNull(::clickable) }
+            val nodeMap = mutableMapOf<Int, AccessibilityNodeInfo>()
+            var nextId = 1
+            fun snapshot(info: AccessibilityNodeInfo, depth: Int): AppOpenCloseSelector.Node {
+                val id = nextId++
+                nodeMap[id] = info
+                val rect = Rect()
+                info.getBoundsInScreen(rect)
+                val children = if (depth >= MAX_SNAPSHOT_DEPTH) emptyList() else buildList {
+                    for (i in 0 until info.childCount) {
+                        info.getChild(i)?.let { add(snapshot(it, depth + 1)) }
+                    }
+                }
+                return AppOpenCloseSelector.Node(
+                    id = id,
+                    packageName = info.packageName?.toString(),
+                    className = info.className?.toString(),
+                    viewIdResourceName = info.viewIdResourceName,
+                    text = info.text?.toString(),
+                    contentDescription = info.contentDescription?.toString(),
+                    clickable = info.isClickable,
+                    enabled = info.isEnabled,
+                    visibleToUser = info.isVisibleToUser,
+                    bounds = AppOpenCloseSelector.Bounds(rect.left, rect.top, rect.right, rect.bottom),
+                    children = children,
+                )
             }
-            if (control != null) control.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            else if (it % 5 == 4) automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            val rawRoots = automation.windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(automation.rootInActiveWindow) }
+            val windows = rawRoots.map { root ->
+                AppOpenCloseSelector.Window(root.packageName?.toString(), snapshot(root, depth = 0))
+            }
+            val match = AppOpenCloseSelector.select(windows, device.app.packageName, screen)
+            if (match != null) {
+                when (match.action) {
+                    AppOpenCloseSelector.Action.ACCESSIBILITY_CLICK -> {
+                        val target = nodeMap[match.targetId]
+                        if (target != null) {
+                            Log.i(TAG, "close: clicking ${match.kind} label='${match.label}' class=${target.className} bounds=${match.bounds}")
+                            target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        }
+                    }
+                    AppOpenCloseSelector.Action.TAP_CENTER -> {
+                        Log.i(TAG, "close: tapping ${match.kind} label='${match.label}' center=(${match.bounds.centerX}, ${match.bounds.centerY}) bounds=${match.bounds}")
+                        val downTime = SystemClock.uptimeMillis()
+                        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, match.bounds.centerX, match.bounds.centerY, 0).apply {
+                            source = InputDevice.SOURCE_TOUCHSCREEN
+                        }
+                        val up = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_UP, match.bounds.centerX, match.bounds.centerY, 0).apply {
+                            source = InputDevice.SOURCE_TOUCHSCREEN
+                        }
+                        try {
+                            automation.injectInputEvent(down, true)
+                            automation.injectInputEvent(up, true)
+                        } finally {
+                            down.recycle()
+                            up.recycle()
+                        }
+                    }
+                }
+            } else if (attempt >= BACK_FALLBACK_AFTER_ATTEMPTS && attempt % 5 == 4) {
+                Log.i(TAG, "close: no explicit dismiss control yet (attempt=$attempt); sending GLOBAL_ACTION_BACK")
+                automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            }
             Thread.sleep(1_000)
         }
     }
@@ -135,12 +199,6 @@ class AppOpenOnlineDeviceTest {
     private fun pageOffset(): Float =
         compose.onNodeWithTag(ForecastTags.PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
-    private fun clickable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        var current: AccessibilityNodeInfo? = node
-        while (current != null && !current.isClickable) current = current.parent
-        return current
-    }
-
     private fun capture(name: String) {
         Thread.sleep(500)
         val shot = checkNotNull(device.instrumentation.uiAutomation.takeScreenshot()) { "No screenshot: $name" }
@@ -149,6 +207,7 @@ class AppOpenOnlineDeviceTest {
     }
 
     private companion object {
+        const val TAG = "AppOpenOnlineDeviceTest"
         const val AD_ACTIVITY = "com.google.android.gms.ads.AdActivity"
 
         /** Google's test banner loads within this on a working network; longer is a failed gate, not a skipped check. */
@@ -157,7 +216,7 @@ class AppOpenOnlineDeviceTest {
         /** How far from its end the page is when the ad shows (#3297: the issue's 322 px came back 87 px lower). */
         const val NEAR_END_PX = 300f
 
-        /** The system's immersive-mode notice first, then the ad's close controls. */
-        val CLOSE_LABELS = listOf("Got it", "Continue to app", "Close ad", "Close", "close", "Skip")
+        const val MAX_SNAPSHOT_DEPTH = 64
+        const val BACK_FALLBACK_AFTER_ATTEMPTS = 10
     }
 }
