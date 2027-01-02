@@ -304,7 +304,7 @@ async fn main() {
     completed(&forecast, 2).await;
     let zones = source.zones(base as f64, deadline()).await.unwrap();
     assert_eq!(zones.docs().len(), 3);
-    assert_eq!(zones.find_by_name("서울특별시", "종로구").len(), 1);
+    assert_eq!(zones.find_by_name("서울특별시", "종로구", "").len(), 1);
     tokio::time::sleep(Duration::from_millis(3100)).await;
     source.zones(base as f64, deadline()).await.unwrap();
     let starts = forecast.starts.load(SeqCst);
@@ -327,7 +327,7 @@ async fn main() {
     println!("{}", serde_json::to_string(&json!({"verdict":"PASS","scope":"owned-S3-provider-real-five-minute-zone-retry",
         "acquisition_starts":starts,"failed_acquisition_http":failed_http,"http_attempts":http,"funded_attempts":m.funded_attempts,
         "logical_reserved_units":m.reserved_units,"authority_units":used,"retry_at_seconds":retry_at_seconds,
-        "readable_s3_zone_documents":zones.docs().len(),"seoul_matches":zones.find_by_name("서울특별시", "종로구").len(),
+        "readable_s3_zone_documents":zones.docs().len(),"seoul_matches":zones.find_by_name("서울특별시", "종로구", "").len(),
         "owned_provider_stopped":provider_stopped,"owned_s3_child_reaped":s3_reaped,"clock":"fixed synthetic publication date; real monotonic five-minute memo",
         "live_provider_calls":0,"production_eligible":false})).unwrap());
 }

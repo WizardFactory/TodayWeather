@@ -1429,7 +1429,7 @@ impl<T: IndexListing + Clone + Send + Sync + 'static> S3Source<T> {
             let mid = async {
                 let zones = self.zones(now, deadline).await?;
                 let mids = self
-                    .mids(&region, &city, &zones, now, deadline, until)
+                    .mids(&region, &city, &town_name, &zones, now, deadline, until)
                     .await?;
                 Ok::<_, String>((zones, mids))
             };
@@ -1586,7 +1586,7 @@ impl<T: IndexListing + Clone + Send + Sync + 'static> S3Source<T> {
             }
             let zones = self.zones(now, deadline).await?;
             let mids = self
-                .mids(&region, &city, &zones, now, deadline, until)
+                .mids(&region, &city, &town_name, &zones, now, deadline, until)
                 .await?;
             Ok::<_, String>((zones, mids))
         };
@@ -1731,10 +1731,12 @@ impl<T: IndexListing + Clone + Send + Sync + 'static> S3Source<T> {
         })
     }
     /// The mid regions the chain asks for (`getAllDataFromDb`, `getMid`), concurrently.
+    #[allow(clippy::too_many_arguments)]
     async fn mids(
         &self,
         region: &str,
         city: &str,
+        town: &str,
         zones: &Zones,
         now: f64,
         deadline: Instant,
@@ -1746,7 +1748,7 @@ impl<T: IndexListing + Clone + Send + Sync + 'static> S3Source<T> {
                 (MidModel::Forecast, row.point_number.clone()),
                 (MidModel::Land, land_area_code(&row.city_code)),
             ];
-            let found = zones.find_by_name(region, city);
+            let found = zones.find_by_name(region, city, town);
             let temp = match found.as_slice() {
                 [one] => one
                     .get("regId")
@@ -2504,8 +2506,8 @@ impl KmaStore for Snapshot {
             None => unavailable("mid_model for a region the snapshot did not load"),
         }
     }
-    fn forecast_zone(&self, region: &str, city: &str) -> StoreResult {
-        Ok(list(&self.zones.find_by_name(region, city)))
+    fn forecast_zone(&self, region: &str, city: &str, town: &str) -> StoreResult {
+        Ok(list(&self.zones.find_by_name(region, city, town)))
     }
     fn stn_hourly_and_min_rns(&self, town: &Value, date_time: &str, _: &Value) -> StoreResult {
         let empty = observe::Folded::default();

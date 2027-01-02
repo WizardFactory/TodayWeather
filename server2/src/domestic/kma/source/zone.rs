@@ -247,9 +247,9 @@ impl Zones {
     pub fn docs(&self) -> &[Doc] {
         &self.0
     }
-    /// `findForecastZoneByName(regionName, cityName)`: matching active zones in natural order.
-    pub fn find_by_name(&self, region: &str, city: &str) -> Vec<Doc> {
-        let (name, reg_id) = zone_query(region, city);
+    /// `findForecastZoneByName(regionName, cityName, townName)`: matching active zones in natural order.
+    pub fn find_by_name(&self, region: &str, city: &str, town: &str) -> Vec<Doc> {
+        let (name, reg_id) = zone_query(region, city, town);
         self.0
             .iter()
             .filter(|d| {
@@ -267,7 +267,7 @@ fn units(s: &str) -> Vec<u16> {
     crate::domestic::kma::js::units(s)
 }
 /// The `regName` (None: `undefined`, which matches no stored name) and special `regId`.
-fn zone_query(region: &str, city: &str) -> (Option<String>, Option<&'static str>) {
+fn zone_query(region: &str, city: &str, town: &str) -> (Option<String>, Option<&'static str>) {
     let region = if region == "전남광주통합특별시" {
         if matches!(city, "동구" | "서구" | "남구" | "북구" | "광산구") {
             "광주광역시"
@@ -288,6 +288,8 @@ fn zone_query(region: &str, city: &str) -> (Option<String>, Option<&'static str>
         if n == "인천" {
             if city == "강화군" {
                 n = "강화".into();
+            } else if city == "옹진군" && matches!(town, "백령면" | "대청면") {
+                n = "백령도".into();
             }
         } else if n == "광주" {
             reg_id = Some("11F20501");
@@ -338,34 +340,34 @@ mod tests {
     fn jeonnam_gwangju_zone_query() {
         for district in ["동구", "서구", "남구", "북구", "광산구"] {
             assert_eq!(
-                zone_query("전남광주통합특별시", district),
+                zone_query("전남광주통합특별시", district, ""),
                 (Some("광주".into()), Some("11F20501")),
                 "gwangju {district}"
             );
         }
         assert_eq!(
-            zone_query("전남광주통합특별시", "목포시"),
+            zone_query("전남광주통합특별시", "목포시", ""),
             (Some("목포".into()), None)
         );
         assert_eq!(
-            zone_query("전남광주통합특별시", "무안군"),
+            zone_query("전남광주통합특별시", "무안군", ""),
             (Some("무안".into()), None)
         );
         assert_eq!(
-            zone_query("강원특별자치도", "고성군"),
+            zone_query("강원특별자치도", "고성군", ""),
             (Some("고성".into()), Some("11D20402"))
         );
         assert_eq!(
-            zone_query("경기도", "광주시"),
+            zone_query("경기도", "광주시", ""),
             (Some("광주".into()), Some("11B20702"))
         );
         assert_eq!(
-            zone_query("대구광역시", "군위군"),
+            zone_query("대구광역시", "군위군", ""),
             (Some("군위".into()), None)
         );
 
         let zones = Zones::packaged();
-        let gwangju = zones.find_by_name("전남광주통합특별시", "서구");
+        let gwangju = zones.find_by_name("전남광주통합특별시", "서구", "");
         assert_eq!(
             gwangju
                 .iter()
@@ -373,7 +375,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["11F20501"]
         );
-        let mokpo = zones.find_by_name("전남광주통합특별시", "목포시");
+        let mokpo = zones.find_by_name("전남광주통합특별시", "목포시", "");
         assert_eq!(
             mokpo
                 .iter()
@@ -381,5 +383,39 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["21F20801"]
         );
+    }
+
+    #[test]
+    fn incheon_ongjin_baengnyeongdo_zone_query() {
+        let zones = Zones::packaged();
+        for (city, town, expected_name, expected_reg_id) in [
+            ("옹진군", "백령면", "백령도", "11A00101"),
+            ("옹진군", "대청면", "백령도", "11A00101"),
+            ("옹진군", "연평면", "인천", "11B20201"),
+            ("옹진군", "덕적면", "인천", "11B20201"),
+            ("옹진군", "북도면", "인천", "11B20201"),
+            ("옹진군", "영흥면", "인천", "11B20201"),
+            ("옹진군", "자월면", "인천", "11B20201"),
+            ("옹진군", "", "인천", "11B20201"),
+            ("강화군", "강화읍", "강화", "11B20101"),
+            ("강화군", "", "강화", "11B20101"),
+            ("남동구", "구월동", "인천", "11B20201"),
+            ("남동구", "", "인천", "11B20201"),
+        ] {
+            assert_eq!(
+                zone_query("인천광역시", city, town),
+                (Some(expected_name.into()), None),
+                "query {city} {town}"
+            );
+            let found = zones.find_by_name("인천광역시", city, town);
+            assert_eq!(
+                found
+                    .iter()
+                    .filter_map(|d| d.get("regId").and_then(Val::as_str))
+                    .collect::<Vec<_>>(),
+                vec![expected_reg_id],
+                "find_by_name {city} {town}"
+            );
+        }
     }
 }

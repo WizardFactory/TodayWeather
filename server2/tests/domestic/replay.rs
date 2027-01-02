@@ -286,7 +286,7 @@ async fn a_rust_panic_in_assembly_is_a_counted_dependency_failure() {
         fn mid_model(&self, _: MidModel, _: &Value) -> StoreResult {
             unreachable!()
         }
-        fn forecast_zone(&self, _: &str, _: &str) -> StoreResult {
+        fn forecast_zone(&self, _: &str, _: &str, _: &str) -> StoreResult {
             unreachable!()
         }
         fn stn_hourly_and_min_rns(&self, _: &Value, _: &str, _: &Value) -> StoreResult {

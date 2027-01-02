@@ -178,7 +178,7 @@ impl KmaStore for ParityStore {
     fn mid_model(&self, _: MidModel, _: &Value) -> StoreResult {
         json_of(json!([]))
     }
-    fn forecast_zone(&self, _: &str, _: &str) -> StoreResult {
+    fn forecast_zone(&self, _: &str, _: &str, _: &str) -> StoreResult {
         json_of(json!([]))
     }
     fn stn_hourly_and_min_rns(&self, _: &Value, _: &str, _: &Value) -> StoreResult {

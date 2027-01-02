@@ -1312,7 +1312,7 @@ impl KmaStore for FixtureKmaStore {
         }
     }
 
-    fn forecast_zone(&self, _region: &str, _city: &str) -> StoreResult {
+    fn forecast_zone(&self, _region: &str, _city: &str, _town: &str) -> StoreResult {
         Self::ok_json(serde_json::json!([{"regId": "11B10101"}]))
     }
 

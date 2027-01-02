@@ -917,7 +917,7 @@ fn every_region_row_finds_a_collected_mid_temperature_zone_before_any_list_is_st
     let zones = Zones::packaged();
     let mut unresolved = Vec::new();
     for row in region_table() {
-        let found = zones.find_by_name(&row.first, &row.second);
+        let found = zones.find_by_name(&row.first, &row.second, "");
         let id = match found.as_slice() {
             [one] => one.get("regId").and_then(Val::as_str).unwrap().to_owned(),
             _ => row.city_code.clone(),

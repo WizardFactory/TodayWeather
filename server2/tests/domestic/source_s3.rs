@@ -650,8 +650,8 @@ async fn snapshot_answers_sourced_calls_from_s3_raw_records() {
     }
     let zones = zone_documents(&data.zones, NOW).unwrap();
     same(
-        &snapshot.forecast_zone("서울특별시", "종로구").unwrap(),
-        &docs_json(&zones.find_by_name("서울특별시", "종로구")),
+        &snapshot.forecast_zone("서울특별시", "종로구", "").unwrap(),
+        &docs_json(&zones.find_by_name("서울특별시", "종로구", "")),
         "forecast zone",
     );
     let region = snapshot.region_code("서울특별시", "종로구").unwrap();
@@ -798,7 +798,7 @@ async fn missing_inputs_are_acquired_at_request_time_and_never_forwarded() {
     }
     assert_eq!(
         snapshot
-            .forecast_zone("서울특별시", "종로구")
+            .forecast_zone("서울특별시", "종로구", "")
             .unwrap()
             .to_bytes(),
         b"[]"

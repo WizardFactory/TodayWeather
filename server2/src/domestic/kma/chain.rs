@@ -435,7 +435,7 @@ impl KmaStore for Callbacks<'_> {
         region_code(region: &str, city: &str);
         town_model(model: TownModel, mx: &Value, my: &Value);
         mid_model(model: MidModel, reg_id: &Value);
-        forecast_zone(region: &str, city: &str);
+        forecast_zone(region: &str, city: &str, town: &str);
         stn_hourly_and_min_rns(town: &Value, date_time: &str, current: &Value);
         city_hourly(town: &Value);
         history(town: &Value);
