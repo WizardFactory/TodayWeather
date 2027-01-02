@@ -101,12 +101,12 @@ internal class AssistantSummary(language: String, private val phrase: (section: 
     }.joinToString("\n")
 
     private fun reading(fact: AssistantFact): String {
+        if (fact.metric == "pollen") return fact.text?.let(::pollen) ?: label("labels", "noReading")
         val value = fact.text
         if (value != null) {
             return when (fact.metric) {
                 "sky" -> phrase("sky", value)
                 "precipitation_type" -> phrase("wetTypes", value)
-                "pollen" -> pollen(value)
                 "warning" -> label("labels", if (value == "none") "noWarning" else "warningIssued")
                 "ranked_summary" -> value
                 else -> null
@@ -127,11 +127,16 @@ internal class AssistantSummary(language: String, private val phrase: (section: 
 
     private fun pollen(value: String): String? {
         val risk = regionalPollen.matchEntire(value)
-        val index = indexedPollen.matchEntire(value)
-        val (plant, rawLevel) = (risk ?: index ?: return null).destructured
-        val name = phrase("pollenKinds", plant.lowercase(Locale.ROOT)) ?: return null
+        val indexed = indexedPollen.matchEntire(value)
+        val (kind, rawLevel) = (risk ?: indexed ?: return null).destructured
+        val key = when {
+            risk == null -> kind
+            kind == "weeds" -> "kma_weeds"
+            else -> "plant_" + kind.uppercase(Locale.ROOT)
+        }
+        val name = phrase("pollenKinds", key) ?: label("metrics", "pollen")
         val level = level(rawLevel.toIntOrNull(), if (risk != null) riskLevels else pollenLevels) ?: return null
-        return join(name, level)
+        return "$name: $level"
     }
 
     private fun level(index: Int?, keys: List<String>): String? =
@@ -193,7 +198,7 @@ internal class AssistantSummary(language: String, private val phrase: (section: 
     private companion object {
         const val otherLimit = 8
         val regionalPollen = Regex("kma_(oak|pine|weeds)_grade_([0-3])")
-        val indexedPollen = Regex("(?:type|plant)_([A-Z][A-Z0-9_]*)_index_([0-5])")
+        val indexedPollen = Regex("((?:type|plant)_[A-Z][A-Z0-9_]{0,63})_index_([0-5])")
         val riskLevels = listOf("low", "moderate", "high", "very_high")
         val pollenLevels = listOf("none", "very_low", "low", "moderate", "high", "very_high")
         val airStandards = mapOf("airkorea" to "AirKorea", "airkorea_who" to "AirKorea WHO", "airnow" to "AirNow", "aqicn" to "AQICN")

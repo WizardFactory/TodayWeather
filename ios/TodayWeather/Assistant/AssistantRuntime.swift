@@ -54,6 +54,7 @@ final class AssistantRuntime {
         let status: AssistantStatus
         let dialog: String
         let detail: String
+        var snippetText: String { String(detail.prefix(1600)) }
         var preview: URL? = nil
         var handoff: String? = nil
         var choices: [AssistantPublicPlace] = []
@@ -384,10 +385,10 @@ final class AssistantRuntime {
             case .matched(let place): return .target(target(place))
             case .choices(let choices): return .choices(choices)
             case .unavailable(let reason):
-                let candidates = [name] + (locality.map(AssistantCatalog.localityCandidates) ?? [])
-                guard allowPublicLookup, let publicLookup, let state = savedState, !matchesPrivateText(candidates, in: state),
-                      let request = AssistantPublicLookup.Name(language: AssistantPresentation(languages: preferredLanguages()).language,
-                                                              query: name, country: country, locality: locality)
+                guard allowPublicLookup, let publicLookup, let state = savedState else { throw reason }
+                let savedLabels = state.places.flatMap { [$0.name, $0.address].compactMap { $0 } }
+                guard let request = AssistantPublicLookup.Name(language: AssistantPresentation(languages: preferredLanguages()).language,
+                    query: name, country: country, locality: locality, savedLabels: savedLabels)
                 else { throw reason }
                 switch await publicLookup.resolve(request, optedIn: true) {
                 case .match(let match):
@@ -403,17 +404,6 @@ final class AssistantRuntime {
             guard matches.count == 1, let place = matches.first else { throw AssistantReason.unknownName }
             return .target(target(place))
         case .selection: throw AssistantReason.expiredRef
-        }
-    }
-
-    private func matchesPrivateText(_ texts: [String], in state: AppState) -> Bool {
-        func key(_ value: String) -> String {
-            value.precomposedStringWithCompatibilityMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        }
-        let keys = Set(texts.map(key))
-        return state.places.contains { place in
-            [place.name, place.address].compactMap { $0 }.contains { keys.contains(key($0)) }
         }
     }
 

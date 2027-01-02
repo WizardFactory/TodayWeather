@@ -14,7 +14,7 @@ tasks.processResources {
 }
 tasks.processTestResources {
     from(shared.resolve("fixtures")) {
-        include("policy-time.json", "policy-decisions.json", "weather-wire.json", "locations.json", "presentation-links.json")
+        include("policy-time.json", "policy-decisions.json", "weather-wire.json", "domestic-midnight.json", "public-lookup-privacy.json", "locations.json", "presentation-links.json")
     }
     from(rootProject.file("../server/test/offline/fixtures/overseas-hourly-evidence.json"))
 }

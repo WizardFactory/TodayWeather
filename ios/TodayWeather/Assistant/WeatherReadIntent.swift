@@ -184,7 +184,7 @@ struct WeatherReadIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog & ShowsSnippetView {
         let reply = await run(using: .shared)
         return .result(value: reply.publicResult ?? "", dialog: IntentDialog(stringLiteral: reply.dialog),
-                       view: AssistantSnippet(text: String(reply.detail.prefix(1600)), token: reply.handoff,
+                       view: AssistantSnippet(text: reply.snippetText, token: reply.handoff,
                            preview: reply.preview, opensLatest: reply.privateHandoff))
     }
 

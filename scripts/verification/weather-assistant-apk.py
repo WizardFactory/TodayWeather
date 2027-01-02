@@ -76,6 +76,11 @@ def inspect(aapt, apk, enabled):
                         f"{name}: incorrect function IDs")
                 require(all(node.findtext(enabled_tag) == "true" for node in functions),
                         f"{name}: a function is disabled")
+                if name == "assets/todayweather_functions.xml":
+                    weather = next(node for node in functions if node.findtext(id_tag) == FUNCTION_PREFIX + "get_weather")
+                    description = " ".join(weather.findtext("description", "").split())
+                    require("Hourly results are individual samples and can have gaps." in description,
+                            "get_weather description is missing the hourly sample and gap statement")
         else:
             require(all(tag not in manifest for tag in ASSISTANT_MANIFEST),
                     "Default APK still exposes assistant manifest entries")

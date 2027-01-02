@@ -145,6 +145,75 @@ final class WeatherAssistantRuntimeTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: store.url), before)
     }
 
+    func testLongMultilingualAnswersKeepDialogAndSnippetBudgets() async throws {
+        let now = now
+        let sites = ["seoul", "busan", "incheon", "daegu", "daejeon"].map { AssistantPlaceInput.selection("public:" + $0) }
+        let start = now.addingTimeInterval(3600)
+        let end = now.addingTimeInterval(6 * 3600)
+        for language in ["en", "es", "ja", "de", "pt", "fr", "ko"] {
+            let runtime = AssistantRuntime(protected: { true }, active: { true }, restore: { nil },
+                zone: { _ in nil }, authorizedLocation: { false }, locate: { nil }, read: { point, _, _, _ in
+                    let hours = (14...18).map { hour in
+                        #"{"date":"20261231","time":"\#(hour)00","t1h":\#(hour)}"#
+                    }.joined(separator: ",")
+                    let json = """
+                        {"source":"KMA","location":{"lat":\(point.lat),"long":\(point.lon)},
+                         "units":{"temperatureUnit":"C","windSpeedUnit":"m/s","precipitationUnit":"mm"},
+                         "shortestPubDate":"202612311230","shortest":[\(hours)]}
+                        """
+                    return (try JSONValue.parse(Data(json.utf8)), nil, nil)
+                }, clock: { now }, preferredLanguages: { [language] }, approvedSources: ["KMA"])
+            let reply = await runtime.run(.init(.compare, criterion: .temperature(.higher)),
+                places: sites, time: .interval(start, end))
+            XCTAssertGreaterThan(reply.detail.count, 1600, language)
+            XCTAssertEqual(reply.dialog.count, 1200, language)
+            XCTAssertEqual(reply.snippetText.count, 1600, language)
+        }
+    }
+
+    func testSharedPrivacyVectorsStayLocalBeforeGrantAndTransport() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let vectors = try JSONValue.parse(Data(contentsOf: root.appendingPathComponent(
+            "services/weather-assistant/fixtures/public-lookup-privacy.json")))
+        let rows = try XCTUnwrap(vectors["savedPlaces"]?.arrayValue)
+        let access = Access()
+        access.state = AppState(places: rows.map {
+            .init(currentPosition: $0["currentPosition"]?.boolValue == true, disable: false,
+                  name: $0["name"]?.stringValue, address: $0["address"]?.stringValue, country: "KR", location: point)
+        }, migration: .init(source: "fixture", migratedAtMillis: 1, keys: [:]))
+        let now = now
+        let origin = try XCTUnwrap(URL(string: "https://lookup.example.test"))
+        let grants = Calls()
+        let transports = Calls()
+        let client = try XCTUnwrap(AssistantPublicLookup(origin: origin, enabled: true, authorize: { _, name in
+            await grants.add(.resolve)
+            return .init(bearer: "test-only-bearer", audience: origin, caller: "fixture", selectionScope: "fixture-flow",
+                         boundName: name, issuedAt: now, expiresAt: now.addingTimeInterval(60))
+        }, transport: { _ in
+            await transports.add(.resolve)
+            throw AssistantReason.offline
+        }, clock: { now }))
+        let runtime = AssistantRuntime(protected: { true }, active: { true }, restore: { access.state },
+            zone: { _ in nil }, authorizedLocation: { false }, locate: { nil },
+            read: { _, _, _, _ in throw AssistantReason.offline }, clock: { now },
+            publicLookup: client, preferredLanguages: { ["en"] })
+        for group in ["saved", "aliases", "coordinates", "public"] {
+            let expected = group == "public" ? 1 : 0
+            for row in try XCTUnwrap(vectors[group]?.arrayValue) {
+                let beforeGrant = await grants.items.count
+                let beforeTransport = await transports.items.count
+                let place = AssistantPlaceInput.publicName(try XCTUnwrap(row["name"]?.stringValue),
+                    country: nil, locality: row["locality"]?.stringValue)
+                _ = await runtime.run(.init(.resolve), places: [place], time: .now, allowPublicLookup: true)
+                let grantCount = await grants.items.count
+                let transportCount = await transports.items.count
+                XCTAssertEqual(grantCount - beforeGrant, expected, "\(row)")
+                XCTAssertEqual(transportCount - beforeTransport, expected, "\(row)")
+            }
+        }
+    }
+
     func testRemoteLookupOnlyRunsOnExplicitPublicResolveMiss() async throws {
         let access = Access()
         access.state = savedFixture()

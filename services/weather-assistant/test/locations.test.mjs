@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createWeatherAssistant } from '../dist/service.js';
+import { startFixture, tool } from '../scripts/fixture.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('../fixtures/locations.json', import.meta.url)));
 const { clock, publicCatalog } = fixture;
@@ -212,4 +213,30 @@ test('expired, future or contradictory attestations and unverified non-catalog p
     assert.equal(result.status, 'permission_required');
     assert.equal(result.target, undefined);
   }
+});
+
+test('authenticated MCP never sends private aliases or coordinate text to its place provider', async t => {
+  const vectors = JSON.parse(await readFile(new URL('../fixtures/public-lookup-privacy.json', import.meta.url)));
+  let calls = 0;
+  const service = await startFixture({
+    locations: { catalog: [], provider: {
+      enabled: () => true,
+      approval: { ...approve, expiresAt: '2027-01-01T00:00:00Z', requestsPerMinute: 50 },
+      search: () => { calls++; return { status: 'ok', places: [] }; },
+    } },
+  });
+  t.after(() => service.close());
+  const publicPlaces = [...vectors.public, { name: 'Gate No.5/12' }, { name: 'Pier No.5 3rd Ave' }];
+  for (const [places, expectedCalls] of [[vectors.aliases, 0], [vectors.coordinates, 0], [publicPlaces, 1], [vectors.saved, 1]]) {
+    for (const place of places) {
+      const before = calls;
+      const reply = await tool(service, 'resolve_location', { language: 'en', place });
+      assert.equal(reply.status, 200);
+      const answer = reply.body.result.structuredContent;
+      assert.equal(answer.status, 'needs_location', JSON.stringify(place));
+      assert.equal(answer.gaps[0].reason, 'unknown_name', JSON.stringify(place));
+      assert.equal(calls - before, expectedCalls, JSON.stringify(place));
+    }
+  }
+  assert.equal(service.calls.length, 0);
 });

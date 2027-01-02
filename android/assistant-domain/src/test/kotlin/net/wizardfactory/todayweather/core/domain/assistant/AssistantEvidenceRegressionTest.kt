@@ -27,6 +27,65 @@ class AssistantEvidenceRegressionTest {
     private val precipitationWindow = resolveTime(forecast, korea.zone, at) as TimeResolution.Window
 
     @Test
+    fun kmaPollenGradesSurviveTheReaderAndFoodSafetyUsesTheSharedScale() {
+        val time = AssistantTime("interval", from = at.toString(), until = "2027-01-01T10:00:00Z")
+        val window = resolveTime(time, korea.zone, at) as TimeResolution.Window
+        val fields = setOf("pollen", "food_safety")
+        val query = request(ReadOperation.WEATHER, time, "life")
+        val evidence = AssistantEvidence(setOf("KMA", "MFDS")).read(kma, korea, query, window, fields, at)
+        assertEquals("kma_pine_grade_0", evidence.facts.single { it.metric == "pollen" }.text)
+        assertEquals(0.0, evidence.facts.single { it.metric == "food_safety" }.value)
+        val output = AssistantPhrases().summary(AssistantAnswer("ok", facts = evidence.facts), "pt")
+        assertTrue("Pinheiro: Baixo" in output, output)
+        assertTrue("Risco de intoxicação alimentar · Baixo" in output, output)
+    }
+
+    @Test
+    fun domesticMidnightRowsAndHalfOpenWindows() = runTest {
+        val midnight = fixture("domestic-midnight")
+        for (episode in listOf(midnight, midnight.obj("skippedMidnight"))) {
+            val now = Instant.parse(episode.text("requestAt"))
+            val dry = checkNotNull(episode.text("dryAt"))
+            val wet = checkNotNull(episode.text("wetAt"))
+            val until = checkNotNull(episode.text("until"))
+            val reader = AssistantEvidence(setOf("KMA"))
+            for (rows in episode["rows"] as JsonArray) {
+                val raw = kma.with("shortest", rows).with("shortestPubDate", episode.getValue("issue"))
+                val engine = AssistantEngine(AssistantReader { _, query, window, wanted, at ->
+                    reader.read(raw, korea, query, window, wanted, at)
+                }, clock = { now })
+                for ((from, end, state) in listOf(Triple(dry, until, "wet"), Triple(wet, until, "wet"), Triple(dry, wet, "dry"))) {
+                    val time = AssistantTime("interval", from = from, until = end)
+                    val answer = engine.read(request(ReadOperation.PRECIPITATION, time))
+                    assertEquals(state, answer.precipitation?.state, rows.toString())
+                    assertEquals(Instant.parse(wet).takeIf { state == "wet" }, answer.precipitation?.onsetAt, rows.toString())
+                    val expectedDay = if (state == "wet") episode.text("wetLocalDate") else episode.text("dryLocalDate")
+                    assertEquals(expectedDay, answer.sites.single().window?.endLocalDate.toString())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun domesticObservationSlotsKeepMinutesAndHandleTheMidnightGap() {
+        val midnight = fixture("domestic-midnight")
+        val reader = AssistantEvidence(setOf("KMA"))
+        for (item in midnight.rows("observations")) {
+            val expected = item.text("at")?.let(Instant::parse)
+            val now = expected ?: Instant.parse(midnight.text("until"))
+            val time = AssistantTime("now")
+            val window = resolveTime(time, korea.zone, now) as TimeResolution.Window
+            val raw = kma.with("current", item.obj("row").with("t1h", JsonPrimitive(2)))
+                .with("currentPubDate", item.getValue("published"))
+            val observed = reader.read(raw, korea, request(ReadOperation.WEATHER, time, "briefing"),
+                window, setOf("temperature"), now).facts.firstOrNull { it.basis == "observed" }
+            assertEquals(expected, observed?.observedAt, item.toString())
+        }
+        assertIs<TimeResolution.Invalid>(
+            resolveTime(AssistantTime("civil", day = "2026-12-31", clock = "24:00"), korea.zone, at))
+    }
+
+    @Test
     fun airForecastGradeNeedsAnEligibleConcentrationFromTheSameRow() {
         val raw = airForecast("airkorea", "09:00", null)
         val orphan = readAir(raw, "airkorea")

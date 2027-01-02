@@ -43,6 +43,35 @@ class AssistantSummaryTest {
     }
 
     @Test
+    fun indexedPollenUsesLocalizedPlantAndLevelOrGeneralLabel() {
+        val plants = listOf("ALDER", "ASH", "BIRCH", "COTTONWOOD", "ELM", "MAPLE", "OLIVE", "JUNIPER",
+            "OAK", "PINE", "CYPRESS_PINE", "HAZEL", "GRAMINALES", "RAGWEED", "MUGWORT",
+            "JAPANESE_CEDAR", "JAPANESE_CYPRESS")
+        val levelKeys = listOf("none", "very_low", "low", "moderate", "high", "very_high")
+        for (language in listOf("en", "es", "ja", "de", "pt", "fr", "ko")) {
+            val generic = phrases.phrase(language, "metrics", "pollen")
+            fun reading(code: String): String {
+                val summary = phrases.summary(answer(listOf(fact("pollen", text = code))), language)
+                assertFalse(code in summary, summary)
+                return summary
+            }
+            for ((index, key) in levelKeys.withIndex()) {
+                val level = phrases.phrase(language, "levels", key)
+                assertTrue("$generic: $level" in reading("plant_NOT_LISTED_index_$index"))
+                for (plant in plants) {
+                    val summary = reading("plant_${plant}_index_$index")
+                    assertTrue(": $level" in summary, "$language $plant: $summary")
+                    assertFalse("$generic: $level" in summary, "$language $plant: $summary")
+                }
+            }
+        }
+        val malformed = phrases.summary(answer(listOf(fact("pollen", text = "plant_OAK_index_6"))), "en")
+        assertTrue("Reading unavailable" in malformed, malformed)
+        val types = phrases.summary(answer(listOf(fact("pollen", text = "type_TREE_index_3"))), "pt")
+        assertTrue("Árvores: Moderado" in types, types)
+    }
+
+    @Test
     fun warningsAndRiskLevelsUseTheDisplayCatalogWithoutChangingRankedProse() {
         val items = listOf(
             fact("warning", text = "none"),

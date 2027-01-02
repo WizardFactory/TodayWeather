@@ -931,3 +931,39 @@ test('VC tomorrow keeps verified observations with expired forecasts and decline
   assert.deepEqual(unavailable.gaps.map(({ field, reason }) => [field, reason]), [['pm25', 'missing_field']]);
   assert.equal(missing.calls.length, 2);
 });
+
+const midnight = JSON.parse(await readFile(new URL('../fixtures/domestic-midnight.json', import.meta.url)));
+
+test('domestic midnight rows carry next-day onset and preserve half-open windows', async () => {
+  for (const episode of [midnight, midnight.skippedMidnight]) {
+    const { requestAt, issue, dryAt, wetAt, until, wetLocalDate, dryLocalDate, rows } = episode;
+    for (const shortest of rows) {
+      const { read } = scopedReader(requestAt, { ...korea, shortestPubDate: issue, shortest }, { KMA: approved });
+      for (const [from, end, state] of [[dryAt, until, 'wet'], [wetAt, until, 'wet'], [dryAt, wetAt, 'dry']]) {
+        const query = queryFor('get_precipitation', { time: { kind: 'interval', from, until: end } });
+        const answer = await fromAdapter(read, koreaRequest(query, from, end, requestAt));
+        assert.equal(answer.precipitation?.state, state, JSON.stringify({ shortest, from, end, answer }));
+        assert.equal(answer.precipitation.onsetAt, state === 'wet' ? wetAt : undefined, JSON.stringify(shortest));
+        assert.equal(answer.places[0].window.endLocalDate, state === 'wet' ? wetLocalDate : dryLocalDate);
+      }
+    }
+  }
+});
+
+test('domestic observation slots keep minutes and start at the first valid instant after a midnight gap', async () => {
+  for (const { row, published, at } of midnight.observations) {
+    const requestAt = at ?? midnight.until;
+    const wire = { ...korea, currentPubDate: published, current: { ...row, t1h: 2 } };
+    const { read } = scopedReader(requestAt, wire, { KMA: approved });
+    const answer = await fromAdapter(read, koreaRequest(queryFor('get_weather', {
+      time: { kind: 'now' }, view: 'briefing', metrics: ['temperature'],
+    }), undefined, undefined, requestAt));
+    const observed = answer.facts?.find(fact => fact.metric === 'temperature' && fact.basis === 'observed');
+    assert.equal(observed?.observedAt ?? null, at, JSON.stringify(row));
+  }
+  await assert.rejects(() => asAssistant(() => {}, koreaRequest(krPrecipitation.query)).execute({
+    ...krPrecipitation.query, arguments: {
+      place: { name: 'Seoul' }, language: 'en', time: { kind: 'civil', day: '2026-12-31', clock: '24:00' },
+    },
+  }));
+});

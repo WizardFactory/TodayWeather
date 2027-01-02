@@ -11,10 +11,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Instant
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import net.wizardfactory.todayweather.TodayWeatherApp
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.domain.assistant.AssistantPlace
@@ -23,6 +29,7 @@ import net.wizardfactory.todayweather.core.domain.assistant.AssistantTime
 import net.wizardfactory.todayweather.core.domain.assistant.AssistantUnits
 import net.wizardfactory.todayweather.core.domain.assistant.ReadOperation
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.AppStateStore
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.PushPlace
@@ -107,6 +114,42 @@ class WeatherAppFunctionsDeviceTest {
                     assertEquals("뉴욕", data.getAppFunctionDataList("sites").orEmpty().single().getString("label"))
                 }
             }
+        }
+    }
+
+    @Test
+    fun savedAddressesAndCoordinatesStayLocalBeforeAppRequestsAGrant() = runBlocking {
+        val app = instrumentation.targetContext.applicationContext as TodayWeatherApp
+        val vectors = Json.parseToJsonElement(instrumentation.context.assets.open("public-lookup-privacy.json")
+            .bufferedReader().use { it.readText() }).jsonObject
+        val store = AppStateStore.get(app)
+        val previous = store.data.first()
+        val places = vectors.getValue("savedPlaces").jsonArray.map { row ->
+            val saved = row.jsonObject
+            Place(currentPosition = saved["currentPosition"]?.jsonPrimitive?.booleanOrNull == true, disable = false,
+                name = saved["name"]?.jsonPrimitive?.contentOrNull, address = saved["address"]?.jsonPrimitive?.contentOrNull,
+                country = "KR", location = Location(37.5, 127.0))
+        }
+        store.updateData { it.copy(places = places) }
+        try {
+            var grants = 0
+            val runtime = AndroidAssistant(app, HttpGet { _, _ -> error("No weather read expected") },
+                nativePlaceAccess = AndroidNativePlaceAccess("https://places.test.invalid", {
+                    grants++
+                    null
+                }, { true }))
+            for (group in listOf("saved", "aliases", "coordinates", "public")) {
+                for (row in vectors.getValue(group).jsonArray) {
+                    val fields = row.jsonObject
+                    val place = AssistantPlace(name = fields["name"]?.jsonPrimitive?.contentOrNull,
+                        locality = fields["locality"]?.jsonPrimitive?.contentOrNull)
+                    val before = grants
+                    runtime.engine.read(AssistantRead(ReadOperation.LOCATION, "en", listOf(place), units = runtime.units(null)))
+                    assertEquals(row.toString(), if (group == "public") 1 else 0, grants - before)
+                }
+            }
+        } finally {
+            store.updateData { it.copy(places = previous.places) }
         }
     }
 

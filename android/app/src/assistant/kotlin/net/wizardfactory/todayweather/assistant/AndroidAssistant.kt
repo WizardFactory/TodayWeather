@@ -46,8 +46,7 @@ internal class AndroidAssistant(
         if (raw == null) ReadEvidence(emptyList(), listOf(AssistantGap("provider_unavailable")))
         else evidence.read(raw, target, request, window, metrics, at)
     }, clock = clock, phrases = phrases, nativePlaces = nativePlaceAccess?.client(clock) {
-        AppStateStore.readSnapshot(app)?.places?.filterNot { it.currentPosition }
-            ?.flatMap { listOfNotNull(it.name, it.address) }
+        AppStateStore.readSnapshot(app)?.places?.flatMap { listOfNotNull(it.name, it.address) }
     })
 
     suspend fun units(explicit: FunctionUnits?): AssistantUnits {

@@ -749,3 +749,142 @@ extension WeatherAssistantTests {
         }
     }
 }
+
+extension WeatherAssistantTests {
+    func testPollenPresentationInEveryAnswerLanguage() throws {
+        let from = try date(.string("2026-12-31T15:00:00Z"))
+        let until = from.addingTimeInterval(86400)
+        let window = try AssistantWindow.resolve(.interval(from, until), at: from, zone: "Asia/Seoul")
+        let plants = [
+            "ALDER", "ASH", "BIRCH", "COTTONWOOD", "ELM", "MAPLE", "OLIVE", "JUNIPER",
+            "OAK", "PINE", "CYPRESS_PINE", "HAZEL", "GRAMINALES", "RAGWEED", "MUGWORT",
+            "JAPANESE_CEDAR", "JAPANESE_CYPRESS",
+        ]
+        let languages = [
+            ("en", "Pollen", "Oak", "Trees", "Reading unavailable", ["None", "Very low", "Low", "Moderate", "High", "Very high"]),
+            ("es", "Polen", "Roble", "Árboles", "Lectura no disponible", ["Ninguno", "Muy bajo", "Bajo", "Moderado", "Alto", "Muy alto"]),
+            ("ja", "花粉", "オーク", "樹木", "データを取得できません", ["なし", "非常に少ない", "少ない", "普通", "多い", "非常に多い"]),
+            ("de", "Pollen", "Eiche", "Bäume", "Messwert nicht verfügbar", ["Keine", "Sehr niedrig", "Niedrig", "Mäßig", "Hoch", "Sehr hoch"]),
+            ("pt", "Pólen", "Carvalho", "Árvores", "Leitura indisponível", ["Nenhum", "Muito baixo", "Baixo", "Moderado", "Alto", "Muito alto"]),
+            ("fr", "Pollen", "Chêne", "Arbres", "Mesure indisponible", ["Aucun", "Très faible", "Faible", "Modéré", "Élevé", "Très élevé"]),
+            ("ko", "꽃가루", "참나무", "나무", "측정값 없음", ["없음", "매우 낮음", "낮음", "보통", "높음", "매우 높음"]),
+        ]
+        for (language, generic, oak, tree, noReading, levels) in languages {
+            let formatter = AssistantPresentation(languages: [language])
+            func answer(_ code: String) -> String {
+                var evidence = AssistantEvidence()
+                evidence.facts = [.init(id: "fixture", metric: .pollen, value: .category(code),
+                    unit: "category", source: "Fixture", credit: "Fixture", coverage: .aggregate,
+                    basis: .forecast, from: from, until: until, retrievedAt: from, expiresAt: until)]
+                let text = formatter.weather(evidence, window: window, operation: .weather)
+                XCTAssertFalse(text.contains(code), "\(language): \(text)")
+                return text
+            }
+            for grade in 0...3 {
+                XCTAssertTrue(answer("kma_oak_grade_\(grade)").contains("\(oak): \(levels[grade + 2])"))
+            }
+            for (index, level) in levels.enumerated() {
+                XCTAssertTrue(answer("type_TREE_index_\(index)").contains("\(tree): \(level)"))
+                XCTAssertTrue(answer("plant_NOT_LISTED_index_\(index)").contains("\(generic): \(level)"))
+                for plant in plants {
+                    let text = answer("plant_\(plant)_index_\(index)")
+                    XCTAssertTrue(text.contains(": \(level)"), text)
+                    XCTAssertFalse(text.contains("\(generic): \(level)"), "\(language) \(plant): \(text)")
+                }
+            }
+            for malformed in ["plant_OAK_index_6", "plant_oak_index_1", "kma_oak_grade_4"] {
+                XCTAssertTrue(answer(malformed).contains(noReading))
+            }
+        }
+    }
+}
+
+extension WeatherAssistantTests {
+    func testDomesticMidnightRowsAndHalfOpenWindows() throws {
+        let midnight = try vector("domestic-midnight")
+        let korea = try XCTUnwrap(try vector("weather-wire")["korea"]?.objectValue)
+        let zone = "Asia/Seoul"
+        let point = AssistantWeatherReader.Point(lat: 37.5, lon: 127, country: "KR")
+        for episode in [midnight, try XCTUnwrap(midnight["skippedMidnight"])] {
+            let now = try date(episode["requestAt"])
+            let dry = try date(episode["dryAt"])
+            let wet = try date(episode["wetAt"])
+            let until = try date(episode["until"])
+            let wetLocalDate = try XCTUnwrap(episode["wetLocalDate"]?.stringValue)
+            let dryLocalDate = try XCTUnwrap(episode["dryLocalDate"]?.stringValue)
+            let windows: [(Date, Date, AssistantPresentation.PrecipitationState)] = [
+                (dry, until, .wet), (wet, until, .wet), (dry, wet, .dry)
+            ]
+            for rows in try XCTUnwrap(episode["rows"]?.arrayValue) {
+                let raw = JSONValue.object(korea.setting("shortest", rows)
+                    .setting("shortestPubDate", try XCTUnwrap(episode["issue"])))
+                for (from, end, expected) in windows {
+                    let window = try AssistantWindow.resolve(.interval(from, end), at: now, zone: zone)
+                    let evidence = AssistantWeatherReader.read(raw, point: point, query: .init(.precipitation),
+                        window: window, at: now, approvedSources: ["KMA"])
+                    let timing = AssistantPresentation.precipitationTiming(evidence, window: window)
+                    XCTAssertEqual(timing.state, expected, "\(rows)")
+                    XCTAssertEqual(timing.onset, expected == .wet ? wet : nil, "\(rows)")
+                    XCTAssertEqual(window.endLocalDate, expected == .wet ? wetLocalDate : dryLocalDate)
+                }
+            }
+        }
+        let until = try date(midnight["until"])
+        for item in try XCTUnwrap(midnight["observations"]?.arrayValue) {
+            let expected = try item["at"]?.stringValue.map { try date(.string($0)) }
+            let now = expected ?? until
+            let row = try XCTUnwrap(item["row"]?.objectValue)
+            let raw = JSONValue.object(korea.setting("current", .object(row.setting("t1h", .number(JSONNumber(2)))))
+                .setting("currentPubDate", try XCTUnwrap(item["published"])))
+            let window = try AssistantWindow.resolve(.now, at: now, zone: zone)
+            let evidence = AssistantWeatherReader.read(raw, point: point, query: .init(.weather),
+                window: window, at: now, approvedSources: ["KMA"])
+            XCTAssertEqual(evidence.facts.first { $0.metric == .temperature && $0.basis == .observed }?.observedAt,
+                expected, "\(row)")
+        }
+        XCTAssertThrowsError(try AssistantWindow.resolve(.civil(day: "2026-12-31", clock: "24:00"),
+            at: until, zone: zone))
+    }
+}
+
+extension WeatherAssistantTests {
+    func testSharedPrivacyVectorsAtThePublicLookupBoundary() async throws {
+        let vectors = try vector("public-lookup-privacy")
+        let savedLabels = try XCTUnwrap(vectors["savedPlaces"]?.arrayValue).flatMap {
+            [$0["name"]?.stringValue, $0["address"]?.stringValue].compactMap { $0 }
+        }
+        let origin = try XCTUnwrap(URL(string: "https://lookup.example.test"))
+        let now = try date(.string("2026-12-31T04:00:00Z"))
+        let grants = PublicLookupRequests()
+        let transports = PublicLookupRequests()
+        let client = try XCTUnwrap(AssistantPublicLookup(origin: origin, enabled: true, authorize: { _, name in
+            await grants.append(URLRequest(url: origin))
+            return .init(bearer: "test-only-bearer", audience: origin, caller: "fixture", selectionScope: "fixture-flow",
+                         boundName: name, issuedAt: now, expiresAt: now.addingTimeInterval(60))
+        }, transport: { request in
+            await transports.append(request)
+            throw AssistantReason.offline
+        }, clock: { now }))
+        for group in ["saved", "aliases", "coordinates", "public"] {
+            let expected = group == "public" ? 1 : 0
+            var places = try XCTUnwrap(vectors[group]?.arrayValue).map {
+                (try XCTUnwrap($0["name"]?.stringValue), $0["locality"]?.stringValue)
+            }
+            if group == "public" {
+                places += [("Gate No.5/12", nil), ("Pier No.5 3rd Ave", nil)]
+            }
+            for (name, locality) in places {
+                let beforeGrant = await grants.items.count
+                let beforeTransport = await transports.items.count
+                if let request = AssistantPublicLookup.Name(language: "en", query: name, locality: locality,
+                                                           savedLabels: savedLabels) {
+                    _ = await client.resolve(request, optedIn: true)
+                }
+                let grantCount = await grants.items.count
+                let transportCount = await transports.items.count
+                XCTAssertEqual(grantCount - beforeGrant, expected, name)
+                XCTAssertEqual(transportCount - beforeTransport, expected, name)
+            }
+        }
+    }
+}

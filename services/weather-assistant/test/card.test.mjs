@@ -112,3 +112,15 @@ test('card retains separate hourly intervals, deduplicates repeat measurements a
   assert.equal(new Set(rows.map(row => row.children[2].children[0].dateTime)).size, 10);
   assert.equal(rows.at(-1).children[2].children[0].dateTime, facts[9].from);
 });
+
+test('card shows distinct localized pollen readings for one place and day', () => {
+  const frame = card();
+  const base = { site: seoul.id, metric: 'pollen', unit: 'category', basis: 'forecast',
+    from: '2026-12-31T00:00:00Z', until: '2027-01-01T00:00:00Z' };
+  const facts = ['kma_oak_grade_2', 'type_TREE_index_3', 'plant_NOT_LISTED_index_1', 'plant_OAK_index_6']
+    .map(value => ({ ...base, value }));
+  frame.tool({ ...briefing, language: 'pt', facts: [facts[0], ...facts] });
+  const rows = frame.document.querySelector('table').querySelector('tbody').children;
+  assert.deepEqual(rows.map(row => row.children[1].textContent),
+    ['Carvalho: Alto', 'Árvores: Moderado', 'Pólen: Muito baixo', 'Leitura indisponível']);
+});

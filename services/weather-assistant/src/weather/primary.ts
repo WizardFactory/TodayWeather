@@ -1,5 +1,5 @@
 import { readKmaPrecipitationType } from '../evidence.js';
-import { compareInstant, localDate } from '../instants.js';
+import { asInstant, compareInstant, localDate } from '../instants.js';
 import type { Fact, FactMetric } from '../schema.js';
 import { overlaps } from '../validation.js';
 import {
@@ -194,7 +194,10 @@ function kmaHours(e: Evidence, raw: Wire, units: WireUnits) {
 
   for (const row of rows(raw.shortest)) {
     const at = slot(row, KST);
-    if (!at || !validIssue || asMinute(at) !== '00' || compareInstant(at, validIssue) <= 0) continue;
+    if (!at || !validIssue || compareInstant(at, validIssue) <= 0) continue;
+    // The source's hourly grid includes the first valid instant of a day that skips midnight.
+    const local = asInstant(at).toZonedDateTimeISO(KST);
+    if (local.minute !== 0 && !local.equals(local.startOfDay())) continue;
     const nativeEnd = add(validIssue.slice(0, 13) + ':00:00Z', 6 * hour);
     if (row.pubDate === undefined ? compareInstant(at, nativeEnd) > 0 : wall(row.pubDate, KST) !== validIssue) continue;
     const span = { from: at, until: add(at, hour) };
@@ -219,11 +222,6 @@ function kmaHours(e: Evidence, raw: Wire, units: WireUnits) {
     const sky = row.sky === 1 ? 'clear' : row.sky === 3 ? 'partly_cloudy' : row.sky === 4 ? 'overcast' : undefined;
     forecast(e, 'KMA', 'sky', sky, 'category', instant(at), 'instant', expires, validIssue);
   }
-}
-
-// Absolute minutes are sufficient because Korea's offset has no fractional minutes.
-function asMinute(at: string) {
-  return at.slice(14, 16);
 }
 
 function worldFreshness(e: Evidence, raw: Wire, civilZone: string | undefined) {

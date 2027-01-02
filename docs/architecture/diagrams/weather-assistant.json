@@ -20,12 +20,12 @@
   ],
   "messages": [
     {"id":"tool","from":"host","to":"service","y":162,"label":"Read-only tool call","variant":"emphasis","note":"Require enabled profile and verified grant"},
-    {"id":"server-read","from":"service","to":"weather","y":225,"label":"Approved weather read","variant":"security","note":"Resolve location and time before fetching"},
+    {"id":"server-read","from":"service","to":"weather","y":225,"label":"Approved weather read","variant":"security","note":"Screen private text before place search"},
     {"id":"server-evidence","from":"weather","to":"service","y":281,"label":"Fields and coverage","variant":"return"},
-    {"id":"server-answer","from":"service","to":"host","y":317,"label":"Localized result","variant":"return","note":"Facts and gaps remain available in text"},
+    {"id":"server-answer","from":"service","to":"host","y":317,"label":"Localized result","variant":"return","note":"Pollen labels and levels are localized while fact codes remain structured"},
     {"id":"public-preview","from":"host","to":"detail","y":382,"label":"User opens a verified public link","variant":"default"},
-    {"id":"native-read","from":"native","to":"weather","y":430,"label":"Authorized weather read","variant":"security","note":"Resolve saved places and current fixes locally"},
-    {"id":"native-evidence","from":"weather","to":"native","y":494,"label":"Fields and coverage","variant":"return","note":"Use the on-device reader and local dialog"},
+    {"id":"native-read","from":"native","to":"weather","y":430,"label":"Authorized weather read","variant":"security","note":"Check private text before a lookup grant"},
+    {"id":"native-evidence","from":"weather","to":"native","y":494,"label":"Fields and coverage","variant":"return","note":"Domestic 24:00 belongs to the next local calendar day"},
     {"id":"native-preview","from":"native","to":"detail","y":568,"label":"Explicit detail action","variant":"default","note":"Private actions recheck local access"}
   ],
   "activations": [

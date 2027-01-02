@@ -133,8 +133,10 @@ export function wall(value: unknown, zone: string | undefined): string | undefin
 export function slot(row: Wire, zone: string): string | undefined {
   if (typeof row.date !== 'string') return wall(row.dateObj, zone);
   const date = calendarDate(row.date);
-  const clock = typeof row.time === 'number' && Number.isInteger(row.time) && row.time >= 0 && row.time <= 24
-    ? String(row.time).padStart(2, '0') + ':00' : row.time;
+  const time = typeof row.time === 'number' && Number.isInteger(row.time) && row.time >= 0 && row.time <= 24
+    ? String(row.time) : row.time;
+  const clock = typeof time === 'string' && /^\d{1,2}$/.test(time)
+    ? time.padStart(2, '0') + ':00' : time;
   return date && typeof clock === 'string' ? wall(date + ' ' + clock, zone) : wall(row.dateObj, zone);
 }
 

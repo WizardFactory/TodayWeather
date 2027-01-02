@@ -9,16 +9,17 @@ public struct AssistantPublicLookup: Sendable {
         public let country: String?
         public let locality: String?
 
-        public init?(language: String, query: String, country: String? = nil, locality: String? = nil) {
+        public init?(language: String, query: String, country: String? = nil, locality: String? = nil,
+                     savedLabels: [String] = []) {
+            let fields = [query, locality].compactMap { $0 }
             guard ["en", "es", "ja", "de", "pt", "fr", "ko"].contains(language),
-                  query.unicodeScalars.count <= 160,
-                  let key = AssistantCatalog.normalized(query), !AssistantCatalog.privateAliases.contains(key),
-                  country.map({ $0.utf8.count == 2 && $0.utf8.allSatisfy { 65...90 ~= $0 } }) != false else { return nil }
-            if let locality {
-                guard locality.unicodeScalars.count <= 160,
-                      let key = AssistantCatalog.normalized(locality), !AssistantCatalog.isPrivateLocality(key)
-                else { return nil }
-            }
+                  fields.allSatisfy({ text in
+                      text.unicodeScalars.count <= 160 &&
+                          AssistantCatalog.normalized(text).map { !AssistantCatalog.hasCoordinates($0) } == true
+                  }),
+                  !AssistantCatalog.matchesPrivateText(fields, savedLabels: savedLabels),
+                  country.map({ $0.utf8.count == 2 && $0.utf8.allSatisfy { 65...90 ~= $0 } }) != false
+            else { return nil }
             self.language = language
             self.query = query
             self.country = country
