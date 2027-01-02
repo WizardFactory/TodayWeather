@@ -327,6 +327,28 @@ mod tests {
             "11F20401"
         );
 
+        // Corrected region.csv cityCodes for the 8 cities whose land area previously relied on mutation.
+        for (region, city, expected_code) in [
+            ("충청북도", "괴산군", "11C10303"),
+            ("충청북도", "보은군", "11C10302"),
+            ("충청북도", "영동군", "11C10402"),
+            ("충청북도", "옥천군", "11C10403"),
+            ("강원도", "태백시", "11D20301"),
+            ("강원특별자치도", "태백시", "11D20301"),
+            ("전라남도", "강진군", "11F20303"),
+            ("전남광주통합특별시", "강진군", "11F20303"),
+            ("전라남도", "장성군", "11F20502"),
+            ("전남광주통합특별시", "장성군", "11F20502"),
+            ("전라남도", "해남군", "11F20302"),
+            ("전남광주통합특별시", "해남군", "11F20302"),
+        ] {
+            assert_eq!(
+                region_code(region, city).unwrap().city_code,
+                expected_code,
+                "{region} {city}"
+            );
+        }
+
         // Unaffected provinces and error message format
         assert_eq!(
             region_code("대구광역시", "군위군").unwrap().city_code,

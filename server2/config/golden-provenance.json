@@ -1123,7 +1123,7 @@
     },
     {
       "path": "server2/tests/domestic/fixtures/source.json.gz",
-      "sha256": "56f6a899267d34f440db2f660f64593807acef9a95eb2ed2cefe140ebc13e714",
+      "sha256": "3d1d2cd9e3ee8115bd02899c3deb7299cb220ba9b493b91b60540d2b89b6f9ec",
       "compression": "gzip",
       "maps": [
         {

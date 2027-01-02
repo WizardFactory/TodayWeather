@@ -337,6 +337,26 @@ test('getRegIdByTown normalizes 강원특별자치도, 전북특별자치도/전
     assert.equal(resolve('전남광주통합특별시', '목포시').val.cityCode, '11F20401');
     assert.equal(resolve('전라남도', '목포시').val.cityCode, '11F20401');
 
+    // Corrected region.csv cityCodes for the 8 cities whose land area previously relied on shared-row mutation.
+    for (const [region, city, expectedCode] of [
+        ['충청북도', '괴산군', '11C10303'],
+        ['충청북도', '보은군', '11C10302'],
+        ['충청북도', '영동군', '11C10402'],
+        ['충청북도', '옥천군', '11C10403'],
+        ['강원도', '태백시', '11D20301'],
+        ['강원특별자치도', '태백시', '11D20301'],
+        ['전라남도', '강진군', '11F20303'],
+        ['전남광주통합특별시', '강진군', '11F20303'],
+        ['전라남도', '장성군', '11F20502'],
+        ['전남광주통합특별시', '장성군', '11F20502'],
+        ['전라남도', '해남군', '11F20302'],
+        ['전남광주통합특별시', '해남군', '11F20302']
+    ]) {
+        const res = resolve(region, city);
+        assert.equal(res.err, 0, region + ' ' + city);
+        assert.equal(res.val.cityCode, expectedCode, region + ' ' + city);
+    }
+
     // Unaffected provinces retain existing behavior.
     assert.equal(resolve('서울특별시', '종로구').val.cityCode, '11B10101');
     assert.equal(resolve('대구광역시', '군위군').val.cityCode, '11H10701');
