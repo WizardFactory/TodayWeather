@@ -264,7 +264,7 @@ function ControllerTown() {
                                         }
                                         else if(item.db === modelMidTemp) {
                                             parm = code.cityCode;
-                                            self._findForecastZoneByName(regionName, cityName,
+                                            self._findForecastZoneByName(regionName, cityName, townName,
                                                 function (err, result) {
                                                     if (err) {
                                                         err.message += ' ' + JSON.stringify(meta);
@@ -2111,7 +2111,7 @@ function ControllerTown() {
                         return callback(null, regInfo);
                     }
 
-                    self._findForecastZoneByName(regionName, cityName,
+                    self._findForecastZoneByName(regionName, cityName, req.params.town,
                         function (err, result) {
                             if (err) {
                                 err.message += ' ' + JSON.stringify(meta);
@@ -4531,9 +4531,13 @@ ControllerTown.prototype._getTownDataFromDB = function(db, indicator, req, cb){
     return [];
 };
 
-ControllerTown.prototype._findForecastZoneByName = function(regionName, cityName, callback) {
+ControllerTown.prototype._findForecastZoneByName = function(regionName, cityName, townName, callback) {
+    if (typeof townName === 'function') {
+        callback = townName;
+        townName = '';
+    }
     var kmaForecastZoneCode = new KmaForecastZoneCode();
-    kmaForecastZoneCode.findForecastZoneByName(regionName, cityName)
+    kmaForecastZoneCode.findForecastZoneByName(regionName, cityName, townName)
         .exec(function (err, results) {
             if (err) {
                 return callback(err);

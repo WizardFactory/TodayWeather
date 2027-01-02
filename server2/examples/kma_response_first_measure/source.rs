@@ -274,8 +274,8 @@ impl KmaStore for Overlay {
             self.base.mid_model(m, id)
         }
     }
-    fn forecast_zone(&self, a: &str, b: &str) -> StoreResult {
-        self.base.forecast_zone(a, b)
+    fn forecast_zone(&self, a: &str, b: &str, c: &str) -> StoreResult {
+        self.base.forecast_zone(a, b, c)
     }
     fn stn_hourly_and_min_rns(&self, a: &Value, b: &str, c: &Value) -> StoreResult {
         self.base.stn_hourly_and_min_rns(a, b, c)

@@ -308,7 +308,7 @@ impl KmaStore for RecordedStore {
     fn mid_model(&self, model: MidModel, reg_id: &Value) -> StoreResult {
         self.answer("mid_model", json!([mid_name(model), reg_id]))
     }
-    fn forecast_zone(&self, region: &str, city: &str) -> StoreResult {
+    fn forecast_zone(&self, region: &str, city: &str, _town: &str) -> StoreResult {
         self.answer("forecast_zone", json!([region, city]))
     }
     fn stn_hourly_and_min_rns(

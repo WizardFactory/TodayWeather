@@ -229,9 +229,10 @@ test('getAllDataFromDb and getMid map 21F2* to 11F20000 and 21F1* to 11F10000',(
         manager:m
     });
     const town=new Town();
+    const zoneCalls=[];
     town._getCoord=(r,c,t,cb)=>cb(null,{mx:50,my:66},{lat:35.0,lon:126.5});
     town._getTownDataFromDB=(db,coord,req,cb)=>cb(null,null);
-    town._findForecastZoneByName=(r,c,cb)=>cb(new Error('skip zone lookup'));
+    town._findForecastZoneByName=(r,c,t,cb)=>{zoneCalls.push([r,c,t]);cb(new Error('skip zone lookup'));};
     town._mergeLandWithTemp=(l,t,cb)=>cb(null,[]);
 
     const cases=[
@@ -246,24 +247,28 @@ test('getAllDataFromDb and getMid map 21F2* to 11F20000 and 21F1* to 11F10000',(
         m.getRegIdByTown(region,city,(err,val)=>{assert.equal(err,0,region+' '+city);resolved=val;});
         assert.equal(resolved.cityCode,expectedCityCode,region+' '+city);
 
+        zoneCalls.length=0;
         const allDbLandIds=[];
         town._getMidDataFromDB=(db,regId,req,cb)=>{
             if(db===modelMidLand) allDbLandIds.push(regId);
             cb(null,{ret:[]});
         };
         let allDbNext=0;
-        town.getAllDataFromDb({params:{region,city,town:''},originalUrl:'/test',sessionID:'s1'},{},()=>{allDbNext++;});
+        town.getAllDataFromDb({params:{region,city,town:'테스트면'},originalUrl:'/test',sessionID:'s1'},{},()=>{allDbNext++;});
         assert.equal(allDbNext,1,'getAllDataFromDb next '+region+' '+city);
         assert.deepEqual(allDbLandIds,[expectedLandRegId],'getAllDataFromDb land regId '+region+' '+city);
+        assert.deepEqual(zoneCalls,[[region,city,'테스트면']],'getAllDataFromDb forwards town '+region+' '+city);
 
+        zoneCalls.length=0;
         const getMidLandIds=[];
         town._getMidDataFromDB=(db,regId,req,cb)=>{
             if(db===modelMidLand) getMidLandIds.push(regId);
             cb(null,{ret:[]});
         };
         let getMidNext=0;
-        town.getMid({params:{region,city},sessionID:'s2'},{},()=>{getMidNext++;});
+        town.getMid({params:{region,city,town:'백령면'},sessionID:'s2'},{},()=>{getMidNext++;});
         assert.equal(getMidNext,1,'getMid next '+region+' '+city);
         assert.deepEqual(getMidLandIds,[expectedLandRegId],'getMid land regId '+region+' '+city);
+        assert.deepEqual(zoneCalls,[[region,city,'백령면']],'getMid forwards town '+region+' '+city);
     }
 });

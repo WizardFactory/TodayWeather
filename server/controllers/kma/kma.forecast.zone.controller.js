@@ -310,7 +310,7 @@ class KmaForecastZoneController {
         return KmaForecastZoneModel.find(Object.assign({retired: {$ne: true}}, query), {_id: 0}).lean();
     }
 
-    findForecastZoneByName(regionName, cityName) {
+    findForecastZoneByName(regionName, cityName, townName) {
         if (regionName === '전남광주통합특별시') {
             regionName = ['동구', '서구', '남구', '북구', '광산구'].indexOf(cityName) >= 0 ? '광주광역시' : '전라남도';
         }
@@ -324,6 +324,9 @@ class KmaForecastZoneController {
            if (regName === '인천') {
                if (cityName === '강화군') {
                    regName = '강화';
+               }
+               else if (cityName === '옹진군' && (townName === '백령면' || townName === '대청면')) {
+                   regName = '백령도';
                }
            }
            else if (regName === '광주') {  //광주광역시

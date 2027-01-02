@@ -217,11 +217,15 @@ pub fn region_code(cx: &Cx) -> Result<V, ()> {
         .map(|v| from_store(&v))
         .map_err(|_| ())
 }
-/// `_findForecastZoneByName(region, city)`: the single regId, or Err.
+/// `_findForecastZoneByName(region, city, town)`: the single regId, or Err.
 pub fn forecast_zone(cx: &Cx) -> Result<V, ()> {
     let region = to_str(&cx.param("region"));
     let city = to_str(&cx.param("city"));
-    let list = cx.store.forecast_zone(&region, &city).map_err(|_| ())?;
+    let town = to_str(&cx.param("town"));
+    let list = cx
+        .store
+        .forecast_zone(&region, &city, &town)
+        .map_err(|_| ())?;
     let list = from_store(&list);
     let a = list.a();
     if a.len() == 1 {

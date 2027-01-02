@@ -157,7 +157,7 @@ pub fn same_zone_answers(run: &OrderedJson, zones: &Zones, what: &str) {
     for q in items_of(at(run, &["queries"])) {
         let args: Vec<String> = items_of(at(q, &["args"])).iter().map(text).collect();
         let found: Vec<OrderedJson> = zones
-            .find_by_name(&args[0], &args[1])
+            .find_by_name(&args[0], &args[1], args.get(2).map_or("", String::as_str))
             .iter()
             .map(Doc::json)
             .collect();
