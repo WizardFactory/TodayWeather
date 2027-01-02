@@ -57,6 +57,26 @@ test('pollen text uses the answer language and never displays unknown or malform
   }
 });
 
+test('Japanese cedar and cypress pollen have distinct names in all seven languages', () => {
+  const readings = {
+    en: ['Japanese cedar: Low', 'Japanese cypress: Moderate'],
+    es: ['Cedro japonés: Bajo', 'Ciprés japonés: Moderado'],
+    ja: ['スギ: 少ない', 'ヒノキ: 普通'],
+    de: ['Japanische Sicheltanne: Niedrig', 'Hinoki-Scheinzypresse: Mäßig'],
+    pt: ['Cedro-japonês: Baixo', 'Cipreste-japonês: Moderado'],
+    fr: ['Cèdre du Japon: Faible', 'Cyprès du Japon: Modéré'],
+    ko: ['삼나무: 낮음', '편백나무: 보통'],
+  };
+  const facts = ['plant_JAPANESE_CEDAR_index_2', 'plant_JAPANESE_CYPRESS_index_3'].map(value => ({
+    site: site.id, metric: 'pollen', unit: 'category', basis: 'forecast', source: 'Fixture',
+    from: '2026-12-31T00:00:00Z', until: '2027-01-01T00:00:00Z', value,
+  }));
+  for (const [language, names] of Object.entries(readings)) {
+    const text = formatWeatherResult({ language, status: 'ok', places: [site], facts });
+    for (const reading of names) assert.ok(text.includes(reading), `${language}: ${text}`);
+  }
+});
+
 test('Portuguese pollutant text uses Brazilian names', () => {
   const base = {
     site: site.id, unit: 'ppb', basis: 'observed', source: 'Fixture', value: 1,

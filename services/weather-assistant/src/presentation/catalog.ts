@@ -17,6 +17,8 @@ export interface Phrases {
 }
 
 // Pollen enum codes: https://developers.google.com/maps/documentation/pollen/reference/rest/v1/forecast/lookup#Plant
+// Supported plant codes: https://developers.google.com/maps/documentation/pollen/pollen-index#supported-plants
+// Japan coverage: https://developers.google.com/maps/documentation/pollen/coverage
 // Read 2027-01-02. Unspecified codes use the general pollen label.
 export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
   en: {
@@ -140,6 +142,8 @@ export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
       plant_OLIVE: "Olive tree",
       plant_JUNIPER: "Juniper",
       plant_CYPRESS_PINE: "Cypress pine",
+      plant_JAPANESE_CEDAR: "Japanese cedar",
+      plant_JAPANESE_CYPRESS: "Japanese cypress",
       plant_HAZEL: "Hazel",
       plant_MUGWORT: "Mugwort",
       plant_OAK: "Oak",
@@ -289,6 +293,8 @@ export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
       plant_OLIVE: "Olivo",
       plant_JUNIPER: "Enebro",
       plant_CYPRESS_PINE: "Pino ciprés",
+      plant_JAPANESE_CEDAR: "Cedro japonés",
+      plant_JAPANESE_CYPRESS: "Ciprés japonés",
       plant_HAZEL: "Avellano",
       plant_MUGWORT: "Artemisa",
       plant_OAK: "Roble",
@@ -438,6 +444,8 @@ export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
       plant_OLIVE: "オリーブ",
       plant_JUNIPER: "ビャクシン",
       plant_CYPRESS_PINE: "カリトリス",
+      plant_JAPANESE_CEDAR: "スギ",
+      plant_JAPANESE_CYPRESS: "ヒノキ",
       plant_HAZEL: "ハシバミ",
       plant_MUGWORT: "ヨモギ",
       plant_OAK: "オーク",
@@ -587,6 +595,8 @@ export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
       plant_OLIVE: "Olivenbaum",
       plant_JUNIPER: "Wacholder",
       plant_CYPRESS_PINE: "Zypressen-Kiefer",
+      plant_JAPANESE_CEDAR: "Japanische Sicheltanne",
+      plant_JAPANESE_CYPRESS: "Hinoki-Scheinzypresse",
       plant_HAZEL: "Hasel",
       plant_MUGWORT: "Beifuß",
       plant_OAK: "Eiche",
@@ -736,6 +746,8 @@ export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
       plant_OLIVE: "Oliveira",
       plant_JUNIPER: "Zimbro",
       plant_CYPRESS_PINE: "Pinheiro-cipreste",
+      plant_JAPANESE_CEDAR: "Cedro-japonês",
+      plant_JAPANESE_CYPRESS: "Cipreste-japonês",
       plant_HAZEL: "Aveleira",
       plant_MUGWORT: "Artemísia",
       plant_OAK: "Carvalho",
@@ -885,6 +897,8 @@ export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
       plant_OLIVE: "Olivier",
       plant_JUNIPER: "Genévrier",
       plant_CYPRESS_PINE: "Pin cyprès",
+      plant_JAPANESE_CEDAR: "Cèdre du Japon",
+      plant_JAPANESE_CYPRESS: "Cyprès du Japon",
       plant_HAZEL: "Noisetier",
       plant_MUGWORT: "Armoise",
       plant_OAK: "Chêne",
@@ -1034,6 +1048,8 @@ export const presentationCatalogs: Readonly<Record<Language, Phrases>> = {
       plant_OLIVE: "올리브나무",
       plant_JUNIPER: "향나무",
       plant_CYPRESS_PINE: "사이프러스소나무",
+      plant_JAPANESE_CEDAR: "삼나무",
+      plant_JAPANESE_CYPRESS: "편백나무",
       plant_HAZEL: "개암나무",
       plant_MUGWORT: "쑥",
       plant_OAK: "참나무",

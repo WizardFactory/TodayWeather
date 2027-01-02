@@ -45,7 +45,8 @@ class AssistantSummaryTest {
     @Test
     fun indexedPollenUsesLocalizedPlantAndLevelOrGeneralLabel() {
         val plants = listOf("ALDER", "ASH", "BIRCH", "COTTONWOOD", "ELM", "MAPLE", "OLIVE", "JUNIPER",
-            "OAK", "PINE", "CYPRESS_PINE", "HAZEL", "GRAMINALES", "RAGWEED", "MUGWORT")
+            "OAK", "PINE", "CYPRESS_PINE", "HAZEL", "GRAMINALES", "RAGWEED", "MUGWORT",
+            "JAPANESE_CEDAR", "JAPANESE_CYPRESS")
         val levelKeys = listOf("none", "very_low", "low", "moderate", "high", "very_high")
         for (language in listOf("en", "es", "ja", "de", "pt", "fr", "ko")) {
             val generic = phrases.phrase(language, "metrics", "pollen")

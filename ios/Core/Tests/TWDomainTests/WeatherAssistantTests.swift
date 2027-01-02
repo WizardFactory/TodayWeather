@@ -758,6 +758,7 @@ extension WeatherAssistantTests {
         let plants = [
             "ALDER", "ASH", "BIRCH", "COTTONWOOD", "ELM", "MAPLE", "OLIVE", "JUNIPER",
             "OAK", "PINE", "CYPRESS_PINE", "HAZEL", "GRAMINALES", "RAGWEED", "MUGWORT",
+            "JAPANESE_CEDAR", "JAPANESE_CYPRESS",
         ]
         let languages = [
             ("en", "Pollen", "Oak", "Trees", "Reading unavailable", ["None", "Very low", "Low", "Moderate", "High", "Very high"]),
