@@ -29,6 +29,7 @@ struct RegionalContentColumn: ViewModifier {
 struct RegionalDailyRows: View {
     let forecast: RegionalForecast
     let catalog: Catalog
+    let showsWarningMarkers: Bool
 
     var body: some View {
         let days = Array(forecast.weather.dayTable.filter { ($0.fromToday ?? 0) >= 0 }.prefix(10))
@@ -93,7 +94,7 @@ struct RegionalDailyRows: View {
                 Text("UV \(catalog.number(uv))").font(.caption.bold()).accessibilityIdentifier("regional-daily-uv")
             }
             if let date {
-                if warns(on: date) {
+                if showsWarningMarkers, warns(on: date) {
                     Label(catalog("LOC_TYPE_SPECIAL_WEATHER"), systemImage: "exclamationmark.circle.fill")
                         .font(.caption.bold())
                         .accessibilityIdentifier("regional-daily-warning")
@@ -211,7 +212,7 @@ struct ForecastReadingList: View {
                     .accessibilityAddTraits(presentation.state.reading.map { calendar.isDate($0, inSameDayAs: date) } == true &&
                                             presentation.state.isDailyReading ? [.isSelected] : [])
                     if let day {
-                        RegionalDailyRows(forecast: forecast, catalog: catalog).dayRow(day.1, scale: scale, showDate: false)
+                        RegionalDailyRows(forecast: forecast, catalog: catalog, showsWarningMarkers: presentation.state.showsWarningMarkers).dayRow(day.1, scale: scale, showDate: false)
                     } else {
                         Text(catalog("LOC_FORECAST_UNAVAILABLE"))
                     }
@@ -324,7 +325,7 @@ private struct ForecastReadingSheet: View {
                 if daily, let index {
                     let days = forecast.weather.dayTable.filter { RegionalForecast.pointDate($0, zone: forecast.zone) != nil }
                     let day = days[index]
-                    RegionalDailyRows(forecast: forecast, catalog: catalog).dayRow(day, scale: nil, showDate: false)
+                    RegionalDailyRows(forecast: forecast, catalog: catalog, showsWarningMarkers: state.showsWarningMarkers).dayRow(day, scale: nil, showDate: false)
                     if let index = day.str("fsnStr") { Text(index) }
                     if let snow = snowReading(day.num("sn1"), day.num("s06"), hours: day.num("s06Hours")) { Text(snow) }
                     if let sunrise = day.sunrise, !sunrise.isEmpty { Text("\(catalog("LOC_SUNRISE")) · \(sunrise)") }
@@ -448,7 +449,7 @@ struct RegionalWeatherSheet: ViewModifier {
         return content.sheet(item: $state.sheet, onDismiss: state.sheetDismissed) { sheet in
             VStack(spacing: 0) {
                 HStack {
-                    Text(catalog(sheet == .warnings ? "LOC_TYPE_SPECIAL_WEATHER" : sheet == .air ? "LOC_REGIONAL_AIR_DETAIL" : "LOC_FORECAST_DETAIL"))
+                    Text(catalog((sheet == .warnings || sheet == .warningList) ? "LOC_TYPE_SPECIAL_WEATHER" : sheet == .air ? "LOC_REGIONAL_AIR_DETAIL" : "LOC_FORECAST_DETAIL"))
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 12)
@@ -467,8 +468,10 @@ struct RegionalWeatherSheet: ViewModifier {
                 ScrollView {
                     if let forecast = state.forecast {
                         switch sheet {
-                        case .warnings:
-                            WarningDetails(forecast: forecast, catalog: catalog, continuationIds: state.presentation?.continuationIds ?? [], openURL: screens.openURL)
+                        case .warnings, .warningList:
+                            WarningDetails(forecast: forecast, catalog: catalog, continuationIds: state.presentation?.continuationIds ?? [],
+                                           additionalWarnings: sheet == .warningList ? state.additionalWarnings : [],
+                                           openURL: screens.openURL)
                         case .reading:
                             ForecastReadingSheet(forecast: forecast, state: state, catalog: catalog)
                         case .air:
@@ -492,6 +495,7 @@ private struct WarningDetails: View {
     let forecast: RegionalForecast
     let catalog: Catalog
     let continuationIds: [String]
+    let additionalWarnings: [CoordinateWarnings.Warning]
     let openURL: (URL) -> Void
 
     var body: some View {
@@ -510,7 +514,22 @@ private struct WarningDetails: View {
                 }
                 if let url = RegionalPolicy.officialWarningPortal("KR").flatMap({ URL(string: $0) }) { sourceLink(url) }
             }
-            ForEach(Array(forecast.warnings.enumerated()), id: \.offset) { _, warning in
+            bulletin(forecast.warnings, continuationIds: continuationIds)
+            if !additionalWarnings.isEmpty {
+                if !forecast.warnings.isEmpty { Divider() }
+                bulletin(additionalWarnings, continuationIds: [])
+                    .accessibilityIdentifier("regional-warning-additional-bulletin")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("regional-warning-sheet")
+    }
+
+    private func bulletin(_ rows: [CoordinateWarnings.Warning], continuationIds: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, warning in
                 Text(plain(warning.payload["headline"]?.stringValue ?? warning.event)).font(.headline)
                 Text([warningIssuer(warning), warningLevel(warning)].filter { !$0.isEmpty }.joined(separator: " · "))
                 if warning.issuer == "meteo-france" {
@@ -534,10 +553,7 @@ private struct WarningDetails: View {
                 Divider()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("regional-warning-sheet")
     }
 
     private func sourceLink(_ url: URL) -> some View {

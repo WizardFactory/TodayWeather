@@ -639,7 +639,7 @@ struct RegionalWeatherTests {
         return formatter.string(from: date)
     }
 
-    nonisolated private static func warning(_ now: Date, expires: TimeInterval) -> Data {
+    nonisolated static func warning(_ now: Date, expires: TimeInterval) -> Data {
         let from = iso(now.addingTimeInterval(-3600)), until = iso(now.addingTimeInterval(expires))
         return Data("""
             {"location":{"lat":40.42,"lon":-3.7,"country":"ES"},"checkedAt":"\(iso(now))",
@@ -650,7 +650,7 @@ struct RegionalWeatherTests {
             """.utf8)
     }
 
-    nonisolated private static func air(_ now: Date, offsets: [TimeInterval] = [3600]) -> Data {
+    nonisolated static func air(_ now: Date, offsets: [TimeInterval] = [3600]) -> Data {
         let rows = offsets.enumerated().map { index, offset in
             """
             {"at":"\(iso(now.addingTimeInterval(offset)))","indexes":{"owm":4},
@@ -663,7 +663,7 @@ struct RegionalWeatherTests {
             """.utf8)
     }
 
-    nonisolated private static func pollen(_ now: Date) -> Data {
+    nonisolated static func pollen(_ now: Date) -> Data {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "Europe/Madrid")

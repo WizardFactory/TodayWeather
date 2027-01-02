@@ -169,9 +169,9 @@ struct WeatherPageView: View {
                             .focused($keyboardFocus, equals: "regional-inline-air")
                             CompactForecastAir(forecast: forecast, catalog: regional.catalog)
                         }
-                        if forecast.hasWarning || forecast.country == "KR" {
+                        if regional.state.hasWarningDetails || forecast.country == "KR" {
                             Button {
-                                if forecast.hasWarning { regional.state.openWarnings() }
+                                if regional.state.hasWarningDetails { regional.state.openWarningList() }
                                 else { actions.perform(.warnings) }
                             } label: {
                                 Label(regional.catalog("LOC_FORECAST_WARNINGS"), systemImage: "exclamationmark.circle")
