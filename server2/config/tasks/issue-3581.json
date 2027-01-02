@@ -1,0 +1,21 @@
+{
+  "task": "issue-3581",
+  "issue": "https://github.com/WizardFactory/TodayWeather/issues/3581",
+  "scope": "Resolve reorganized and renamed Incheon districts (제물포구, 영종구, 서해구, 검단구, 미추홀구) to 2016 KMA life-index areaNo rows in server1 and server2 without modifying 20160704_AreaNoResutl",
+  "server2_paths": [
+    "server2/config/tasks/issue-3581.json",
+    "server2/src/domestic/kma/source/life.rs"
+  ],
+  "outside": [
+    {
+      "path": "server/controllers/controllerTown.js",
+      "category": "legacy-coexistence",
+      "reason": "Map reorganized/renamed Incheon districts in findAreaNo to 2016 modelAreaNo district names for legacy server1 parity"
+    },
+    {
+      "path": "server/test/offline/life-index-area.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression tests covering Incheon district normalization and negative cases in findAreaNo"
+    }
+  ]
+}

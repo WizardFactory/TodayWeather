@@ -277,3 +277,36 @@ test('findAreaNo normalizes renamed and merged provinces before querying modelAr
         assert.equal(h.addressQueries[0]['town.third'], c.town, `${c.region}/${c.city}`);
     }
 });
+
+test('findAreaNo normalizes reorganized and renamed Incheon districts before querying modelAreaNo (#3581)', async () => {
+    const cases = [
+        {region: '인천광역시', city: '제물포구', town: '', wantFirst: '인천광역시', wantSecond: '중구'},
+        {region: '인천광역시', city: '제물포구', town: '동인천동', wantFirst: '인천광역시', wantSecondIn: ['중구', '동구']},
+        {region: '인천광역시', city: '제물포구', town: '만석동', wantFirst: '인천광역시', wantSecondIn: ['중구', '동구']},
+        {region: '인천광역시', city: '영종구', town: '영종동', wantFirst: '인천광역시', wantSecond: '중구'},
+        {region: '인천광역시', city: '서해구', town: '연희동', wantFirst: '인천광역시', wantSecond: '서구'},
+        {region: '인천광역시', city: '검단구', town: '검단1동', wantFirst: '인천광역시', wantSecond: '서구'},
+        {region: '인천광역시', city: '미추홀구', town: '숭의2동', wantFirst: '인천광역시', wantSecond: '남구'},
+        {region: '인천광역시', city: '연수구', town: '', wantFirst: '인천광역시', wantSecond: '연수구'},
+        {region: '인천광역시', city: '부평구', town: '', wantFirst: '인천광역시', wantSecond: '부평구'},
+        {region: '인천광역시', city: '중구', town: '', wantFirst: '인천광역시', wantSecond: '중구'},
+        {region: '인천광역시', city: '동구', town: '', wantFirst: '인천광역시', wantSecond: '동구'},
+        {region: '인천광역시', city: '서구', town: '', wantFirst: '인천광역시', wantSecond: '서구'},
+        {region: '인천광역시', city: '남구', town: '', wantFirst: '인천광역시', wantSecond: '남구'},
+        {region: '서울특별시', city: '중구', town: '', wantFirst: '서울특별시', wantSecond: '중구'}
+    ];
+    for (const c of cases) {
+        const h = harness({noAddress: true});
+        h.req.params = {region: c.region, city: c.city, town: c.town};
+        await h.run();
+        const label = `${c.region}/${c.city}/${c.town}`;
+        assert.equal(h.addressQueries.length, 1, label);
+        assert.equal(h.addressQueries[0]['town.first'], c.wantFirst, label);
+        if (c.wantSecondIn) {
+            assert.deepEqual(Array.from(h.addressQueries[0]['town.second'].$in), c.wantSecondIn, label);
+        } else {
+            assert.equal(h.addressQueries[0]['town.second'], c.wantSecond, label);
+        }
+        assert.equal(h.addressQueries[0]['town.third'], c.town, label);
+    }
+});

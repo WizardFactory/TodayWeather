@@ -150,6 +150,25 @@ impl Areas {
             }
             _ => first,
         };
+        let second_matches = |doc_second: Option<&str>| {
+            if lookup_first == "인천광역시" {
+                match second {
+                    "제물포구" => {
+                        if third.is_empty() {
+                            doc_second == Some("중구")
+                        } else {
+                            matches!(doc_second, Some("중구") | Some("동구"))
+                        }
+                    }
+                    "영종구" => doc_second == Some("중구"),
+                    "서해구" | "검단구" => doc_second == Some("서구"),
+                    "미추홀구" => doc_second == Some("남구"),
+                    _ => doc_second == Some(second),
+                }
+            } else {
+                doc_second == Some(second)
+            }
+        };
         OrderedJson::Array(
             self.docs
                 .iter()
@@ -157,7 +176,7 @@ impl Areas {
                     let t = d.get("town").and_then(Val::as_doc);
                     let f = |k| t.and_then(|t| t.get(k)).and_then(Val::as_str);
                     f("first") == Some(lookup_first)
-                        && f("second") == Some(second)
+                        && second_matches(f("second"))
                         && f("third") == Some(third)
                 })
                 .take(1)
@@ -531,5 +550,96 @@ mod tests {
             table.by_town("알수없는도", "없음시", ""),
             OrderedJson::Array(vec![])
         );
+    }
+
+    fn first_area_no(v: &OrderedJson) -> Option<u64> {
+        let OrderedJson::Array(items) = v else {
+            return None;
+        };
+        let OrderedJson::Object(fields) = items.first()? else {
+            return None;
+        };
+        let key: Vec<u16> = "areaNo".encode_utf16().collect();
+        fields.iter().find_map(|(k, val)| match (k == &key, val) {
+            (true, OrderedJson::Number(n)) => Some(*n as u64),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn by_town_normalizes_incheon_reorganized_and_renamed_districts() {
+        let table = areas();
+
+        // 제물포구: district-level -> 중구 (2811000000), dong-level -> 중구 or 동구
+        let jemulpo_district = table.by_town("인천광역시", "제물포구", "");
+        assert_eq!(first_area_no(&jemulpo_district), Some(2811000000));
+        assert_eq!(jemulpo_district, table.by_town("인천광역시", "중구", ""));
+
+        let jemulpo_dongincheon = table.by_town("인천광역시", "제물포구", "동인천동");
+        assert_eq!(first_area_no(&jemulpo_dongincheon), Some(2811058500));
+        assert_eq!(
+            jemulpo_dongincheon,
+            table.by_town("인천광역시", "중구", "동인천동")
+        );
+
+        let jemulpo_manseok = table.by_town("인천광역시", "제물포구", "만석동");
+        assert_eq!(first_area_no(&jemulpo_manseok), Some(2814051000));
+        assert_eq!(
+            jemulpo_manseok,
+            table.by_town("인천광역시", "동구", "만석동")
+        );
+
+        // 영종구 -> 중구
+        let yeongjong = table.by_town("인천광역시", "영종구", "영종동");
+        assert_eq!(first_area_no(&yeongjong), Some(2811062000));
+        assert_eq!(yeongjong, table.by_town("인천광역시", "중구", "영종동"));
+
+        // 서해구 -> 서구
+        let seohae_yeonhui = table.by_town("인천광역시", "서해구", "연희동");
+        assert!(is_nonempty_array(&seohae_yeonhui));
+        assert_eq!(
+            seohae_yeonhui,
+            table.by_town("인천광역시", "서구", "연희동")
+        );
+
+        // 검단구 -> 서구 (known 2016 dongs & district level match; post-2016 renamed dong misses)
+        let geomdan1 = table.by_town("인천광역시", "검단구", "검단1동");
+        assert_eq!(first_area_no(&geomdan1), Some(2826063000));
+        assert_eq!(geomdan1, table.by_town("인천광역시", "서구", "검단1동"));
+
+        let geomdan_district = table.by_town("인천광역시", "검단구", "");
+        assert_eq!(first_area_no(&geomdan_district), Some(2826000000));
+        assert_eq!(geomdan_district, table.by_town("인천광역시", "서구", ""));
+
+        assert_eq!(
+            table.by_town("인천광역시", "검단구", "검단동"),
+            OrderedJson::Array(vec![])
+        );
+
+        // 미추홀구 -> 남구
+        for dong in ["숭의2동", "주안1동"] {
+            let michuhol = table.by_town("인천광역시", "미추홀구", dong);
+            assert!(is_nonempty_array(&michuhol), "{dong}");
+            assert_eq!(
+                michuhol,
+                table.by_town("인천광역시", "남구", dong),
+                "{dong}"
+            );
+        }
+
+        // Negative cases: untouched Incheon districts and non-Incheon provinces
+        assert!(is_nonempty_array(&table.by_town(
+            "인천광역시",
+            "연수구",
+            ""
+        )));
+        assert!(is_nonempty_array(&table.by_town(
+            "인천광역시",
+            "부평구",
+            ""
+        )));
+        let seoul_junggu = table.by_town("서울특별시", "중구", "");
+        assert!(is_nonempty_array(&seoul_junggu));
+        assert_ne!(seoul_junggu, table.by_town("인천광역시", "중구", ""));
     }
 }

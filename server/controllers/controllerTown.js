@@ -2432,9 +2432,24 @@ function ControllerTown() {
                     else if (lookupRegion === '전남광주통합특별시') {
                         lookupRegion = ['동구', '서구', '남구', '북구', '광산구'].indexOf(req.params.city) >= 0 ? '광주광역시' : '전라남도';
                     }
+                    var lookupCity = req.params.city;
+                    if (lookupRegion === '인천광역시') {
+                        if (lookupCity === '제물포구') {
+                            lookupCity = req.params.town === '' ? '중구' : {$in: ['중구', '동구']};
+                        }
+                        else if (lookupCity === '영종구') {
+                            lookupCity = '중구';
+                        }
+                        else if (lookupCity === '서해구' || lookupCity === '검단구') {
+                            lookupCity = '서구';
+                        }
+                        else if (lookupCity === '미추홀구') {
+                            lookupCity = '남구';
+                        }
+                    }
                     var query = {
                         "town.first": lookupRegion,
-                        "town.second": req.params.city,
+                        "town.second": lookupCity,
                         "town.third" : req.params.town
                     };
                     modelAreaNo.find(query).limit(1).lean().exec(function(err, areaList) {
