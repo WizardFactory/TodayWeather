@@ -4,6 +4,7 @@ These are dated observations and verification records, not claims of current pro
 
 - [AWS traffic aggregates](aws/api-traffic-2026-09-22.md): request windows, aggregate counts and limitations.
 - [Rewrite reference verification](rewrite/README.md): capture diagnostics, selected runtime findings and artifact receipts supporting the reference documentation.
+- [Visual Crossing precipitation probability](visual-crossing-precip-probability-2027-01-02.md): provider definitions and sampled forecast periods behind the omitted overseas hourly probability.
 - [AWS diagram verification](architecture/aws-infrastructure/README.md): historical artifact/delivery identity.
 - `tasks/`: selected source/operational observations and separate builder/verifier records consumed by maintained documents. Recorded verdicts retain their original candidate and limitations.
 - [Repository cleanup verification](tasks/reports-cleanup/verification.md): checks and scope of this migration.

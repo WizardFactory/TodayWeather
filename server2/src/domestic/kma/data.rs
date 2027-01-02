@@ -237,7 +237,11 @@ pub fn land_area_code(city_code: &V) -> String {
     if head3 == "11B" {
         "11B00000".into()
     } else if head3 == "21F" {
-        "11F10000".into()
+        if super::js::slice(&code, 0, Some(4)) == "21F2" {
+            "11F20000".into()
+        } else {
+            "11F10000".into()
+        }
     } else {
         format!("{}0000", super::js::slice(&code, 0, Some(4)))
     }
@@ -313,4 +317,22 @@ pub fn get_all_data_from_db(cx: &mut Cx) -> Flow {
     });
     let _ = r;
     Flow::Next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn land_area_code_splits_21f_by_province() {
+        for (city_code, expected) in [
+            ("21F20801", "11F20000"),
+            ("21F10501", "11F10000"),
+            ("21F", "11F10000"),
+            ("11B10101", "11B00000"),
+            ("11F20401", "11F20000"),
+        ] {
+            assert_eq!(land_area_code(&V::from(city_code)), expected, "{city_code}");
+        }
+    }
 }

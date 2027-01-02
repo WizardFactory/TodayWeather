@@ -195,3 +195,75 @@ test('failed primary DB write reports failure without pruning older records',()=
     env.manager.saveMidLand(parse('organizeLandData',captured)[0].records,err=>{assert(err);done++;});
     assert.equal(done,1);assert.equal(removed,0);
 });
+test('getAllDataFromDb and getMid map 21F2* to 11F20000 and 21F1* to 11F10000',()=>{
+    const serverRoot=path.resolve(__dirname,'../..');
+    const managerHarness=require('./current-manager-harness');
+    const {m}=managerHarness.load({
+        fs:{readFileSync:file=>fs.readFileSync(path.resolve(serverRoot,file))}
+    });
+    m.makeRegIdTable();
+
+    const modelMidForecast={kind:'modelMidForecast'};
+    const modelMidLand={kind:'modelMidLand'};
+    const modelMidTemp={kind:'modelMidTemp'};
+    const noop=function(){};
+    const code=fs.readFileSync(path.join(serverRoot,'controllers/controllerTown.js'),'utf8');
+    const deps={};
+    for(const match of code.matchAll(/require\('([^']+)'\)/g)) deps[match[1]]=noop;
+    Object.assign(deps,{
+        '../lib/midForecastPolicy':require('../../lib/midForecastPolicy'),
+        '../lib/kmaPrecipitation':require('../../lib/kmaPrecipitation'),
+        '../lib/history/observations':require('../../lib/history/observations'),
+        '../lib/foodPoisoning':require('../../lib/foodPoisoning'),
+        '../lib/kmaTimeLib':h.load('lib/kmaTimeLib.js',{},{Date,log:h.logger([])}),
+        '../config/config':{db:{version:'1.0'}},
+        '../models/modelMidForecast':modelMidForecast,
+        '../models/modelMidLand':modelMidLand,
+        '../models/modelMidTemp':modelMidTemp,
+        './geo.controller':function(){this._isKoreaArea=()=>true;},
+        async:require('async'),
+        sprintf:require('sprintf')
+    });
+    const Town=h.load('controllers/controllerTown.js',deps,{
+        log:h.logger([]),
+        manager:m
+    });
+    const town=new Town();
+    town._getCoord=(r,c,t,cb)=>cb(null,{mx:50,my:66},{lat:35.0,lon:126.5});
+    town._getTownDataFromDB=(db,coord,req,cb)=>cb(null,null);
+    town._findForecastZoneByName=(r,c,cb)=>cb(new Error('skip zone lookup'));
+    town._mergeLandWithTemp=(l,t,cb)=>cb(null,[]);
+
+    const cases=[
+        ['전남광주통합특별시','무안군','21F20801','11F20000'],
+        ['전라남도','무안군','21F20801','11F20000'],
+        ['전북특별자치도','군산시','21F10501','11F10000'],
+        ['서울특별시','종로구','11B10101','11B00000'],
+        ['전남광주통합특별시','목포시','11F20401','11F20000']
+    ];
+    for(const [region,city,expectedCityCode,expectedLandRegId] of cases) {
+        let resolved;
+        m.getRegIdByTown(region,city,(err,val)=>{assert.equal(err,0,region+' '+city);resolved=val;});
+        assert.equal(resolved.cityCode,expectedCityCode,region+' '+city);
+
+        const allDbLandIds=[];
+        town._getMidDataFromDB=(db,regId,req,cb)=>{
+            if(db===modelMidLand) allDbLandIds.push(regId);
+            cb(null,{ret:[]});
+        };
+        let allDbNext=0;
+        town.getAllDataFromDb({params:{region,city,town:''},originalUrl:'/test',sessionID:'s1'},{},()=>{allDbNext++;});
+        assert.equal(allDbNext,1,'getAllDataFromDb next '+region+' '+city);
+        assert.deepEqual(allDbLandIds,[expectedLandRegId],'getAllDataFromDb land regId '+region+' '+city);
+
+        const getMidLandIds=[];
+        town._getMidDataFromDB=(db,regId,req,cb)=>{
+            if(db===modelMidLand) getMidLandIds.push(regId);
+            cb(null,{ret:[]});
+        };
+        let getMidNext=0;
+        town.getMid({params:{region,city},sessionID:'s2'},{},()=>{getMidNext++;});
+        assert.equal(getMidNext,1,'getMid next '+region+' '+city);
+        assert.deepEqual(getMidLandIds,[expectedLandRegId],'getMid land regId '+region+' '+city);
+    }
+});
