@@ -8,6 +8,8 @@
     <string name="regional_air_forecast">대기질 예보 · %1$s</string>
     <string name="regional_air_model_forecast">대기질 예보</string>
     <string name="regional_air_unavailable">이 지역의 대기질 자료를 제공할 수 없습니다.</string>
+    <string name="regional_air_link_loading">%1$s 자료를 불러오는 중…</string>
+    <string name="regional_air_link_unavailable">%1$s 자료를 이용할 수 없습니다.</string>
     <string name="regional_aqi_elevated">대기오염 높음</string>
     <string name="regional_wind_gust">바람과 돌풍</string>
     <string name="regional_feels">체감온도 · 자외선 · 습도</string>

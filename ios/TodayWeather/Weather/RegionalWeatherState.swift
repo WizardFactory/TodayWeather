@@ -55,8 +55,44 @@ final class RegionalWeatherState {
     @ObservationIgnored private var pollenMemory: [SelectionTarget: (SelectionProducts.Dispatch, CoordinatePollenForecast)] = [:]
     @ObservationIgnored private var selectionScope: ForecastSelectionScope?
     private var presentationRevision = 0
-    private var pendingAir: City?
-    var sheet: Sheet?
+    private var linkedAir: City?
+    private var airLoadingRevision: Int?
+    private var retryingAirWeather: Int?
+    var sheet: Sheet? {
+        didSet {
+            if oldValue == .air && sheet != .air { linkedAir = nil }
+        }
+    }
+
+    var hasExplicitAir: Bool {
+        guard let linkedAir, let place = session.selected, !place.disable else { return false }
+        return linkedAir.key == WeatherRepository.key(place) && linkedAir.location == place.location
+    }
+
+    var hasUsableWeather: Bool {
+        session.selected.flatMap(session.repository.regionalEntry)?.weather["currentWeather"] != nil
+    }
+
+    var airLinkLoading: Bool {
+        guard connected, let place = session.selected, let units = session.state?.units else { return false }
+        let entry = session.repository.regionalEntry(place)
+        return session.loadingSelected || weatherLoad(place, units: units) == .running || retryingAirWeather != nil ||
+            (airLoadingRevision == generation && entry?.isLive == true && matchingReadingGeneration(entry))
+    }
+
+    func airRetryAccepted() {
+        if hasExplicitAir { retryingAirWeather = session.applies }
+    }
+
+    func airRetryDismissed() {
+        if sheet != .air && !explicitAirTabVisible { linkedAir = nil }
+        retryingAirWeather = nil
+        reconcileAvailability()
+    }
+
+    private var explicitAirTabVisible: Bool {
+        hasExplicitAir && hasAirTab && shell.selected == .air && hasUsableWeather
+    }
     private(set) var sheetDismissals = 0
 
     func sheetDismissed() {
@@ -235,7 +271,13 @@ final class RegionalWeatherState {
             ForecastPresentation.canReplace(pollen?.selectionPayload, target: $0.target, scope: current, at: instant,
                                             zone: entry?.timeZoneId)
         } == true
-        let shownAir = acceptedAir ? air : detailAir.flatMap { now < $0.validUntil ? $0 : nil } ?? air
+        // A manual envelope can outlive its last available forecast row.
+        let shownAir = acceptedAir ? air : [detailAir, air].compactMap { $0 }.first { forecast in
+            now < forecast.validUntil && forecast.rows.contains { row in
+                (RegionalForecast.instant(row["at"]?.stringValue) ?? .distantPast) > now &&
+                    !RegionalForecast.airReadings(indexes: row["indexes"], pollutants: row["pollutants"]).isEmpty
+            }
+        }
         let shownPollen = acceptedPollen ? pollen : detailPollen.flatMap { now < $0.validUntil ? $0 : nil } ?? pollen
         let record = entry?.weather ?? JSONObject()
         guard record["currentWeather"] != nil || matches && (shownAir != nil || shownWarnings != nil) else { return nil }
@@ -288,11 +330,13 @@ final class RegionalWeatherState {
     }
 
     func openAir(pollutant: String?, fromLink: Bool = false) {
-        preferredPollutant = pollutant
-        if forecast?.hasAir == true {
+        preferredPollutant = pollutant ?? "aqi"
+        if fromLink, let place = session.selected {
+            linkedAir = city(place, entry: session.repository.regionalEntry(place))
+            retryingAirWeather = nil
+        } else if forecast?.hasAir == true {
+            linkedAir = nil
             sheet = .air
-        } else if fromLink, let place = session.selected {
-            pendingAir = city(place, entry: session.repository.regionalEntry(place))
         }
     }
 
@@ -303,7 +347,8 @@ final class RegionalWeatherState {
     func openWarningList() { sheet = .warningList }
 
     func closeForLink() {
-        pendingAir = nil
+        linkedAir = nil
+        retryingAirWeather = nil
         sheet = nil
     }
 
@@ -313,7 +358,8 @@ final class RegionalWeatherState {
         let entry = place.flatMap(session.repository.regionalEntry)
         guard active, let place, !place.disable, let state = session.state else {
             sheet = nil
-            pendingAir = nil
+            linkedAir = nil
+            retryingAirWeather = nil
             if selectionActive {
                 selectionActive = false
                 warningTicket = nil
@@ -348,7 +394,14 @@ final class RegionalWeatherState {
             detailPollen = nil
         }
         reconcileSelection(place, entry: entry, units: state.units)
-        if let pendingAir, pendingAir.key != city.key || pendingAir.location != city.location { self.pendingAir = nil }
+        if let retryingAirWeather, session.loadingSelected || session.retry || session.applies > retryingAirWeather + 1 {
+            self.retryingAirWeather = nil
+        }
+        if linkedAir != nil && (!hasExplicitAir || shell.selected != (hasAirTab ? .air : .forecast)) {
+            linkedAir = nil
+            retryingAirWeather = nil
+            if sheet == .air { sheet = nil }
+        }
         guard request != next || refresh else {
             reconcileAvailability()
             scheduleDeadline()
@@ -367,7 +420,7 @@ final class RegionalWeatherState {
         } else if preferencesChanged {
             awaitsPreferenceWeather = true
         }
-        if cityChanged {
+        if cityChanged && !(sheet == .air && hasExplicitAir) {
             sheet = nil
         }
         let warningContextChanged = cityChanged || preferencesChanged || refresh
@@ -395,6 +448,7 @@ final class RegionalWeatherState {
         load?.cancel()
         generation += 1
         let revision = generation
+        airLoadingRevision = entry?.isLive == true && entry?.coordinateAirForecastAvailable == true ? revision : nil
         let repository = session.repository
         let language = next.locale
         let airTicket = products.dispatch(.air)
@@ -414,6 +468,7 @@ final class RegionalWeatherState {
                     let at = ForecastPresentation.milliseconds(self.session.now)
                     switch result {
                     case .air(let response):
+                        self.airLoadingRevision = nil
                         if let response, let airTicket, let dispatchedScope,
                            ForecastPresentation.canReplace(response.selectionPayload, target: airTicket.target,
                                                            scope: dispatchedScope, at: at),
@@ -570,11 +625,15 @@ final class RegionalWeatherState {
             sheet == .warningList && forecast?.hasWarning != true && additionalWarnings.isEmpty {
             sheet = nil
         }
-        if sheet == .air, forecast?.hasAir != true { sheet = nil }
-        if pendingAir != nil, shell.selected == .forecast, forecast?.hasAir == true {
-            pendingAir = nil
+        if sheet == .air && !hasExplicitAir && forecast?.hasAir != true { sheet = nil }
+        if hasExplicitAir && !hasAirTab && shell.selected == .forecast && sheet == nil &&
+            hasUsableWeather && !session.retry && (forecast?.hasAir == true || !session.loadingSelected || offerLiveAirPage) {
             sheet = .air
         }
+    }
+
+    private var offerLiveAirPage: Bool {
+        session.selected.flatMap(session.repository.regionalEntry)?.isLive == true
     }
 
     private func scheduleDeadline() {

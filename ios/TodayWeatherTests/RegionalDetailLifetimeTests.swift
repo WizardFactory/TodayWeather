@@ -507,6 +507,66 @@ extension HostedShellTests {
             f.checkRequests(2)
         }
 
+
+        @Test(arguments: ["en-US", "en-KR"], [false, true])
+        func explicitAirAdvertisesOnlyItsMatchingOperation(language: String, leaveEarly: Bool) async throws {
+            let f = try await Fixture(language: language)
+            defer { f.close() }
+            try await f.calls(1)
+            f.screens.openLinkTab(.air, pollutant: "pm25")
+            let fourthTab = language == "en-KR"
+            #expect(f.screens.session.selected?.name == "Madrid")
+            #expect(f.screens.regional.hasExplicitAir)
+            try #require(await AirLiveTests.wait(3) { f.view.element("regional-air-loading") != nil })
+            #expect(f.view.element("regional-air-unavailable") == nil)
+            #expect(f.regional.sheet == (fourthTab ? nil : .air))
+            if leaveEarly {
+                if fourthTab { f.screens.airWeatherTapped() }
+                else { try await f.closeSheet() }
+            }
+            f.http.release("air-forecast", 0, Data())
+            if leaveEarly {
+                try await f.view.settle()
+                #expect(!f.regional.hasExplicitAir)
+                #expect(f.view.element("regional-air-unavailable") == nil)
+                #expect(f.regional.sheet == nil)
+            } else {
+                try #require(await AirLiveTests.wait(3) { f.view.element("regional-air-unavailable") != nil })
+                #expect(f.view.element("regional-air-unavailable")?.accessibilityLabel?.contains("PM2.5") == true)
+            }
+            f.release(0, releaseReadings: false)
+            f.http.release("pollen-forecast", 0, RegionalWeatherTests.pollen(f.time))
+            f.checkRequests(1)
+        }
+
+        @Test
+        func latestManualEnvelopeCannotHideStillFutureOriginalAir() async throws {
+            let f = try await Fixture(language: "en-US")
+            defer { f.close() }
+            try await f.calls(1)
+            f.release(0, releaseReadings: false)
+            try f.releaseLowAir(0, point: 600, explicitExpiry: 900)
+            f.http.release("pollen-forecast", 0, RegionalWeatherTests.pollen(f.time))
+            try await f.checkManualDetails()
+            f.screens.handle(.resume)
+            try await f.calls(2)
+            try await f.visitLocations()
+            try await f.returnToForecast()
+            f.release(1, releaseReadings: false)
+            try f.releaseLowAir(1, point: 120, explicitExpiry: 800)
+            f.http.release("pollen-forecast", 1, RegionalWeatherTests.pollen(f.time))
+            // Withdrawal of promotion exposes the newer, successfully decoded manual response.
+            f.regional.connectionChanged(online: false)
+            try #require(await AirLiveTests.wait(3) {
+                f.regional.forecast?.airHours.first?.at == f.time.addingTimeInterval(120)
+            }, "R2 must be readable before its last future point expires")
+            f.regional.openAir(pollutant: "pm25")
+            await f.advance(by: 120.001)
+            #expect(f.regional.forecast?.airHours.first?.at == f.time.addingTimeInterval(600))
+            #expect(f.view.element("regional-air-sheet") != nil)
+            f.checkRequests(2)
+        }
+
         @Test(arguments: ["foreign", "mixed", "mixed-clear"])
         func frenchManualDetailRequiresTheOriginalIssuer(_ variant: String) async throws {
             let f = try await Fixture(language: "en-US", country: "FR")

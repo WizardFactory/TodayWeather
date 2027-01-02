@@ -109,11 +109,11 @@ abstract class DeepLinkScreens {
     /** What the share button sent: the tab shared from and its pollutant. */
     protected val shared = mutableListOf<Pair<WeatherView, String?>>()
 
-    protected fun show(places: List<Place>, deviceRegion: String = "KR", regional: Boolean = false) {
+    protected fun show(places: List<Place>, deviceRegion: String = "KR", regional: Boolean = false, response: String? = null) {
         memory = Memory(AppState(places = places, placeIndex = 0, units = UnitSettings.defaults("KR"),
             cordovaExtras = mapOf("startVersion" to JsonPrimitive(1))))
         preview = LinkPreview(memory)
-        val http = HttpGet { _, _ -> seoulBody }
+        val http = HttpGet { _, _ -> response ?: seoulBody }
         val repository = WeatherRepository("https://server.test.invalid", null, http, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         val session = WeatherSession(repository, scope, preview, { listOf("ko-KR") }, { null })
         opener = LinkOpener(memory.flow, preview, openPlace = { session.openPlace(it.toDouble()) },
@@ -161,6 +161,20 @@ abstract class DeepLinkScreens {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
 class DeepLinkScreenTest : DeepLinkScreens() {
+
+    @Test
+    fun madridPm25ExplainsSettledAbsentAir() {
+        val madrid = Place(false, false, "Madrid", "", "ES", Location(40.417, -3.704))
+        val response = """{"country":"ES","thisTime":[{"date":"20270102","time":12,"t3h":12},{"date":"20270102","time":13,"t3h":13}],
+            "hourly":[{"date":"20270102","time":13,"t3h":13}],"daily":[{"date":"20270102","tmn":9,"tmx":14}],
+            "air":[],"timezone":{"timezoneId":"Europe/Madrid"}}"""
+        show(listOf(madrid), deviceRegion = "ES", regional = true, response = response)
+        open("https://link.todayweather.ai/loc?lat=40.417&lon=-3.704&name=Madrid&view=air&pollutant=pm25")
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithText("Madrid").assertIsDisplayed()
+        rule.onNodeWithTag("regional-air-details").assertIsDisplayed()
+    }
+
     @Test
     fun aLinkToAPlaceNotSavedShowsItOnItsTabWithAddToFavorites() {
         show(listOf(hoehyeon))

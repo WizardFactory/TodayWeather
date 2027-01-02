@@ -480,14 +480,34 @@ struct RegionalWeatherSheet: ViewModifier {
                                 RegionalReadingText(reading: reading, texts: .of(screens.shell.locale.catalog))
                                     .padding([.horizontal, .top], 12)
                             }
-                            RegionalAirDetails(forecast: forecast, catalog: catalog, pollutant: state.preferredPollutant)
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("regional-air-sheet")
+                            VStack(alignment: .leading, spacing: 6) {
+                                if state.hasExplicitAir {
+                                    RegionalAirLinkStatus(forecast: forecast, catalog: catalog,
+                                                          pollutant: state.preferredPollutant ?? "aqi",
+                                                          linkedReading: screens.regionalReading, pending: state.airLinkLoading)
+                                        .padding(.horizontal, 12)
+                                }
+                                RegionalAirDetails(forecast: forecast, catalog: catalog, pollutant: state.preferredPollutant)
+                            }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("regional-air-sheet")
                         }
                     }
                 }
             }
+            .accessibilityHidden(retryPopup(for: sheet, screens: screens) != nil)
+            .overlay {
+                if let retry = retryPopup(for: sheet, screens: screens) {
+                    IonicPopupView(popup: retry, onTap: screens.shell.tapPopupButton)
+                }
+            }
+            .interactiveDismissDisabled(retryPopup(for: sheet, screens: screens) != nil)
         }
+    }
+
+    private func retryPopup(for sheet: RegionalWeatherState.Sheet, screens: WeatherScreens) -> Popup? {
+        guard sheet == .air, screens.regional.hasExplicitAir, screens.session.retry else { return nil }
+        return screens.shell.popups.first
     }
 }
 
@@ -599,6 +619,40 @@ struct CompactForecastAir: View {
         } else if let air = forecast.air {
             Text([catalog("LOC_REGIONAL_FORECAST"), air.attribution].joined(separator: " · "))
                 .accessibilityIdentifier("forecast-compact-air")
+        }
+    }
+}
+
+struct RegionalAirLinkStatus: View {
+    let forecast: RegionalForecast
+    let catalog: Catalog
+    let pollutant: String
+    let linkedReading: RegionalReading?
+    let pending: Bool
+
+    var body: some View {
+        if !available {
+            let key = pending ? "LOC_REGIONAL_AIR_LINK_LOADING" : "LOC_REGIONAL_AIR_LINK_UNAVAILABLE"
+            let name = ["aqi": "AQI", "pm25": "PM2.5", "pm10": "PM10",
+                        "o3": "O₃", "no2": "NO₂", "so2": "SO₂", "co": "CO"][pollutant] ?? pollutant
+            Text(String(format: catalog(key), name))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier(pending ? "regional-air-loading" : "regional-air-unavailable")
+        }
+    }
+
+    private var available: Bool {
+        if linkedReading?.metric == pollutant { return true }
+        if let station = forecast.stationAir {
+            if let at = station.observedAt, at >= forecast.now.addingTimeInterval(-10_800),
+               RegionalForecast.airValues(station.measurement)[pollutant] != nil {
+                return true
+            }
+            if station.modeled.contains(where: { $0.readings[pollutant] != nil }) { return true }
+        }
+        return forecast.airHours.contains { hour in
+            if pollutant != "aqi" { return hour.pollutants?[pollutant]?.numberValue?.double != nil }
+            return !RegionalForecast.airReadings(indexes: hour.indexes, pollutants: nil).isEmpty
         }
     }
 }

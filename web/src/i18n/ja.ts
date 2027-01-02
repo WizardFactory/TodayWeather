@@ -502,8 +502,9 @@ const ja: Catalog = {
   "air.legend.forecast": "予報",
   "air.hourlyEmpty": "時間別の大気質データはありません",
   "air.none.title": "大気質の観測データはありません",
-  "air.none.body":
-    "この地域の観測データが届くと表示されます。天気タブで気象予報をご確認ください。",
+  "air.none.body": "この地点の大気質データはありません。",
+  "air.link.loading": "{pollutant}のデータを読み込み中…",
+  "air.link.unavailable": "{pollutant}のデータはありません。",
   "air.provider.title": "提供元による大気質の概要",
   "air.provider.note":
     "観測時刻は未確認 · 測定値ではなく提供元による概要です。",

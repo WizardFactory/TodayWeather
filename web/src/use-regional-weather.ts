@@ -98,10 +98,11 @@ export function useRegionalWeather(
     staleTime: 60_000,
     retry: false,
   });
+  const airEnabled = live && !!weather?.coordinateAirForecastAvailable;
   const air = useQuery({
     queryKey: airKey,
     queryFn: ({ signal }) => complete("air", airKey, () => fetchCoordinateAirForecast(weather!, signal)),
-    enabled: live && !!weather?.coordinateAirForecastAvailable,
+    enabled: airEnabled,
     staleTime: 3_600_000,
     retry: false,
   });
@@ -164,6 +165,7 @@ export function useRegionalWeather(
   return {
     active, selection, messages, warningZone: zone, cacheCompatibility: !online || scope.status === "cache",
     warningCached: !!cachedBulletin && !receipt,
+    airLoading: airEnabled && air.fetchStatus === "fetching",
     forecast: weather
       ? regionalForecast(weather, now, active.length > 0, live && weather.coordinateAirForecastAvailable ? air.data ?? undefined : undefined,
         live && weather.coordinatePollenForecastAvailable ? pollen.data ?? undefined : undefined)

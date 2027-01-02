@@ -71,6 +71,9 @@ struct AirPageView: View {
     var regionalCatalog: Catalog?
     var regionalReading: RegionalReading?
     var regionalTexts = RegionalNavigationTexts.of("en")
+    var linkedPollutant: String?
+    var linkWeatherReady = false
+    var linkPending = false
     @Environment(\.shellInsets) private var shellInsets
 
     var body: some View {
@@ -97,11 +100,18 @@ struct AirPageView: View {
                 Spacer().frame(height: WeatherMetrics.gap)
             }
             if let regional, let regionalCatalog {
+                if let linkedPollutant, linkWeatherReady {
+                    RegionalAirLinkStatus(forecast: regional, catalog: regionalCatalog, pollutant: linkedPollutant,
+                                          linkedReading: regionalReading, pending: linkPending)
+                        .foregroundStyle(colors.page.text.color)
+                        .padding(12)
+                        .modifier(RegionalContentColumn())
+                }
                 if regional.hasAir {
                     RegionalAirDetails(forecast: regional, catalog: regionalCatalog)
                         .modifier(RegionalContentColumn())
                         .foregroundStyle(colors.page.text.color)
-                } else if regional.country != "KR" {
+                } else if linkedPollutant == nil && regional.country != "KR" {
                     Text(regionalCatalog("LOC_REGIONAL_AIR_UNAVAILABLE"))
                         .foregroundStyle(colors.page.text.color)
                         .padding(12)

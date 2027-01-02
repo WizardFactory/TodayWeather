@@ -495,8 +495,9 @@ const ko = {
   "air.legend.forecast": "예보",
   "air.hourlyEmpty": "시간별 대기질 자료가 없습니다",
   "air.none.title": "대기질 관측 자료가 없습니다",
-  "air.none.body":
-    "이 지역에 대한 관측 자료가 도착하면 표시됩니다. 날씨 탭에서 기상 예보를 확인해 주세요.",
+  "air.none.body": "이 지역의 대기질 자료를 이용할 수 없습니다.",
+  "air.link.loading": "{pollutant} 자료를 불러오는 중…",
+  "air.link.unavailable": "{pollutant} 자료를 이용할 수 없습니다.",
   "air.provider.title": "제공사 대기질 요약",
   "air.provider.note": "관측 시각 미확인 · 측정값이 아닌 제공사 요약입니다.",
   "air.forecastSource": "예보자료: {source}",

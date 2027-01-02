@@ -310,6 +310,8 @@
 "LOC_RATE_THIS_APP" = "Bewertung hinterlassen";
 "LOC_REFRESH_INTERVAL" = "Update-Zeitraum";
 "LOC_REGIONAL_AIR_DETAIL" = "Details zur Luftqualität";
+"LOC_REGIONAL_AIR_LINK_LOADING" = "Daten für %@ werden geladen…";
+"LOC_REGIONAL_AIR_LINK_UNAVAILABLE" = "Für %@ sind keine Daten verfügbar.";
 "LOC_REGIONAL_AIR_PILL" = "Luftqualität und Pollen";
 "LOC_REGIONAL_AIR_UNAVAILABLE" = "Für diesen Ort sind keine Luftqualitätsdaten verfügbar.";
 "LOC_REGIONAL_APPROXIMATE" = "Ungefähr";

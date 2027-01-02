@@ -512,8 +512,9 @@ const pt: Catalog = {
   "air.legend.forecast": "Previsão",
   "air.hourlyEmpty": "Sem dados de qualidade do ar por hora",
   "air.none.title": "Sem observações de qualidade do ar",
-  "air.none.body":
-    "As observações desta área aparecerão quando chegarem. Confira a previsão na aba Tempo.",
+  "air.none.body": "Não há dados de qualidade do ar para este local.",
+  "air.link.loading": "Carregando dados de {pollutant}…",
+  "air.link.unavailable": "Os dados de {pollutant} estão indisponíveis.",
   "air.provider.title": "Resumo de qualidade do ar do provedor",
   "air.provider.note":
     "Horário de observação desconhecido · resumo do provedor, não valores medidos.",

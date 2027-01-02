@@ -123,6 +123,7 @@ internal class RegionalForecast private constructor(
     val country: String?,
     val warningZone: TimeZone?,
     val allowsCompatibility: Boolean,
+    val airLoading: Boolean = false,
 ) {
     val hasWarning get() = warnings.isNotEmpty()
     val hasAir get() = airStations.isNotEmpty() || !airSummary.isNullOrBlank() || airForecast != null
@@ -148,6 +149,7 @@ internal class RegionalForecast private constructor(
             presentation: ForecastPresentation? = null, presentAt: ((Long) -> ForecastPresentation)? = null,
             weatherFailed: Boolean = false,
             allowsCompatibility: Boolean = true,
+            airLoading: Boolean = false,
         ): RegionalForecast {
             val weather = entry?.liveWeather ?: entry?.weather
             val warningZone = zone(entry?.timeZoneId) ?: TimeZone.getTimeZone("Asia/Seoul").takeIf { country == "KR" }
@@ -278,7 +280,7 @@ internal class RegionalForecast private constructor(
                 .mapNotNull { it.wbgtC }.maxOrNull()
             return RegionalForecast(policy, active, hours, readingHours, days, airStations,
                 current?.text("summaryAir"), airForecast, zone, units, now, feelsPeak, uvPeak, wbgtPeak,
-                if (kma) ForecastFormat.pollenRows(todayRow) ?: todayRow?.domesticPollen()?.map { it.second }.orEmpty() else emptyList(), feedsPending, presentation, presentAt, country, warningZone, allowsCompatibility)
+                if (kma) ForecastFormat.pollenRows(todayRow) ?: todayRow?.domesticPollen()?.map { it.second }.orEmpty() else emptyList(), feedsPending, presentation, presentAt, country, warningZone, allowsCompatibility, airLoading)
         }
     }
 }

@@ -57,6 +57,20 @@
       "screenshot": "screenshots/web-vigilance-periods.png",
       "caption": "In this Paris example, the forecast summary shows yellow with a later increase to red. The original list shows the yellow, orange and red periods.",
       "expected": "The list identifies the issuing agency and retains the original warning periods. Times are marked UTC until the app knows the location's time zone."
+    },
+    {
+      "title": "Follow the link to a pollutant",
+      "instruction": "Open a shared Air link. On a Korean-region device, check the Air tab. On other devices, look for the Air details over the forecast.",
+      "screenshot": "screenshots/web-madrid-air-loading.png",
+      "caption": "The Air tab shows Madrid and names PM2.5 while the reading loads.",
+      "expected": "The requested pollutant remains selected. If the weather is still loading, the forecast may show loading or saved weather first."
+    },
+    {
+      "title": "Read the result and return to the forecast",
+      "instruction": "Read the available pollutant information. If the reading is unavailable, check any other readings shown. Close the sheet or leave the Air tab to return.",
+      "screenshot": "screenshots/web-madrid-air-unavailable.png",
+      "caption": "The Air details explain that PM2.5 is unavailable for this request. Close returns to the forecast.",
+      "expected": "A missing reading remains unavailable. If the forecast itself fails, use its retry control. Canceling before the Air detail opens leaves it closed."
     }
   ]
 }

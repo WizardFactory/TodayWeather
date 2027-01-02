@@ -109,10 +109,32 @@
       ],
       "sha256": "3777498ee24502b637ae8d53d720bcd44e1157f0c01c0481d41337a462a8e978",
       "clock_epoch_ms": 1797207600000
+    },
+    "screenshots/web-madrid-air-loading.png": {
+      "platform": "Chromium on WebApp with offline fixture intercepts",
+      "scenario": "#2613 C10/C11, explicit public coordinate link",
+      "locale": "ko-KR",
+      "size": [
+        1280,
+        720
+      ],
+      "state": "Madrid PM2.5 with an Air response in flight on the Air tab",
+      "sha256": "24e3cd8cf6a7949eb545db3c7bdbe9f299fb22a899579bcf15c7ed38a05f665c"
+    },
+    "screenshots/web-madrid-air-unavailable.png": {
+      "platform": "Chromium on WebApp with offline fixture intercepts",
+      "scenario": "#2613 C10/C11, explicit public coordinate link",
+      "locale": "en-US",
+      "size": [
+        1280,
+        720
+      ],
+      "state": "Saved Madrid PM2.5 with coordinate Air disabled, in-place Air detail",
+      "sha256": "1fab8064007773fd1d609f1c0d1500302853be7be123e6de6dfd87d49d4e732d"
     }
   },
-  "manual_sha256": "6263ad5fdb8d77843c5d26462f631b1673474f9aaaa865761998d97065fcaba1",
-  "pdf_sha256": "40251a5747c3347c2a6b15b6b766056e5bf38132ec361880112bf8fdaebc9107",
+  "manual_sha256": "0634a57b7af91b5481626b1d1202d77212a689175ccc74b418d4439f7cf2e8b9",
+  "pdf_sha256": "fdd6059d5655104a29560e27172306dc4f930d8f6593c9f46df9819d7667a873",
   "sources": {
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/RegionalNavigationDeviceTest.kt": "b750f28e86562454d604ca1141317873d895dec616aa8beb7b92849f3ac5184b",
     "ios/TodayWeatherTests/RegionalNavigationTests.swift": "4210d2553586e7a295b9d024844867430a75b1d43928f412b60ed7af58a55288",
@@ -140,5 +162,24 @@
       "web/src/use-regional-weather.ts": "79e0e6b9c87d990b9d6640483ae3e805c02cb0e2b25e9da927615798e5fb9358"
     },
     "corrects": "30afac8e2f034383f9ee04957979894769740622"
+  },
+  "explicit_air_capture": {
+    "date": "2027-01-02",
+    "change": "#2613 C round 6",
+    "revision_base": "457d2c86cdca5c5a0cc3b1e7b5922985d8d02a9c",
+    "source_sha256": {
+      "web/src/App.tsx": "844125c8316f6c84fd14da9b298d46b5df4499dc75820ce27fa957d97d647c1d",
+      "web/src/Weather.tsx": "a8aac2c7d11b431f2f005b31c29b3ee6093dc9984b941c4397b4aa1e705d88e5",
+      "web/src/RegionalForecast.tsx": "1d06e713837388c3c58fa6158aa84ed6762f975f92937fdecbeedbc2f9ad7d25",
+      "web/src/navigation.tsx": "5fabb5e15a3e72e95217f64eab23f25464cb3d8897974789489959ecbc7ac011",
+      "web/src/use-regional-weather.ts": "506c87fbdd6af6fb63e86abfd60bde9f5060a7c6d8ba07d30c4dda7b018aada4",
+      "web/src/i18n/en.ts": "760630020e13a1ad256da98ed67b9ba448b26ded0e6771e6286daee19ee5cc61",
+      "web/src/i18n/ko.ts": "80fd5b302ad77689afc57881bea57d67a177ab953b668e7d9f217853457f158a",
+      "web/src/demo/weather.json": "040011a6816533cd1544cd5c7ec46e9afc37951e99f2d22183c2daa6a01d3a43",
+      "web/e2e/explicit-air-links.spec.ts": "d4e7588bdf5fc142fa8296736fa6f6f5b589f6c37dcb0882e918d467acaa4ef4"
+    },
+    "release_manifest_sha256": "ced72f6d1efe0f685febd06d7fb570248bf4d9b427ac5ff63009d95bcd24b916",
+    "data": "Offline Madrid demo derivative with coordinate Air either held or disabled. Public-link path replayed on a local origin.",
+    "browser": "Playwright Chromium, desktop layout; English (US) and Korean (KR)."
   }
 }

@@ -31,6 +31,7 @@ final class WeatherScreens {
     /// The pollutant in the URL (`/tab/air?code=`): set by `goAirInfoPage(code)`, kept while the weather tabs change the
     /// path (`$location.path`), cleared by the Locations tab (`href="#/tab/search"`). The Air tab opens on it.
     private(set) var airLink: String?
+    private var retainedAirLink = false
     struct ForecastReturn {
         let id = UUID()
         let place: String
@@ -164,6 +165,11 @@ final class WeatherScreens {
             regionalReading = nil
             self.regionalTab = nil
         }
+        if retainedAirLink && (tab != .air || !regional.hasExplicitAir) {
+            airScope?.endRegionalVisit()
+            airLink = nil
+            retainedAirLink = false
+        }
         if tab == .search { airLink = nil }
         if case .start = shell.screen {
             scope = nil
@@ -211,7 +217,7 @@ final class WeatherScreens {
         let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
         // No enabled place: AirCtrl only stops (the Air tab's tap opened O02 before, IN-10).
         visit.open(selectedRecord(), code: airLink, enabledCount: enabled, hasPush: hasPush(state),
-                   retainMetric: regionalTab == .air)
+                   retainMetric: regionalTab == .air || retainedAirLink)
         airApplies = session.applies
         airScope = visit
     }
@@ -241,7 +247,9 @@ final class WeatherScreens {
     func openLinkTab(_ tab: ShellTab, pollutant: String?, focusDate: String? = nil,
                      regionalReading: RegionalReading? = nil, regional isRegional: Bool = false) {
         discardForecastReturn()
+        regional.closeForLink()
         let inlineAir = tab == .air && !shell.capabilities.hasAirTab
+        if tab == .air { regional.openAir(pollutant: pollutant, fromLink: true) }
         forecastDate = focusDate
         if focusDate != nil {
             regionalVisitSequence += 1
@@ -253,10 +261,12 @@ final class WeatherScreens {
         if inlineAir {
             if shell.selected != .forecast { shell.select(.forecast) }
             update()
-            regional.openAir(pollutant: pollutant, fromLink: true)
             return
         }
-        if tab == .air { airLink = pollutant }
+        if tab == .air {
+            airLink = pollutant ?? "aqi"
+            retainedAirLink = regional.hasExplicitAir
+        }
         if tab == .air || isRegional { visitTab = nil }
         shell.select(tab)
         update()
@@ -612,6 +622,8 @@ final class WeatherScreens {
                 return
             }
             // `goAirInfoPage(code)`: `/tab/air?code=…`, a new visit of the Air tab on the pollutant.
+            regional.closeForLink()
+            retainedAirLink = false
             airLink = code.isEmpty ? nil : code
             if shell.selected == .air { visitTab = nil }
             shell.select(.air)
@@ -657,9 +669,11 @@ final class WeatherScreens {
             Popup.Button(text: texts["LOC_CLOSE"]) { [weak self] in
                 self?.retryShown = false
                 self?.session.closeRetry()
+                self?.regional.airRetryDismissed()
             },
             Popup.Button(text: texts["LOC_OK"], style: .positive) { [weak self] in
                 self?.retryShown = false
+                self?.regional.airRetryAccepted()
                 self?.session.confirmRetry()
             },
         ])
@@ -744,7 +758,10 @@ private struct AirTabHostView: View {
                 AirPageView(content: content, theme: theme, actions: actions,
                             trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page),
                             regional: screens.regional.forecast, regionalCatalog: Catalog(locale: screens.shell.locale),
-                            regionalReading: screens.regionalReading, regionalTexts: .of(screens.shell.locale.catalog))
+                            regionalReading: screens.regionalReading, regionalTexts: .of(screens.shell.locale.catalog),
+                            linkedPollutant: screens.regional.hasExplicitAir ? screens.airScope?.aqiCode : nil,
+                            linkWeatherReady: screens.regional.hasUsableWeather && !screens.session.retry,
+                            linkPending: screens.regional.airLinkLoading)
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }
                         contentSize = size

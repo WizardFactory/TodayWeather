@@ -9,6 +9,8 @@
     <string name="regional_air_forecast">Prévision de la qualité de l’air · %1$s</string>
     <string name="regional_air_model_forecast">Prévision de la qualité de l’air</string>
     <string name="regional_air_unavailable">Les données de qualité de l’air sont indisponibles pour ce lieu.</string>
+    <string name="regional_air_link_loading">Chargement des données de %1$s…</string>
+    <string name="regional_air_link_unavailable">Les données de %1$s sont indisponibles.</string>
     <string name="regional_aqi_elevated">Forte pollution de l’air</string>
     <string name="regional_wind_gust">Vent et rafales</string>
     <string name="regional_feels">Ressenti · UV · Humidité</string>

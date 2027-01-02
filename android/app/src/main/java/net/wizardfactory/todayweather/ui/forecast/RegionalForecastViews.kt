@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -352,9 +354,11 @@ internal fun RegionalReadingText(reading: RegionalReading, color: Color, modifie
 }
 
 @Composable
-internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, reading: RegionalReading? = null, onClose: () -> Unit) {
+internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, reading: RegionalReading? = null,
+                                explicit: Boolean = false, pending: Boolean = false, onClose: () -> Unit) {
     RegionalPopup(R.string.regional_air_details, "regional-air-details", onClose) {
         reading?.let { RegionalReadingText(it, Color.Black) }
+        if (explicit) RegionalAirLinkStatus(forecast, code, reading, pending, Color.Black)
         RegionalAirContent(forecast, code, Color.Black)
     }
 }
@@ -383,6 +387,28 @@ internal fun CompactForecastAir(forecast: RegionalForecast, color: Color) {
         val text = forecast.airForecast?.let { stringResource(R.string.LOC_FORECAST_AIR_FORECAST) + " · " + it.attribution }
             ?: forecast.airSummary
         if (text != null) RegionalText(text, color, modifier = Modifier.padding(horizontal = 12.dp).testTag("forecast-compact-air"))
+    }
+}
+
+@Composable
+internal fun RegionalAirLinkStatus(forecast: RegionalForecast, code: String, reading: RegionalReading?,
+                                    pending: Boolean, color: Color, stationIndex: Int = 0) {
+    val selected = forecast.airStations.getOrNull(stationIndex)
+    val observed = selected?.let { station ->
+        station.readingAt?.let { it >= forecast.now - 3 * 60 * 60 * 1000 } == true &&
+            (station.last.nonnegative(code + "Value") != null || code == "aqi" && station.last.nonnegative("aqiGrade") != null)
+    } == true
+    val future = forecast.airForecast?.rows?.filterIsInstance<JsonObject>()?.any { row ->
+        if (code == "aqi") row.obj("indexes")?.let { indexes ->
+            listOf("uaqi", "us", "owm").any { indexes.nonnegative(it) != null } ||
+                indexes.obj("local")?.nonnegative("aqi") != null
+        } == true else row.obj("pollutants")?.nonnegative(code) != null
+    } == true || selected?.forecastHours?.any { code in it.values } == true
+    if (!observed && !future && reading?.metric != code) {
+        val resource = if (pending) R.string.regional_air_link_loading else R.string.regional_air_link_unavailable
+        RegionalText(stringResource(resource, pollutantLabels[code] ?: code), color,
+            modifier = Modifier.testTag(if (pending) "regional-air-loading" else "regional-air-unavailable")
+                .semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 

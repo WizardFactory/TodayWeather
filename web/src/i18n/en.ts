@@ -504,8 +504,9 @@ const en: Catalog = {
   "air.legend.forecast": "Forecast",
   "air.hourlyEmpty": "No hourly air quality data",
   "air.none.title": "No air quality observations",
-  "air.none.body":
-    "Observations for this area will appear when they arrive. Check the weather forecast in the Weather tab.",
+  "air.none.body": "Air quality data is unavailable for this location.",
+  "air.link.loading": "Loading {pollutant} data…",
+  "air.link.unavailable": "{pollutant} data is unavailable.",
   "air.provider.title": "Provider air quality summary",
   "air.provider.note":
     "Observation time unknown · provider summary, not measured values.",

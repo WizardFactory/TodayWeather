@@ -310,7 +310,8 @@ internal fun rememberRegionalForecast(
     return RegionalForecast.of(entry, country, units, time, allowWarnings = showWarnings,
         warnings = warnings, air = air, pollen = pollen, feedsPending = feedsPending,
         presentation = presentation, presentAt = evaluate, weatherFailed = weatherFailed || !online,
-        allowsCompatibility = !weatherFailed && (!connectedVisit || cacheOnly || evidence != null))
+        allowsCompatibility = !weatherFailed && (!connectedVisit || cacheOnly || evidence != null),
+        airLoading = network && foreground && entry?.liveWeather != null && hasAirFeed && !airSettled)
 }
 
 private data class WarningRetryWindow(val visit: Any, val open: Boolean, val dismissal: WarningDismissal? = null)

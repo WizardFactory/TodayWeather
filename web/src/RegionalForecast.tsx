@@ -23,11 +23,13 @@ import {
 export function DetailDialog({
   title,
   trigger,
+  fallbackFocus = false,
   onDismiss,
   children,
 }: {
   title: string;
   trigger?: HTMLElement;
+  fallbackFocus?: boolean;
   onDismiss: () => void;
   children: ReactNode;
 }) {
@@ -55,14 +57,14 @@ export function DetailDialog({
       const y = width !== window.innerWidth && anchorY !== undefined && trigger?.isConnected
         ? window.scrollY + trigger.getBoundingClientRect().top - anchorY : scroll.y;
       window.scrollTo(scroll.x, y);
-      if (trigger) {
-        const target = trigger.isConnected
+      if (trigger || fallbackFocus) {
+        const target = trigger?.isConnected
           ? trigger
           : document.getElementById("main-content");
         target?.focus({ preventScroll: true });
       }
     };
-  }, [trigger]);
+  }, [trigger, fallbackFocus]);
   return (
     <dialog
       className="confirm-dialog regional-dialog"

@@ -536,6 +536,14 @@ struct RegionalWeatherTests {
     }
 
     @Test func openAirSheetRemovesRowsAtTheirValidTimeAndDismissesAfterTheLastRow() async throws {
+        try await checkAirSheetExpiry(explicit: false)
+    }
+
+    @Test func explicitAirSheetExplainsUnavailabilityAfterTheLastRow() async throws {
+        try await checkAirSheetExpiry(explicit: true)
+    }
+
+    private func checkAirSheetExpiry(explicit: Bool) async throws {
         let f = fixture(places: [Self.tokyo], tag: "en-US") { url in
             if url.path.hasSuffix("/air-forecast") { return .answer(0.01, Self.air(Date(), offsets: [5, 10])) }
             return .answer(0.01, Self.weather(Date(), country: "JP", air: true))
@@ -545,7 +553,8 @@ struct RegionalWeatherTests {
         defer { hosted.close() }
         f.screens.handle(.launch)
         try #require(await AirLiveTests.wait(5) { f.screens.regional.forecast?.airHours.count == 2 })
-        f.screens.openLinkTab(.air, pollutant: "pm25")
+        if explicit { f.screens.openLinkTab(.air, pollutant: "pm25") }
+        else { f.screens.regional.openAir(pollutant: "pm25") }
         try await wait(hosted, "regional-air-forecast-heading")
         try #require(await AirLiveTests.wait(7) {
             f.screens.regional.sheet == .air && f.screens.regional.forecast?.airHours.count == 1
@@ -556,9 +565,15 @@ struct RegionalWeatherTests {
         #expect(visibleRows.contains { $0.contains("PM2.5 · 37 µg/m³") })
         #expect(!visibleRows.contains { $0.contains("PM2.5 · 36 µg/m³") })
         try capture(hosted, "tokyo-air-sheet-after-first-row-expires")
-        #expect(await AirLiveTests.wait(8) {
-            f.screens.regional.sheet == nil && f.screens.regional.forecast?.hasAir == false
-        })
+        #expect(await AirLiveTests.wait(8) { f.screens.regional.forecast?.hasAir == false })
+        if explicit {
+            try await wait(hosted, "regional-air-unavailable")
+            #expect(f.screens.regional.sheet == .air)
+            try hosted.tap("regional-sheet-close")
+            #expect(f.screens.regional.sheet == nil)
+        } else {
+            #expect(f.screens.regional.sheet == nil)
+        }
     }
 
     @Test func dailyPrecipitationUVWarningAndPollenAppearWithoutTemperatures() async throws {
@@ -585,6 +600,34 @@ struct RegionalWeatherTests {
         #expect(hosted.element("regional-daily-pollen") != nil)
         #expect(hosted.element("regional-daily-temperature") == nil)
         try capture(hosted, "madrid-daily-metrics-without-temperatures")
+    }
+
+
+    @Test(arguments: [true, false])
+    func madridPublicAirSettlesWithAndWithoutFeed(populated: Bool) async throws {
+        let at = Date()
+        let f = fixture(places: [Self.madrid], tag: "es-ES") { url in
+            switch url.lastPathComponent {
+            case "warnings": .answer(0.01, Self.warning(at, expires: 60))
+            default: .answer(0.01, Self.weather(at, country: "ES", air: false, modeledAir: populated))
+            }
+        }
+        let hosted = try Self.hostedLocalizedScene(f, type: .large)
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try await wait(hosted, "regional-warning")
+        let publicURL = try #require(URL(string: "https://link.todayweather.ai/loc?lat=40.42&lon=-3.7&name=Madrid&view=air&pollutant=pm25"))
+        let target = try #require(DeepLink.parse(publicURL.absoluteString))
+        switch target {
+        case .coordinate(_, _, _, let view, let metric):
+            #expect(view == .air)
+            f.screens.openLinkTab(.air, pollutant: metric)
+        default:
+            Issue.record("Expected Madrid coordinate route")
+        }
+        try await wait(hosted, "regional-air-sheet")
+        #expect(f.shell.selected == .forecast)
+        #expect(f.server.requests.filter { $0.0.lastPathComponent == "air-forecast" }.isEmpty)
     }
 
     func localizedMadrid(_ tag: String) -> Fixture {

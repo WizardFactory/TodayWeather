@@ -8,7 +8,7 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router-dom";
-import { AppLink, arrived, ExternalLink, Redirect, takeRegionalArrival, useGo } from "./navigation";
+import { AppLink, arrived, endAirEntry, ExternalLink, Redirect, takeRegionalArrival, useAirEntry, useGo } from "./navigation";
 import {
   isCoordinateId,
   isKeySegment,
@@ -188,14 +188,20 @@ export default function WeatherPage({
   }>();
   const [reading, setReading] = useState<Reading>();
   const openReading = (next: Reading, trigger: HTMLElement) => {
+    dismissAutomaticAir();
     setReading(next);
     setDetail({ kind: "reading", trigger, routeKey: route.key });
   };
-  const [autoAirDismissed, setAutoAirDismissed] = useState("");
-  const [detailPollutant, setDetailPollutant] = useState<{ routeKey: string; code: Pollutant }>();
-  const openDetail = (kind: "warning" | "air" | "pollen", trigger: HTMLElement) =>
-    setDetail({ kind, trigger, routeKey: route.key });
+  const [dismissedAir, setDismissedAir] = useState<string>();
   const navigationType = useNavigationType();
+  const directAir = view === "air" && (hiddenAir || search.get("from") === "link" ||
+    (preview && navigationType === "POP") || route.state?.regionalVisit?.kind === "air");
+  const requestedAir = useAirEntry(directAir ? linkedPollutant : undefined);
+  const [detailPollutant, setDetailPollutant] = useState<{ routeKey: string; code: Pollutant }>();
+  const openDetail = (kind: "warning" | "air" | "pollen", trigger: HTMLElement) => {
+    dismissAutomaticAir();
+    setDetail({ kind, trigger, routeKey: route.key });
+  };
   const [arrival] = useState(() => ({ key: route.key, visit: arrived().regionalVisit }));
   useEffect(() => { if (arrival.visit) takeRegionalArrival(); }, [arrival]);
   const regionalVisit: RegionalVisit | undefined = route.key === arrival.key && arrival.visit
@@ -297,7 +303,7 @@ export default function WeatherPage({
 
   const failed = query.isError || (query.errorUpdatedAt > 0 && !query.isSuccess) ||
     (!query.isPlaceholderData && live?.failedOnline === true);
-  const { active, forecast, selection, messages, warningCached, warningZone, cacheCompatibility } = useRegionalWeather(
+  const { active, forecast, selection, messages, warningCached, warningZone, cacheCompatibility, airLoading } = useRegionalWeather(
     redirectTo ? undefined : place, data, showStored || live?.snapshot === true,
     view === "hourly" || view === "daily" || view === "overview", units,
     failed, query.isPending || query.isPlaceholderData, languageReady,
@@ -305,14 +311,20 @@ export default function WeatherPage({
   const displayedWarnings = active;
   const agency = officialWarningLinks(region, viewedCountry || null, displayedWarnings.length > 0).footer;
   const hasAirDetails = Boolean(data && (data.air.length || data.airSummary || forecast?.freshAir));
-  const requestedAir = route.state?.airDetail ?? (route.key === "default" ? arrived().airDetail : undefined);
-  const automaticAir = !hasAirTab && data && requestedAir &&
-    autoAirDismissed !== route.key;
+  const explicitAir = requestedAir !== undefined && dismissedAir !== route.key;
+  const weatherLoading = query.fetchStatus === "fetching";
+  const airPending = weatherLoading || airLoading;
+  const automaticAir = !hasAirTab && data && explicitAir;
   const open = detail?.routeKey === route.key ? detail : undefined;
   const modal = open?.kind ?? (automaticAir ? "air" : undefined);
+  function dismissAutomaticAir() {
+    if (!automaticAir) return;
+    endAirEntry(route.key);
+    setDismissedAir(route.key);
+  }
   const closeDetail = () => {
     setDetail(undefined);
-    setAutoAirDismissed(route.key);
+    dismissAutomaticAir();
   };
   const placeIdentity = place ? JSON.stringify([place.id, place.lat, place.lon]) : "";
   const returnOrigin = useRef<string>(undefined);
@@ -451,7 +463,7 @@ export default function WeatherPage({
     }
   }, [contentInert, view, route.key]);
   if (redirectTo) return <Redirect to={redirectTo}
-    state={{ linkPlaceKind, airDetail: hiddenAir ? linkedPollutant : undefined, regionalVisit }} />;
+    state={{ linkPlaceKind, airDetail: requestedAir, regionalVisit }} />;
   if (!place)
     return (
       <Empty title={t(catalogOnly ? "public.notFound" : "weather.selectFirst")}>
@@ -650,7 +662,9 @@ export default function WeatherPage({
             <AirDetails
               key={data.location.id}
               weather={data}
-              code={linkedPollutant}
+              code={explicitAir ? requestedAir : linkedPollutant}
+              explicit={explicitAir}
+              pending={airPending}
               coordinate={forecast?.freshAir}
               forecastZone={forecast?.time.zone}
               trend={forecast?.stationTrend}
@@ -660,7 +674,7 @@ export default function WeatherPage({
                 else params.set("pollutant", code);
                 go(route.pathname + (params.size ? "?" + params : ""), {
                   replace: true,
-                  state: { linkPlaceKind, keepFocus: true, regionalVisit },
+                  state: { linkPlaceKind, keepFocus: true, regionalVisit, airDetail: explicitAir ? code : undefined },
                 });
               }}
             />
@@ -690,12 +704,14 @@ export default function WeatherPage({
                   select={setReading} close={closeDetail} />
               )}
               {modal === "air" && (
-                <DetailDialog title={t("regional.airDetails")} trigger={open?.trigger} onDismiss={closeDetail}>
+                <DetailDialog title={t("regional.airDetails")} trigger={open?.trigger} fallbackFocus={automaticAir} onDismiss={closeDetail}>
                   {regionalReading}
                   <AirDetails
                     key={data.location.id} weather={data}
                     code={detailPollutant?.routeKey === route.key ? detailPollutant.code : linkPollutant(requestedAir)}
                     setCode={(code) => setDetailPollutant({ routeKey: route.key, code })}
+                    explicit={explicitAir}
+                    pending={airPending}
                     coordinate={forecast.freshAir} forecastZone={forecast.time.zone} trend={forecast.stationTrend} inline
                   />
                 </DetailDialog>
@@ -1194,6 +1210,8 @@ function AirDetails({
   forecastZone = "UTC",
   trend,
   inline = false,
+  explicit = false,
+  pending = false,
 }: {
   weather: Weather;
   code: Pollutant;
@@ -1202,6 +1220,8 @@ function AirDetails({
   forecastZone?: string;
   trend?: RegionalForecast["stationTrend"];
   inline?: boolean;
+  explicit?: boolean;
+  pending?: boolean;
 }) {
   const [stationIndex, setStationIndex] = useState(0);
   const barChartRef = useRef<HTMLDivElement>(null);
@@ -1230,12 +1250,23 @@ function AirDetails({
       offset - (el.clientWidth - bar.offsetWidth) / 2,
     );
   }, [w.location.id, stationIndex, code, observedBarIndex]);
+  const hasObservation = !!station && !!p && (p.value != null || p.grade != null) &&
+    !!station.observedAt && !isOld(station.observedAt, 3, Date.now(), zone);
+  const hasForecast = coordinate?.rows.some((row) =>
+    code === "aqi" ? Object.values(row.indexes).some((index) => index != null)
+      : row.pollutants[code] != null);
+  const message = explicit && !hasObservation && !hasForecast
+    ? <p role="status" data-air-entry-status={pending ? "loading" : "unavailable"}>
+        {t(pending ? "air.link.loading" : "air.link.unavailable", { pollutant: pollutantLabel(code) })}
+      </p>
+    : null;
   if (!station || !p)
     return (
       <>
-        {(!coordinate || w.airSummary) && (
+        {message}
+        {((!coordinate && !explicit) || w.airSummary) && (
           <section className="panel">
-            {!coordinate && <Empty title={t("air.none.title")}>{t("air.none.body")}</Empty>}
+            {!coordinate && !explicit && <Empty title={t("air.none.title")}>{t("air.none.body")}</Empty>}
             <ProviderAirSummary weather={w} />
             {w.airSummary && <AirAttribution weather={w} />}
           </section>
@@ -1252,6 +1283,7 @@ function AirDetails({
       : "";
   return (
     <>
+      {message}
       <section className="panel air-detail">
         <div className="section-head">
           <h2>{t("air.title")}{inline && ` · ${t("air.legend.observed")}`}</h2>

@@ -8,6 +8,8 @@
     <string name="regional_air_forecast">Air quality forecast · %1$s</string>
     <string name="regional_air_model_forecast">Air quality forecast</string>
     <string name="regional_air_unavailable">Air quality data is unavailable for this location.</string>
+    <string name="regional_air_link_loading">Loading %1$s data…</string>
+    <string name="regional_air_link_unavailable">%1$s data is unavailable.</string>
     <string name="regional_aqi_elevated">Elevated air pollution</string>
     <string name="regional_wind_gust">Wind &amp; gusts</string>
     <string name="regional_feels">Feels like · UV · Humidity</string>

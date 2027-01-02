@@ -518,8 +518,9 @@ const de: Catalog = {
   "air.legend.forecast": "Vorhersage",
   "air.hourlyEmpty": "Keine stündlichen Luftqualitätsdaten",
   "air.none.title": "Keine Luftqualitätsdaten",
-  "air.none.body":
-    "Sobald Messdaten für diesen Ort vorliegen, werden sie angezeigt. Die Wettervorhersage finden Sie im Tab „Wetter“.",
+  "air.none.body": "Für diesen Ort sind keine Luftqualitätsdaten verfügbar.",
+  "air.link.loading": "Daten für {pollutant} werden geladen…",
+  "air.link.unavailable": "Für {pollutant} sind keine Daten verfügbar.",
   "air.provider.title": "Luftqualität laut Anbieter",
   "air.provider.note":
     "Messzeit unbekannt · Zusammenfassung des Anbieters, kein Messwert.",

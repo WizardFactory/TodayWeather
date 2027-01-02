@@ -310,6 +310,8 @@
 "LOC_RATE_THIS_APP" = "Rate this app";
 "LOC_REFRESH_INTERVAL" = "Refresh interval";
 "LOC_REGIONAL_AIR_DETAIL" = "Air Quality Details";
+"LOC_REGIONAL_AIR_LINK_LOADING" = "Loading %@ data…";
+"LOC_REGIONAL_AIR_LINK_UNAVAILABLE" = "%@ data is unavailable.";
 "LOC_REGIONAL_AIR_PILL" = "Air & Pollen";
 "LOC_REGIONAL_AIR_UNAVAILABLE" = "Air quality data is unavailable for this location.";
 "LOC_REGIONAL_APPROXIMATE" = "Approximate";

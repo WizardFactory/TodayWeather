@@ -17,6 +17,7 @@ import {
   useGo,
   watchController,
   knowsKeysAtRender,
+  trackAirEntryRoute,
   type ControllerAtStart,
 } from "./navigation";
 import { placePath, placeSegment, type Salt } from "./addresses";
@@ -300,6 +301,7 @@ export default function App({
   const go = useGo(),
     location = useLocation(),
     navigationType = useNavigationType();
+  useEffect(() => { trackAirEntryRoute(location.key); }, [location.key]);
   /* The route shell reports every route change: the ad visits (#3277 RQ-5). */
   useReportVisit(location.pathname);
   const caps = useQuery({
@@ -1044,7 +1046,7 @@ function CoordinatePlace({
     return (
       <Redirect
         to={routeTo(saved ? placeSegment(state.places, addressSalt, saved.id) : match.id)}
-        state={{ linkPlaceKind: saved ? "saved" : "catalog", airDetail: hiddenAir ? pollutant : undefined, regionalVisit }}
+        state={{ linkPlaceKind: saved ? "saved" : "catalog", airDetail: requestedView === "air" ? pollutant : undefined, regionalVisit }}
       />
     );
   }
@@ -1084,7 +1086,7 @@ function PublicPlace() {
     const hiddenAir = view === "air" && !shellCapabilities(deviceRegion()).hasAirTab;
     return (
       <Redirect
-        state={{ linkPlaceKind: "catalog", airDetail: hiddenAir ? pollutant : undefined }}
+        state={{ linkPlaceKind: "catalog", airDetail: view === "air" ? pollutant : undefined }}
         to={linkedWeatherPath(
           p.id,
           hiddenAir ? "hourly" : view,

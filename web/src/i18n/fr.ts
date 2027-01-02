@@ -520,8 +520,9 @@ const fr: Catalog = {
   "air.legend.forecast": "Prévision",
   "air.hourlyEmpty": "Aucune donnée horaire de qualité de l'air",
   "air.none.title": "Aucune mesure de qualité de l'air",
-  "air.none.body":
-    "Les mesures s'afficheront dès qu'elles seront disponibles pour ce lieu. Consultez les prévisions dans l'onglet Météo.",
+  "air.none.body": "Les données de qualité de l’air sont indisponibles pour ce lieu.",
+  "air.link.loading": "Chargement des données de {pollutant}…",
+  "air.link.unavailable": "Les données de {pollutant} sont indisponibles.",
   "air.provider.title": "Résumé de qualité de l'air du fournisseur",
   "air.provider.note":
     "Heure de mesure inconnue · résumé du fournisseur, pas une mesure.",

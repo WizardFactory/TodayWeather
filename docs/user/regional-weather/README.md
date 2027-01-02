@@ -18,6 +18,14 @@ See the [illustrated manual](manual.pdf), its [editable source](manual.json), an
 
 A region you have already saved opens as a favorite. To keep a new region, choose **Add to favorites** on the WebApp or tap the outline star on iOS or Android. You can leave the preview without adding the place.
 
+## Follow a link to an Air reading
+
+Open the shared Air link to see its pollutant in the city's Air tab or in a detail sheet over the forecast. The app uses the Air tab when your device region is Korea, including for a city outside Korea. The PM2.5 cell in the Android Air widget opens PM2.5 for the widget's saved place.
+
+The forecast may show loading or saved weather while the city loads. The Air detail names the pollutant while it loads. If its reading is unavailable, the detail explains that and keeps other available readings. If the forecast itself fails, use its existing retry control.
+
+Close the sheet or return to the previous tab to leave this reading. If you cancel the retry before the Air detail has opened, the detail stays closed. A new shared link opens a new reading.
+
 ## Read a warning for an affected area
 
 Open **Weather warnings** and tap a warning section or one of its area rows. The detail keeps the bulletin and area you chose. Check its issue time and current status. An unverified status means the original notice is shown and its current validity is unknown.
