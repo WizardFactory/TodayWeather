@@ -749,3 +749,51 @@ extension WeatherAssistantTests {
         }
     }
 }
+
+extension WeatherAssistantTests {
+    func testPollenPresentationInEveryAnswerLanguage() throws {
+        let from = try date(.string("2026-12-31T15:00:00Z"))
+        let until = from.addingTimeInterval(86400)
+        let window = try AssistantWindow.resolve(.interval(from, until), at: from, zone: "Asia/Seoul")
+        let plants = [
+            "ALDER", "ASH", "BIRCH", "COTTONWOOD", "ELM", "MAPLE", "OLIVE", "JUNIPER",
+            "OAK", "PINE", "CYPRESS_PINE", "HAZEL", "GRAMINALES", "RAGWEED", "MUGWORT",
+        ]
+        let languages = [
+            ("en", "Pollen", "Oak", "Trees", "Reading unavailable", ["None", "Very low", "Low", "Moderate", "High", "Very high"]),
+            ("es", "Polen", "Roble", "Árboles", "Lectura no disponible", ["Ninguno", "Muy bajo", "Bajo", "Moderado", "Alto", "Muy alto"]),
+            ("ja", "花粉", "オーク", "樹木", "データを取得できません", ["なし", "非常に少ない", "少ない", "普通", "多い", "非常に多い"]),
+            ("de", "Pollen", "Eiche", "Bäume", "Messwert nicht verfügbar", ["Keine", "Sehr niedrig", "Niedrig", "Mäßig", "Hoch", "Sehr hoch"]),
+            ("pt", "Pólen", "Carvalho", "Árvores", "Leitura indisponível", ["Nenhum", "Muito baixo", "Baixo", "Moderado", "Alto", "Muito alto"]),
+            ("fr", "Pollen", "Chêne", "Arbres", "Mesure indisponible", ["Aucun", "Très faible", "Faible", "Modéré", "Élevé", "Très élevé"]),
+            ("ko", "꽃가루", "참나무", "나무", "측정값 없음", ["없음", "매우 낮음", "낮음", "보통", "높음", "매우 높음"]),
+        ]
+        for (language, generic, oak, tree, noReading, levels) in languages {
+            let formatter = AssistantPresentation(languages: [language])
+            func answer(_ code: String) -> String {
+                var evidence = AssistantEvidence()
+                evidence.facts = [.init(id: "fixture", metric: .pollen, value: .category(code),
+                    unit: "category", source: "Fixture", credit: "Fixture", coverage: .aggregate,
+                    basis: .forecast, from: from, until: until, retrievedAt: from, expiresAt: until)]
+                let text = formatter.weather(evidence, window: window, operation: .weather)
+                XCTAssertFalse(text.contains(code), "\(language): \(text)")
+                return text
+            }
+            for grade in 0...3 {
+                XCTAssertTrue(answer("kma_oak_grade_\(grade)").contains("\(oak): \(levels[grade + 2])"))
+            }
+            for (index, level) in levels.enumerated() {
+                XCTAssertTrue(answer("type_TREE_index_\(index)").contains("\(tree): \(level)"))
+                XCTAssertTrue(answer("plant_NOT_LISTED_index_\(index)").contains("\(generic): \(level)"))
+                for plant in plants {
+                    let text = answer("plant_\(plant)_index_\(index)")
+                    XCTAssertTrue(text.contains(": \(level)"), text)
+                    XCTAssertFalse(text.contains("\(generic): \(level)"), "\(language) \(plant): \(text)")
+                }
+            }
+            for malformed in ["plant_OAK_index_6", "plant_oak_index_1", "kma_oak_grade_4"] {
+                XCTAssertTrue(answer(malformed).contains(noReading))
+            }
+        }
+    }
+}

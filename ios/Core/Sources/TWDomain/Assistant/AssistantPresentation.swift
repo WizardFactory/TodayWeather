@@ -149,7 +149,27 @@ public struct AssistantPresentation: Sendable {
         return formatter.string(from: date)
     }
 
+    private static let levels = ["none", "very_low", "low", "moderate", "high", "very_high"]
+
+    private func pollen(_ value: AssistantValue) -> String {
+        guard case .category(let code) = value else { return phrase("labels", "noReading") }
+        let kind: String
+        let index: Int
+        if let match = code.wholeMatch(of: #/kma_(oak|pine|weeds)_grade_([0-3])/#), let grade = Int(match.2) {
+            kind = match.1 == "weeds" ? "kma_weeds" : "plant_" + match.1.uppercased()
+            index = grade + 2
+        } else if let match = code.wholeMatch(of: #/((?:type|plant)_[A-Z][A-Z0-9_]{0,63})_index_([0-5])/#), let level = Int(match.2) {
+            kind = String(match.1)
+            index = level
+        } else {
+            return phrase("labels", "noReading")
+        }
+        let name = phrase("pollenKinds", kind)
+        return (name.isEmpty ? phrase("metrics", "pollen") : name) + ": " + phrase("levels", Self.levels[index])
+    }
+
     private func reading(_ fact: AssistantFact) -> String {
+        if fact.metric == .pollen { return pollen(fact.value) }
         switch fact.value {
         case .category(let value):
             let wet = phrase("wetTypes", value)

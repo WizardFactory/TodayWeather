@@ -1,7 +1,6 @@
 {
   "en": {
     "labels": {
-      "noReading": "Reading unavailable",
       "noWarning": "No warning",
       "warningIssued": "Warning issued",
       "foodSafetyRisk": "Food poisoning risk",
@@ -13,28 +12,10 @@
       "mostly_cloudy": "Mostly cloudy",
       "overcast": "Overcast",
       "none": "None"
-    },
-    "pollenKinds": {
-      "oak": "Oak",
-      "pine": "Pine",
-      "weeds": "Weeds",
-      "tree": "Trees",
-      "grass": "Grass",
-      "ragweed": "Ragweed",
-      "weed": "Weeds"
-    },
-    "levels": {
-      "none": "None",
-      "very_low": "Very low",
-      "low": "Low",
-      "moderate": "Moderate",
-      "high": "High",
-      "very_high": "Very high"
     }
   },
   "es": {
     "labels": {
-      "noReading": "Lectura no disponible",
       "noWarning": "Sin aviso",
       "warningIssued": "Aviso emitido",
       "foodSafetyRisk": "Riesgo de intoxicación alimentaria",
@@ -46,28 +27,10 @@
       "mostly_cloudy": "Mayormente nublado",
       "overcast": "Cubierto",
       "none": "Ninguno"
-    },
-    "pollenKinds": {
-      "oak": "Roble",
-      "pine": "Pino",
-      "weeds": "Malezas",
-      "tree": "Árboles",
-      "grass": "Gramíneas",
-      "ragweed": "Ambrosía",
-      "weed": "Malezas"
-    },
-    "levels": {
-      "none": "Ninguno",
-      "very_low": "Muy bajo",
-      "low": "Bajo",
-      "moderate": "Moderado",
-      "high": "Alto",
-      "very_high": "Muy alto"
     }
   },
   "ja": {
     "labels": {
-      "noReading": "データを取得できません",
       "noWarning": "警報なし",
       "warningIssued": "警報発表中",
       "foodSafetyRisk": "食中毒のリスク",
@@ -79,28 +42,10 @@
       "mostly_cloudy": "曇りがち",
       "overcast": "曇り",
       "none": "なし"
-    },
-    "pollenKinds": {
-      "oak": "オーク",
-      "pine": "マツ",
-      "weeds": "雑草",
-      "tree": "樹木",
-      "grass": "イネ科",
-      "ragweed": "ブタクサ",
-      "weed": "雑草"
-    },
-    "levels": {
-      "none": "なし",
-      "very_low": "非常に少ない",
-      "low": "少ない",
-      "moderate": "普通",
-      "high": "多い",
-      "very_high": "非常に多い"
     }
   },
   "de": {
     "labels": {
-      "noReading": "Messwert nicht verfügbar",
       "noWarning": "Keine Warnung",
       "warningIssued": "Warnung ausgegeben",
       "foodSafetyRisk": "Risiko einer Lebensmittelvergiftung",
@@ -112,28 +57,10 @@
       "mostly_cloudy": "Überwiegend bewölkt",
       "overcast": "Bedeckt",
       "none": "Keine"
-    },
-    "pollenKinds": {
-      "oak": "Eiche",
-      "pine": "Kiefer",
-      "weeds": "Kräuter",
-      "tree": "Bäume",
-      "grass": "Gräser",
-      "ragweed": "Ambrosia",
-      "weed": "Kräuter"
-    },
-    "levels": {
-      "none": "Keine",
-      "very_low": "Sehr niedrig",
-      "low": "Niedrig",
-      "moderate": "Mäßig",
-      "high": "Hoch",
-      "very_high": "Sehr hoch"
     }
   },
   "pt": {
     "labels": {
-      "noReading": "Leitura indisponível",
       "noWarning": "Sem aviso",
       "warningIssued": "Aviso emitido",
       "foodSafetyRisk": "Risco de intoxicação alimentar",
@@ -145,28 +72,10 @@
       "mostly_cloudy": "Predominantemente nublado",
       "overcast": "Encoberto",
       "none": "Nenhum"
-    },
-    "pollenKinds": {
-      "oak": "Carvalho",
-      "pine": "Pinheiro",
-      "weeds": "Ervas daninhas",
-      "tree": "Árvores",
-      "grass": "Gramíneas",
-      "ragweed": "Ambrósia",
-      "weed": "Ervas daninhas"
-    },
-    "levels": {
-      "none": "Nenhum",
-      "very_low": "Muito baixo",
-      "low": "Baixo",
-      "moderate": "Moderado",
-      "high": "Alto",
-      "very_high": "Muito alto"
     }
   },
   "fr": {
     "labels": {
-      "noReading": "Mesure indisponible",
       "noWarning": "Aucune alerte",
       "warningIssued": "Alerte émise",
       "foodSafetyRisk": "Risque d’intoxication alimentaire",
@@ -178,28 +87,10 @@
       "mostly_cloudy": "Très nuageux",
       "overcast": "Couvert",
       "none": "Aucun"
-    },
-    "pollenKinds": {
-      "oak": "Chêne",
-      "pine": "Pin",
-      "weeds": "Herbacées",
-      "tree": "Arbres",
-      "grass": "Graminées",
-      "ragweed": "Ambroisie",
-      "weed": "Herbacées"
-    },
-    "levels": {
-      "none": "Aucun",
-      "very_low": "Très faible",
-      "low": "Faible",
-      "moderate": "Modéré",
-      "high": "Élevé",
-      "very_high": "Très élevé"
     }
   },
   "ko": {
     "labels": {
-      "noReading": "측정값 없음",
       "noWarning": "특보 없음",
       "warningIssued": "특보 발효",
       "foodSafetyRisk": "식중독 위험",
@@ -211,23 +102,6 @@
       "mostly_cloudy": "구름 많음",
       "overcast": "흐림",
       "none": "없음"
-    },
-    "pollenKinds": {
-      "oak": "참나무",
-      "pine": "소나무",
-      "weeds": "잡초",
-      "tree": "나무",
-      "grass": "잔디",
-      "ragweed": "돼지풀",
-      "weed": "잡초"
-    },
-    "levels": {
-      "none": "없음",
-      "very_low": "매우 낮음",
-      "low": "낮음",
-      "moderate": "보통",
-      "high": "높음",
-      "very_high": "매우 높음"
     }
   }
 }

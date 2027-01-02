@@ -177,3 +177,19 @@ test('all seven languages retain the overseas fold, explicit units and source cr
     assert.equal(service.calls.length, index + 1, language);
   }
 });
+
+test('Portuguese assistant answers and discovery use Brazilian Portuguese', () => {
+  const sources = [
+    JSON.stringify(presentationCatalogs.pt),
+    JSON.stringify(json(swiftAssets + 'phrases.json').pt),
+    JSON.stringify(json(kotlinAssets + 'phrases.json').pt),
+    JSON.stringify(json(kotlinAssets + 'android-summary-phrases.json').pt),
+    ...['AppShortcuts', 'Localizable'].map(table =>
+      readFileSync(new URL('ios/Support/AssistantLocalizations/pt.lproj/' + table + '.strings', root), 'utf8')),
+    readFileSync(new URL('android/app/src/assistant/res/values-pt/weather_app_functions_strings.xml', root), 'utf8'),
+    ...readFileSync(new URL(serviceRoot + 'src/http/tools.ts', root), 'utf8').matchAll(/^    pt: (.*)$/gm),
+  ];
+  for (const text of sources) {
+    assert.doesNotMatch(String(text), /\b(?:ozono|azoto|respetiva|introduza|ligaç(?:ão|ões)|utilizador)\b|\bface a\b/iu);
+  }
+});

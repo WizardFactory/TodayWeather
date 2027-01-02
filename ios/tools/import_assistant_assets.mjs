@@ -5,15 +5,17 @@ import { presentationCatalogs } from '../../services/weather-assistant/dist/pres
 
 const assets = new URL('../Core/Sources/TWDomain/Assistant/AssistantAssets/', import.meta.url);
 const policy = new URL('../../services/weather-assistant/src/policy/policy-v1.json', import.meta.url);
-const entries = {
-  'places.json': JSON.stringify(builtInCatalog) + '\n',
-  'phrases.json': JSON.stringify(presentationCatalogs) + '\n',
-  'policy-v1.json': readFileSync(policy, 'utf8'),
-};
-for (const [name, content] of Object.entries(entries)) {
-  const destination = new URL(name, assets);
+const kotlin = new URL('../../android/assistant-domain/src/main/resources/tw-assistant/', import.meta.url);
+const phrases = JSON.stringify(presentationCatalogs) + '\n';
+const entries = [
+  [new URL('places.json', assets), JSON.stringify(builtInCatalog) + '\n'],
+  [new URL('phrases.json', assets), phrases],
+  [new URL('phrases.json', kotlin), phrases],
+  [new URL('policy-v1.json', assets), readFileSync(policy, 'utf8')],
+];
+for (const [destination, content] of entries) {
   if (process.argv.includes('--check')) {
-    if (readFileSync(destination, 'utf8') !== content) throw new Error(`Outdated assistant asset: ${name}`);
+    if (readFileSync(destination, 'utf8') !== content) throw new Error(`Outdated assistant asset: ${destination.pathname}`);
   } else {
     writeFileSync(destination, content);
   }

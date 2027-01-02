@@ -1,11 +1,12 @@
 import { presentationCatalogs } from '../presentation/catalog.js';
-import { localizedDisplay, skyCodes } from '../presentation/format.js';
+import { localizedDisplay, pollenReading, skyCodes } from '../presentation/format.js';
 import { cityDetailUrlPattern } from '../schema.js';
 
 const cardPhrases = Object.fromEntries(Object.entries(presentationCatalogs).map(([language, phrases]) => [language, {
   metrics: phrases.metrics, statistics: phrases.statistics, basis: phrases.basis, reasons: phrases.reasons,
+  pollenKinds: phrases.pollenKinds, levels: phrases.levels,
   statuses: phrases.statuses, wetTypes: phrases.wetTypes, actions: phrases.actions, labels: {
-    choices: phrases.labels.choices, recommend: phrases.labels.recommend, tie: phrases.labels.tie,
+    noReading: phrases.labels.noReading, choices: phrases.labels.choices, recommend: phrases.labels.recommend, tie: phrases.labels.tie,
   },
 }]));
 
@@ -92,6 +93,7 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
   };
   const phrasesFor = ${JSON.stringify(cardPhrases).replace(/</g, '\\u003c')};
   const displayFor = ${JSON.stringify(localizedDisplay)};
+  const pollenReading = ${pollenReading.toString()};
   const sky = ${JSON.stringify(skyCodes)};
   const cityPreview = new RegExp(${JSON.stringify(cityDetailUrlPattern)});
   const heading = document.querySelector('h1');
@@ -195,7 +197,7 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
       const item = placeById.get(fact.site);
       if (listed.size >= 10) break;
       const key = JSON.stringify([fact.site, fact.metric, fact.statistic, fact.standard, fact.pollutant,
-        fact.basis, fact.coverage, fact.from, fact.until]);
+        fact.basis, fact.coverage, fact.from, fact.until, fact.metric === 'pollen' ? fact.value : null]);
       if (listed.has(key)) continue;
       listed.add(key);
       const row = append(rows, 'tr');
@@ -204,7 +206,8 @@ button { margin-top: .65rem; border: 1px solid #235990; border-radius: .55rem; p
       measurement.scope = 'row';
       append(measurement, 'small', [places.length > 1 ? text(item?.label) : '', phrase(phrases.basis, fact.basis),
         text(fact.standard)].filter(Boolean).join(' · '));
-      const value = typeof fact.value === 'number' ? number.format(fact.value)
+      const value = fact.metric === 'pollen' ? pollenReading(fact.value, phrases)
+        : typeof fact.value === 'number' ? number.format(fact.value)
         : fact.metric === 'sky' && phrase(sky, fact.value) !== '' ? displayFor[language][sky[fact.value]]
           : fact.metric === 'precipitation_type' ? phrase(phrases.wetTypes, fact.value) || text(fact.value) : text(fact.value);
       append(row, 'td', [value, units(text(fact.unit))].filter(Boolean).join(' '), typeof fact.value === 'number' ? 'value number' : 'value');

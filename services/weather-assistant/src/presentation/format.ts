@@ -1,7 +1,7 @@
 import { asInstant, compareInstant } from '../instants.js';
 import type { Fact, FactMetric, Gap, Language, ResultSite } from '../schema.js';
 import type { ResultDraft } from '../service.js';
-import { presentationCatalogs } from './catalog.js';
+import { presentationCatalogs, type Phrases } from './catalog.js';
 
 const limit = 2048;
 export const localizedDisplay: Record<Language, readonly [string, string, string, string, string]> = {
@@ -16,6 +16,22 @@ export const localizedDisplay: Record<Language, readonly [string, string, string
 export const skyCodes: Readonly<Record<string, 1 | 2 | 3 | 4>> = {
   clear: 1, partly_cloudy: 2, mostly_cloudy: 3, overcast: 4,
 };
+
+// Kept self-contained so the offline MCP card can use the same formatter.
+export function pollenReading(value: unknown, phrases: Pick<Phrases, 'pollenKinds' | 'levels' | 'labels' | 'metrics'>): string {
+  if (typeof value !== 'string' || value.trim() !== value) return phrases.labels.noReading;
+  const kma = /^kma_(oak|pine|weeds)_grade_([0-3])$/.exec(value);
+  const google = /^((?:type|plant)_[A-Z][A-Z0-9_]{0,63})_index_([0-5])$/.exec(value);
+  const code = kma
+    ? kma[1] === 'weeds' ? 'kma_weeds' : 'plant_' + kma[1]?.toUpperCase()
+    : google?.[1];
+  if (!code) return phrases.labels.noReading;
+  const levels = ['none', 'very_low', 'low', 'moderate', 'high', 'very_high'] as const;
+  const level = levels[kma ? Number(kma[2]) + 2 : Number(google?.[2])];
+  if (!level) return phrases.labels.noReading;
+  const label = Object.hasOwn(phrases.pollenKinds, code) ? phrases.pollenKinds[code] : phrases.metrics.pollen;
+  return label + ': ' + phrases.levels[level];
+}
 
 export interface FormatContext {
   current?: boolean;
@@ -73,7 +89,7 @@ export function formatWeatherResult(result: Readonly<ResultDraft>, context: Form
     const site = siteFor(fact.site);
     const { metric, pollutant, basis, value, unit, standard, source, credit } = fact;
     const sky = metric === 'sky' && typeof value === 'string' && Object.hasOwn(skyCodes, value) ? skyCodes[value] : undefined;
-    const measured = sky ? localized[sky] : typeof value === 'number' ? number.format(value)
+    const measured = metric === 'pollen' ? pollenReading(value, phrases) : sky ? localized[sky] : typeof value === 'number' ? number.format(value)
       : metric === 'precipitation_type'
         ? phrases.wetTypes[value as keyof typeof phrases.wetTypes] : value;
     const symbol = unit === 'C' || unit === 'F' ? '°' + unit

@@ -27,6 +27,20 @@ class AssistantEvidenceRegressionTest {
     private val precipitationWindow = resolveTime(forecast, korea.zone, at) as TimeResolution.Window
 
     @Test
+    fun kmaPollenGradesSurviveTheReaderAndFoodSafetyUsesTheSharedScale() {
+        val time = AssistantTime("interval", from = at.toString(), until = "2027-01-01T10:00:00Z")
+        val window = resolveTime(time, korea.zone, at) as TimeResolution.Window
+        val fields = setOf("pollen", "food_safety")
+        val query = request(ReadOperation.WEATHER, time, "life")
+        val evidence = AssistantEvidence(setOf("KMA", "MFDS")).read(kma, korea, query, window, fields, at)
+        assertEquals("kma_pine_grade_0", evidence.facts.single { it.metric == "pollen" }.text)
+        assertEquals(0.0, evidence.facts.single { it.metric == "food_safety" }.value)
+        val output = AssistantPhrases().summary(AssistantAnswer("ok", facts = evidence.facts), "pt")
+        assertTrue("Pinheiro: Baixo" in output, output)
+        assertTrue("Risco de intoxicação alimentar · Baixo" in output, output)
+    }
+
+    @Test
     fun airForecastGradeNeedsAnEligibleConcentrationFromTheSameRow() {
         val raw = airForecast("airkorea", "09:00", null)
         val orphan = readAir(raw, "airkorea")
