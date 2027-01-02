@@ -1,6 +1,6 @@
 # S15b-1 store oracle fixture
 
-`source.json.gz` (sha256 `1c12345271e78f726111f042835f91b01fa5729dc3bb180ad511a019e17622ea`) holds pinned legacy-oracle results for the
+`source.json.gz` (sha256 `56f6a899267d34f440db2f660f64593807acef9a95eb2ed2cefe140ebc13e714`) holds pinned legacy-oracle results for the
 S15b-1 S3 input source tests (`server2/tests/domestic/source.rs`). It is test data only; the
 server2 runtime never reads it or any legacy file.
 

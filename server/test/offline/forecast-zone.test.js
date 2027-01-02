@@ -330,6 +330,13 @@ test('getRegIdByTown normalizes 강원특별자치도, 전북특별자치도/전
     }
     assert.equal(resolve('전남광주통합특별시', '목포시').val.cityCode, '11F20401');
 
+    // Mutating the returned object must not corrupt the shared codeTable for subsequent calls.
+    const mokpo = resolve('전남광주통합특별시', '목포시');
+    assert.equal(mokpo.err, 0);
+    mokpo.val.cityCode = '21F20801';
+    assert.equal(resolve('전남광주통합특별시', '목포시').val.cityCode, '11F20401');
+    assert.equal(resolve('전라남도', '목포시').val.cityCode, '11F20401');
+
     // Unaffected provinces retain existing behavior.
     assert.equal(resolve('서울특별시', '종로구').val.cityCode, '11B10101');
     assert.equal(resolve('대구광역시', '군위군').val.cityCode, '11H10701');
