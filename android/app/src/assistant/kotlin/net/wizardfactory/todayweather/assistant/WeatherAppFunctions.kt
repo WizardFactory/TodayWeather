@@ -37,6 +37,7 @@ abstract class WeatherAppFunctions : AppFunctionService() {
 
     /**
      * Reads weather for a place and time with weather facts, source times and any coverage gaps.
+     * Hourly results are individual samples and can have gaps.
      *
      * Examples
      * - en — What's the weather in Seoul now?
