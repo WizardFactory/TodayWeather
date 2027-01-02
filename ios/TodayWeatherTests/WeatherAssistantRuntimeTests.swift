@@ -145,6 +145,32 @@ final class WeatherAssistantRuntimeTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: store.url), before)
     }
 
+    func testLongMultilingualAnswersKeepDialogAndSnippetBudgets() async throws {
+        let now = now
+        let sites = ["seoul", "busan", "incheon", "daegu", "daejeon"].map { AssistantPlaceInput.selection("public:" + $0) }
+        let start = now.addingTimeInterval(3600)
+        let end = now.addingTimeInterval(6 * 3600)
+        for language in ["en", "es", "ja", "de", "pt", "fr", "ko"] {
+            let runtime = AssistantRuntime(protected: { true }, active: { true }, restore: { nil },
+                zone: { _ in nil }, authorizedLocation: { false }, locate: { nil }, read: { point, _, _, _ in
+                    let hours = (14...18).map { hour in
+                        #"{"date":"20261231","time":"\#(hour)00","t1h":\#(hour)}"#
+                    }.joined(separator: ",")
+                    let json = """
+                        {"source":"KMA","location":{"lat":\(point.lat),"long":\(point.lon)},
+                         "units":{"temperatureUnit":"C","windSpeedUnit":"m/s","precipitationUnit":"mm"},
+                         "shortestPubDate":"202612311230","shortest":[\(hours)]}
+                        """
+                    return (try JSONValue.parse(Data(json.utf8)), nil, nil)
+                }, clock: { now }, preferredLanguages: { [language] }, approvedSources: ["KMA"])
+            let reply = await runtime.run(.init(.compare, criterion: .temperature(.higher)),
+                places: sites, time: .interval(start, end))
+            XCTAssertGreaterThan(reply.detail.count, 1600, language)
+            XCTAssertEqual(reply.dialog.count, 1200, language)
+            XCTAssertEqual(reply.snippetText.count, 1600, language)
+        }
+    }
+
     func testSharedPrivacyVectorsStayLocalBeforeGrantAndTransport() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

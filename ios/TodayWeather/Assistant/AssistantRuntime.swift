@@ -54,6 +54,7 @@ final class AssistantRuntime {
         let status: AssistantStatus
         let dialog: String
         let detail: String
+        var snippetText: String { String(detail.prefix(1600)) }
         var preview: URL? = nil
         var handoff: String? = nil
         var choices: [AssistantPublicPlace] = []
