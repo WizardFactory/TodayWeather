@@ -79,6 +79,12 @@ class AppOpenCloseSelectorTest {
         val wvWithoutBadge = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(bodyButton))
         val rootWithoutBadge = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wvWithoutBadge))
         assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootWithoutBadge, adWinId)), pkg, screen, adWinId))
+
+        // Lower "Ad" text at y=260..300 must NEVER widen the 6% top ceiling to admit y=168..240.
+        val lowerAdText = Node(6, pkg, "android.widget.TextView", null, "Ad", null, false, bounds = Bounds(10, 260, 100, 300))
+        val wvLowerAd = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(bodyButton, lowerAdText))
+        val rootLowerAd = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wvLowerAd))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootLowerAd, adWinId)), pkg, screen, adWinId))
     }
 
     @Test

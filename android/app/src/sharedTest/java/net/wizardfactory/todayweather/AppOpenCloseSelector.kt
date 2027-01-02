@@ -12,10 +12,9 @@ package net.wizardfactory.todayweather
  *    [MAX_ANCESTOR_HOPS] compact non-WebView ancestors bounded in height and area relative to [screen].
  * 4. Inside a `WebView` subtree (Google's GMA SDK renders the App Open header bar inside `AdActivity`'s `WebView`),
  *    refuses `"Close"`/`"닫기"`/`"Dismiss"` and ad-body controls, allowing only explicit App Open header-bar labels
- *    ("Continue to app" / "앱으로 이동" / "Close ad" / "광고 닫기" / "Interstitial close button") located strictly above
- *    the WebView's `"Ad"`/`"광고"` badge (within [MAX_WEBVIEW_HEADER_BOTTOM_FRACTION] of [screen] height), or within
- *    the narrow top [MAX_WEBVIEW_HEADER_FALLBACK_BOTTOM_FRACTION] band when no badge is present, and not wrapped by
- *    any clickable WebView or large ad container.
+ *    ("Continue to app" / "앱으로 이동" / "Close ad" / "광고 닫기" / "Interstitial close button") within the top
+ *    [MAX_WEBVIEW_HEADER_BOTTOM_FRACTION] band of [screen] height (further tightened above any `"Ad"`/`"광고"` badge in
+ *    the WebView) and not wrapped by any clickable WebView or large ad container.
  */
 object AppOpenCloseSelector {
     data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -94,9 +93,8 @@ object AppOpenCloseSelector {
     private const val MAX_CONTROL_AREA_FRACTION = 0.25
     private const val MAX_COMPACT_WIDTH_FRACTION = 0.40
     private const val MAX_COMPACT_HEIGHT_FRACTION = 0.15
-    private const val MAX_WEBVIEW_HEADER_BOTTOM_FRACTION = 0.15
-    private const val MAX_WEBVIEW_HEADER_FALLBACK_BOTTOM_FRACTION = 0.06
-    private const val MAX_WEBVIEW_HEADER_HEIGHT_FRACTION = 0.08
+    private const val MAX_WEBVIEW_HEADER_BOTTOM_FRACTION = 0.06
+    private const val MAX_WEBVIEW_HEADER_HEIGHT_FRACTION = 0.06
 
     fun select(
         windows: List<Window>,
@@ -170,9 +168,9 @@ object AppOpenCloseSelector {
             val insideWebView = outerWebView != null
             val adBadgeTop = outerWebView?.let { findTopAdBadgeY(it, screen) }
             if (insideWebView) {
-                // Inside AdActivity's WebView, only allow explicit App Open header-bar labels strictly above the
-                // "Ad"/"광고" badge (or within the narrow top 6% fallback band when no badge is present), never
-                // ad-body controls, never "Close"/"Dismiss", and never inside a clickable WebView or large container.
+                // Inside AdActivity's WebView, only allow explicit App Open header-bar labels within the top 6%
+                // ceiling (further tightened above any "Ad"/"광고" badge), never ad-body controls, never
+                // "Close"/"Dismiss", and never inside a clickable WebView or large container.
                 if (wantedLabel !in HEADER_AD_LABELS) return@walk null
                 if (!isInWebViewHeaderBand(node, screen, adBadgeTop)) return@walk null
                 if (hasDisallowedClickableAncestor(ancestors, screen)) return@walk null
@@ -227,14 +225,11 @@ object AppOpenCloseSelector {
         val b = node.bounds
         if (b.isEmpty) return false
         if (b.left < screen.left || b.top < screen.top || b.right > screen.right || b.bottom > screen.bottom) return false
+        val maxBottom = screen.top + screen.height * MAX_WEBVIEW_HEADER_BOTTOM_FRACTION
         val maxHeight = screen.height * MAX_WEBVIEW_HEADER_HEIGHT_FRACTION
-        if (b.height > maxHeight) return false
-        if (adBadgeTop != null) {
-            val maxBottom = screen.top + screen.height * MAX_WEBVIEW_HEADER_BOTTOM_FRACTION
-            return b.bottom <= adBadgeTop && b.bottom <= maxBottom
-        }
-        val fallbackBottom = screen.top + screen.height * MAX_WEBVIEW_HEADER_FALLBACK_BOTTOM_FRACTION
-        return b.bottom <= fallbackBottom
+        if (b.bottom > maxBottom || b.height > maxHeight) return false
+        if (adBadgeTop != null && b.bottom > adBadgeTop) return false
+        return true
     }
 
     private fun exactLabel(node: Node, allowed: Set<String>): String? {
