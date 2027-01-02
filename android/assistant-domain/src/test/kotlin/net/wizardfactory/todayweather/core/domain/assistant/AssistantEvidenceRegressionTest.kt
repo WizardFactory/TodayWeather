@@ -43,23 +43,25 @@ class AssistantEvidenceRegressionTest {
     @Test
     fun domesticMidnightRowsAndHalfOpenWindows() = runTest {
         val midnight = fixture("domestic-midnight")
-        val now = Instant.parse(midnight.text("requestAt"))
-        val dry = checkNotNull(midnight.text("dryAt"))
-        val wet = checkNotNull(midnight.text("wetAt"))
-        val until = checkNotNull(midnight.text("until"))
-        val reader = AssistantEvidence(setOf("KMA"))
-        for (rows in midnight["rows"] as JsonArray) {
-            val raw = kma.with("shortest", rows).with("shortestPubDate", midnight.getValue("issue"))
-            val engine = AssistantEngine(AssistantReader { _, query, window, wanted, at ->
-                reader.read(raw, korea, query, window, wanted, at)
-            }, clock = { now })
-            for ((from, end, state) in listOf(Triple(dry, until, "wet"), Triple(wet, until, "wet"), Triple(dry, wet, "dry"))) {
-                val time = AssistantTime("interval", from = from, until = end)
-                val answer = engine.read(request(ReadOperation.PRECIPITATION, time))
-                assertEquals(state, answer.precipitation?.state, rows.toString())
-                assertEquals(Instant.parse(wet).takeIf { state == "wet" }, answer.precipitation?.onsetAt, rows.toString())
-                val expectedDay = if (state == "wet") midnight.text("wetLocalDate") else "2026-12-31"
-                assertEquals(expectedDay, answer.sites.single().window?.endLocalDate.toString())
+        for (episode in listOf(midnight, midnight.obj("skippedMidnight"))) {
+            val now = Instant.parse(episode.text("requestAt"))
+            val dry = checkNotNull(episode.text("dryAt"))
+            val wet = checkNotNull(episode.text("wetAt"))
+            val until = checkNotNull(episode.text("until"))
+            val reader = AssistantEvidence(setOf("KMA"))
+            for (rows in episode["rows"] as JsonArray) {
+                val raw = kma.with("shortest", rows).with("shortestPubDate", episode.getValue("issue"))
+                val engine = AssistantEngine(AssistantReader { _, query, window, wanted, at ->
+                    reader.read(raw, korea, query, window, wanted, at)
+                }, clock = { now })
+                for ((from, end, state) in listOf(Triple(dry, until, "wet"), Triple(wet, until, "wet"), Triple(dry, wet, "dry"))) {
+                    val time = AssistantTime("interval", from = from, until = end)
+                    val answer = engine.read(request(ReadOperation.PRECIPITATION, time))
+                    assertEquals(state, answer.precipitation?.state, rows.toString())
+                    assertEquals(Instant.parse(wet).takeIf { state == "wet" }, answer.precipitation?.onsetAt, rows.toString())
+                    val expectedDay = if (state == "wet") episode.text("wetLocalDate") else episode.text("dryLocalDate")
+                    assertEquals(expectedDay, answer.sites.single().window?.endLocalDate.toString())
+                }
             }
         }
     }

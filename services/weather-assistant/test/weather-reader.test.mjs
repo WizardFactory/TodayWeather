@@ -935,15 +935,17 @@ test('VC tomorrow keeps verified observations with expired forecasts and decline
 const midnight = JSON.parse(await readFile(new URL('../fixtures/domestic-midnight.json', import.meta.url)));
 
 test('domestic midnight rows carry next-day onset and preserve half-open windows', async () => {
-  const { requestAt, issue, dryAt, wetAt, until, wetLocalDate } = midnight;
-  for (const shortest of midnight.rows) {
-    const { read } = scopedReader(requestAt, { ...korea, shortestPubDate: issue, shortest }, { KMA: approved });
-    for (const [from, end, state] of [[dryAt, until, 'wet'], [wetAt, until, 'wet'], [dryAt, wetAt, 'dry']]) {
-      const query = queryFor('get_precipitation', { time: { kind: 'interval', from, until: end } });
-      const answer = await fromAdapter(read, koreaRequest(query, from, end, requestAt));
-      assert.equal(answer.precipitation?.state, state, JSON.stringify({ shortest, from, end, answer }));
-      assert.equal(answer.precipitation.onsetAt, state === 'wet' ? wetAt : undefined, JSON.stringify(shortest));
-      assert.equal(answer.places[0].window.endLocalDate, state === 'wet' ? wetLocalDate : '2026-12-31');
+  for (const episode of [midnight, midnight.skippedMidnight]) {
+    const { requestAt, issue, dryAt, wetAt, until, wetLocalDate, dryLocalDate, rows } = episode;
+    for (const shortest of rows) {
+      const { read } = scopedReader(requestAt, { ...korea, shortestPubDate: issue, shortest }, { KMA: approved });
+      for (const [from, end, state] of [[dryAt, until, 'wet'], [wetAt, until, 'wet'], [dryAt, wetAt, 'dry']]) {
+        const query = queryFor('get_precipitation', { time: { kind: 'interval', from, until: end } });
+        const answer = await fromAdapter(read, koreaRequest(query, from, end, requestAt));
+        assert.equal(answer.precipitation?.state, state, JSON.stringify({ shortest, from, end, answer }));
+        assert.equal(answer.precipitation.onsetAt, state === 'wet' ? wetAt : undefined, JSON.stringify(shortest));
+        assert.equal(answer.places[0].window.endLocalDate, state === 'wet' ? wetLocalDate : dryLocalDate);
+      }
     }
   }
 });

@@ -85,7 +85,9 @@ class AssistantEvidence(
                     if (issue == null) {
                         if (raw.rows("shortest").isNotEmpty()) gap("missing_validity", "precipitation_type")
                     } else for (row in raw.rows("shortest")) {
-                        val start = slot(row, zone)?.takeIf { it > issue && it.epochSecond % HOUR == 0L } ?: continue
+                        val start = slot(row, zone)?.takeIf { it > issue } ?: continue
+                        val local = start.atZone(zone)
+                        if (local.minute != 0 && start != local.toLocalDate().atStartOfDay(zone).toInstant()) continue
                         val latest = Instant.ofEpochSecond(issue.epochSecond / HOUR * HOUR).plusSeconds(6 * HOUR)
                         if (row.text("pubDate")?.let { wall(it, zone) != issue } ?: (start > latest)) continue
                         val until = start.plusSeconds(HOUR)

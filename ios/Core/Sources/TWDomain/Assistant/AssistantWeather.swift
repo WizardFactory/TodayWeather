@@ -356,14 +356,16 @@ public struct AssistantWeatherReader {
         }
 
         mutating func koreanHours(_ raw: JSONValue, celsius: Bool, mps: Bool, mm: Bool) {
-            guard let issued = timely(AssistantWindow.localStamp(raw["shortestPubDate"]?.stringValue, zone: Self.kst)) else {
+            guard let issued = timely(AssistantWindow.localStamp(raw["shortestPubDate"]?.stringValue, zone: Self.kst)),
+                  let calendar = AssistantWindow.calendar(Self.kst) else {
                 return
             }
             let source = "KMA"
             let credit = "Korea Meteorological Administration"
             let expiry = issued.addingTimeInterval(3 * Self.hour)
             for row in raw["shortest"]?.arrayValue ?? [] {
-                guard let at = slot(row), at > issued, at.timeIntervalSince1970.truncatingRemainder(dividingBy: Self.hour) == 0
+                guard let at = slot(row), at > issued,
+                      calendar.component(.minute, from: at) == 0 || calendar.startOfDay(for: at) == at
                 else { continue }
                 if let pub = row["pubDate"] {
                     guard AssistantWindow.localStamp(pub.stringValue, zone: Self.kst) == issued else { continue }
