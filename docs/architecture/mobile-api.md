@@ -742,7 +742,7 @@ future one-hour Visual Crossing values for the viewed location in UTC order.
 | `temperatureC` | Signed air temperature in °C at `at` |
 | `feelsLikeC` | Signed apparent temperature in °C at `at` |
 | `precipAmountMm` | Liquid-equivalent total in mm for the hour ending at `at` |
-| `precipProbabilityPct` | Percent from 0 to 100 for a separately verified interval. The current adapter omits this field. |
+| `precipProbabilityPct` | Percent from 0 to 100 for a separately verified interval. The current adapter omits this field because [provider forecasts mostly repeat six-hour values](../evidence/visual-crossing-precip-probability-2027-01-02.md). |
 | `precipFrom`, `precipUntil` | ISO 8601 UTC bounds for any precipitation metric. The half-open interval is `[at − 1 hour, at)`. |
 
 The solar fields express radiation and energy. Official warning and
