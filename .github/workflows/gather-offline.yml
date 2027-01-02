@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'server/**'
+      - 'scripts/verification/verify-97-cities.js'
       - '.github/workflows/gather-offline.yml'
   push:
     branches: [master]
     paths:
       - 'server/**'
+      - 'scripts/verification/verify-97-cities.js'
       - '.github/workflows/gather-offline.yml'
 
 concurrency:

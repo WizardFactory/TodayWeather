@@ -81,7 +81,8 @@ var commands = [
     [path.join(__dirname, 'push-navigation.test.js')],
     [path.join(__dirname, 'push-s3.test.js')],
     [path.join(__dirname, 'push-transport-recovery.test.js')],
-    [path.join(__dirname, 'push-preparation-retry.test.js')]
+    [path.join(__dirname, 'push-preparation-retry.test.js')],
+    [path.join(__dirname, 'city-97-audit.test.js')]
 ];
 commands.forEach(function (args) {
     var result = spawnSync(process.execPath, args, {stdio: 'inherit'});
