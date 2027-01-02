@@ -430,12 +430,21 @@ private fun localInstant(date: LocalDate, hour: Int, minute: Int, zone: ZoneId):
     return zone.rules.getValidOffsets(local).singleOrNull()?.let(local::toInstant)
 }
 
+private val hourText = Regex("[0-9]{1,2}")
+private val compactClock = Regex("[0-9]{4}")
+private val colonClock = Regex("[0-9]{2}:[0-9]{2}")
+
 private fun slot(row: JsonObject, zone: ZoneId): Instant? {
-    val date = date(row.text("date")) ?: return null
-    val raw = row.number("time") ?: row.text("time")?.toDoubleOrNull() ?: return null
-    if (raw % 1 != 0.0 || raw !in 0.0..2400.0) return null
-    val time = raw.toInt()
-    return if (time <= 24) localInstant(date, time, 0, zone) else localInstant(date, time / 100, time % 100, zone)
+    val date = date(row.text("date")) ?: return wall(row.text("dateObj"), zone)
+    val hour = row.number("time")?.takeIf { it in 0.0..24.0 && it % 1 == 0.0 }
+    if (hour != null) return localInstant(date, hour.toInt(), 0, zone)
+    val time = row.text("time") ?: return wall(row.text("dateObj"), zone)
+    return when {
+        hourText.matches(time) -> localInstant(date, time.toInt(), 0, zone)
+        compactClock.matches(time) || colonClock.matches(time) ->
+            localInstant(date, time.take(2).toInt(), time.takeLast(2).toInt(), zone)
+        else -> null
+    }
 }
 
 private val wallPattern = Regex("""(\d{4})[.-]?(\d{2})[.-]?(\d{2})[ T]?(\d{2}):?(\d{2})""")

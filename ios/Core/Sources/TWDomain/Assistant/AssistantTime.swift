@@ -144,6 +144,13 @@ public struct AssistantWindow: Equatable, Sendable {
         guard normalized.count == 16,
               let day = try? civilDate(String(normalized.prefix(10)), relativeTo: .distantPast, in: calendar),
               normalized.dropFirst(10).first == " " else { return nil }
-        return try? wallTime(day: day, clock: String(normalized.suffix(5)), in: calendar, fold: nil)
+        let clock = String(normalized.suffix(5))
+        if clock == "24:00" {
+            guard let next = utc.date(byAdding: .day, value: 1, to: day),
+                  let local = calendar.date(from: utc.dateComponents([.year, .month, .day], from: next))
+            else { return nil }
+            return calendar.startOfDay(for: local)
+        }
+        return try? wallTime(day: day, clock: clock, in: calendar, fold: nil)
     }
 }

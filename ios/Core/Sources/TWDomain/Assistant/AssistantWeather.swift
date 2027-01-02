@@ -171,14 +171,27 @@ public struct AssistantWeatherReader {
         }
 
         func slot(_ row: JSONValue, zone: String = kst) -> Date? {
-            if let date = row["date"]?.stringValue, let time = row["time"],
-               let hour = time.numberValue?.double, hour >= 0 && hour <= 23 && hour.rounded() == hour {
-                return AssistantWindow.localStamp(date + String(format: "%02d00", Int(hour)), zone: zone)
+            guard let date = row["date"]?.stringValue, let time = row["time"] else {
+                return AssistantWindow.localStamp(row["dateObj"]?.stringValue, zone: zone)
             }
-            if let date = row["date"]?.stringValue, let time = row["time"]?.stringValue, time.count == 4 {
-                return AssistantWindow.localStamp(date + time, zone: zone)
+            let clock: String
+            if let hour = time.numberValue?.double, (0...24).contains(hour), hour.rounded() == hour {
+                clock = String(format: "%02d:00", Int(hour))
+            } else if let text = time.stringValue {
+                if let hour = text.wholeMatch(of: #/[0-9]{1,2}/#).flatMap({ Int($0.0) }) {
+                    clock = String(format: "%02d:00", hour)
+                } else if text.wholeMatch(of: #/[0-9]{4}/#) != nil {
+                    clock = text.prefix(2) + ":" + text.suffix(2)
+                } else if text.wholeMatch(of: #/[0-9]{2}:[0-9]{2}/#) != nil {
+                    clock = text
+                } else {
+                    return nil
+                }
+            } else {
+                return AssistantWindow.localStamp(row["dateObj"]?.stringValue, zone: zone)
             }
-            return AssistantWindow.localStamp(row["dateObj"]?.stringValue, zone: zone)
+            let stamp = date.count == 8 ? date + clock.replacingOccurrences(of: ":", with: "") : date + " " + clock
+            return AssistantWindow.localStamp(stamp, zone: zone)
         }
 
         func day(_ raw: String?, zone: String) -> AssistantWindow? {

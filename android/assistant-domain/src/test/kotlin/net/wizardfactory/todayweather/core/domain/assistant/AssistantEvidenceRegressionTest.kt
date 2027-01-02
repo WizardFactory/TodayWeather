@@ -41,6 +41,49 @@ class AssistantEvidenceRegressionTest {
     }
 
     @Test
+    fun domesticMidnightRowsAndHalfOpenWindows() = runTest {
+        val midnight = fixture("domestic-midnight")
+        val now = Instant.parse(midnight.text("requestAt"))
+        val dry = checkNotNull(midnight.text("dryAt"))
+        val wet = checkNotNull(midnight.text("wetAt"))
+        val until = checkNotNull(midnight.text("until"))
+        val reader = AssistantEvidence(setOf("KMA"))
+        for (rows in midnight["rows"] as JsonArray) {
+            val raw = kma.with("shortest", rows).with("shortestPubDate", midnight.getValue("issue"))
+            val engine = AssistantEngine(AssistantReader { _, query, window, wanted, at ->
+                reader.read(raw, korea, query, window, wanted, at)
+            }, clock = { now })
+            for ((from, end, state) in listOf(Triple(dry, until, "wet"), Triple(wet, until, "wet"), Triple(dry, wet, "dry"))) {
+                val time = AssistantTime("interval", from = from, until = end)
+                val answer = engine.read(request(ReadOperation.PRECIPITATION, time))
+                assertEquals(state, answer.precipitation?.state, rows.toString())
+                assertEquals(Instant.parse(wet).takeIf { state == "wet" }, answer.precipitation?.onsetAt, rows.toString())
+                val expectedDay = if (state == "wet") midnight.text("wetLocalDate") else "2026-12-31"
+                assertEquals(expectedDay, answer.sites.single().window?.endLocalDate.toString())
+            }
+        }
+    }
+
+    @Test
+    fun domesticObservationSlotsKeepMinutesAndHandleTheMidnightGap() {
+        val midnight = fixture("domestic-midnight")
+        val reader = AssistantEvidence(setOf("KMA"))
+        for (item in midnight.rows("observations")) {
+            val expected = item.text("at")?.let(Instant::parse)
+            val now = expected ?: Instant.parse(midnight.text("until"))
+            val time = AssistantTime("now")
+            val window = resolveTime(time, korea.zone, now) as TimeResolution.Window
+            val raw = kma.with("current", item.obj("row").with("t1h", JsonPrimitive(2)))
+                .with("currentPubDate", item.getValue("published"))
+            val observed = reader.read(raw, korea, request(ReadOperation.WEATHER, time, "briefing"),
+                window, setOf("temperature"), now).facts.firstOrNull { it.basis == "observed" }
+            assertEquals(expected, observed?.observedAt, item.toString())
+        }
+        assertIs<TimeResolution.Invalid>(
+            resolveTime(AssistantTime("civil", day = "2026-12-31", clock = "24:00"), korea.zone, at))
+    }
+
+    @Test
     fun airForecastGradeNeedsAnEligibleConcentrationFromTheSameRow() {
         val raw = airForecast("airkorea", "09:00", null)
         val orphan = readAir(raw, "airkorea")

@@ -797,3 +797,47 @@ extension WeatherAssistantTests {
         }
     }
 }
+
+extension WeatherAssistantTests {
+    func testDomesticMidnightRowsAndHalfOpenWindows() throws {
+        let midnight = try vector("domestic-midnight")
+        let korea = try XCTUnwrap(try vector("weather-wire")["korea"]?.objectValue)
+        let now = try date(midnight["requestAt"])
+        let dry = try date(midnight["dryAt"])
+        let wet = try date(midnight["wetAt"])
+        let until = try date(midnight["until"])
+        let zone = "Asia/Seoul"
+        let wetLocalDate = try XCTUnwrap(midnight["wetLocalDate"]?.stringValue)
+        let point = AssistantWeatherReader.Point(lat: 37.5, lon: 127, country: "KR")
+        for rows in try XCTUnwrap(midnight["rows"]?.arrayValue) {
+            let raw = JSONValue.object(korea.setting("shortest", rows)
+                .setting("shortestPubDate", try XCTUnwrap(midnight["issue"])))
+            let windows: [(Date, Date, AssistantPresentation.PrecipitationState)] = [
+                (dry, until, .wet), (wet, until, .wet), (dry, wet, .dry)
+            ]
+            for (from, end, expected) in windows {
+                let window = try AssistantWindow.resolve(.interval(from, end), at: now, zone: zone)
+                let evidence = AssistantWeatherReader.read(raw, point: point, query: .init(.precipitation),
+                    window: window, at: now, approvedSources: ["KMA"])
+                let timing = AssistantPresentation.precipitationTiming(evidence, window: window)
+                XCTAssertEqual(timing.state, expected, "\(rows)")
+                XCTAssertEqual(timing.onset, expected == .wet ? wet : nil, "\(rows)")
+                XCTAssertEqual(window.endLocalDate, expected == .wet ? wetLocalDate : "2026-12-31")
+            }
+        }
+        for item in try XCTUnwrap(midnight["observations"]?.arrayValue) {
+            let expected = try item["at"]?.stringValue.map { try date(.string($0)) }
+            let now = expected ?? until
+            let row = try XCTUnwrap(item["row"]?.objectValue)
+            let raw = JSONValue.object(korea.setting("current", .object(row.setting("t1h", .number(JSONNumber(2)))))
+                .setting("currentPubDate", try XCTUnwrap(item["published"])))
+            let window = try AssistantWindow.resolve(.now, at: now, zone: zone)
+            let evidence = AssistantWeatherReader.read(raw, point: point, query: .init(.weather),
+                window: window, at: now, approvedSources: ["KMA"])
+            XCTAssertEqual(evidence.facts.first { $0.metric == .temperature && $0.basis == .observed }?.observedAt,
+                expected, "\(row)")
+        }
+        XCTAssertThrowsError(try AssistantWindow.resolve(.civil(day: "2026-12-31", clock: "24:00"),
+            at: now, zone: zone))
+    }
+}
