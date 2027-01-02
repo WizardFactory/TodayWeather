@@ -1,6 +1,6 @@
 # Visual Crossing hourly precipitation probability · 2027-01-02
 
-**Finding.** An hourly `precipprob` in a forecast row is generally not a one-hour probability. At the ten sampled places outside mainland North America with usable rows, the provider repeated one value over six hours, in windows that start at 00, 06, 12 and 18 UTC. Server1 should keep omitting `hourlyDetails[].precipProbabilityPct` with one-hour bounds.
+**Finding.** The period of an hourly `precipprob` in a forecast row is unverified. Neither the documentation nor the responses establish one hour. At the ten sampled places outside mainland North America with usable rows, the provider repeated one value over six hours, in windows that start at 00, 06, 12 and 18 UTC. Server1 should keep omitting `hourlyDetails[].precipProbabilityPct` with one-hour bounds.
 
 ## Provider documentation
 
