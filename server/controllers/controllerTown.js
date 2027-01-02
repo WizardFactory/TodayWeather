@@ -255,7 +255,7 @@ function ControllerTown() {
                                                 areaCode = '11B00000';
                                             }
                                             else if(areaCode === '21F'){
-                                                areaCode = '11F10000';
+                                                areaCode = code.cityCode.slice(0, 4) === '21F2' ? '11F20000' : '11F10000';
                                             }
                                             else{
                                                 areaCode = code.cityCode.slice(0, 4) + '0000';
@@ -2091,7 +2091,7 @@ function ControllerTown() {
                             areaCode = '11B00000';
                         }
                         else if (areaCode === '21F') {
-                            areaCode = '11F10000';
+                            areaCode = code.cityCode.slice(0, 4) === '21F2' ? '11F20000' : '11F10000';
                         }
                         else {
                             areaCode = code.cityCode.slice(0, 4) + '0000';
