@@ -138,13 +138,25 @@ impl Areas {
     }
     /// `modelAreaNo.find({'town.first', 'town.second', 'town.third'}).limit(1)`.
     pub fn by_town(&self, first: &str, second: &str, third: &str) -> OrderedJson {
+        let lookup_first = match first {
+            "강원특별자치도" => "강원도",
+            "전북특별자치도" | "전북자치도" => "전라북도",
+            "전남광주통합특별시" => {
+                if matches!(second, "동구" | "서구" | "남구" | "북구" | "광산구") {
+                    "광주광역시"
+                } else {
+                    "전라남도"
+                }
+            }
+            _ => first,
+        };
         OrderedJson::Array(
             self.docs
                 .iter()
                 .filter(|d| {
                     let t = d.get("town").and_then(Val::as_doc);
                     let f = |k| t.and_then(|t| t.get(k)).and_then(Val::as_str);
-                    f("first") == Some(first)
+                    f("first") == Some(lookup_first)
                         && f("second") == Some(second)
                         && f("third") == Some(third)
                 })
@@ -462,4 +474,62 @@ fn convert_pollen(k: u8, items: &[Value]) -> Vec<(f64, Row)> {
 }
 fn js_space(c: char) -> bool {
     crate::domestic::kma::precip::js_ws(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_nonempty_array(v: &OrderedJson) -> bool {
+        matches!(v, OrderedJson::Array(items) if !items.is_empty())
+    }
+
+    #[test]
+    fn by_town_normalizes_renamed_and_merged_provinces() {
+        let table = areas();
+
+        let gangwon_legacy = table.by_town("강원도", "춘천시", "");
+        assert!(is_nonempty_array(&gangwon_legacy));
+        assert_eq!(
+            table.by_town("강원특별자치도", "춘천시", ""),
+            gangwon_legacy
+        );
+
+        let jeonbuk_legacy = table.by_town("전라북도", "전주시완산구", "");
+        assert!(is_nonempty_array(&jeonbuk_legacy));
+        assert_eq!(
+            table.by_town("전북특별자치도", "전주시완산구", ""),
+            jeonbuk_legacy
+        );
+        assert_eq!(
+            table.by_town("전북자치도", "전주시완산구", ""),
+            jeonbuk_legacy
+        );
+
+        for district in ["동구", "서구", "남구", "북구", "광산구"] {
+            let gwangju_legacy = table.by_town("광주광역시", district, "");
+            assert!(is_nonempty_array(&gwangju_legacy), "{district}");
+            assert_eq!(
+                table.by_town("전남광주통합특별시", district, ""),
+                gwangju_legacy,
+                "{district}"
+            );
+        }
+
+        let jeonnam_legacy = table.by_town("전라남도", "목포시", "");
+        assert!(is_nonempty_array(&jeonnam_legacy));
+        assert_eq!(
+            table.by_town("전남광주통합특별시", "목포시", ""),
+            jeonnam_legacy
+        );
+
+        let jeonnam_empty = table.by_town("전라남도", "", "");
+        assert!(is_nonempty_array(&jeonnam_empty));
+        assert_eq!(table.by_town("전남광주통합특별시", "", ""), jeonnam_empty);
+
+        assert_eq!(
+            table.by_town("알수없는도", "없음시", ""),
+            OrderedJson::Array(vec![])
+        );
+    }
 }

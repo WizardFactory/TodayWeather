@@ -265,14 +265,15 @@ arpltnController._mergeArpltnList = function (arpltnList, currentTime) {
 };
 
 arpltnController._convertDustFrcstRegion = function (region, city) {
-    var sido = keco.convertRegionToSido(region);
+    var sido = keco.convertRegionToSido(region, city);
 
     if (sido ==='강원' || sido ==='경기') {
         var regionName;
+        var lookupRegion = region === '강원특별자치도' ? '강원도' : region;
         city = city.slice(0,3);
         for (var i=0; i<manager.codeTable.length; i++) {
             var codeItem =  manager.codeTable[i];
-            if (codeItem.first === region && codeItem.second === city) {
+            if (codeItem.first === lookupRegion && codeItem.second === city) {
                 regionName = codeItem.regionName;
                 break;
             }
@@ -537,7 +538,7 @@ arpltnController._appendFromKeco = function(town, current, callback) {
             });
         },
         function(stationName, cb) {
-            var sido = keco.convertRegionToSido(town.first);
+            var sido = keco.convertRegionToSido(town.first, town.second);
             keco.getRLTMCtprvn(sido, function (err, body) {
                 if (err) {
                     return cb(err);

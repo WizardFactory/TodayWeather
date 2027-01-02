@@ -241,8 +241,10 @@ async fn air_inputs_restore_oracle_answers_from_s3_with_empty_memory() {
     // the search dates `date-2..date` at its own KST date, so the queries for 10-14 .. 10-17 are
     // replayed at 12:00 KST of that date (after every run); 10-12 and 10-13 would need an instant
     // before later runs.
+    let queries = items_of(at(oracle(), &["dust", "queries"]));
     let mut replayed = 0;
-    for q in items_of(at(oracle(), &["dust", "queries"])) {
+    let mut substituted = 0;
+    for q in queries {
         let date = text(at(q, &["date"]));
         if date.as_str() < "20261014" {
             continue;
@@ -272,13 +274,29 @@ async fn air_inputs_restore_oracle_answers_from_s3_with_empty_memory() {
         assert_eq!(args, (region.clone(), city.clone(), date.clone()));
         match at(q, &["error"]).string() {
             Some(e) => assert_eq!(answer.unwrap_err(), e),
-            None => same(
-                &answer.unwrap(),
-                at(q, &["result"]),
-                &format!("{region} {city}"),
-            ),
+            None => {
+                // Intentional #3572 divergence: the frozen air.json.gz oracle recorded
+                // 강원특별자치도/춘천시 with the pre-fix empty sido; compare against the
+                // recorded 강원도/춘천시 answer for the same date instead.
+                let expected = if region == "강원특별자치도" && city == "춘천시" {
+                    substituted += 1;
+                    let legacy = queries
+                        .iter()
+                        .find(|other| {
+                            text(at(other, &["region"])) == "강원도"
+                                && text(at(other, &["city"])) == "춘천시"
+                                && text(at(other, &["date"])) == date
+                        })
+                        .expect("recorded 강원도/춘천시 query for date");
+                    at(legacy, &["result"])
+                } else {
+                    at(q, &["result"])
+                };
+                same(&answer.unwrap(), expected, &format!("{region} {city}"));
+            }
         }
     }
+    assert_eq!(substituted, 3);
     assert_eq!(replayed, 4 * 14);
     assert_eq!(
         transport.available(),

@@ -187,6 +187,7 @@ fn dust_forecast_fold_and_answers_equal_legacy() {
     }
     let queries = items_of(at(oracle(), &["dust", "queries"]));
     let mut errors = 0;
+    let mut substituted = 0;
     for q in queries {
         let (region, city, date) = (
             text(at(q, &["region"])),
@@ -199,13 +200,29 @@ fn dust_forecast_fold_and_answers_equal_legacy() {
                 errors += 1;
                 assert_eq!(got.unwrap_err(), err, "{region} {city} {date}");
             }
-            None => same(
-                &got.unwrap(),
-                at(q, &["result"]),
-                &format!("{region} {city} {date}"),
-            ),
+            None => {
+                // Intentional #3572 divergence: the frozen air.json.gz oracle recorded
+                // 강원특별자치도/춘천시 with the pre-fix empty sido; compare against the
+                // recorded 강원도/춘천시 answer for the same date instead.
+                let expected = if region == "강원특별자치도" && city == "춘천시" {
+                    substituted += 1;
+                    let legacy = queries
+                        .iter()
+                        .find(|other| {
+                            text(at(other, &["region"])) == "강원도"
+                                && text(at(other, &["city"])) == "춘천시"
+                                && text(at(other, &["date"])) == date
+                        })
+                        .expect("recorded 강원도/춘천시 query for date");
+                    at(legacy, &["result"])
+                } else {
+                    at(q, &["result"])
+                };
+                same(&got.unwrap(), expected, &format!("{region} {city} {date}"));
+            }
         }
     }
+    assert_eq!(substituted, 5);
     assert!(errors > 0 && errors < queries.len());
 }
 
