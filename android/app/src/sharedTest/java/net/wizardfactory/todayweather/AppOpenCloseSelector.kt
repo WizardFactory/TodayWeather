@@ -11,10 +11,11 @@ package net.wizardfactory.todayweather
  * 3. Outside `WebView` subtrees, resolves the clickable target only to the matched node itself or at most
  *    [MAX_ANCESTOR_HOPS] compact non-WebView ancestors bounded in height and area relative to [screen].
  * 4. Inside a `WebView` subtree (Google's GMA SDK renders the App Open header bar inside `AdActivity`'s `WebView`),
- *    refuses `"Close"`/`"닫기"`/`"Dismiss"` and all ad-body content, allowing only explicit App Open header-bar labels
- *    ("Continue to app" / "앱으로 이동" / "Close ad" / "광고 닫기" / "Interstitial close button") located strictly within
- *    the top chrome band ([MAX_WEBVIEW_HEADER_BOTTOM_FRACTION] of [screen] height) and not wrapped by any clickable
- *    WebView or large ad container.
+ *    refuses `"Close"`/`"닫기"`/`"Dismiss"` and ad-body controls, allowing only explicit App Open header-bar labels
+ *    ("Continue to app" / "앱으로 이동" / "Close ad" / "광고 닫기" / "Interstitial close button") located strictly above
+ *    the WebView's `"Ad"`/`"광고"` badge (within [MAX_WEBVIEW_HEADER_BOTTOM_FRACTION] of [screen] height), or within
+ *    the narrow top [MAX_WEBVIEW_HEADER_FALLBACK_BOTTOM_FRACTION] band when no badge is present, and not wrapped by
+ *    any clickable WebView or large ad container.
  */
 object AppOpenCloseSelector {
     data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -85,13 +86,17 @@ object AppOpenCloseSelector {
     /** Shorter exact labels allowed only on a compact clickable native icon/button control outside WebView. */
     private val COMPACT_AD_LABELS = listOf("close", "닫기")
 
+    /** Badges that separate the GMA App Open header bar from the ad creative body inside the SDK WebView. */
+    private val AD_BADGE_LABELS = setOf("ad", "광고")
+
     private const val MAX_ANCESTOR_HOPS = 2
     private const val MAX_CONTROL_HEIGHT_FRACTION = 0.18
     private const val MAX_CONTROL_AREA_FRACTION = 0.25
     private const val MAX_COMPACT_WIDTH_FRACTION = 0.40
     private const val MAX_COMPACT_HEIGHT_FRACTION = 0.15
     private const val MAX_WEBVIEW_HEADER_BOTTOM_FRACTION = 0.15
-    private const val MAX_WEBVIEW_HEADER_HEIGHT_FRACTION = 0.10
+    private const val MAX_WEBVIEW_HEADER_FALLBACK_BOTTOM_FRACTION = 0.06
+    private const val MAX_WEBVIEW_HEADER_HEIGHT_FRACTION = 0.08
 
     fun select(
         windows: List<Window>,
@@ -161,20 +166,22 @@ object AppOpenCloseSelector {
             if (isWebView(node)) return@walk null
             val matched = exactLabel(node, setOf(wantedLabel)) ?: return@walk null
 
-            val insideWebView = ancestors.any(::isWebView)
+            val outerWebView = ancestors.firstOrNull(::isWebView)
+            val insideWebView = outerWebView != null
+            val adBadgeTop = outerWebView?.let { findTopAdBadgeY(it, screen) }
             if (insideWebView) {
-                // Inside AdActivity's WebView, only allow explicit App Open header-bar labels strictly in the top
-                // chrome band (never ad-body text, never "Close"/"Dismiss", and never inside a clickable WebView or
-                // large ad container).
+                // Inside AdActivity's WebView, only allow explicit App Open header-bar labels strictly above the
+                // "Ad"/"광고" badge (or within the narrow top 6% fallback band when no badge is present), never
+                // ad-body controls, never "Close"/"Dismiss", and never inside a clickable WebView or large container.
                 if (wantedLabel !in HEADER_AD_LABELS) return@walk null
-                if (!isInWebViewHeaderBand(node, screen)) return@walk null
+                if (!isInWebViewHeaderBand(node, screen, adBadgeTop)) return@walk null
                 if (hasDisallowedClickableAncestor(ancestors, screen)) return@walk null
             }
 
             val clickableTarget = resolveClickableTarget(node, ancestors, screen, compactOnly)
             if (clickableTarget != null) {
                 if (clickableTarget.packageName != null && clickableTarget.packageName != appPackage) return@walk null
-                if (insideWebView && !isInWebViewHeaderBand(clickableTarget, screen)) return@walk null
+                if (insideWebView && !isInWebViewHeaderBand(clickableTarget, screen, adBadgeTop)) return@walk null
                 return@walk Match(
                     Kind.AD_DISMISS_CONTROL,
                     Action.ACCESSIBILITY_CLICK,
@@ -201,13 +208,33 @@ object AppOpenCloseSelector {
         }
     }
 
-    private fun isInWebViewHeaderBand(node: Node, screen: Bounds): Boolean {
+    private fun findTopAdBadgeY(webViewRoot: Node, screen: Bounds): Int? {
+        var best: Int? = null
+        fun scan(node: Node) {
+            if (node.visibleToUser && !node.bounds.isEmpty &&
+                node.bounds.top >= screen.top && node.bounds.bottom <= screen.bottom &&
+                exactLabel(node, AD_BADGE_LABELS) != null
+            ) {
+                if (best == null || node.bounds.top < best!!) best = node.bounds.top
+            }
+            for (child in node.children) scan(child)
+        }
+        scan(webViewRoot)
+        return best
+    }
+
+    private fun isInWebViewHeaderBand(node: Node, screen: Bounds, adBadgeTop: Int?): Boolean {
         val b = node.bounds
         if (b.isEmpty) return false
         if (b.left < screen.left || b.top < screen.top || b.right > screen.right || b.bottom > screen.bottom) return false
-        val maxBottom = screen.top + screen.height * MAX_WEBVIEW_HEADER_BOTTOM_FRACTION
         val maxHeight = screen.height * MAX_WEBVIEW_HEADER_HEIGHT_FRACTION
-        return b.bottom <= maxBottom && b.height <= maxHeight
+        if (b.height > maxHeight) return false
+        if (adBadgeTop != null) {
+            val maxBottom = screen.top + screen.height * MAX_WEBVIEW_HEADER_BOTTOM_FRACTION
+            return b.bottom <= adBadgeTop && b.bottom <= maxBottom
+        }
+        val fallbackBottom = screen.top + screen.height * MAX_WEBVIEW_HEADER_FALLBACK_BOTTOM_FRACTION
+        return b.bottom <= fallbackBottom
     }
 
     private fun exactLabel(node: Node, allowed: Set<String>): String? {

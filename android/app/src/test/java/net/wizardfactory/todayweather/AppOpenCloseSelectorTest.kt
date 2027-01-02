@@ -47,12 +47,14 @@ class AppOpenCloseSelectorTest {
     }
 
     @Test
-    fun selectsTapCenterForGoogleAppOpenHeaderBarInsideNonClickableWebView() {
+    fun selectsTapCenterForGoogleAppOpenHeaderBarAboveAdBadgeInsideNonClickableWebView() {
         // Matches the actual GMA SDK App Open accessibility tree observed on API 36:
-        // FrameLayout > WebView (clickable=false) > View > TextView('앱으로 이동', Bounds(661, 39, 966, 76)).
+        // header '앱으로 이동' at y=39..76 strictly above '광고' badge at y=115..165, ad body starting at y=168.
         val bounds = Bounds(661, 39, 966, 76)
         val label = Node(4, pkg, "android.widget.TextView", null, "앱으로 이동", null, false, bounds = bounds)
-        val holder = Node(3, pkg, "android.view.View", null, null, null, false, bounds = Bounds(0, 0, 1080, 110), children = listOf(label))
+        val adBadge = Node(5, pkg, "android.widget.TextView", null, "광고", null, false, bounds = Bounds(10, 115, 126, 165))
+        val bodyButton = Node(6, pkg, "android.widget.Button", null, "Continue to app", null, true, bounds = Bounds(100, 168, 500, 240))
+        val holder = Node(3, pkg, "android.view.View", null, null, null, false, bounds = screen, children = listOf(label, adBadge, bodyButton))
         val webView = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(holder))
         val root = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(webView))
 
@@ -61,6 +63,22 @@ class AppOpenCloseSelectorTest {
             AppOpenCloseSelector.Match(Kind.AD_DISMISS_CONTROL, Action.TAP_CENTER, 4, "앱으로 이동", bounds),
             match,
         )
+    }
+
+    @Test
+    fun refusesAdBodyContinueToAppAtTopOfCreativeInsideWebView() {
+        // Exact OAI-2 regression: clickable "Continue to app" at y=168..240 (where ad creative starts) must be refused
+        // both when an "광고"/"Ad" badge sits at y=115..165 and when no badge is present.
+        val bodyButton = Node(4, pkg, "android.widget.Button", null, "Continue to app", null, true, bounds = Bounds(100, 168, 500, 240))
+        val adBadge = Node(5, pkg, "android.widget.TextView", null, "광고", null, false, bounds = Bounds(10, 115, 126, 165))
+
+        val wvWithBadge = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(adBadge, bodyButton))
+        val rootWithBadge = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wvWithBadge))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootWithBadge, adWinId)), pkg, screen, adWinId))
+
+        val wvWithoutBadge = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(bodyButton))
+        val rootWithoutBadge = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wvWithoutBadge))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootWithoutBadge, adWinId)), pkg, screen, adWinId))
     }
 
     @Test
