@@ -226,7 +226,7 @@ private val rawPoint = Regex("""[+-]?\d+(?:\.\d+)?\s*[,;/ ]\s*[+-]?\d+(?:\.\d+)?
 
 private const val coordinateSign = "[-+−]?"
 private const val coordinateDigits = """\p{Nd}+"""
-private const val coordinateDecimal = """\p{Nd}+[.٫]\p{Nd}+"""
+private const val coordinateDecimal = """(?:\p{Nd}+|(?<![\p{L}\p{M}\p{Nd}]))[.٫]\p{Nd}+"""
 private const val coordinateNumber = "${coordinateSign}(?:$coordinateDecimal|$coordinateDigits)"
 private const val coordinateSeparators = " *[,;/、،؛ ] *"
 private val coordinate = Regex(listOf(

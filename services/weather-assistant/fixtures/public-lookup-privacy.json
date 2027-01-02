@@ -24,6 +24,10 @@
     {"name": "my \u0301 home"}
   ],
   "coordinates": [
+    {"name": "Home 51.5074, -.1278"},
+    {"name": "Home 51.5074 -.1278"},
+    {"name": "Home 51.5074,.1278"},
+    {"name": "Home 5.6037、-.1870"},
     {"name": "Home 37.5665\u00a0,\u00a0126.9780"},
     {"name": "Fixture ３７．５６６５ ／ １２６．９７８０"},
     {"name": "Fixture 37.5、126"},

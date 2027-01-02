@@ -129,7 +129,7 @@ export function isPersonalAlias(query: PublicName): boolean {
 
 const sign = '[-+−]?';
 const digits = String.raw`\p{Nd}+`;
-const decimal = String.raw`\p{Nd}+[.٫]\p{Nd}+`;
+const decimal = String.raw`(?:\p{Nd}+|(?<![\p{L}\p{M}\p{Nd}]))[.٫]\p{Nd}+`;
 const number = sign + '(?:' + decimal + '|' + digits + ')';
 const separators = ' *[,;/、،؛ ] *';
 const coordinate = new RegExp([

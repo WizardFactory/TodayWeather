@@ -96,7 +96,7 @@ public struct AssistantCatalog: Sendable {
     private static let coordinate: NSRegularExpression = {
         let sign = "[-+−]?"
         let digits = #"\p{Nd}+"#
-        let decimal = #"\p{Nd}+[.٫]\p{Nd}+"#
+        let decimal = #"(?:\p{Nd}+|(?<![\p{L}\p{M}\p{Nd}]))[.٫]\p{Nd}+"#
         let number = sign + "(?:" + decimal + "|" + digits + ")"
         let separators = " *[,;/、،؛ ] *"
         return try! NSRegularExpression(pattern: [
