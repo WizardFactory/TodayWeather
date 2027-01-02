@@ -16,6 +16,16 @@
       "path": "server/test/offline/keco-region.test.js",
       "category": "legacy-coexistence",
       "reason": "Add offline regression and distinct-grade getDustFrcst tests covering all 49 Gangwon/Gyeonggi cities and the 5 previously mismatched cities"
+    },
+    {
+      "path": "docs/architecture/server2.md",
+      "category": "documentation",
+      "reason": "Update AirKorea dust forecast reader note from region.csv to the explicit official AirKorea zone table (#3577)"
+    },
+    {
+      "path": "docs/rewrite/data-model-reference.md",
+      "category": "documentation",
+      "reason": "Remove stale region.csv dust-forecast reader claim and note explicit AirKorea zone table in kecoController.js and airkorea.rs (#3577)"
     }
   ]
 }

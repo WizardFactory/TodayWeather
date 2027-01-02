@@ -2190,7 +2190,8 @@ keep the Mongoose 5.1.2 update form. The readers are the tw_svc ones: `getArpLtn
 `$maxDistance` 1, six stations, rows of the last 24 hours, `_mergeArpltnList` with the 8-hour check,
 the first three stations ordered by the legacy comparator with the V8 short-array sort; a
 multi-page nationwide dataset is dated by its most common data time over all pages) and
-`getDustFrcst` with `_convertDustFrcstRegion` over `region.csv`. `air_fallback` is the shared world
+`getDustFrcst` with `_convertDustFrcstRegion` using the explicit AirKorea official dust forecast
+zone table (board #1171, separated from KMA `region.csv`, #3577). `air_fallback` is the shared world
 `LiveAir` chain (memory, S3 records, providers) for the town coordinate, evaluated per request
 (`observation.evaluate`); the world family and the KMA fallback share one instance.
 
