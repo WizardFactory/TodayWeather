@@ -65,7 +65,7 @@ Request query: `unitGroup=us,lang=en,include=days,hours,current,elements={allowl
 
 Consumed allowlist: `datetime,datetimeEpoch,temp,tempmax,tempmin,feelslike,feelslikemax,feelslikemin,humidity,precip,precipprob,preciptype,snow,windspeed,winddir,pressure,visibility,uvindex,cloudcover,conditions,icon,source,sunriseEpoch,sunsetEpoch,moonphase`; root `days,currentConditions,timezone,tzoffset,queryCost`, and row `tzoffset`. Provider-local dates and UTC epochs must preserve DST. US units mean °F, mph, inches/miles; pressure hPa. Response conversion applies client units.
 
-Hourly `precip` covers the hour ending at the row's time. Forecast `precipprob` is not generally an hourly value: most regions repeat one value over 00/06/12/18 UTC six-hour windows. See the [2027-01-02 check](../../evidence/visual-crossing-precip-probability-2027-01-02.md).
+Hourly `precip` covers the hour ending at the row's time. Forecast `precipprob` is not generally an hourly value: sampled places outside mainland North America repeated one value over 00/06/12/18 UTC six-hour windows. See the [2027-01-02 check](../../evidence/visual-crossing-precip-probability-2027-01-02.md).
 
 Request-time cache fill uses DB or S3 raw storage ([legacy requester](../../../server/lib/VC/vcRequester.js#L14), [world response](../../../server/controllers/worldWeather/dsf.controller.js#L1062), [server2](../../../server2/src/world/source.rs#L88)). The entire legacy call is bounded to 2.5s, including at most one retry after 300ms for socket reset/EPIPE or early concurrency-429; 4 MiB compressed body cap, gzip, keepalive/maxSockets 8. Auth/quota blocking differs from transient concurrency-429.
 

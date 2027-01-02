@@ -6,14 +6,24 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
 const HOUR = 3600;
-const MEASURABLE_IN = 0.01; // observed rows with 0.001-0.008 in carry 0 %
+const MEASURABLE_IN = 0.01; // observed rows with 0.002-0.008 in carry 0 %
 const observed = new Map();
 const shifts = new Map([-2, -1, 0, 1, 2].map(k => [k, { same: 0, n: 0 }]));
 const forecast = [];
 
-for (const file of process.argv.slice(2)) {
+const files = process.argv.slice(2);
+if (files.length === 0) fail('Usage: vc-precip-probability.mjs <timeline.json>...');
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+for (const file of files) {
   const body = JSON.parse(readFileSync(file, 'utf8'));
   const rows = (body.days ?? []).flatMap(day => day.hours ?? []);
+  if (rows.length === 0) fail(`${file}: no hourly rows`);
+  if (!rows.every(row => Number.isInteger(row.datetimeEpoch))) fail(`${file}: a row has no valid datetimeEpoch`);
   for (const row of rows) {
     if (row.source === 'obs' && Number.isFinite(row.precip) && Number.isFinite(row.precipprob)) {
       observed.set(`${body.latitude},${body.longitude},${row.datetimeEpoch}`, { place: `${body.latitude},${body.longitude}`, row });
@@ -28,7 +38,7 @@ for (const file of process.argv.slice(2)) {
   for (let shift = 0; shift < 6; shift++) {
     let constant = 0;
     let windows = 0;
-    for (let w = Math.floor(Math.min(...hours) / 6) * 6 + shift; w + 6 <= Math.max(...hours); w += 6) {
+    for (let w = Math.floor((Math.min(...hours) - 1) / 6) * 6 + shift; w + 6 <= Math.max(...hours); w += 6) {
       const values = [1, 2, 3, 4, 5, 6].map(i => byHour.get(w + i)).filter(v => v !== undefined);
       if (values.length < 6 || values.every(v => v === 0) || values.every(v => v === 100)) continue;
       windows++;
@@ -44,7 +54,7 @@ for (const { place, row } of observed.values()) {
     const other = observed.get(`${place},${row.datetimeEpoch + k * HOUR}`);
     if (!other) continue;
     tally.n++;
-    if ((row.precipprob === 100) === (other.row.precip >= MEASURABLE_IN)) tally.same++;
+    if (row.precipprob === (other.row.precip >= MEASURABLE_IN ? 100 : 0)) tally.same++;
   }
 }
 

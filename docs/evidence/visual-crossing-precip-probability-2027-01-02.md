@@ -1,6 +1,6 @@
 # Visual Crossing hourly precipitation probability · 2027-01-02
 
-**Finding.** An hourly `precipprob` in a forecast row is generally not a one-hour probability. Outside mainland North America the provider repeats one value over six hours, in windows that start at 00, 06, 12 and 18 UTC. Server1 should keep omitting `hourlyDetails[].precipProbabilityPct` with one-hour bounds.
+**Finding.** An hourly `precipprob` in a forecast row is generally not a one-hour probability. At the ten sampled places outside mainland North America with usable rows, the provider repeated one value over six hours, in windows that start at 00, 06, 12 and 18 UTC. Server1 should keep omitting `hourlyDetails[].precipProbabilityPct` with one-hour bounds.
 
 ## Provider documentation
 
@@ -16,18 +16,21 @@ None of these pages states that forecast probabilities can have a coarser period
 
 ## Provider responses
 
-The sample contains five recorded fixtures and 13 live Timeline responses from 2027-01-02, all with the server1 request elements.
+The sample contains five recorded fixtures and 13 live Timeline responses from 2027-01-02, all from server1-style hourly requests. The live responses use the current server1 element list. The older fixtures carry fewer fields.
 
 | Rows | Result |
 | --- | --- |
-| Observed (`source: obs`), 469 rows | `precipprob` is 100 exactly when the same row has at least 0.01 in: 469 of 469. Shifting by one hour lowers this to 400 of 452. Rows with 0.001–0.008 in carry 0%. |
+| Observed (`source: obs`), 469 rows | `precipprob` is 100 exactly when the same row has at least 0.01 in: 469 of 469. Shifting by one hour lowers this to 400 of 452. Rows with 0.002–0.008 in carry 0%. |
 | Forecast, London, Paris, Bergen, Nairobi, Kathmandu, Singapore, Tokyo, Sydney, São Paulo and Hilo | All complete 00/06/12/18 UTC windows hold one constant value: 248 of 248. Other alignments reach at most 30%. |
 | Forecast, New York, Toronto, Chicago, Miami and Seattle | 84 of 120 windows are constant. Values change hourly in the first one to three days, then follow the six-hour pattern. |
 
-Windows that are 0% or 100% throughout are excluded because they cannot show a change. Mumbai had no other windows. The repeated Tokyo capture from the same forecast is counted once.
+Kathmandu rows fall at 15 minutes past a UTC hour and are assigned to the nearest whole hour, so its boundaries are known only to within 15 minutes.
+
+Windows that are 0% or 100% throughout are excluded because they cannot show a change. Mumbai had no other windows. `vc-tokyo-forecast.json` repeats the forecast in `vc-tokyo-combined.json` and is not counted again. `vc-tokyo-last1days.json` was checked later, is outside these totals, and shows the same pattern in 30 of 30 windows.
 
 ## Interpretation and limits
 
+- The sample covers 16 places, with captures from September 2026 or 2027-01-02. It does not show how the provider behaves elsewhere or at other times.
 - Observed rows confirm the row's own hour. They do not carry over to forecast rows.
 - The repetition shows a six-hour resolution. That the value is the chance of precipitation at some time within those six hours is an inference. The provider has not confirmed it.
 - Hourly changes in North America do not establish a one-hour period either.
