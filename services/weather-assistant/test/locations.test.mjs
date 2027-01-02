@@ -226,7 +226,8 @@ test('authenticated MCP never sends private aliases or coordinate text to its pl
     } },
   });
   t.after(() => service.close());
-  for (const [places, expectedCalls] of [[vectors.aliases, 0], [vectors.coordinates, 0], [vectors.public, 1], [vectors.saved, 1]]) {
+  const publicPlaces = [...vectors.public, { name: 'Gate No.5/12' }, { name: 'Pier No.5 3rd Ave' }];
+  for (const [places, expectedCalls] of [[vectors.aliases, 0], [vectors.coordinates, 0], [publicPlaces, 1], [vectors.saved, 1]]) {
     for (const place of places) {
       const before = calls;
       const reply = await tool(service, 'resolve_location', { language: 'en', place });

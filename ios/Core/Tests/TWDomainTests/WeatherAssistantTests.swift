@@ -863,17 +863,22 @@ extension WeatherAssistantTests {
         }, clock: { now }))
         for group in ["aliases", "coordinates", "public"] {
             let expected = group == "public" ? 1 : 0
-            for row in try XCTUnwrap(vectors[group]?.arrayValue) {
+            var places = try XCTUnwrap(vectors[group]?.arrayValue).map {
+                (try XCTUnwrap($0["name"]?.stringValue), $0["locality"]?.stringValue)
+            }
+            if group == "public" {
+                places += [("Gate No.5/12", nil), ("Pier No.5 3rd Ave", nil)]
+            }
+            for (name, locality) in places {
                 let beforeGrant = await grants.items.count
                 let beforeTransport = await transports.items.count
-                if let request = AssistantPublicLookup.Name(language: "en", query: try XCTUnwrap(row["name"]?.stringValue),
-                                                           locality: row["locality"]?.stringValue) {
+                if let request = AssistantPublicLookup.Name(language: "en", query: name, locality: locality) {
                     _ = await client.resolve(request, optedIn: true)
                 }
                 let grantCount = await grants.items.count
                 let transportCount = await transports.items.count
-                XCTAssertEqual(grantCount - beforeGrant, expected, "\(row)")
-                XCTAssertEqual(transportCount - beforeTransport, expected, "\(row)")
+                XCTAssertEqual(grantCount - beforeGrant, expected, name)
+                XCTAssertEqual(transportCount - beforeTransport, expected, name)
             }
         }
     }
