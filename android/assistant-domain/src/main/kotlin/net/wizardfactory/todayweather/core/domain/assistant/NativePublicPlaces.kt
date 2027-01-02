@@ -63,9 +63,8 @@ class NativePublicPlaces(
         val selection = fromSelection?.selection
         if (selection is Selection.Choice && !explicitResolve) return null
         if (fromSelection == null &&
-            (!explicitResolve || name == null || !publicName(name) ||
-                place.locality?.let { isPrivateLocality(it) || !publicName(it) } == true ||
-                !canSendPublicText(name, place.locality) || !available())) return null
+            (!explicitResolve || name == null ||
+                !canSendPublicText(listOfNotNull(name, place.locality)) || !available())) return null
 
         val grant = try {
             verifiedGrant(origin)?.takeIf { it.validFor(origin, clock()) }
@@ -121,7 +120,8 @@ class NativePublicPlaces(
         }
     }
 
-    private suspend fun canSendPublicText(name: String, locality: String?): Boolean {
+    private suspend fun canSendPublicText(fields: List<String>): Boolean {
+        if (fields.any { !publicName(it) || coordinate.containsMatchIn(normalized(it)) }) return false
         val labels = try {
             savedLabels()
         } catch (error: CancellationException) {
@@ -129,9 +129,7 @@ class NativePublicPlaces(
         } catch (_: Exception) {
             null
         } ?: return false
-        val saved = labels.mapTo(hashSetOf(), ::normalized)
-        return normalized(name) !in saved && (locality == null ||
-            normalized(locality) !in saved && localityComponents(locality).none(saved::contains))
+        return !matchesPrivateText(fields, labels)
     }
 
     private fun readMatch(
@@ -225,6 +223,18 @@ private val countryPattern = Regex("[A-Z]{2}")
 private val scopePattern = Regex("[A-Za-z0-9._:-]{1,160}")
 private val bearerPattern = Regex("[A-Za-z0-9._~+/=-]{1,2048}")
 private val rawPoint = Regex("""[+-]?\d+(?:\.\d+)?\s*[,;/ ]\s*[+-]?\d+(?:\.\d+)?|(?:^|\s)[NSEW]\s*[+-]?\d+(?:\.\d+)?""", RegexOption.IGNORE_CASE)
+
+private const val coordinateSign = "[-+−]?"
+private const val coordinateDigits = """\p{Nd}+"""
+private const val coordinateDecimal = """\p{Nd}*[.٫]\p{Nd}+"""
+private const val coordinateNumber = "${coordinateSign}(?:$coordinateDecimal|$coordinateDigits)"
+private const val coordinateSeparators = " *[,;/、،؛ ] *"
+private val coordinate = Regex(listOf(
+    "$coordinateDigits *°",
+    "$coordinateNumber *[,;] *$coordinateNumber",
+    "$coordinateSign$coordinateDecimal$coordinateSeparators$coordinateNumber",
+    "$coordinateNumber$coordinateSeparators$coordinateSign$coordinateDecimal",
+).joinToString("|"))
 
 private fun publicName(value: String): Boolean {
     val normalized = Normalizer.normalize(value, Normalizer.Form.NFKC).trim()

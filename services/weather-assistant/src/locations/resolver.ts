@@ -4,7 +4,7 @@ import type { GapReason, Language, LocationChoice, Site } from '../schema.js';
 import type { LocationOutcome } from '../service.js';
 import { parseCall } from '../validation.js';
 import {
-  builtInCatalog, countryCode, forecastLabel, isPersonalAlias, matches, nameLabel,
+  builtInCatalog, canSearchPublicName, countryCode, forecastLabel, isPersonalAlias, matches, nameLabel,
   normalized, publicNameText, validPoint, validPublicPlace, validScopePart,
 } from './catalog.js';
 import type {
@@ -225,6 +225,7 @@ export function createLocationAdapter<Evidence = unknown>(
 
     const rows = catalog.filter(row => matches(row, place));
     if (rows.length) return choose(rows.map(row => ({ place: row, source: 'catalog' })), scope, language, now);
+    if (!canSearchPublicName(place)) return { location: failure('needs_location', 'unknown_name') };
     return searchProvider(place, language, scope, now);
   }
 

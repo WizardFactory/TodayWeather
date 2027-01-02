@@ -101,6 +101,25 @@ internal fun isPublicName(text: String): Boolean {
         name !in privateAliases && !unsafe.containsMatchIn(text)
 }
 
+private val privateMarks = Regex("""\p{M}""")
+private val privateEdges = Regex("""^[\p{P} ]+|[\p{P} ]+$""")
+
+private fun privacyParts(text: String): List<String> =
+    normalized(text).split(',', ';', '/', '、', '،').map { part ->
+        Normalizer.normalize(part, Normalizer.Form.NFD).replace(privateMarks, "")
+            .uppercase(Locale.ROOT).lowercase(Locale.ROOT).replace(privateEdges, "")
+    }.filter(String::isNotEmpty)
+
+private val privateAliasParts = privateAliases.map(::privacyParts)
+
+internal fun matchesPrivateText(fields: List<String>, savedLabels: Collection<String>): Boolean {
+    val parts = fields.flatMap(::privacyParts).toSet()
+    return privateAliasParts.any { parts.containsAll(it) } || savedLabels.any { label ->
+        val saved = privacyParts(label)
+        saved.isNotEmpty() && parts.containsAll(saved)
+    }
+}
+
 /** Public choices contain only catalog labels. References expire and contain no location data. */
 class AssistantCatalog(private val file: String = resource("catalog")) {
     private val catalog = (Json.parseToJsonElement(file) as JsonArray).filterIsInstance<JsonObject>()

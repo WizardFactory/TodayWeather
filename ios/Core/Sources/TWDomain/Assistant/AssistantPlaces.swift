@@ -93,6 +93,44 @@ public struct AssistantCatalog: Sendable {
         localityCandidates(locality).compactMap(normalized).contains(where: privateAliases.contains)
     }
 
+    private static let coordinate: NSRegularExpression = {
+        let sign = "[-+−]?"
+        let digits = #"\p{Nd}+"#
+        let decimal = #"\p{Nd}*[.٫]\p{Nd}+"#
+        let number = sign + "(?:" + decimal + "|" + digits + ")"
+        let separators = " *[,;/、،؛ ] *"
+        return try! NSRegularExpression(pattern: [
+            digits + " *°",
+            number + " *[,;] *" + number,
+            sign + decimal + separators + number,
+            number + separators + sign + decimal,
+        ].joined(separator: "|"))
+    }()
+
+    static func hasCoordinates(_ normalized: String) -> Bool {
+        coordinate.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)) != nil
+    }
+
+    private static func privacyParts(_ text: String) -> [String] {
+        text.precomposedStringWithCompatibilityMapping.split(whereSeparator: { ",;/、،".contains($0) })
+            .map { part in
+                part.decomposedStringWithCanonicalMapping
+                    .replacingOccurrences(of: #"\p{M}"#, with: "", options: .regularExpression)
+                    .uppercased().lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+            }.filter { !$0.isEmpty }
+    }
+
+    private static let privateAliasParts = privateAliases.map(privacyParts)
+
+    static func matchesPrivateText(_ fields: [String], savedLabels: [String]) -> Bool {
+        let parts = Set(fields.flatMap(privacyParts))
+        return privateAliasParts.contains { parts.isSuperset(of: $0) } || savedLabels.contains { label in
+            let saved = privacyParts(label)
+            return !saved.isEmpty && parts.isSuperset(of: saved)
+        }
+    }
+
     static let privateAliases: Set<String> = [
         "home", "my home", "house", "my house", "work", "my work", "workplace", "my workplace",
         "office", "my office", "school", "my school", "current location", "my location", "here",

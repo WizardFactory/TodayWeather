@@ -19,6 +19,30 @@ class NativePublicPlacesTest {
     private val request = AssistantRead(ReadOperation.LOCATION, "en", listOf(AssistantPlace(name = "Gwangju", country = "KR")), units = units)
 
     @Test
+    fun sharedPrivacyVectorsRunBeforeGrantAndTransport() = runTest {
+        val vectors = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/public-lookup-privacy.json")).readText()) as JsonObject
+        val labels = vectors.rows("savedPlaces").flatMap { listOfNotNull(it.text("name"), it.text("address")) }
+        var grants = 0
+        var exchanges = 0
+        val client = NativePublicPlaces(origin, { grants++; grant() }, NativePlacesTransport { _, _, _ ->
+            exchanges++
+            null
+        }, { true }, { now }, savedLabels = { labels })
+        val engine = engine(client)
+        for (group in listOf("saved", "aliases", "coordinates", "public")) {
+            val expected = if (group == "public") 1 else 0
+            for (row in vectors.rows(group)) {
+                val beforeGrant = grants
+                val beforeExchange = exchanges
+                val place = AssistantPlace(name = row.text("name"), locality = row.text("locality"))
+                engine.read(request.copy(places = listOf(place)))
+                assertEquals(expected, grants - beforeGrant, row.toString())
+                assertEquals(expected, exchanges - beforeExchange, row.toString())
+            }
+        }
+    }
+
+    @Test
     fun anExplicitCatalogMissUsesOneAuthenticatedPublicRequestAndProjectsOnlyValidatedMetadata() = runTest {
         var calls = 0
         val client = NativePublicPlaces(origin, { grant() }, NativePlacesTransport { endpoint, bearer, body ->

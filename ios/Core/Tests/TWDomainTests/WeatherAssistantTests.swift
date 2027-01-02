@@ -841,3 +841,36 @@ extension WeatherAssistantTests {
             at: now, zone: zone))
     }
 }
+
+extension WeatherAssistantTests {
+    func testSharedPrivacyVectorsAtThePublicLookupBoundary() async throws {
+        let vectors = try vector("public-lookup-privacy")
+        let origin = try XCTUnwrap(URL(string: "https://lookup.example.test"))
+        let now = try date(.string("2026-12-31T04:00:00Z"))
+        let grants = PublicLookupRequests()
+        let transports = PublicLookupRequests()
+        let client = try XCTUnwrap(AssistantPublicLookup(origin: origin, enabled: true, authorize: { _, name in
+            await grants.append(URLRequest(url: origin))
+            return .init(bearer: "test-only-bearer", audience: origin, caller: "fixture", selectionScope: "fixture-flow",
+                         boundName: name, issuedAt: now, expiresAt: now.addingTimeInterval(60))
+        }, transport: { request in
+            await transports.append(request)
+            throw AssistantReason.offline
+        }, clock: { now }))
+        for group in ["aliases", "coordinates", "public"] {
+            let expected = group == "public" ? 1 : 0
+            for row in try XCTUnwrap(vectors[group]?.arrayValue) {
+                let beforeGrant = await grants.items.count
+                let beforeTransport = await transports.items.count
+                if let request = AssistantPublicLookup.Name(language: "en", query: try XCTUnwrap(row["name"]?.stringValue),
+                                                           locality: row["locality"]?.stringValue) {
+                    _ = await client.resolve(request, optedIn: true)
+                }
+                let grantCount = await grants.items.count
+                let transportCount = await transports.items.count
+                XCTAssertEqual(grantCount - beforeGrant, expected, "\(row)")
+                XCTAssertEqual(transportCount - beforeTransport, expected, "\(row)")
+            }
+        }
+    }
+}

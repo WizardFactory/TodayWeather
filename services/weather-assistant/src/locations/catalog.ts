@@ -127,6 +127,34 @@ export function isPersonalAlias(query: PublicName): boolean {
   return locality.split(/[,;/、]/u).some(component => personalAliases.has(component.trim()));
 }
 
+const sign = '[-+−]?';
+const digits = String.raw`\p{Nd}+`;
+const decimal = String.raw`\p{Nd}*[.٫]\p{Nd}+`;
+const number = sign + '(?:' + decimal + '|' + digits + ')';
+const separators = ' *[,;/、،؛ ] *';
+const coordinate = new RegExp([
+  digits + ' *°',
+  number + ' *[,;] *' + number,
+  sign + decimal + separators + number,
+  number + separators + sign + decimal,
+].join('|'), 'u');
+
+function privacyParts(value: string): string[] {
+  return value.normalize('NFKC').split(/[,;/、،]/u).map(part =>
+    part.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().toLowerCase()
+      .replace(/\p{White_Space}+/gu, ' ').replace(/^[\p{P} ]+|[\p{P} ]+$/gu, ''),
+  ).filter(Boolean);
+}
+
+const privateAliasParts = [...personalAliases].map(privacyParts);
+
+export function canSearchPublicName(query: PublicName): boolean {
+  const fields = [query.name, query.locality ?? ''];
+  if (fields.some(value => coordinate.test(value.normalize('NFKC').replace(/\p{White_Space}+/gu, ' ')))) return false;
+  const parts = new Set(fields.flatMap(privacyParts));
+  return !privateAliasParts.some(alias => alias.every(part => parts.has(part)));
+}
+
 function publicStrings(values: unknown, limit: number): values is string[] {
   return Array.isArray(values) && values.length <= limit && values.every(safeText);
 }
