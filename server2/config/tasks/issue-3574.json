@@ -1,0 +1,22 @@
+{
+  "task": "issue-3574",
+  "issue": "https://github.com/WizardFactory/TodayWeather/issues/3574",
+  "scope": "Fix KMA mid-term land forecast area code derivation so Western Jeonnam (21F2*) resolves to 11F20000 instead of Jeonbuk 11F10000 across server1 and server2",
+  "server2_paths": [
+    "server2/config/tasks/issue-3574.json",
+    "server2/src/domestic/kma/data.rs",
+    "server2/src/domestic/kma/source/mod.rs"
+  ],
+  "outside": [
+    {
+      "path": "server/controllers/controllerTown.js",
+      "category": "legacy-coexistence",
+      "reason": "Map 21F2* cityCode to 11F20000 (and other 21F* to 11F10000) in getAllDataFromDb and getMid for legacy server1 parity"
+    },
+    {
+      "path": "server/test/offline/daily-forecast.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression test executing getAllDataFromDb and getMid to verify 21F2* -> 11F20000 and 21F1* -> 11F10000 mid-land regId resolution"
+    }
+  ]
+}

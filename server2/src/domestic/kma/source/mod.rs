@@ -2354,7 +2354,13 @@ fn land_area_code(city_code: &str) -> String {
     let head = |n: usize| crate::domestic::kma::js::from16(&u[..n.min(u.len())]);
     match head(3).as_str() {
         "11B" => "11B00000".into(),
-        "21F" => "11F10000".into(),
+        "21F" => {
+            if head(4) == "21F2" {
+                "11F20000".into()
+            } else {
+                "11F10000".into()
+            }
+        }
         _ => format!("{}0000", head(4)),
     }
 }
@@ -2666,6 +2672,19 @@ mod tests {
             (1e300, 127.),
         ] {
             assert_eq!(at(mx, my), None, "{mx},{my}");
+        }
+    }
+
+    #[test]
+    fn land_area_code_splits_21f_by_province() {
+        for (city_code, expected) in [
+            ("21F20801", "11F20000"),
+            ("21F10501", "11F10000"),
+            ("21F", "11F10000"),
+            ("11B10101", "11B00000"),
+            ("11F20401", "11F20000"),
+        ] {
+            assert_eq!(land_area_code(city_code), expected, "{city_code}");
         }
     }
 }
