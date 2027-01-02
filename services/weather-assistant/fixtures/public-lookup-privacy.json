@@ -1,12 +1,15 @@
 {
   "savedPlaces": [
     {"name": "Café Élan", "address": "12 Maple St, Apt 5"},
+    {"name": "Hauptstraße 5"},
     {"name": "The Library Annex", "address": "12 Maple St, Springfield"},
     {"name": "Position fix", "address": "75 Orchard Rd, Riverton", "currentPosition": true}
   ],
   "saved": [
     {"name": "cafe elan"},
     {"name": "Café Élan, Seoul"},
+    {"name": "Café Élan,\u0300 Seoul"},
+    {"name": "HAUPTSTRAẞE 5"},
     {"name": "12 Maple St, Apt 5, Springfield"},
     {"name": "12 Maple St", "locality": "Springfield"},
     {"name": "Springfield / 12 Maple St"},
@@ -17,7 +20,8 @@
     {"name": "ubicacion actual."},
     {"name": "Landmark", "locality": "Town، «ubicación actual»"},
     {"name": "!!!　ＥＳＣＲＩＴＯＲＩＯ 、 Sao Paulo"},
-    {"name": "Home / Town"}
+    {"name": "Home / Town"},
+    {"name": "my \u0301 home"}
   ],
   "coordinates": [
     {"name": "Home 37.5665\u00a0,\u00a0126.9780"},

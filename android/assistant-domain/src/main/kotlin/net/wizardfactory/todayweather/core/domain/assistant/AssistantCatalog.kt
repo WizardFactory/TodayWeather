@@ -104,11 +104,14 @@ internal fun isPublicName(text: String): Boolean {
 private val privateMarks = Regex("""\p{M}""")
 private val privateEdges = Regex("""^[\p{P} ]+|[\p{P} ]+$""")
 
-private fun privacyParts(text: String): List<String> =
-    normalized(text).split(',', ';', '/', '、', '،').map { part ->
-        Normalizer.normalize(part, Normalizer.Form.NFD).replace(privateMarks, "")
-            .uppercase(Locale.ROOT).lowercase(Locale.ROOT).replace(privateEdges, "")
-    }.filter(String::isNotEmpty)
+private fun privacyParts(text: String): List<String> {
+    val compatibility = Normalizer.normalize(text, Normalizer.Form.NFKC)
+    return Normalizer.normalize(compatibility, Normalizer.Form.NFD).replace(privateMarks, "")
+        .lowercase(Locale.ROOT).uppercase(Locale.ROOT).lowercase(Locale.ROOT)
+        .split(',', ';', '/', '、', '،')
+        .map { it.replace(unicodeWhitespace, " ").replace(privateEdges, "") }
+        .filter(String::isNotEmpty)
+}
 
 private val privateAliasParts = privateAliases.map(::privacyParts)
 

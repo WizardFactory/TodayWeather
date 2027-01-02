@@ -140,10 +140,10 @@ const coordinate = new RegExp([
 ].join('|'), 'u');
 
 function privacyParts(value: string): string[] {
-  return value.normalize('NFKC').split(/[,;/、،]/u).map(part =>
-    part.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().toLowerCase()
-      .replace(/\p{White_Space}+/gu, ' ').replace(/^[\p{P} ]+|[\p{P} ]+$/gu, ''),
-  ).filter(Boolean);
+  return value.normalize('NFKC').normalize('NFD').replace(/\p{M}/gu, '')
+    .toLowerCase().toUpperCase().toLowerCase().split(/[,;/、،]/u)
+    .map(part => part.replace(/\p{White_Space}+/gu, ' ').replace(/^[\p{P} ]+|[\p{P} ]+$/gu, ''))
+    .filter(Boolean);
 }
 
 const privateAliasParts = [...personalAliases].map(privacyParts);

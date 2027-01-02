@@ -112,11 +112,11 @@ public struct AssistantCatalog: Sendable {
     }
 
     private static func privacyParts(_ text: String) -> [String] {
-        text.precomposedStringWithCompatibilityMapping.split(whereSeparator: { ",;/、،".contains($0) })
+        text.precomposedStringWithCompatibilityMapping.decomposedStringWithCanonicalMapping
+            .replacingOccurrences(of: #"\p{M}"#, with: "", options: .regularExpression)
+            .lowercased().uppercased().lowercased().split(whereSeparator: { ",;/、،".contains($0) })
             .map { part in
-                part.decomposedStringWithCanonicalMapping
-                    .replacingOccurrences(of: #"\p{M}"#, with: "", options: .regularExpression)
-                    .uppercased().lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                part.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                     .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
             }.filter { !$0.isEmpty }
     }

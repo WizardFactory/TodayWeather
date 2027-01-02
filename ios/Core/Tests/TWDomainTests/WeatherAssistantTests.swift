@@ -850,6 +850,9 @@ extension WeatherAssistantTests {
 extension WeatherAssistantTests {
     func testSharedPrivacyVectorsAtThePublicLookupBoundary() async throws {
         let vectors = try vector("public-lookup-privacy")
+        let savedLabels = try XCTUnwrap(vectors["savedPlaces"]?.arrayValue).flatMap {
+            [$0["name"]?.stringValue, $0["address"]?.stringValue].compactMap { $0 }
+        }
         let origin = try XCTUnwrap(URL(string: "https://lookup.example.test"))
         let now = try date(.string("2026-12-31T04:00:00Z"))
         let grants = PublicLookupRequests()
@@ -862,7 +865,7 @@ extension WeatherAssistantTests {
             await transports.append(request)
             throw AssistantReason.offline
         }, clock: { now }))
-        for group in ["aliases", "coordinates", "public"] {
+        for group in ["saved", "aliases", "coordinates", "public"] {
             let expected = group == "public" ? 1 : 0
             var places = try XCTUnwrap(vectors[group]?.arrayValue).map {
                 (try XCTUnwrap($0["name"]?.stringValue), $0["locality"]?.stringValue)
@@ -873,7 +876,8 @@ extension WeatherAssistantTests {
             for (name, locality) in places {
                 let beforeGrant = await grants.items.count
                 let beforeTransport = await transports.items.count
-                if let request = AssistantPublicLookup.Name(language: "en", query: name, locality: locality) {
+                if let request = AssistantPublicLookup.Name(language: "en", query: name, locality: locality,
+                                                           savedLabels: savedLabels) {
                     _ = await client.resolve(request, optedIn: true)
                 }
                 let grantCount = await grants.items.count
