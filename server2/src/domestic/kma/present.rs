@@ -597,7 +597,7 @@ fn convert_weather_data(w: &V, query: &V) {
     if to_precip.truthy() && !strict_eq(&to_precip, &s("mm")) {
         for name in ["rn1", "rs1h", "rs1d", "r06", "s06", "sn1", "s1d"] {
             if w.has(name) {
-                w.set(name, convert_units("mm", &to_wind, &w.get(name)));
+                w.set(name, convert_units("mm", &to_precip, &w.get(name)));
             }
         }
     }
@@ -1644,5 +1644,36 @@ mod tests {
         convert_weather_data(&measured, &V::Obj(Ob::new()));
         assert!(strict_eq(&measured.get("s06"), &n(15.)));
         assert!(strict_eq(&measured.get("s1d"), &n(0.)));
+    }
+    /// Regression for #3585: `convert_weather_data` must pass `precipitationUnit`, not
+    /// `windSpeedUnit`, to `convert_units("mm", ...)`. `windSpeedUnit: "mm"` is a synthetic probe
+    /// because `convert_units("mm", "mm", v)` returns `v` unchanged.
+    #[test]
+    fn precipitation_conversion_uses_precipitation_unit_not_wind_speed_unit() {
+        let row = V::Obj(obj(vec![
+            ("rn1", n(25.4)),
+            ("r06", n(50.8)),
+            ("s06", n(2.54)),
+        ]));
+        let query = V::Obj(obj(vec![
+            ("precipitationUnit", s("in")),
+            ("windSpeedUnit", s("mm")),
+        ]));
+        convert_weather_data(&row, &query);
+        assert!(
+            strict_eq(&row.get("rn1"), &n(1.)),
+            "rn1={:?}",
+            row.get("rn1")
+        );
+        assert!(
+            strict_eq(&row.get("r06"), &n(2.)),
+            "r06={:?}",
+            row.get("r06")
+        );
+        assert!(
+            strict_eq(&row.get("s06"), &n(1.)),
+            "s06={:?}",
+            row.get("s06")
+        );
     }
 }

@@ -2348,7 +2348,7 @@ ControllerTown24h.prototype._convertWeatherData = function(wData, query) {
     if (toPrecipUnit && toPrecipUnit !== defaultValueList['precipitationUnit']) {
         ['rn1', 'rs1h', 'rs1d', 'r06', 's06', 'sn1', 's1d'].forEach(function (name) {
             if (wData.hasOwnProperty(name)) {
-                wData[name] = unitConverter.convertUnits(defaultValueList['precipitationUnit'], toWindUnit, wData[name]);
+                wData[name] = unitConverter.convertUnits(defaultValueList['precipitationUnit'], toPrecipUnit, wData[name]);
             }
         });
     }

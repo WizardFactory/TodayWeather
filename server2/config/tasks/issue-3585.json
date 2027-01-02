@@ -1,0 +1,21 @@
+{
+  "task": "issue-3585",
+  "issue": "https://github.com/WizardFactory/TodayWeather/issues/3585",
+  "scope": "Fix latent toWindUnit typo in precipitationUnit conversion in server1 controllerTown24h.js and server2 domestic KMA present.rs",
+  "server2_paths": [
+    "server2/config/tasks/issue-3585.json",
+    "server2/src/domestic/kma/present.rs"
+  ],
+  "outside": [
+    {
+      "path": "server/controllers/controllerTown24h.js",
+      "category": "legacy-coexistence",
+      "reason": "Pass toPrecipUnit instead of toWindUnit when converting precipitation fields in _convertWeatherData for legacy server1 parity"
+    },
+    {
+      "path": "server/test/offline/precipitation.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression test verifying _convertWeatherData passes precipitationUnit instead of windSpeedUnit"
+    }
+  ]
+}
