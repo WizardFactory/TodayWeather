@@ -599,7 +599,7 @@
       "town": "백령면",
       "expectedPointNumber": "109",
       "expectedCityCode": "11B20201",
-      "expectedMidTemp": "11B20201",
+      "expectedMidTemp": "11A00101",
       "expectedDustZone": "인천",
       "expectedNarrativeStationId": 109,
       "expectedWarningZones": [
@@ -607,12 +607,7 @@
         "L1014000",
         "L1014200"
       ],
-      "tier1": true,
-      "knownGap": {
-        "targetMidTemp": "11A00101",
-        "targetMidTempName": "백령도",
-        "reason": "Resolves to parent-city zone 인천 (11B20201); dedicated KMA zone 백령도 (11A00101) not yet mapped"
-      }
+      "tier1": true
     },
     {
       "stnId": "235",

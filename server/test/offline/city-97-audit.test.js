@@ -79,7 +79,7 @@ function loadResolvers() {
 // ------------------------------------------------------------------
 // T0: Manifest integrity & 99-entry resolver regression
 // ------------------------------------------------------------------
-test('T0: manifest contains 97 unique KMA stnIds, 2 regression points, 14 tier1 cities, and 6 knownGap zones', () => {
+test('T0: manifest contains 97 unique KMA stnIds, 2 regression points, 14 tier1 cities, and 5 knownGap zones', () => {
     assert.equal(manifest.cities.length, 99);
     const kmaStations = manifest.cities.filter(c => c.stnId !== null);
     const regressionPoints = manifest.cities.filter(c => c.stnId === null);
@@ -91,9 +91,10 @@ test('T0: manifest contains 97 unique KMA stnIds, 2 regression points, 14 tier1 
     assert.equal(regressionPoints.length, 2);
     assert.deepEqual(regressionPoints.map(c => c.name).sort(), ['대구 군위군', '인천 검단구']);
     assert.equal(tier1.length, 14);
+    assert.equal(manifest.cities.find(c => c.stnId === '102').expectedMidTemp, '11A00101');
     assert.deepEqual(
         knownGaps.map(c => c.stnId).sort(),
-        ['100', '102', '135', '169', '185', '188']
+        ['100', '135', '169', '185', '188']
     );
 });
 
