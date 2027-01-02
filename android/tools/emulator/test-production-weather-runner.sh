@@ -2,9 +2,10 @@
 # Checks run-production-weather.sh with an adb test double:
 # - passes `-e weather production -e ads off` to both ProductionWeatherTest,ProductionAirTest and (on API >= 33)
 #   ProductionNationTest, using raw instrumentation output (`-w -r`) checked by instrumentation_passed;
-# - rejects assumption-skipped tests, wrong test counts, non-zero adb exits, and failed screenshot pulls;
+# - rejects assumption-skipped tests, wrong test counts, non-zero adb exits, and failed screenshot pulls (both first
+#   and second pulls);
 # - skips ProductionNationTest cleanly on API < 33;
-# - uninstalls both packages on exit. Needs no device.
+# - verifies both packages are uninstalled after instrumentation on every exit. Needs no device.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
@@ -24,7 +25,12 @@ case "$*" in
     "shell cmd locale set-app-locales "*) exit 0 ;;
     "pull "*)
         out_dir=$3
-        if [ "${FAKE_ADB_PULL_FAIL:-0}" = 1 ]; then exit 1; fi
+        count_file="$FAKE_ADB_PULL_COUNT"
+        n=0
+        [ -f "$count_file" ] && n=$(cat "$count_file")
+        n=$((n + 1))
+        printf '%d\n' "$n" > "$count_file"
+        if [ "${FAKE_ADB_PULL_FAIL:-0}" = "$n" ]; then exit 1; fi
         mkdir -p "$out_dir"
         printf 'png' > "$out_dir/seoul-hourly.png"
         exit 0 ;;
@@ -64,10 +70,12 @@ run_case() {
     name=$1; want=$2; sdk=$3; w_case=$4; w_st=$5; n_case=$6; n_st=$7; pull_fail=$8
     out="$TMP/out-$name"
     log="$TMP/log-$name"
+    pull_count="$TMP/pull-$name"
     : > "$log"
+    rm -f "$pull_count"
     status=0
     PATH="$TMP/bin:$PATH" ANDROID_SERIAL=emulator-5554 \
-        FAKE_ADB_LOG="$log" FAKE_ADB_SDK="$sdk" \
+        FAKE_ADB_LOG="$log" FAKE_ADB_SDK="$sdk" FAKE_ADB_PULL_COUNT="$pull_count" \
         FAKE_ADB_WEATHER_CASE="$w_case" FAKE_ADB_WEATHER_STATUS="$w_st" \
         FAKE_ADB_NATION_CASE="$n_case" FAKE_ADB_NATION_STATUS="$n_st" \
         FAKE_ADB_PULL_FAIL="$pull_fail" \
@@ -75,6 +83,15 @@ run_case() {
     if [ "$status" != "$want" ]; then
         echo "FAIL $name: exit $status (want $want)"
         tail -n 15 "$TMP/stdout-$name"
+        failed=1
+        return
+    fi
+    # Every run that reaches instrumentation must uninstall both packages afterward.
+    after_inst=$(awk '/^shell am instrument /{buf=""; seen=1; next} seen{buf = buf $0 "\n"} END{printf "%s", buf}' "$log")
+    if ! printf '%s' "$after_inst" | grep -qx "uninstall net.wizardfactory.todayweather.test" ||
+       ! printf '%s' "$after_inst" | grep -qx "uninstall net.wizardfactory.todayweather"; then
+        echo "FAIL $name: missing post-instrumentation uninstall of both packages"
+        cat "$log"
         failed=1
         return
     fi
@@ -108,5 +125,6 @@ run_case weather-short 1 36 short 0 passed 0 0
 run_case weather-adb-fail 1 36 passed 7 passed 0 0
 run_case nation-skipped 1 36 passed 0 skipped 0 0
 run_case nation-adb-fail 1 36 passed 0 passed 7 0
-run_case pull-failed 1 36 passed 0 passed 0 1
+run_case weather-pull-failed 1 36 passed 0 passed 0 1
+run_case nation-pull-failed 1 36 passed 0 passed 0 2
 exit $failed

@@ -3,10 +3,13 @@ package net.wizardfactory.todayweather
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.test.runner.lifecycle.Stage
 import android.app.Activity
 import android.graphics.Bitmap
@@ -112,17 +115,18 @@ class AppOpenOnlineDeviceTest {
     }
 
     /**
-     * Closes Google's App Open ad safely (#3568): uses [AppOpenCloseSelector] so only an explicit system immersive-mode
-     * notice (inside `android`/`com.android.systemui`) or a compact unambiguous dismissal control inside this app's
-     * `AdActivity` window can be clicked; falls back to Back only after giving the ad's close button time to appear.
+     * Closes Google's App Open ad safely (#3568): uses [AppOpenCloseSelector] pinned to `ad`'s own accessibility
+     * window ID so only Android's immersive-mode notice (inside `android`/`com.android.systemui`) or a compact
+     * unambiguous dismissal control inside `AdActivity` (top header band only when inside the SDK's `WebView`) can
+     * be acted on; falls back to Back only after giving the ad's close button time to appear.
      */
     private fun close(ad: Activity) {
         val automation = device.instrumentation.uiAutomation
         automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
-        val metrics = device.app.resources.displayMetrics
-        val screen = AppOpenCloseSelector.Bounds(0, 0, metrics.widthPixels, metrics.heightPixels)
+        val screen = realDisplayBounds(ad)
         repeat(30) { attempt ->
             if (device.stage(ad) != Stage.RESUMED) return
+            val adWindowId = readAdWindowId(ad)
             val nodeMap = mutableMapOf<Int, AccessibilityNodeInfo>()
             var nextId = 1
             fun snapshot(info: AccessibilityNodeInfo, depth: Int): AppOpenCloseSelector.Node {
@@ -149,35 +153,41 @@ class AppOpenOnlineDeviceTest {
                     children = children,
                 )
             }
-            val rawRoots = automation.windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(automation.rootInActiveWindow) }
-            val windows = rawRoots.map { root ->
-                AppOpenCloseSelector.Window(root.packageName?.toString(), snapshot(root, depth = 0))
+            val windows = automation.windows.mapNotNull { w ->
+                val root = w.root ?: return@mapNotNull null
+                AppOpenCloseSelector.Window(root.packageName?.toString(), snapshot(root, depth = 0), windowId = w.id)
+            }.ifEmpty {
+                listOfNotNull(automation.rootInActiveWindow).map { root ->
+                    AppOpenCloseSelector.Window(root.packageName?.toString(), snapshot(root, depth = 0), windowId = root.windowId)
+                }
             }
-            val match = AppOpenCloseSelector.select(windows, device.app.packageName, screen)
+            val match = AppOpenCloseSelector.select(windows, device.app.packageName, screen, adWindowId = adWindowId)
             if (match != null) {
                 when (match.action) {
                     AppOpenCloseSelector.Action.ACCESSIBILITY_CLICK -> {
                         val target = nodeMap[match.targetId]
-                        if (target != null) {
+                        if (target != null && device.stage(ad) == Stage.RESUMED) {
                             Log.i(TAG, "close: clicking ${match.kind} label='${match.label}' class=${target.className} bounds=${match.bounds}")
                             target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                         }
                     }
                     AppOpenCloseSelector.Action.TAP_CENTER -> {
-                        Log.i(TAG, "close: tapping ${match.kind} label='${match.label}' center=(${match.bounds.centerX}, ${match.bounds.centerY}) bounds=${match.bounds}")
-                        val downTime = SystemClock.uptimeMillis()
-                        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, match.bounds.centerX, match.bounds.centerY, 0).apply {
-                            source = InputDevice.SOURCE_TOUCHSCREEN
-                        }
-                        val up = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_UP, match.bounds.centerX, match.bounds.centerY, 0).apply {
-                            source = InputDevice.SOURCE_TOUCHSCREEN
-                        }
-                        try {
-                            automation.injectInputEvent(down, true)
-                            automation.injectInputEvent(up, true)
-                        } finally {
-                            down.recycle()
-                            up.recycle()
+                        if (isAdWindowFocused(ad)) {
+                            Log.i(TAG, "close: tapping ${match.kind} label='${match.label}' center=(${match.bounds.centerX}, ${match.bounds.centerY}) bounds=${match.bounds}")
+                            val downTime = SystemClock.uptimeMillis()
+                            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, match.bounds.centerX, match.bounds.centerY, 0).apply {
+                                source = InputDevice.SOURCE_TOUCHSCREEN
+                            }
+                            val up = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_UP, match.bounds.centerX, match.bounds.centerY, 0).apply {
+                                source = InputDevice.SOURCE_TOUCHSCREEN
+                            }
+                            try {
+                                automation.injectInputEvent(down, true)
+                                automation.injectInputEvent(up, true)
+                            } finally {
+                                down.recycle()
+                                up.recycle()
+                            }
                         }
                     }
                 }
@@ -187,6 +197,41 @@ class AppOpenOnlineDeviceTest {
             }
             Thread.sleep(1_000)
         }
+    }
+
+    private fun readAdWindowId(ad: Activity): Int? {
+        var id: Int? = null
+        device.instrumentation.runOnMainSync {
+            if (!ad.isFinishing && !ad.isDestroyed) {
+                val info = ad.window?.decorView?.createAccessibilityNodeInfo()
+                id = info?.windowId?.takeIf { it >= 0 }
+            }
+        }
+        return id
+    }
+
+    private fun isAdWindowFocused(ad: Activity): Boolean {
+        var focused = false
+        device.instrumentation.runOnMainSync {
+            focused = !ad.isFinishing && !ad.isDestroyed && ad.hasWindowFocus()
+        }
+        return focused && device.stage(ad) == Stage.RESUMED
+    }
+
+    @Suppress("DEPRECATION")
+    private fun realDisplayBounds(ad: Activity): AppOpenCloseSelector.Bounds {
+        val wm = ad.getSystemService(WindowManager::class.java)
+        if (Build.VERSION.SDK_INT >= 30 && wm != null) {
+            val b = wm.maximumWindowMetrics.bounds
+            return AppOpenCloseSelector.Bounds(b.left, b.top, b.right, b.bottom)
+        }
+        val metrics = DisplayMetrics()
+        wm?.defaultDisplay?.getRealMetrics(metrics)
+        if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+            return AppOpenCloseSelector.Bounds(0, 0, metrics.widthPixels, metrics.heightPixels)
+        }
+        val fallback = device.app.resources.displayMetrics
+        return AppOpenCloseSelector.Bounds(0, 0, fallback.widthPixels, fallback.heightPixels)
     }
 
     /** The activity's own banner decision ([TwAds.shown] of its view model), read on the main thread. */

@@ -12,6 +12,7 @@ import org.junit.Test
 class AppOpenCloseSelectorTest {
     private val pkg = "net.wizardfactory.todayweather"
     private val screen = Bounds(0, 0, 1080, 2400)
+    private val adWinId = 42
 
     @Test
     fun selectsClickableContinueToAppBarInsideAdWindow() {
@@ -36,19 +37,9 @@ class AppOpenCloseSelectorTest {
             bounds = Bounds(0, 48, 1080, 210),
             children = listOf(label),
         )
-        val root = Node(
-            id = 1,
-            packageName = pkg,
-            className = "android.widget.FrameLayout",
-            viewIdResourceName = null,
-            text = null,
-            contentDescription = null,
-            clickable = false,
-            bounds = screen,
-            children = listOf(topBar),
-        )
+        val root = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(topBar))
 
-        val match = AppOpenCloseSelector.select(listOf(Window(pkg, root)), pkg, screen)
+        val match = AppOpenCloseSelector.select(listOf(Window(pkg, root, adWinId)), pkg, screen, adWinId)
         assertEquals(
             AppOpenCloseSelector.Match(Kind.AD_DISMISS_CONTROL, Action.ACCESSIBILITY_CLICK, 2, "Continue to app", topBar.bounds),
             match,
@@ -56,61 +47,79 @@ class AppOpenCloseSelectorTest {
     }
 
     @Test
-    fun selectsTapCenterForNonClickableKoreanContinueToAppBar() {
+    fun selectsTapCenterForGoogleAppOpenHeaderBarInsideNonClickableWebView() {
+        // Matches the actual GMA SDK App Open accessibility tree observed on API 36:
+        // FrameLayout > WebView (clickable=false) > View > TextView('앱으로 이동', Bounds(661, 39, 966, 76)).
         val bounds = Bounds(661, 39, 966, 76)
-        val label = Node(
-            id = 2,
-            packageName = pkg,
-            className = "android.widget.TextView",
-            viewIdResourceName = null,
-            text = "앱으로 이동",
-            contentDescription = null,
-            clickable = false,
-            bounds = bounds,
-        )
-        val root = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(label))
+        val label = Node(4, pkg, "android.widget.TextView", null, "앱으로 이동", null, false, bounds = bounds)
+        val holder = Node(3, pkg, "android.view.View", null, null, null, false, bounds = Bounds(0, 0, 1080, 110), children = listOf(label))
+        val webView = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(holder))
+        val root = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(webView))
 
-        val match = AppOpenCloseSelector.select(listOf(Window(pkg, root)), pkg, screen)
+        val match = AppOpenCloseSelector.select(listOf(Window(pkg, root, adWinId)), pkg, screen, adWinId)
         assertEquals(
-            AppOpenCloseSelector.Match(Kind.AD_DISMISS_CONTROL, Action.TAP_CENTER, 2, "앱으로 이동", bounds),
+            AppOpenCloseSelector.Match(Kind.AD_DISMISS_CONTROL, Action.TAP_CENTER, 4, "앱으로 이동", bounds),
             match,
         )
     }
 
     @Test
-    fun selectsSystemImmersiveNoticeBeforeAdAndOnlyInSystemWindows() {
-        val adGotIt = Node(
-            id = 10,
-            packageName = pkg,
-            className = "android.widget.Button",
-            viewIdResourceName = null,
-            text = "Got it",
-            contentDescription = null,
-            clickable = true,
-            bounds = Bounds(100, 1500, 400, 1620),
+    fun refusesOtherSamePackageWindowOrMissingAdWindowId() {
+        val adEmptyRoot = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen)
+        val mainCloseBtn = Node(10, pkg, "android.widget.Button", null, "Close", null, true, bounds = Bounds(200, 1000, 400, 1120))
+        val mainRoot = Node(2, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(mainCloseBtn))
+
+        assertNull(
+            AppOpenCloseSelector.select(
+                listOf(Window(pkg, adEmptyRoot, windowId = adWinId), Window(pkg, mainRoot, windowId = 99)),
+                pkg,
+                screen,
+                adWindowId = adWinId,
+            ),
         )
+        assertNull(
+            AppOpenCloseSelector.select(
+                listOf(Window(pkg, mainRoot, windowId = 99)),
+                pkg,
+                screen,
+                adWindowId = null,
+            ),
+        )
+    }
+
+    @Test
+    fun selectsSystemImmersiveNoticeOnlyWhenImmersiveMarkerIsPresent() {
+        val adGotIt = Node(10, pkg, "android.widget.Button", null, "Got it", null, true, bounds = Bounds(100, 1500, 400, 1620))
         val adRoot = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(adGotIt))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, adRoot, adWinId)), pkg, screen, adWinId))
 
-        // "Got it" inside the ad window must NEVER be clicked.
-        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, adRoot)), pkg, screen))
-
-        // "Got it" inside android system dialog IS selected.
-        val sysBounds = Bounds(700, 1200, 960, 1320)
-        val sysOk = Node(
-            id = 20,
-            packageName = "android",
-            className = "android.widget.Button",
-            viewIdResourceName = "android:id/ok",
-            text = "Got it",
-            contentDescription = null,
-            clickable = true,
-            bounds = sysBounds,
+        // Unrelated SystemUI dialog with "확인" / android:id/ok MUST be refused.
+        val unrelatedTitle = Node(21, "com.android.systemui", "android.widget.TextView", null, "Battery low", null, false, bounds = Bounds(100, 900, 900, 1000))
+        val unrelatedOk = Node(22, "com.android.systemui", "android.widget.Button", "android:id/ok", "확인", null, true, bounds = Bounds(700, 1200, 960, 1320))
+        val unrelatedRoot = Node(2, "com.android.systemui", "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(unrelatedTitle, unrelatedOk))
+        assertNull(
+            AppOpenCloseSelector.select(
+                listOf(Window(pkg, adRoot, adWinId), Window("com.android.systemui", unrelatedRoot, windowId = 7)),
+                pkg,
+                screen,
+                adWinId,
+            ),
         )
-        val sysRoot = Node(2, "android", "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(sysOk))
 
-        val match = AppOpenCloseSelector.select(listOf(Window(pkg, adRoot), Window("android", sysRoot)), pkg, screen)
+        // Immersive-mode confirmation dialog (Korean or English) IS selected.
+        val immersiveTitle = Node(31, "android", "android.widget.TextView", null, "전체 화면 모드", null, false, bounds = Bounds(200, 400, 880, 480))
+        val sysBounds = Bounds(855, 579, 1017, 705)
+        val sysOk = Node(32, "android", "android.widget.Button", "android:id/ok", "확인", null, true, bounds = sysBounds)
+        val sysRoot = Node(3, "android", "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(immersiveTitle, sysOk))
+
+        val match = AppOpenCloseSelector.select(
+            listOf(Window(pkg, adRoot, adWinId), Window("android", sysRoot, windowId = 8)),
+            pkg,
+            screen,
+            adWinId,
+        )
         assertEquals(
-            AppOpenCloseSelector.Match(Kind.SYSTEM_IMMERSIVE_NOTICE, Action.ACCESSIBILITY_CLICK, 20, "Got it", sysBounds),
+            AppOpenCloseSelector.Match(Kind.SYSTEM_IMMERSIVE_NOTICE, Action.ACCESSIBILITY_CLICK, 32, "확인", sysBounds),
             match,
         )
     }
@@ -122,68 +131,72 @@ class AppOpenCloseSelectorTest {
         val copy3 = Node(4, pkg, "android.widget.Button", null, "Continue to app store", null, true, bounds = Bounds(100, 1400, 600, 1500))
         val root = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(copy1, copy2, copy3))
 
-        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root)), pkg, screen))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root, adWinId)), pkg, screen, adWinId))
     }
 
     @Test
-    fun refusesClimbingToOrTappingInsideClickableWebViewOrLargeAdContainer() {
-        val closeText = Node(
-            id = 3,
-            packageName = pkg,
-            className = "android.widget.TextView",
-            viewIdResourceName = null,
-            text = "Close",
-            contentDescription = null,
-            clickable = false,
-            bounds = Bounds(950, 80, 1040, 170),
-        )
-        val webView = Node(
-            id = 2,
-            packageName = pkg,
-            className = "android.webkit.WebView",
-            viewIdResourceName = null,
-            text = null,
-            contentDescription = null,
-            clickable = true,
-            bounds = Bounds(0, 200, 1080, 2200),
-            children = listOf(closeText),
-        )
-        val root = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(webView))
-        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root)), pkg, screen))
+    fun refusesWebViewAdBodyControlsClickableCloseAndClickableWebViewAncestors() {
+        // 1. Clickable "Close" child inside a non-clickable WebView (even near top) must be refused.
+        val clickableClose = Node(3, pkg, "android.widget.Button", null, "Close", null, true, bounds = Bounds(936, 72, 1056, 192))
+        val wv1 = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(clickableClose))
+        val root1 = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wv1))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root1, adWinId)), pkg, screen, adWinId))
 
-        // Even a primary label inside a full-screen clickable container must be refused (neither click nor tap).
-        val largeContainer = Node(
-            id = 4,
-            packageName = pkg,
-            className = "android.widget.FrameLayout",
-            viewIdResourceName = null,
-            text = null,
-            contentDescription = null,
-            clickable = true,
-            bounds = Bounds(0, 0, 1080, 1800),
-            children = listOf(closeText.copy(text = "Continue to app")),
-        )
-        val root2 = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(largeContainer))
-        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root2)), pkg, screen))
+        // 2. "Continue to app" in the ad body (below top 15% header band) inside a non-clickable WebView must be refused.
+        val bodyContinue = Node(4, pkg, "android.widget.TextView", null, "Continue to app", null, false, bounds = Bounds(200, 1200, 600, 1280))
+        val wv2 = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(bodyContinue))
+        val root2 = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wv2))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root2, adWinId)), pkg, screen, adWinId))
+
+        // 3. "Dismiss" inside a WebView (even in top band) must be refused.
+        val topDismiss = Node(5, pkg, "android.widget.Button", null, "Dismiss", null, true, bounds = Bounds(800, 40, 1000, 120))
+        val wv3 = Node(2, pkg, "android.webkit.WebView", null, null, null, false, bounds = screen, children = listOf(topDismiss))
+        val root3 = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wv3))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root3, adWinId)), pkg, screen, adWinId))
+
+        // 4. Clickable WebView wrapping even a top-band "Continue to app" must be refused.
+        val topContinue = Node(6, pkg, "android.widget.TextView", null, "Continue to app", null, false, bounds = Bounds(661, 39, 966, 76))
+        val clickableWv = Node(2, pkg, "android.webkit.WebView", null, null, null, true, bounds = screen, children = listOf(topContinue))
+        val root4 = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(clickableWv))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root4, adWinId)), pkg, screen, adWinId))
+
+        // 5. Large clickable non-WebView container wrapping "Continue to app" must also be refused.
+        val largeContainer = Node(7, pkg, "android.widget.FrameLayout", null, null, null, true, bounds = Bounds(0, 0, 1080, 1800), children = listOf(topContinue))
+        val root5 = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(largeContainer))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root5, adWinId)), pkg, screen, adWinId))
     }
 
     @Test
-    fun selectsCompactCloseIconButRefusesWideCloseBannerOrNonClickableCloseText() {
+    fun enforcesAncestorHopLimitAndVisibilityEnabledFlags() {
+        val leaf = Node(5, pkg, "android.widget.TextView", null, "Close", null, false, bounds = Bounds(950, 80, 1040, 160))
+        val hop1 = Node(4, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = Bounds(940, 70, 1050, 170), children = listOf(leaf))
+        val hop2 = Node(3, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = Bounds(940, 70, 1050, 170), children = listOf(hop1))
+        val hop3 = Node(2, pkg, "android.widget.LinearLayout", null, null, null, true, bounds = Bounds(930, 60, 1060, 180), children = listOf(hop2))
+        val root = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(hop3))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, root, adWinId)), pkg, screen, adWinId))
+
+        val disabled = Node(6, pkg, "android.widget.Button", null, "Continue to app", null, true, enabled = false, bounds = Bounds(700, 60, 1040, 160))
+        val invisible = Node(7, pkg, "android.widget.Button", null, "Continue to app", null, true, visibleToUser = false, bounds = Bounds(700, 60, 1040, 160))
+        val rootFlags = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(disabled, invisible))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootFlags, adWinId)), pkg, screen, adWinId))
+    }
+
+    @Test
+    fun selectsCompactNativeCloseIconButRefusesWideCloseBannerOrNonClickableCloseText() {
         val wideClose = Node(2, pkg, "android.widget.Button", null, "Close", null, true, bounds = Bounds(0, 2000, 1080, 2200))
         val rootWide = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(wideClose))
-        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootWide)), pkg, screen))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootWide, adWinId)), pkg, screen, adWinId))
 
-        // Non-clickable "Close" text must NOT trigger TAP_CENTER.
         val nonClickableClose = Node(4, pkg, "android.widget.TextView", null, "Close", null, false, bounds = Bounds(936, 72, 1056, 192))
         val rootText = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(nonClickableClose))
-        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootText)), pkg, screen))
+        assertNull(AppOpenCloseSelector.select(listOf(Window(pkg, rootText, adWinId)), pkg, screen, adWinId))
 
         val compactBounds = Bounds(936, 72, 1056, 192)
         val compactClose = Node(3, pkg, "android.widget.ImageButton", null, null, "Close", true, bounds = compactBounds)
         val rootCompact = Node(1, pkg, "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(compactClose))
         assertEquals(
             AppOpenCloseSelector.Match(Kind.AD_DISMISS_CONTROL, Action.ACCESSIBILITY_CLICK, 3, "Close", compactBounds),
-            AppOpenCloseSelector.select(listOf(Window(pkg, rootCompact)), pkg, screen),
+            AppOpenCloseSelector.select(listOf(Window(pkg, rootCompact, adWinId)), pkg, screen, adWinId),
         )
     }
 
@@ -191,6 +204,6 @@ class AppOpenCloseSelectorTest {
     fun ignoresUnrelatedPackageWindows() {
         val otherClose = Node(2, "com.android.chrome", "android.widget.Button", null, "Continue to app", null, true, bounds = Bounds(700, 60, 1040, 180))
         val otherRoot = Node(1, "com.android.chrome", "android.widget.FrameLayout", null, null, null, false, bounds = screen, children = listOf(otherClose))
-        assertNull(AppOpenCloseSelector.select(listOf(Window("com.android.chrome", otherRoot)), pkg, screen))
+        assertNull(AppOpenCloseSelector.select(listOf(Window("com.android.chrome", otherRoot, windowId = 5)), pkg, screen, adWinId))
     }
 }
