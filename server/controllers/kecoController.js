@@ -264,40 +264,79 @@ arpltnController._mergeArpltnList = function (arpltnList, currentTime) {
     return arpltn;
 };
 
+// Official AirKorea dust forecast zones (board #1171) keyed by sido and 3-char city prefix.
+var DUST_FRCST_ZONE_BY_SIDO = {
+    '강원': {
+        '강릉시': '영동',
+        '동해시': '영동',
+        '삼척시': '영동',
+        '속초시': '영동',
+        '태백시': '영동',
+        '고성군': '영동',
+        '양양군': '영동',
+        '춘천시': '영서',
+        '원주시': '영서',
+        '홍천군': '영서',
+        '횡성군': '영서',
+        '영월군': '영서',
+        '평창군': '영서',
+        '정선군': '영서',
+        '철원군': '영서',
+        '화천군': '영서',
+        '양구군': '영서',
+        '인제군': '영서',
+        '': '영서'
+    },
+    '경기': {
+        '고양시': '경기북부',
+        '구리시': '경기북부',
+        '김포시': '경기북부',
+        '남양주': '경기북부',
+        '동두천': '경기북부',
+        '양주시': '경기북부',
+        '의정부': '경기북부',
+        '파주시': '경기북부',
+        '포천시': '경기북부',
+        '가평군': '경기북부',
+        '연천군': '경기북부',
+        '수원시': '경기남부',
+        '성남시': '경기남부',
+        '안양시': '경기남부',
+        '부천시': '경기남부',
+        '광명시': '경기남부',
+        '평택시': '경기남부',
+        '안산시': '경기남부',
+        '과천시': '경기남부',
+        '오산시': '경기남부',
+        '시흥시': '경기남부',
+        '군포시': '경기남부',
+        '의왕시': '경기남부',
+        '하남시': '경기남부',
+        '용인시': '경기남부',
+        '이천시': '경기남부',
+        '안성시': '경기남부',
+        '화성시': '경기남부',
+        '광주시': '경기남부',
+        '여주시': '경기남부',
+        '여주군': '경기남부',
+        '양평군': '경기남부',
+        '': '경기남부'
+    }
+};
+
 arpltnController._convertDustFrcstRegion = function (region, city) {
     var sido = keco.convertRegionToSido(region, city);
 
-    if (sido ==='강원' || sido ==='경기') {
-        var regionName;
-        var lookupRegion = region === '강원특별자치도' ? '강원도' : region;
-        city = city.slice(0,3);
-        for (var i=0; i<manager.codeTable.length; i++) {
-            var codeItem =  manager.codeTable[i];
-            if (codeItem.first === lookupRegion && codeItem.second === city) {
-                regionName = codeItem.regionName;
-                break;
-            }
+    if (sido === '강원' || sido === '경기') {
+        city = city.slice(0, 3);
+        var zoneMap = DUST_FRCST_ZONE_BY_SIDO[sido];
+        if (Object.prototype.hasOwnProperty.call(zoneMap, city)) {
+            sido = zoneMap[city];
         }
-        switch (regionName) {
-            case '강원동부':
-                sido = '영동';
-                break;
-            case '강원서부':
-            case '강원남서':
-                sido = '영서';
-                break;
-            case '경기북부':
-                sido = '경기북부';
-                break;
-            case '경기서부':
-            case '경기남부':
-                sido = '경기남부';
-                break;
-            default :
-                log.error("dust forecast region : Fail to find region sido="+sido);
-                break;
+        else {
+            log.error("dust forecast region : Fail to find region sido=" + sido);
         }
-   }
+    }
 
     return sido;
 };

@@ -805,28 +805,35 @@ pub fn region_to_sido(region: &str, city: &str) -> &'static str {
         _ => "",
     }
 }
-/// `_convertDustFrcstRegion(region, city)` over `manager.codeTable` (`region.csv`).
+/// `_convertDustFrcstRegion(region, city)` using the official AirKorea dust forecast zones
+/// (board #1171) for Gangwon (`영동`/`영서`) and Gyeonggi (`경기북부`/`경기남부`).
 pub fn dust_region(region: &str, city: &str) -> String {
     let sido = region_to_sido(region, city);
     if sido != "강원" && sido != "경기" {
         return sido.into();
     }
-    let lookup_region = if region == "강원특별자치도" {
-        "강원도"
-    } else {
-        region
-    };
     let u: Vec<u16> = crate::domestic::kma::js::units(city);
     let city = crate::domestic::kma::js::from16(&u[..u.len().min(3)]);
-    let name = super::region_table()
-        .iter()
-        .find(|r| r.first == lookup_region && r.second == city)
-        .map(|r| r.region_name.as_str());
-    match name {
-        Some("강원동부") => "영동".into(),
-        Some("강원서부" | "강원남서") => "영서".into(),
-        Some("경기북부") => "경기북부".into(),
-        Some("경기서부" | "경기남부") => "경기남부".into(),
+    match (sido, city.as_str()) {
+        ("강원", "강릉시" | "동해시" | "삼척시" | "속초시" | "태백시" | "고성군" | "양양군") => {
+            "영동".into()
+        }
+        (
+            "강원",
+            "춘천시" | "원주시" | "홍천군" | "횡성군" | "영월군" | "평창군" | "정선군" | "철원군"
+            | "화천군" | "양구군" | "인제군" | "",
+        ) => "영서".into(),
+        (
+            "경기",
+            "고양시" | "구리시" | "김포시" | "남양주" | "동두천" | "양주시" | "의정부" | "파주시"
+            | "포천시" | "가평군" | "연천군",
+        ) => "경기북부".into(),
+        (
+            "경기",
+            "수원시" | "성남시" | "안양시" | "부천시" | "광명시" | "평택시" | "안산시" | "과천시"
+            | "오산시" | "시흥시" | "군포시" | "의왕시" | "하남시" | "용인시" | "이천시" | "안성시"
+            | "화성시" | "광주시" | "여주시" | "여주군" | "양평군" | "",
+        ) => "경기남부".into(),
         _ => sido.into(),
     }
 }
@@ -1057,5 +1064,156 @@ mod tests {
         assert_eq!(dust_region("경기도", "수원시팔달구"), "경기남부");
         assert_eq!(dust_region("경기도", "의정부시"), "경기북부");
         assert_eq!(dust_region("알수없는도", "없음시"), "");
+    }
+
+    #[test]
+    fn dust_region_maps_all_49_gangwon_and_gyeonggi_cities_to_official_airkorea_zones() {
+        let yeongdong = [
+            "강릉시",
+            "동해시",
+            "삼척시",
+            "속초시",
+            "태백시",
+            "고성군",
+            "양양군",
+        ];
+        let yeongseo = [
+            "춘천시",
+            "원주시",
+            "홍천군",
+            "횡성군",
+            "영월군",
+            "평창군",
+            "정선군",
+            "철원군",
+            "화천군",
+            "양구군",
+            "인제군",
+        ];
+        for province in ["강원도", "강원특별자치도", "강원"] {
+            for city in yeongdong {
+                assert_eq!(dust_region(province, city), "영동", "{province} {city}");
+            }
+            for city in yeongseo {
+                assert_eq!(dust_region(province, city), "영서", "{province} {city}");
+            }
+            assert_eq!(dust_region(province, ""), "영서", "{province} empty");
+        }
+
+        let gyeonggi_north = [
+            "고양시",
+            "고양시덕양구",
+            "구리시",
+            "김포시",
+            "남양주시",
+            "동두천시",
+            "양주시",
+            "의정부시",
+            "파주시",
+            "포천시",
+            "가평군",
+            "연천군",
+        ];
+        let gyeonggi_south = [
+            "수원시",
+            "수원시팔달구",
+            "성남시",
+            "안양시",
+            "부천시",
+            "광명시",
+            "평택시",
+            "안산시",
+            "과천시",
+            "오산시",
+            "시흥시",
+            "군포시",
+            "의왕시",
+            "하남시",
+            "용인시",
+            "이천시",
+            "안성시",
+            "화성시",
+            "광주시",
+            "여주시",
+            "여주군",
+            "양평군",
+        ];
+        for province in ["경기도", "경기"] {
+            for city in gyeonggi_north {
+                assert_eq!(dust_region(province, city), "경기북부", "{province} {city}");
+            }
+            for city in gyeonggi_south {
+                assert_eq!(dust_region(province, city), "경기남부", "{province} {city}");
+            }
+            assert_eq!(dust_region(province, ""), "경기남부", "{province} empty");
+        }
+
+        assert_eq!(dust_region("강원특별자치도", "없는시"), "강원");
+        assert_eq!(dust_region("경기도", "없는시"), "경기");
+    }
+
+    #[test]
+    fn dust_answer_selects_distinct_official_zone_grades_for_five_previously_mismatched_cities() {
+        let mut forecasts = Forecasts::default();
+        let grades = "영동 : 좋음,영서 : 보통,경기북부 : 나쁨,경기남부 : 매우나쁨";
+        let items = vec![
+            serde_json::json!({
+                "dataTime": "2026-10-15 05시 발표",
+                "informCode": "PM10",
+                "informData": "2026-10-15",
+                "informGrade": grades
+            }),
+            serde_json::json!({
+                "dataTime": "2026-10-15 05시 발표",
+                "informCode": "PM25",
+                "informData": "2026-10-15",
+                "informGrade": grades
+            }),
+        ];
+        forecasts.apply("2026-10-15 05시 발표", &items);
+
+        let cases = [
+            ("강원특별자치도", "태백시", "영동", 0., "좋음"),
+            ("강원도", "태백시", "영동", 0., "좋음"),
+            ("경기도", "구리시", "경기북부", 2., "나쁨"),
+            ("경기도", "김포시", "경기북부", 2., "나쁨"),
+            ("경기도", "양평군", "경기남부", 3., "매우나쁨"),
+            ("경기도", "하남시", "경기남부", 3., "매우나쁨"),
+        ];
+
+        for (region, city, expected_sido, expected_grade, expected_str) in cases {
+            let out = dust_answer(&forecasts, region, city, "20261015")
+                .unwrap_or_else(|e| panic!("{region} {city}: {e}"));
+            let OrderedJson::Array(list) = out else {
+                panic!("expected array");
+            };
+            assert_eq!(list.len(), 1);
+            let df = list[0].get("dustForecast").expect("dustForecast");
+            assert_eq!(
+                df.get("sido"),
+                Some(&js_str(expected_sido)),
+                "{region} {city}"
+            );
+            assert_eq!(
+                df.get("PM10Grade"),
+                Some(&OrderedJson::Number(expected_grade)),
+                "{region} {city}"
+            );
+            assert_eq!(
+                df.get("PM10Str"),
+                Some(&js_str(expected_str)),
+                "{region} {city}"
+            );
+            assert_eq!(
+                df.get("PM25Grade"),
+                Some(&OrderedJson::Number(expected_grade)),
+                "{region} {city}"
+            );
+            assert_eq!(
+                df.get("PM25Str"),
+                Some(&js_str(expected_str)),
+                "{region} {city}"
+            );
+        }
     }
 }
