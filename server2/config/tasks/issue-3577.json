@@ -1,0 +1,31 @@
+{
+  "task": "issue-3577",
+  "issue": "https://github.com/WizardFactory/TodayWeather/issues/3577",
+  "scope": "Use explicit official AirKorea dust forecast zone mapping for Gangwon (영동/영서) and Gyeonggi (경기북부/경기남부) in server1 and server2 without modifying KMA region.csv",
+  "server2_paths": [
+    "server2/config/tasks/issue-3577.json",
+    "server2/src/domestic/kma/source/airkorea.rs"
+  ],
+  "outside": [
+    {
+      "path": "server/controllers/kecoController.js",
+      "category": "legacy-coexistence",
+      "reason": "Replace region.csv scan in _convertDustFrcstRegion with explicit official AirKorea dust forecast zone mapping for legacy server1 parity"
+    },
+    {
+      "path": "server/test/offline/keco-region.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression and distinct-grade getDustFrcst tests covering all 49 Gangwon/Gyeonggi cities and the 5 previously mismatched cities"
+    },
+    {
+      "path": "docs/architecture/server2.md",
+      "category": "documentation",
+      "reason": "Update AirKorea dust forecast reader note from region.csv to the explicit official AirKorea zone table (#3577)"
+    },
+    {
+      "path": "docs/rewrite/data-model-reference.md",
+      "category": "documentation",
+      "reason": "Remove stale region.csv dust-forecast reader claim and note explicit AirKorea zone table in kecoController.js and airkorea.rs (#3577)"
+    }
+  ]
+}
