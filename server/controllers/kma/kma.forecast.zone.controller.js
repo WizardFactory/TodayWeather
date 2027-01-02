@@ -311,6 +311,9 @@ class KmaForecastZoneController {
     }
 
     findForecastZoneByName(regionName, cityName) {
+        if (regionName === '전남광주통합특별시') {
+            regionName = ['동구', '서구', '남구', '북구', '광산구'].indexOf(cityName) >= 0 ? '광주광역시' : '전라남도';
+        }
         let regionType = ['특별시', '광역시', '특별자치시'].find((name)=> {
             return regionName.indexOf(name) >= 0;
         });

@@ -268,6 +268,15 @@ fn units(s: &str) -> Vec<u16> {
 }
 /// The `regName` (None: `undefined`, which matches no stored name) and special `regId`.
 fn zone_query(region: &str, city: &str) -> (Option<String>, Option<&'static str>) {
+    let region = if region == "전남광주통합특별시" {
+        if matches!(city, "동구" | "서구" | "남구" | "북구" | "광산구") {
+            "광주광역시"
+        } else {
+            "전라남도"
+        }
+    } else {
+        region
+    };
     let region_type = ["특별시", "광역시", "특별자치시"]
         .into_iter()
         .find(|t| region.contains(t));
@@ -319,4 +328,58 @@ fn zone_query(region: &str, city: &str) -> (Option<String>, Option<&'static str>
         name = Some(n);
     }
     (name, reg_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jeonnam_gwangju_zone_query() {
+        for district in ["동구", "서구", "남구", "북구", "광산구"] {
+            assert_eq!(
+                zone_query("전남광주통합특별시", district),
+                (Some("광주".into()), Some("11F20501")),
+                "gwangju {district}"
+            );
+        }
+        assert_eq!(
+            zone_query("전남광주통합특별시", "목포시"),
+            (Some("목포".into()), None)
+        );
+        assert_eq!(
+            zone_query("전남광주통합특별시", "무안군"),
+            (Some("무안".into()), None)
+        );
+        assert_eq!(
+            zone_query("강원특별자치도", "고성군"),
+            (Some("고성".into()), Some("11D20402"))
+        );
+        assert_eq!(
+            zone_query("경기도", "광주시"),
+            (Some("광주".into()), Some("11B20702"))
+        );
+        assert_eq!(
+            zone_query("대구광역시", "군위군"),
+            (Some("군위".into()), None)
+        );
+
+        let zones = Zones::packaged();
+        let gwangju = zones.find_by_name("전남광주통합특별시", "서구");
+        assert_eq!(
+            gwangju
+                .iter()
+                .filter_map(|d| d.get("regId").and_then(Val::as_str))
+                .collect::<Vec<_>>(),
+            vec!["11F20501"]
+        );
+        let mokpo = zones.find_by_name("전남광주통합특별시", "목포시");
+        assert_eq!(
+            mokpo
+                .iter()
+                .filter_map(|d| d.get("regId").and_then(Val::as_str))
+                .collect::<Vec<_>>(),
+            vec!["21F20801"]
+        );
+    }
 }

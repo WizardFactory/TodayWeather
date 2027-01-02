@@ -192,10 +192,22 @@ pub fn region_table() -> &'static [RegionRow] {
 }
 /// `getRegIdByTown(region, city)`: the row, or the legacy error message.
 pub fn region_code(region: &str, city: &str) -> Result<&'static RegionRow, String> {
+    let lookup_region = match region {
+        "강원특별자치도" => "강원도",
+        "전북특별자치도" | "전북자치도" => "전라북도",
+        "전남광주통합특별시" => {
+            if matches!(city, "동구" | "서구" | "남구" | "북구" | "광산구") {
+                "광주광역시"
+            } else {
+                "전라남도"
+            }
+        }
+        _ => region,
+    };
     let units = crate::domestic::kma::js::units(city);
     let city = crate::domestic::kma::js::from16(&units[..units.len().min(3)]);
     for (i, row) in region_table().iter().enumerate() {
-        if row.first == region && (i < 8 || city.is_empty() || row.second == city) {
+        if row.first == lookup_region && (i < 8 || city.is_empty() || row.second == city) {
             return Ok(row);
         }
     }
@@ -212,6 +224,121 @@ mod tests {
         assert_eq!(
             region_code("서울특별시", "종로구").unwrap().city_code,
             "11B10101"
+        );
+    }
+
+    #[test]
+    fn province_normalization_matches_legacy_rows() {
+        let gangwon = [
+            "강릉시",
+            "고성군",
+            "동해시",
+            "삼척시",
+            "속초시",
+            "양양군",
+            "양구군",
+            "영월군",
+            "인제군",
+            "정선군",
+            "철원군",
+            "춘천시",
+            "화천군",
+            "원주시",
+            "태백시",
+            "평창군",
+            "홍천군",
+            "횡성군",
+            "",
+        ];
+        for city in gangwon {
+            assert_eq!(
+                region_code("강원특별자치도", city),
+                region_code("강원도", city),
+                "gangwon {city}"
+            );
+        }
+
+        let jeonbuk = [
+            "남원시",
+            "무주군",
+            "임실군",
+            "장수군",
+            "전주시",
+            "순창군",
+            "진안군",
+            "고창군",
+            "군산시",
+            "김제시",
+            "부안군",
+            "완주군",
+            "익산시",
+            "정읍시",
+            "",
+        ];
+        for city in jeonbuk {
+            let legacy = region_code("전라북도", city);
+            assert_eq!(region_code("전북특별자치도", city), legacy, "jb1 {city}");
+            assert_eq!(region_code("전북자치도", city), legacy, "jb2 {city}");
+        }
+
+        for district in ["동구", "서구", "남구", "북구", "광산구"] {
+            let row = region_code("전남광주통합특별시", district).unwrap();
+            assert_eq!(row, region_code("광주광역시", district).unwrap());
+            assert_eq!(row.point_number, "156");
+            assert_eq!(row.city_code, "11F20501");
+        }
+
+        let jeonnam = [
+            "곡성군",
+            "구례군",
+            "나주시",
+            "담양군",
+            "화순군",
+            "무안군",
+            "강진군",
+            "신안군",
+            "영광군",
+            "영암군",
+            "장성군",
+            "진도군",
+            "함평군",
+            "해남군",
+            "고흥군",
+            "광양시",
+            "목포시",
+            "보성군",
+            "순천시",
+            "여수시",
+            "완도군",
+            "장흥군",
+            "",
+        ];
+        for city in jeonnam {
+            assert_eq!(
+                region_code("전남광주통합특별시", city),
+                region_code("전라남도", city),
+                "jeonnam {city}"
+            );
+        }
+        assert_eq!(
+            region_code("전남광주통합특별시", "목포시")
+                .unwrap()
+                .city_code,
+            "11F20401"
+        );
+
+        // Unaffected provinces and error message format
+        assert_eq!(
+            region_code("대구광역시", "군위군").unwrap().city_code,
+            "11H10701"
+        );
+        assert_eq!(
+            region_code("제주특별자치도", "서귀포시").unwrap().city_code,
+            "11G00401"
+        );
+        assert_eq!(
+            region_code("전남광주통합특별시", "없는도시명").unwrap_err(),
+            "Fail to find code table 전남광주통합특별시없는도"
         );
     }
 }

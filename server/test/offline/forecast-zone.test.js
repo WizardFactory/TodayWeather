@@ -243,7 +243,8 @@ test('an upsert failure leaves every other row unretired', async () => {
 
 const guideZones = [
     ['11B10101', '서울'], ['11F20501', '광주'], ['11B20702', '광주'], ['11D20402', '고성'], ['11H20404', '고성'],
-    ['11H10701', '대구'], ['11H10707', '군위'], ['11B20101', '강화'], ['11B20201', '인천']
+    ['11H10701', '대구'], ['11H10707', '군위'], ['11B20101', '강화'], ['11B20201', '인천'],
+    ['21F20801', '목포'], ['11F20401', '여수'], ['11F20603', '순천'], ['21F20804', '무안']
 ].map(([regId, regName]) => ({regId, regName, regSp: 'C'})).concat([{regId: '11H10603', regName: '군위', regSp: 'C', retired: true}]);
 const lookup = (ctrl, region, city) => new Promise((resolve, reject) =>
     ctrl.findForecastZoneByName(region, city).exec((err, rows) => err ? reject(err) : resolve(rows.map(r => r.regId))));
@@ -252,9 +253,93 @@ test('town mapping returns the guide codes, including 군위 for both provinces'
     for (const [region, city, expected] of [
         ['서울특별시', '강남구', '11B10101'], ['광주광역시', '북구', '11F20501'], ['경기도', '광주시', '11B20702'],
         ['강원특별자치도', '고성군', '11D20402'], ['경상남도', '고성군', '11H20404'], ['경상북도', '군위군', '11H10707'],
-        ['대구광역시', '군위군', '11H10707'], ['대구광역시', '수성구', '11H10701'], ['인천광역시', '강화군', '11B20101']]) {
+        ['대구광역시', '군위군', '11H10707'], ['대구광역시', '수성구', '11H10701'], ['인천광역시', '강화군', '11B20101'],
+        ['전남광주통합특별시', '동구', '11F20501'], ['전남광주통합특별시', '서구', '11F20501'],
+        ['전남광주통합특별시', '남구', '11F20501'], ['전남광주통합특별시', '북구', '11F20501'],
+        ['전남광주통합특별시', '광산구', '11F20501'], ['전남광주통합특별시', '목포시', '21F20801'],
+        ['전남광주통합특별시', '여수시', '11F20401'], ['전남광주통합특별시', '순천시', '11F20603'],
+        ['전남광주통합특별시', '무안군', '21F20804']]) {
         assert.deepEqual(await lookup(t.ctrl, region, city), [expected], region + ' ' + city);
     }
+});
+
+test('getRegIdByTown normalizes 강원특별자치도, 전북특별자치도/전북자치도, and 전남광주통합특별시', () => {
+    const serverRoot = path.resolve(__dirname, '../..');
+    const {m} = managerHarness.load({
+        fs: {readFileSync: file => fs.readFileSync(path.resolve(serverRoot, file))}
+    });
+    m.makeRegIdTable();
+    const resolve = (region, city) => {
+        let outErr, outVal;
+        m.getRegIdByTown(region, city, (err, val) => { outErr = err; outVal = val; });
+        return {err: outErr, val: outVal};
+    };
+
+    const gangwonCities = [
+        '강릉시', '고성군', '동해시', '삼척시', '속초시', '양양군',
+        '양구군', '영월군', '인제군', '정선군', '철원군', '춘천시', '화천군',
+        '원주시', '태백시', '평창군', '홍천군', '횡성군'
+    ];
+    assert.equal(gangwonCities.length, 18);
+    for (const city of gangwonCities.concat([''])) {
+        const legacy = resolve('강원도', city);
+        const renamed = resolve('강원특별자치도', city);
+        assert.equal(legacy.err, 0, '강원도 ' + city);
+        assert.equal(renamed.err, 0, '강원특별자치도 ' + city);
+        assert.deepEqual(renamed.val, legacy.val, '강원특별자치도 ' + city);
+    }
+
+    const jeonbukCities = [
+        '남원시', '무주군', '임실군', '장수군', '전주시', '순창군', '진안군',
+        '고창군', '군산시', '김제시', '부안군', '완주군', '익산시', '정읍시'
+    ];
+    assert.equal(jeonbukCities.length, 14);
+    for (const city of jeonbukCities.concat([''])) {
+        const legacy = resolve('전라북도', city);
+        assert.equal(legacy.err, 0, '전라북도 ' + city);
+        for (const alias of ['전북특별자치도', '전북자치도']) {
+            const renamed = resolve(alias, city);
+            assert.equal(renamed.err, 0, alias + ' ' + city);
+            assert.deepEqual(renamed.val, legacy.val, alias + ' ' + city);
+        }
+    }
+
+    const gwangjuDistricts = ['동구', '서구', '남구', '북구', '광산구'];
+    for (const district of gwangjuDistricts) {
+        const legacy = resolve('광주광역시', district);
+        const merged = resolve('전남광주통합특별시', district);
+        assert.equal(legacy.err, 0, '광주광역시 ' + district);
+        assert.equal(merged.err, 0, '전남광주통합특별시 ' + district);
+        assert.equal(merged.val.pointNumber, '156');
+        assert.equal(merged.val.cityCode, '11F20501');
+        assert.deepEqual(merged.val, legacy.val, '전남광주통합특별시 ' + district);
+    }
+
+    const jeonnamCities = [
+        '곡성군', '구례군', '나주시', '담양군', '화순군',
+        '무안군', '강진군', '신안군', '영광군', '영암군', '장성군', '진도군', '함평군', '해남군',
+        '고흥군', '광양시', '목포시', '보성군', '순천시', '여수시', '완도군', '장흥군'
+    ];
+    assert.equal(jeonnamCities.length, 22);
+    for (const city of jeonnamCities.concat([''])) {
+        const legacy = resolve('전라남도', city);
+        const merged = resolve('전남광주통합특별시', city);
+        assert.equal(legacy.err, 0, '전라남도 ' + city);
+        assert.equal(merged.err, 0, '전남광주통합특별시 ' + city);
+        assert.deepEqual(merged.val, legacy.val, '전남광주통합특별시 ' + city);
+    }
+    assert.equal(resolve('전남광주통합특별시', '목포시').val.cityCode, '11F20401');
+
+    // Unaffected provinces retain existing behavior.
+    assert.equal(resolve('서울특별시', '종로구').val.cityCode, '11B10101');
+    assert.equal(resolve('대구광역시', '군위군').val.cityCode, '11H10701');
+    assert.equal(resolve('제주특별자치도', '서귀포시').val.cityCode, '11G00401');
+
+    // Unknown region/city preserves original region and 3-char sliced city in error message.
+    const unknown = resolve('전남광주통합특별시', '없는도시명');
+    assert(unknown.err && unknown.err.message === 'Fail to find code table 전남광주통합특별시없는도', unknown.err && unknown.err.message);
+    const unknownProv = resolve('없는도', '어딘가시');
+    assert(unknownProv.err && unknownProv.err.message === 'Fail to find code table 없는도어딘가', unknownProv.err && unknownProv.err.message);
 });
 
 test('the land-zone file lists the 240715 guide land zones with 종료/신설 applied', () => {

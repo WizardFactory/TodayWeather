@@ -1,6 +1,6 @@
 # S15b-1 store oracle fixture
 
-`source.json.gz` (sha256 `44fa135690a69e28fecdeb938fae55f3b76a0c18ebb63ff9ab0c2fb6bf4099a9`) holds pinned legacy-oracle results for the
+`source.json.gz` (sha256 `1c12345271e78f726111f042835f91b01fa5729dc3bb180ad511a019e17622ea`) holds pinned legacy-oracle results for the
 S15b-1 S3 input source tests (`server2/tests/domestic/source.rs`). It is test data only; the
 server2 runtime never reads it or any legacy file.
 
@@ -324,7 +324,7 @@ function ejson(v) {
 module.exports = {FakeCollection, attach, ejson, bson};
 ```
 
-### `sections.js` (sha256 `da8d4826a6bee5553aef38525448da227c1969113adf5b79d72f76ff95969902`)
+### `sections.js` (sha256 `3526d83f441d186e12c2587c165d3c6123a08ce0c161e8324614b6d3083d4781`)
 
 ```js
 /* Oracle sections for record-source.js (task evidence). Each section runs legacy code and returns
@@ -396,7 +396,8 @@ async function region(L) {
     table.forEach(r => { push(r.first, r.second); push(r.first, r.second + '구'); });
     firsts.forEach(f => { push(f, ''); push(f, '없는시'); push(f, '서'); });
     [['서울특별시', '종로구'], ['부산광역시', '해운대구'], ['경기도', '수원시장안구'], ['경기도', '성남시분당구'], ['강원도', '강릉시'],
-     ['강원특별자치도', '강릉시'], ['전라북도', '전주시완산구'], ['전북특별자치도', '전주시'], ['이어도', ''], ['없는도', '어딘가']].forEach(([r, c]) => push(r, c));
+     ['강원특별자치도', '강릉시'], ['전라북도', '전주시완산구'], ['전북특별자치도', '전주시'],
+     ['전남광주통합특별시', '서구'], ['전남광주통합특별시', '목포시'], ['이어도', ''], ['없는도', '어딘가']].forEach(([r, c]) => push(r, c));
     return {table, cases};
 }
 
@@ -614,7 +615,7 @@ async function mid(L, {ej}) {
 module.exports = {grid, rss, mid};
 ```
 
-### `zone-fixtures.js` (sha256 `d7c4621a9154cac3da030bd1148c4c7bc3a87a8fb9547bec888062b9f0797fc0`)
+### `zone-fixtures.js` (sha256 `f8f3a4f27c4aaf1584e12f4d1eed56398965bd978ca5df5676c20aa38bea3393`)
 
 ```js
 /* Synthetic getFcstZoneCd JSON pages (data.go.kr envelope) for the S15b zone oracle. */
@@ -637,7 +638,8 @@ const base = [
     zone('11D20501', '강릉', 'C', {lat: '0', lon: '0'}), zone('11G00201', '제주', 'C'), zone('11H20201', '부산', 'C'),
     zone('11B00000', '서울.인천.경기도', 'A'), zone('12A20100', '서해중부앞바다', 'H', {regSp: 'H'}),
     zone('11C20401', '대전', 'C'), zone('11C10301', '청주', 'C'), zone('11F10201', '전주', 'C'), zone('11H10501', '안동', 'C'),
-    zone('11B20605', '성남', 'C'), zone('11A00101', '백령도', 'C'), zone('11G00800', '이어도', 'C'), zone('11B20305', '고양', 'C')
+    zone('11B20605', '성남', 'C'), zone('11A00101', '백령도', 'C'), zone('11G00800', '이어도', 'C'), zone('11B20305', '고양', 'C'),
+    zone('21F20801', '목포', 'C')
 ];
 const filler = [];
 for (let i = 0; filler.length + base.length < ROWS; i++) {
@@ -650,7 +652,8 @@ module.exports = {scenarios: [
         ['대구광역시', '군위군'], ['대구광역시', '수성구'], ['경상북도', '울릉군'], ['강원도', '고성군'], ['경상남도', '고성군'],
         ['강원특별자치도', '고성군'], ['경기도', '수원시장안구'], ['경기도', '성남시분당구'], ['강원도', '춘천시'], ['강원도', '강릉시'],
         ['제주특별자치도', '제주시'], ['부산광역시', '해운대구'], ['이어도', ''], ['대전광역시', '유성구'], ['충청북도', '청주시상당구'],
-        ['전라북도', '전주시완산구'], ['경상북도', '안동시'], ['세종특별자치시', '세종시'], ['경기도', '고양시덕양구'], ['서울특별시', '']]},
+        ['전라북도', '전주시완산구'], ['경상북도', '안동시'], ['세종특별자치시', '세종시'], ['경기도', '고양시덕양구'], ['서울특별시', ''],
+        ['전남광주통합특별시', '서구'], ['전남광주통합특별시', '목포시']]},
     {id: 'retire-and-fail', acquisitions: [
         {pages: [page(base, 1)]},
         {pages: [page(base.filter(z => z.regId !== '11B20601' && z.regId !== '11H10707').map(z => z.regId === '11B10101' ? Object.assign({}, z, {regEn: 'Seoul2', ht: undefined}) : z), 1)]},
