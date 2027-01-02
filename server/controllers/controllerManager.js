@@ -94,23 +94,34 @@ function Manager(){
 Manager.prototype.getRegIdByTown = function(region, city, cb){
     var self = this;
     var i;
+    var lookupRegion = region;
+
+    if (region === '강원특별자치도') {
+        lookupRegion = '강원도';
+    }
+    else if (region === '전북특별자치도' || region === '전북자치도') {
+        lookupRegion = '전라북도';
+    }
+    else if (region === '전남광주통합특별시') {
+        lookupRegion = ['동구', '서구', '남구', '북구', '광산구'].indexOf(city) >= 0 ? '광주광역시' : '전라남도';
+    }
 
     city = city.slice(0,3);
     //log.info(self.codeTable);
     for(i=0 ; i<self.codeTable.length ; i++){
-        if(self.codeTable[i].first === region){
+        if(self.codeTable[i].first === lookupRegion){
             // 0~7번까지는 특별시 혹은 광역시, 세종특별자치시
             // city name이 없는 경우 일단 첫번째 매칭되는 시를 기준으로 보내주자..
             if(i<8 || city === ''){
                 if(cb) {
-                    cb(0, self.codeTable[i]);
+                    cb(0, Object.assign({}, self.codeTable[i]));
                 }
                 return;
             }
             else {
                 if(self.codeTable[i].second === city){
                     if(cb) {
-                        cb(0, self.codeTable[i]);
+                        cb(0, Object.assign({}, self.codeTable[i]));
                     }
                     return;
                 }

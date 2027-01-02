@@ -1,0 +1,38 @@
+{
+  "task": "issue-3569",
+  "issue": "https://github.com/WizardFactory/TodayWeather/issues/3569",
+  "scope": "Normalize renamed Korean provinces (강원특별자치도, 전북특별자치도/전북자치도, 전남광주통합특별시) in KMA mid-term region and forecast zone lookups across server1 and server2, and update S3 source oracle fixture and provenance",
+  "server2_paths": [
+    "server2/config/golden-provenance.json",
+    "server2/config/tasks/issue-3569.json",
+    "server2/src/domestic/kma/source/data/PROVENANCE.md",
+    "server2/src/domestic/kma/source/data/region.csv",
+    "server2/src/domestic/kma/source/reference.rs",
+    "server2/src/domestic/kma/source/zone.rs",
+    "server2/tests/domestic/fixtures/SOURCE-PROVENANCE.md",
+    "server2/tests/domestic/fixtures/source.json.gz",
+    "server2/tools/golden/kma_s3/sections.js"
+  ],
+  "outside": [
+    {
+      "path": "server/controllers/controllerManager.js",
+      "category": "legacy-coexistence",
+      "reason": "Normalize 강원특별자치도, 전북특별자치도/전북자치도, and 전남광주통합특별시 inline in Manager.prototype.getRegIdByTown and return a shallow copy for legacy server1 parity"
+    },
+    {
+      "path": "server/controllers/kma/kma.forecast.zone.controller.js",
+      "category": "legacy-coexistence",
+      "reason": "Normalize 전남광주통합특별시 inline in KmaForecastZoneController.findForecastZoneByName for legacy server1 parity"
+    },
+    {
+      "path": "server/test/offline/forecast-zone.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression tests for province normalization, copy isolation, and corrected region.csv cityCodes"
+    },
+    {
+      "path": "server/utils/data/region.csv",
+      "category": "legacy-coexistence",
+      "reason": "Fix 8 wrong cityCode rows (괴산군, 보은군, 영동군, 옥천군, 태백시, 강진군, 장성군, 해남군) exposed when getRegIdByTown stopped mutating shared codeTable rows"
+    }
+  ]
+}
