@@ -5,6 +5,16 @@ import net.wizardfactory.todayweather.R
 
 internal fun forecastMessageText(context: Context, key: String): String {
     val id = when (key) {
+        "LOC_GOOD" -> R.string.LOC_GOOD
+        "LOC_MODERATE" -> R.string.LOC_MODERATE
+        "LOC_UNHEALTHY_FOR_SENSITIVE_GROUPS" -> R.string.LOC_UNHEALTHY_FOR_SENSITIVE_GROUPS
+        "LOC_UNHEALTHY" -> R.string.LOC_UNHEALTHY
+        "LOC_VERY_UNHEALTHY" -> R.string.LOC_VERY_UNHEALTHY
+        "LOC_HAZARDOUS" -> R.string.LOC_HAZARDOUS
+        "LOC_AIR_QUALITY_INDEX_KR" -> R.string.LOC_AIR_QUALITY_INDEX_KR
+        "LOC_AIR_QUALITY_INDEX_KR_WHO" -> R.string.LOC_AIR_QUALITY_INDEX_KR_WHO
+        "LOC_AIR_QUALITY_INDEX_US" -> R.string.LOC_AIR_QUALITY_INDEX_US
+        "LOC_AIR_QUALITY_INDEX_CN" -> R.string.LOC_AIR_QUALITY_INDEX_CN
         "LOC_FORECAST_RANGE" -> R.string.LOC_FORECAST_RANGE
         "LOC_FORECAST_RANGE_TITLE" -> R.string.LOC_FORECAST_RANGE_TITLE
         "LOC_FORECAST_REFERENCE" -> R.string.LOC_FORECAST_REFERENCE

@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +51,7 @@ import net.wizardfactory.todayweather.ui.chart.ForecastGustMarker
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.data.ForecastPresentation
 import net.wizardfactory.todayweather.core.domain.AirQuality
+import net.wizardfactory.todayweather.core.domain.forecast.ForecastFormat
 import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.RegionalPollen
 import net.wizardfactory.todayweather.core.domain.Tier1Key
@@ -355,10 +357,12 @@ internal fun RegionalReadingText(reading: RegionalReading, color: Color, modifie
 
 @Composable
 internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, reading: RegionalReading? = null,
-                                explicit: Boolean = false, pending: Boolean = false, onClose: () -> Unit) {
-    RegionalPopup(R.string.regional_air_details, "regional-air-details", onClose) {
+                                explicit: Boolean = false, pending: Boolean = false, covered: Boolean = false,
+                                onClose: () -> Unit) {
+    val cover = if (covered) Modifier.semantics { hideFromAccessibility() } else Modifier
+    RegionalPopup(R.string.regional_air_details, "regional-air-details", onClose, modifier = cover) {
         reading?.let { RegionalReadingText(it, Color.Black) }
-        if (explicit) RegionalAirLinkStatus(forecast, code, reading, pending, Color.Black)
+        if (explicit && !covered) RegionalAirLinkStatus(forecast, code, reading, pending, Color.Black)
         RegionalAirContent(forecast, code, Color.Black, explicit = explicit)
     }
 }
@@ -400,7 +404,7 @@ internal fun regionalAirAvailable(
     val stations = forecast.airStations.filter { stationIndex == null || it.sourceIndex == stationIndex }
     val hasStationReading = stations.any { station ->
         val fresh = station.readingAt?.let { it >= forecast.now - 10_800_000 } == true
-        fresh && (station.last.nonnegative(code + "Value") != null || code == "aqi" && station.last.validAirGrade() != null) ||
+        fresh && (station.last.nonnegative(code + "Value") != null || code == "aqi" && AirQuality.explicitGrade(station.last.number("aqiGrade"), forecast.units.airUnit) != null) ||
             station.forecastHours.any { it.at >= forecast.now && code in it.values }
     }
     if (hasStationReading) return true
@@ -430,7 +434,10 @@ internal fun RegionalAirContent(
     // One locale date and time to the minute for the station reading and every hour row (AND-AIRTIME-01).
     val timeFormat = displayFormats().minuteDateTime(forecast.zone)
     val stations = forecast.airStations.filter { stationIndex == null || it.sourceIndex == stationIndex }
-    val observed = stations.filter { it.hasObservation || explicit && code == "aqi" && it.last.validAirGrade() != null }
+    fun grade(station: RegionalAirStation) = if (explicit && code == "aqi" &&
+        station.readingAt?.let { it >= forecast.now - 10_800_000 } == true)
+        AirQuality.explicitGrade(station.last.number("aqiGrade"), forecast.units.airUnit) else null
+    val observed = stations.filter { it.hasObservation || grade(it) != null }
     if (observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
         val title = if (observed.any { it.observedHours.isNotEmpty() || it.last.text("stationName") != null }) {
             R.string.regional_air_observed
@@ -442,21 +449,22 @@ internal fun RegionalAirContent(
             val name = reading.text("stationName") ?: reading.text("sidoName")
             val time = station.readingAt?.let { timeFormat.format(Date(it)) }
                 ?: reading.text("observedAt") ?: reading.text("dataTime") ?: reading.text("date")
-            val standard = when (reading.text("source")) {
+            val source = when (val provider = reading.text("source")) {
                 "airkorea", "airkorea_who" -> "AirKorea"
                 "airnow", "aqicn", "waqi" -> "US EPA"
                 "owm", "openweather" -> "OpenWeather"
-                else -> forecast.units.airUnit
+                else -> provider.takeIf { explicit } ?: forecast.units.airUnit
             }
-            val grade = reading.validAirGrade()
-            val gradeText = if (explicit && code == "aqi" && reading.nonnegative("aqiValue") == null && grade != null)
-                reading.text("aqiStr") ?: listOf(R.string.LOC_FORECAST_GRADE_GOOD, R.string.LOC_FORECAST_GRADE_MODERATE,
-                    R.string.LOC_FORECAST_GRADE_UNHEALTHY, R.string.LOC_FORECAST_GRADE_VERY_UNHEALTHY)
-                    .getOrNull(grade - 1)?.let { stringResource(it) }
-            else null
-            val values = listOfNotNull(name, time, standard, reading.observedValues(code).takeIf(String::isNotBlank),
+            val context = LocalContext.current
+            val standard = if (explicit && code == "aqi") ForecastFormat.airUnitKey(forecast.units.airUnit)
+                ?.let { forecastMessageText(context, it) } else null
+            val gradeText = grade(station)?.let {
+                AirQuality.usableGradeText(reading.text("aqiStr")) ?: forecastMessageText(context, it.str)
+            }
+            val values = listOfNotNull(name, time, source, standard, reading.observedValues(code).takeIf(String::isNotBlank),
                 gradeText, reading.text("attribution"))
-            RegionalText(values.joinToString(" · "), color)
+            val labels = if (explicit && code == "aqi") values.distinct() else values
+            RegionalText(labels.joinToString(" · "), color)
             for (row in station.observedHours) RegionalAirHourRow(row, code, timeFormat, color)
         }
     }
@@ -505,10 +513,11 @@ internal fun RegionalText(text: String, color: Color, strong: Boolean = false, m
 }
 
 @Composable
-private fun RegionalPopup(@StringRes title: Int, tag: String, onClose: () -> Unit, body: @Composable () -> Unit) {
+private fun RegionalPopup(@StringRes title: Int, tag: String, onClose: () -> Unit,
+                          modifier: Modifier = Modifier, body: @Composable () -> Unit) {
     net.wizardfactory.todayweather.ui.shell.IonicPopup(stringResource(title), emptyList(),
         listOf(net.wizardfactory.todayweather.ui.shell.PopupButton(stringResource(R.string.LOC_CLOSE), onTap = onClose)),
-        onBack = onClose, modifier = Modifier.testTag(tag), width = 460.dp, widthFraction = 0.94f, background = Color.White,
+        onBack = onClose, modifier = modifier.testTag(tag), width = 460.dp, widthFraction = 0.94f, background = Color.White,
         bodyHeightFraction = 0.68f) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { body() }
     }

@@ -29,7 +29,7 @@ extension HostedShellTests {
             let server: NationTests.Server
 
             init(kind: String = "weather", event: String = "fixture-1", started: Bool = true,
-                 languages: [String] = ["ko-KR"], weatherDelay: Double = 0,
+                 languages: [String] = ["ko-KR"], weatherDelay: Double = 0, weatherBody: Data? = nil,
                  location: @escaping @MainActor () -> any AppLocation = { CoreLocationAccess() }) throws {
                 var state = WidgetNavigationTests.state(startupPage: "1")
                 if !started { state.cordovaExtras["startVersion"] = nil }
@@ -45,7 +45,7 @@ extension HostedShellTests {
                     ("cityIndex", .string(String(slot))), ("eventId", .string(event)), ("navVersion", .string("1")),
                     ("placeKey", .string(key)), ("navKind", .string(kind))
                 ])
-                let city = try NationFixtures.body("kma-seoul")
+                let city = try weatherBody ?? NationFixtures.body("kma-seoul")
                 let special = SpecialAnswer(.answer(0, try NationFixtures.body("special")))
                 self.special = special
                 let server = NationTests.Server { url in
@@ -63,10 +63,16 @@ extension HostedShellTests {
                 NotificationEvents.tap(data ?? payload, requestID: id, in: launch)
             }
 
-            func host() throws -> HostedView {
+            func host(regionalSheet: Bool = false) throws -> HostedView {
                 let shell = try #require(launch.shell)
-                return try HostedView(ShellView(model: shell, content: { launch.tabContent($0) }, page: launch.pageView),
-                                      size: CGSize(width: 393, height: 852))
+                let view = ShellView(model: shell, content: { launch.tabContent($0) }, page: launch.pageView)
+                let size = CGSize(width: 393, height: 852)
+                if regionalSheet {
+                    let screens = try #require(launch.weather)
+                    return try HostedView(view.modifier(RegionalWeatherSheet(screens: screens))
+                        .environment(\.locale, shell.locale.resolved.formatLocale), size: size)
+                }
+                return try HostedView(view, size: size)
             }
 
             var selected: String? {
@@ -75,12 +81,12 @@ extension HostedShellTests {
             }
         }
 
-        private func wait(_ hosted: HostedView, _ condition: () -> Bool) async throws {
+        private func wait(_ hosted: HostedView, _ phase: String = "", _ condition: () -> Bool) async throws {
             for _ in 0..<60 {
                 try await hosted.settle(100)
                 if condition() { return }
             }
-            try #require(condition())
+            try #require(condition(), "\(phase)")
         }
 
         private func capture(_ hosted: HostedView, _ name: String) throws {
@@ -329,6 +335,255 @@ extension HostedShellTests {
                 #expect(location.positions == 0)
                 #expect(!screens.regional.hasExplicitAir)
             }
+        }
+
+        @Test(arguments: ["en-ES", "en-KR"], ["airkorea", "airkorea_who", "airnow", "aqicn", "invalid"])
+        func explicitAQIShowsTheActiveCatalogGrade(language: String, scale: String) async throws {
+            let raw = try NationFixtures.body("kma-seoul")
+            var body = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+            let date = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down) - 120)
+            let invalid = scale == "invalid"
+            let six = scale == "airnow" || scale == "aqicn"
+            let standard = invalid ? "airnow" : scale
+            let station = "Fixture grade station"
+            let source: [String: Any] = [
+                "stationName": station, "dataTime": ISO8601DateFormatter().string(from: date),
+                "source": standard, "aqiGrade": invalid ? 7 : (six ? 6 : 3),
+                "aqiValue": -100, "aqiStr": invalid ? "Unsupported label" : "—"
+            ]
+            body["airInfoList"] = [["last": source]]
+            var f = try Fixture(kind: "air", languages: [language], weatherBody: JSONSerialization.data(withJSONObject: body))
+            f.state.units.airUnit = standard
+            f.launch.migrationFinished(f.state)
+            let shell = try #require(f.launch.shell)
+            let catalog = Catalog(locale: shell.locale)
+            let view = try f.host(regionalSheet: true)
+            defer { view.close() }
+            try DeepLinkLaunchTests.open(f.launch,
+                "https://link.todayweather.ai/loc?lat=35.871&lon=128.601&view=air&pollutant=aqi")
+            let label = catalog(six ? "LOC_HAZARDOUS" : "LOC_UNHEALTHY")
+            try await wait(view, "Visible explicit grade or terminal status") {
+                if invalid { return view.element("regional-air-unavailable") != nil }
+                if language == "en-ES" { return view.element("regional-air-aqi-grade")?.accessibilityLabel == label }
+                guard let header = view.element("air-header") else { return false }
+                let frame = header.accessibilityFrame
+                return view.elements().contains {
+                    $0.accessibilityLabel == label && !$0.accessibilityFrame.isEmpty && frame.intersects($0.accessibilityFrame)
+                }
+            }
+            let labels = view.elements().compactMap(\.accessibilityLabel)
+            #expect(!labels.contains { $0.contains("Unsupported label") })
+            if !invalid {
+                #expect(view.element("regional-air-unavailable") == nil)
+                if language == "en-ES" {
+                    let forecast = try #require(f.launch.weather?.regional.forecast)
+                    let time = catalog.localization.timestamp(date, zone: forecast.zone, style: .dateTime)
+                    #expect(labels.contains { $0.contains(station) })
+                    #expect(labels.contains { $0.contains(time) })
+                }
+            }
+            print("C8 Air grade \(language) \(standard) \(invalid ? "invalid" : "valid") :: \(labels)")
+            try capture(view, "grade-\(language)-\(scale)")
+        }
+
+        @Test(arguments: ["en-ES", "en-KR"], [true, false])
+        func currentAirEndsOnMovementAndSettlesAfterASkippedLookup(language: String, moved: Bool) async throws {
+            let saved = Location(lat: 37.56, long: 126.98)
+            let next = Location(lat: 37.58, long: 126.92)
+            let location = TestLocation(system: moved ? .authorizedWhenInUse : .denied, fixes: [next])
+            var held: CheckedContinuation<Void, Never>?
+            if moved { location.beforeFix = { await withCheckedContinuation { held = $0 } } }
+            defer { held?.resume() }
+            let fixtureBody = try NationFixtures.body("kma-seoul")
+            var weather = try #require(JSONSerialization.jsonObject(with: fixtureBody) as? [String: Any])
+            // This fixture's reply omits the city center. The repository keeps the coordinates of each request.
+            weather.removeValue(forKey: "location")
+            var f = try Fixture(kind: "air", languages: [language],
+                                weatherBody: JSONSerialization.data(withJSONObject: weather), location: { location })
+            f.state.places[0] = Place(currentPosition: true, disable: false, name: "Current position",
+                                      address: "Seoul", country: "KR", location: saved)
+            f.state.restorePushPlaces()
+            let bound = f.state.bindPushSlot(for: 0)
+            let slot = try #require(bound)
+            let identity = try #require(f.state.pushPlaces?.first)
+            let version = try #require(identity.movingVersion)
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host(regionalSheet: true)
+            defer { hosted.close() }
+            let payload = f.payload.setting("eventId", .string("fixture-current-move-\(language)-\(moved)"))
+                .setting("placeKey", .string(identity.key))
+                .setting("cityIndex", .string(String(slot)))
+                .setting("navMetric", .string("pm25"))
+                .setting("currentLocationVersion", .string(version))
+            f.tap(payload)
+            let screens = try #require(f.launch.weather)
+
+            if moved {
+                try await wait(hosted, "Held position request for the registered current place") {
+                    held != nil && screens.regional.hasExplicitAir && screens.regional.hasUsableWeather
+                }
+                #expect(screens.session.selected?.location == saved)
+                #expect(screens.regional.airLinkLoading)
+                if language == "en-ES" { #expect(hosted.element("regional-sheet-close") == nil) }
+                held?.resume()
+                held = nil
+                try await wait(hosted, "Changed location retires the old Air target") {
+                    screens.session.selected?.location == next && !screens.regional.hasExplicitAir
+                }
+                #expect(hosted.element("regional-air-loading") == nil)
+                #expect(hosted.element("regional-air-unavailable") == nil)
+                #expect(hosted.element("regional-sheet-close") == nil)
+                #expect(location.positions == 1)
+            } else {
+                try await wait(hosted, "Saved-weather Air result after permission-skipped lookup") {
+                    screens.regional.hasUsableWeather && screens.regional.hasExplicitAir &&
+                        !screens.session.hasPendingWeatherOperation && !screens.session.hasPendingPositionOperation
+                }
+                #expect(screens.session.selected?.location == saved)
+                #expect(screens.session.positionRetry == nil)
+                #expect(hosted.element("regional-air-loading") == nil)
+                #expect(location.positions == 0)
+                if language == "en-ES" {
+                    try await wait(hosted, "Settled regional sheet") { hosted.element("regional-sheet-close") != nil }
+                } else {
+                    #expect(hosted.element("air-header") != nil)
+                    #expect(screens.airScope?.aqiCode == "pm25")
+                }
+            }
+            try capture(hosted, "current-air-\(language)-moved-\(moved)")
+        }
+
+        @Test(arguments: ["pm25", "aqi"])
+        func threeTabExplicitAirShowsTheSameSourceThatAnswers(_ code: String) async throws {
+            let raw = try NationFixtures.body("kma-seoul")
+            var body = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+            let observedAt = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-60))
+            var source: [String: Any] = ["stationName": "Fixture station B", "dataTime": observedAt, "source": "airkorea"]
+            if code == "aqi" {
+                source["aqiGrade"] = 3
+                source["aqiValue"] = -100
+                source["aqiStr"] = "—"
+            } else {
+                source["pm25Value"] = 0
+            }
+            body["airInfoList"] = [[:], ["last": source]]
+            var f = try Fixture(kind: "air", languages: ["en-ES"], weatherBody: JSONSerialization.data(withJSONObject: body))
+            f.state.units.airUnit = "airkorea"
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host(regionalSheet: true)
+            defer { hosted.close() }
+            try DeepLinkLaunchTests.open(f.launch,
+                "https://link.todayweather.ai/loc?lat=35.871&lon=128.601&view=air&pollutant=\(code)")
+            try await wait(hosted, "Selected source on the presented Air sheet") {
+                hosted.elements().contains { $0.accessibilityLabel?.contains("Fixture station B") == true }
+            }
+            #expect(hosted.element("shell-tab-air") == nil)
+            #expect(hosted.element("regional-air-unavailable") == nil)
+            let forecast = try #require(f.launch.weather?.regional.forecast)
+            #expect(forecast.stationAir(at: 1)?.observedAt == ISO8601DateFormatter().date(from: observedAt))
+            if code == "aqi" {
+                let shell = try #require(f.launch.shell)
+                #expect(hosted.element("regional-air-aqi-grade")?.accessibilityLabel == Catalog(locale: shell.locale)("LOC_UNHEALTHY"))
+            }
+            try hosted.tap("regional-sheet-close")
+        }
+
+        @Test func aPositionConfirmationOverAirUsesItsOwnButtons() async throws {
+            let fix = Location(lat: 37.56, long: 126.98)
+            let location = TestLocation(system: .authorizedWhenInUse, fixes: [fix, nil, nil])
+            var f = try Fixture(kind: "air", languages: ["en-ES"], location: { location })
+            f.state.places[0] = Place(currentPosition: true, disable: false, name: "Current position",
+                                      address: "Seoul", country: "KR", location: fix)
+            f.state.restorePushPlaces()
+            let bound = f.state.bindPushSlot(for: 0)
+            let slot = try #require(bound)
+            let identity = try #require(f.state.pushPlaces?.first)
+            let movement = try #require(identity.movingVersion)
+            let payload = f.payload.setting("eventId", .string("fixture-current-air-popup"))
+                .setting("placeKey", .string(identity.key))
+                .setting("cityIndex", .string(String(slot)))
+                .setting("navMetric", .string("pm25"))
+                .setting("currentLocationVersion", .string(movement))
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host(regionalSheet: true)
+            defer { hosted.close() }
+            f.tap(payload)
+            let screens = try #require(f.launch.weather)
+            screens.session.recorded = location.status()
+            let shell = try #require(f.launch.shell)
+            try await wait(hosted, "Open and accessible Air sheet") { hosted.element("regional-sheet-close") != nil }
+            var unrelatedTapped = false
+            let unrelated = Popup(title: "Unrelated prompt", lines: [], buttons: [Popup.Button(text: "Close") {
+                unrelatedTapped = true
+            }])
+            shell.show(unrelated)
+            screens.session.reload(.retry)
+            try await wait(hosted, "Position confirmation in the presented sheet") { hosted.element("regional-air-confirmation-0") != nil }
+            #expect(hosted.element("regional-sheet-close") == nil)
+            let position = try #require(shell.popups.first { $0.retryOwner == .position })
+            let catalog = Catalog(locale: shell.locale)
+            let ok = try #require(position.buttons.firstIndex { $0.text == catalog("LOC_OK") })
+            try hosted.tap("regional-air-confirmation-\(ok)")
+            try await wait(hosted, "Retry replacement confirmation") {
+                location.positions == 3 && shell.popups.contains { $0.retryOwner == .position && $0.id != position.id }
+            }
+            let repeated = try #require(shell.popups.first { $0.retryOwner == .position })
+            let close = try #require(repeated.buttons.firstIndex { $0.text == catalog("LOC_CLOSE") })
+            let closeButton = "regional-air-confirmation-\(close)"
+            try await wait(hosted, "Replacement confirmation's Close button in the sheet") {
+                hosted.element(closeButton) != nil && shell.popups.contains { $0.id == repeated.id }
+            }
+            try hosted.tap(closeButton)
+            try await wait(hosted, "Open and accessible Air sheet") { hosted.element("regional-sheet-close") != nil }
+            #expect(!unrelatedTapped)
+            #expect(shell.popups.first?.id == unrelated.id)
+            #expect(screens.regional.preferredPollutant == "pm25")
+            #expect(location.positions == 3)
+            try capture(hosted, "current-air-return-after-repeated-position-confirmation")
+        }
+
+        @Test func aVisibleAirTabSurvivesItsFirstPositionConfirmation() async throws {
+            let fix = Location(lat: 37.56, long: 126.98)
+            let location = TestLocation(system: .authorizedWhenInUse, fixes: [nil])
+            var held: CheckedContinuation<Void, Never>?
+            location.beforeFix = { await withCheckedContinuation { held = $0 } }
+            defer { held?.resume() }
+            var f = try Fixture(kind: "air", languages: ["ko-KR"], location: { location })
+            f.state.places[0] = Place(currentPosition: true, disable: false, name: "Current position",
+                                      address: "Seoul", country: "KR", location: fix)
+            f.state.restorePushPlaces()
+            let bound = f.state.bindPushSlot(for: 0)
+            let slot = try #require(bound)
+            let identity = try #require(f.state.pushPlaces?.first)
+            let movement = try #require(identity.movingVersion)
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host(regionalSheet: true)
+            defer { hosted.close() }
+            f.tap(f.payload.setting("eventId", .string("fixture-current-first-position"))
+                .setting("placeKey", .string(identity.key))
+                .setting("cityIndex", .string(String(slot)))
+                .setting("navMetric", .string("pm25"))
+                .setting("currentLocationVersion", .string(movement)))
+            let screens = try #require(f.launch.weather)
+            screens.session.recorded = location.status()
+            let shell = try #require(f.launch.shell)
+            try await wait(hosted, "Real Air tab during first pending lookup") {
+                held != nil && screens.regional.hasUsableWeather && hosted.element("air-header") != nil
+            }
+            #expect(shell.selected == .air)
+            #expect(screens.regional.airLinkLoading)
+            held?.resume()
+            held = nil
+            try await wait(hosted, "First position confirmation over Air tab") {
+                shell.popups.first?.retryOwner == .position && hosted.element("popup-button-0") != nil
+            }
+            try hosted.tap("popup-button-0")
+            try await wait(hosted) { screens.session.positionRetry == nil }
+            #expect(shell.selected == .air)
+            #expect(screens.regional.hasExplicitAir)
+            #expect(screens.airScope?.aqiCode == "pm25")
+            #expect(location.positions == 1)
+            try capture(hosted, "current-air-first-confirmation-tab")
         }
 
         @Test func rainOnlyOpensWeather() async throws {

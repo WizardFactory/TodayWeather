@@ -325,3 +325,73 @@ test.describe("C7 deliberate Air tab save and station evidence", () => {
     expect(events).toEqual(baseline);
   });
 });
+
+test.describe("explicit AQI grades in Korean", () => {
+  test.use({ locale: "ko-KR", timezoneId: "Asia/Seoul" });
+
+  for (const standard of ["airkorea", "airkorea_who", "airnow", "aqicn"]) {
+    test(`explicit AQI shows the selected valid ${standard} grade at narrow width`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 });
+      const six = standard === "airnow" || standard === "aqicn";
+      await page.addInitScript((units) => {
+        localStorage.setItem("tw.web.v1.preferences", JSON.stringify({
+          version: 1, places: [], settings: { units, userUnits: ["airUnit"] },
+        }));
+      }, { ...weather.units, airUnit: standard });
+      const events: string[] = [];
+      const samples = [
+        { aqiGrade: 3, aqiStr: "-", aqiValue: -100 },
+        { aqiGrade: 4, aqiStr: "   " },
+        { aqiGrade: 5 },
+        { aqiGrade: 6, aqiStr: "" },
+        { aqiGrade: 7, aqiStr: "Invalid grade" },
+        { aqiGrade: 3.5, aqiStr: "Fractional grade" },
+        { aqiGrade: 0, aqiStr: "Invalid zero grade" },
+        { aqiGrade: -1, aqiValue: 0 },
+      ];
+      await page.route(coord, (route) => {
+        const requested = new URL(route.request().url()).searchParams.get("airUnit");
+        events.push(requested ?? "missing standard");
+        const raw = madridWeather(false);
+        return route.fulfill({ json: {
+          ...raw,
+          units: { ...raw.units, airUnit: standard },
+          airInfoList: samples.map((sample, index) => ({
+            last: { stationName: `Madrid ${index}`, dataTime: new Date().toISOString(), source: standard, ...sample },
+          })),
+        } });
+      });
+      await page.route(url => url.pathname.endsWith("/air-forecast"), (route) => {
+        events.push("air");
+        return route.fulfill({ status: 503, json: {} });
+      });
+      await page.goto(madridLink.replace("pollutant=pm25", "pollutant=aqi"));
+      const picker = page.locator(".station-select select");
+      const heading = page.locator(".air-detail-main h2");
+      const status = page.locator("[data-air-entry-status]");
+      await expect(picker).toHaveValue("0");
+      expect(events).toEqual([standard]);
+
+      const labels = six
+        ? ["민감군주의", "나쁨", "매우나쁨", "위험"]
+        : ["나쁨", "매우나쁨"];
+      for (const [index, label] of labels.entries()) {
+        await picker.selectOption(String(index));
+        await expect(heading).toHaveText(label);
+        await expect(status).toHaveCount(0);
+        const orb = page.locator(".air-detail-main .air-orb");
+        await expect(orb).toContainText(label);
+        expect(await orb.evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+      }
+      for (let index = labels.length; index < samples.length - 1; index++) {
+        await picker.selectOption(String(index));
+        await expect(status).toHaveAttribute("data-air-entry-status", "unavailable");
+        await expect(heading).not.toHaveText(/나쁨|위험|Invalid|Fractional/);
+      }
+      await picker.selectOption(String(samples.length - 1));
+      await expect(page.locator(".air-detail-main strong")).toHaveText("0");
+      await expect(status).toHaveCount(0);
+      expect(events).toEqual([standard]);
+    });
+  }
+});

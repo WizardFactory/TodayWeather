@@ -410,7 +410,7 @@ internal val airCodes = listOf("aqi", "khai", "pm25", "pm10", "o3", "no2", "so2"
 internal fun JsonObject.hasAirValues() = airCodes.any { nonnegative(it + "Value") != null }
 internal fun JsonObject.validAirGrade(): Int? = number("aqiGrade")
     ?.takeIf { it in 1.0..6.0 && it == it.toInt().toDouble() }
-    ?.toInt()?.takeIf { it <= 4 || text("aqiStr") != null }
+    ?.toInt()
 
 internal fun regionalStationDeadlines(weather: JsonObject?, zone: TimeZone, now: Long): List<Long> =
     airStations(weather, weather?.obj("currentWeather"), zone, now).flatMap { station ->

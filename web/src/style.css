@@ -1122,6 +1122,15 @@ th {
   font-size: max(var(--tw-type-display-size), var(--font-floor));
   margin: 5px 0;
 }
+.air-detail-main.explicit-aqi > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.air-detail-main.explicit-aqi .air-orb span {
+  max-width: 90%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .air-detail-main > div:last-child p {
   font-size: max(var(--tw-type-label-size), var(--font-floor));
   color: var(--muted);

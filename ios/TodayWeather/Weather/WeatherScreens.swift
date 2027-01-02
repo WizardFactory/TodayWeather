@@ -46,7 +46,7 @@ final class WeatherScreens {
     private var returnVisit: Int?
     private var forecastDate: String?
     private var regionalVisitSequence = 0
-    private(set) var regionalReading: RegionalReading?
+    var regionalReading: RegionalReading? { regional.linkedReading }
     @ObservationIgnored private var regionalPlace: Location?
     @ObservationIgnored private var regionalTab: ShellTab?
     var onWarningSummary: ((String?) -> Void)?
@@ -123,6 +123,7 @@ final class WeatherScreens {
             _ = session.positionRetry
             _ = session.locating
             _ = session.hasPendingWeatherOperation
+            _ = session.hasPendingPositionOperation
             _ = session.selected?.photo
             _ = session.selected
             _ = session.repository.weather
@@ -165,7 +166,7 @@ final class WeatherScreens {
         if let regionalTab, tab != regionalTab || regionalPlace != session.selected?.location {
             forecastDate = nil
             if regionalTab == .air { airScope?.endRegionalVisit() }
-            regionalReading = nil
+            regional.linkedReading = nil
             self.regionalTab = nil
         }
         if retainedAirLink && (tab != .air || !regional.hasExplicitAir) {
@@ -258,7 +259,7 @@ final class WeatherScreens {
             regionalVisitSequence += 1
             // The date is shown on the weather chart, not on another metric chosen before.
         }
-        self.regionalReading = regionalReading
+        regional.linkedReading = regionalReading
         regionalTab = isRegional ? (inlineAir ? .forecast : tab) : nil
         regionalPlace = isRegional ? session.selected?.location : nil
         if inlineAir {
@@ -678,7 +679,7 @@ final class WeatherScreens {
                 self?.retryShown = false
                 self?.session.confirmRetry()
             },
-        ])
+        ], retryOwner: .weather)
         retryPopupID = popup.id
         shell.show(popup)
     }

@@ -105,7 +105,13 @@ class WeatherSession(
     class WeatherOperation internal constructor(
         internal val key: String, internal val target: String,
         internal val units: UnitSettings, internal val languages: List<String>,
+        internal val schedulesPosition: Boolean,
     )
+
+    class PositionOperation internal constructor(internal val target: Location?)
+
+    private val activePosition = MutableStateFlow<PositionOperation?>(null)
+    val positionOperation: StateFlow<PositionOperation?> = activePosition.asStateFlow()
 
     private val activeWeather = MutableStateFlow<WeatherOperation?>(null)
     val weatherOperation: StateFlow<WeatherOperation?> = activeWeather.asStateFlow()
@@ -115,15 +121,20 @@ class WeatherSession(
             operation.target == WeatherRepository.locationKey(place) && operation.units == units &&
             operation.languages == languages()
 
-    private fun beginWeather(place: Place, units: UnitSettings, tags: List<String>): WeatherOperation =
-        WeatherOperation(WeatherRepository.key(place), WeatherRepository.locationKey(place), units, tags)
+    fun matchesPositionOperation(position: PositionOperation?, weather: WeatherOperation?, place: Place, units: UnitSettings): Boolean =
+        place.currentPosition && !place.disable &&
+            (position != null && position.target == place.location ||
+                weather?.schedulesPosition == true && matchesWeatherOperation(weather, place, units))
+
+    private fun beginWeather(place: Place, units: UnitSettings, tags: List<String>, schedulesPosition: Boolean = false): WeatherOperation =
+        WeatherOperation(WeatherRepository.key(place), WeatherRepository.locationKey(place), units, tags, schedulesPosition)
             .also { activeWeather.value = it }
 
     private fun startRetry() {
         val current = state.current()
         val place = current?.places?.getOrNull(current.placeIndex)
         val scheduled = if (current != null && place != null && !place.disable)
-            beginWeather(place, current.units, languages()) else null
+            beginWeather(place, current.units, languages(), schedulesPosition = place.currentPosition && location != null) else null
         retryShown.value = false
         positionConfirm.value = null
         scope.launch {
@@ -213,6 +224,7 @@ class WeatherSession(
      */
     fun beginWidgetEntry() {
         widgetVisit++
+        activePosition.value = null
         closeRetry()
         closePositionRetry()
         startPopupShown.value = false
@@ -407,6 +419,8 @@ class WeatherSession(
         val access = location ?: return
         if (locatingNow.value) return
         locatingNow.value = true
+        val operation = PositionOperation(place.location)
+        activePosition.value = operation
         val visit = widgetVisit
         scope.launch {
             try {
@@ -439,6 +453,7 @@ class WeatherSession(
                     positionConfirm.value = TabLocation.retry(message, recorded, access.enabled())
                 }
             } finally {
+                activePosition.compareAndSet(operation, null)
                 locatingNow.value = false
             }
         }

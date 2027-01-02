@@ -133,8 +133,8 @@
       "sha256": "1fab8064007773fd1d609f1c0d1500302853be7be123e6de6dfd87d49d4e732d"
     }
   },
-  "manual_sha256": "296ccc073c630b14cbff41cc4538b1bab15663c600998342818fb8d39d28ac4c",
-  "pdf_sha256": "cf06e1c6e61a9405359cfcc76141e900faacf6a54b9a2c72ef2976d176ef4c9b",
+  "manual_sha256": "b0b9733e24cf09a256cc820841dd058f47a243434184e1c17d7a9f67339efa85",
+  "pdf_sha256": "9d4289f6d5540a54d5b43c2a0df38282f751710c5e067d0c5a2d268a56d93ad7",
   "sources": {
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/RegionalNavigationDeviceTest.kt": "b750f28e86562454d604ca1141317873d895dec616aa8beb7b92849f3ac5184b",
     "ios/TodayWeatherTests/RegionalNavigationTests.swift": "4210d2553586e7a295b9d024844867430a75b1d43928f412b60ed7af58a55288",
@@ -165,23 +165,24 @@
   },
   "explicit_air_capture": {
     "date": "2027-01-02",
-    "change": "#2613 C round 7",
-    "revision_base": "066db4f02a1532a453d76f4b54f8e16d62b26a41",
+    "change": "#2613 C round 8",
+    "revision_base": "6ff2a6f1b24677f7eec05713b26655e18d867b3f",
     "source_sha256": {
       "web/src/App.tsx": "367a19c54a1cfa244ef52d7b3debcd7d1e6e27bd368b7b14d1fbaf7a6ed99ef3",
-      "web/src/Weather.tsx": "fe383ea5045de64ad7a7099f3f3671cbb6c2d78cf6ca95d5451b315794689958",
+      "web/src/Weather.tsx": "f2d2a5e82e58a5a4b8f8046206ed1acdbf95004efa012db4aa54586db2aeae22",
       "web/src/RegionalForecast.tsx": "1d06e713837388c3c58fa6158aa84ed6762f975f92937fdecbeedbc2f9ad7d25",
       "web/src/navigation.tsx": "a8a9a5431ec3681d93eaa713d2362484d44c63803c842ba1a49412a3bab82eec",
-      "web/src/use-regional-weather.ts": "719bcc3d0fbf9b1c635b97abd880730fa0f7ea413a5e0a569455425309076087",
+      "web/src/use-regional-weather.ts": "7e7fdb48693b5b9cfd8a72c1236f0419d4349e7304727c3ee0272565188e3d49",
       "web/src/i18n/en.ts": "760630020e13a1ad256da98ed67b9ba448b26ded0e6771e6286daee19ee5cc61",
       "web/src/i18n/ko.ts": "80fd5b302ad77689afc57881bea57d67a177ab953b668e7d9f217853457f158a",
       "web/src/demo/weather.json": "040011a6816533cd1544cd5c7ec46e9afc37951e99f2d22183c2daa6a01d3a43",
-      "web/e2e/explicit-air-links.spec.ts": "83d6119bf1d8d6012c06aae40ee1ad43b7ce06bbd90bf5e97308f6a2a0f08531",
-      "web/src/air.ts": "0a0bd68367aeb8515f8cbda853a7fb94ca6ce3e83ac4803a52b16eab4722af06",
-      "web/src/context.tsx": "fea62d496875e9a916a9dc9ff73b661ff1ac0b3cf260e36fcd01b88fd2bef909"
+      "web/e2e/explicit-air-links.spec.ts": "07ccb007ff46edece3f9a8da4b100e1038b80bd745ab8602abc7aee1d55c881f",
+      "web/src/air.ts": "9c48afe9b40d75b7b35cdea175cd984e2d4e070897fdb0f247758c68d3ccfa12",
+      "web/src/context.tsx": "fea62d496875e9a916a9dc9ff73b661ff1ac0b3cf260e36fcd01b88fd2bef909",
+      "web/src/style.css": "1995b2ea30394db0be8a51e4e33dc7a6a5e61c8137e58d2ad3698837453de405"
     },
-    "release_manifest_sha256": "dfa5926c5c1981df6da3512cd47fef38c08657e9e5ef7372efa790bf182b19d2",
-    "data": "Offline Madrid weather derived from the demo with Madrid name, Spanish address, coordinates and Europe/Madrid zone. Air either held on the fourth tab or disabled on the saved preview.",
-    "browser": "Playwright Chromium, desktop layout; English (US) and Korean (KR)."
+    "release_manifest_sha256": "43fd7d871ee81603ec0ce086454750badf38301b21e8ed02b7e9e7e9226a1bd4",
+    "data": "Offline Madrid fixture with Spanish address, coordinates and Europe/Madrid zone. Captured held Air on the Korean-region tab and a disabled feed on the saved preview. Both C8 captures match the earlier image bytes.",
+    "browser": "Playwright Chromium desktop rendering in isolated profiles, English (US) and Korean (KR)."
   }
 }

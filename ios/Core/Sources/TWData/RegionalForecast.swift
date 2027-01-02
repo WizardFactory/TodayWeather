@@ -226,10 +226,23 @@ public struct RegionalForecast {
         guard let station = stationAir(at: sourceIndex) else { return false }
         if let at = station.observedAt, at >= now.addingTimeInterval(-10_800),
            Self.airValues(station.measurement)[code] != nil ||
-               (code == "aqi" && displaysGrade && Self.validAirGrade(station.measurement)) {
+               (code == "aqi" && displaysGrade && stationAQIGrade(sourceIndex: sourceIndex) != nil) {
             return true
         }
         return station.modeled.contains { $0.at >= now && $0.readings[code] != nil }
+    }
+
+    /// The in-place Air sheet has no picker. Show the first source that answers the requested metric.
+    public func explicitAirStationIndex(for code: String) -> Int? {
+        indexedStationAir.keys.sorted().first {
+            hasStationAir(for: code, sourceIndex: $0, displaysGrade: code == "aqi")
+        }
+    }
+
+    public func stationAQIGrade(sourceIndex: Int?) -> AirGrade? {
+        guard let station = stationAir(at: sourceIndex), let at = station.observedAt,
+              at >= now.addingTimeInterval(-10_800) else { return nil }
+        return AirQuality.explicitGrade(station.measurement.grade("aqi"), standard: AirQuality.standard(units.airUnit))
     }
 
     private static func validAirGrade(_ observation: AirMeasurement) -> Bool {

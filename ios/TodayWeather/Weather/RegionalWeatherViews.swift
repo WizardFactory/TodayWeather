@@ -481,13 +481,18 @@ struct RegionalWeatherSheet: ViewModifier {
                                     .padding([.horizontal, .top], 12)
                             }
                             VStack(alignment: .leading, spacing: 6) {
+                                let pollutant = state.preferredPollutant ?? "aqi"
+                                let sourceIndex = state.hasExplicitAir ? forecast.explicitAirStationIndex(for: pollutant) : nil
+                                let grade = state.hasExplicitAir && pollutant == "aqi"
+                                    ? forecast.stationAQIGrade(sourceIndex: sourceIndex) : nil
                                 if state.hasExplicitAir {
-                                    RegionalAirLinkStatus(forecast: forecast, catalog: catalog,
-                                                          pollutant: state.preferredPollutant ?? "aqi",
-                                                          linkedReading: screens.regionalReading, pending: state.airLinkLoading)
+                                    RegionalAirLinkStatus(forecast: forecast, catalog: catalog, pollutant: pollutant,
+                                                          linkedReading: screens.regionalReading, pending: state.airLinkLoading,
+                                                          sourceIndex: sourceIndex, displaysGrade: grade != nil)
                                         .padding(.horizontal, 12)
                                 }
-                                RegionalAirDetails(forecast: forecast, catalog: catalog, pollutant: state.preferredPollutant)
+                                RegionalAirDetails(forecast: forecast, catalog: catalog, pollutant: state.preferredPollutant,
+                                                   sourceIndex: sourceIndex, aqiGrade: grade)
                             }
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("regional-air-sheet")
@@ -495,19 +500,29 @@ struct RegionalWeatherSheet: ViewModifier {
                     }
                 }
             }
-            .accessibilityHidden(retryPopup(for: sheet, screens: screens) != nil)
+            .allowsHitTesting(confirmationOwner(for: sheet, screens: screens) == nil)
+            .accessibilityHidden(confirmationOwner(for: sheet, screens: screens) != nil)
             .overlay {
-                if let retry = retryPopup(for: sheet, screens: screens) {
-                    IonicPopupView(popup: retry, onTap: screens.shell.tapPopupButton)
+                if let popup = confirmation(for: sheet, screens: screens) {
+                    IonicPopupView(popup: popup, onTap: { screens.shell.tapPopupButton($0, in: popup.id) },
+                                   buttonIdentifier: "regional-air-confirmation")
+                        .id(popup.id)
+                        .accessibilityAddTraits(.isModal)
                 }
             }
-            .interactiveDismissDisabled(retryPopup(for: sheet, screens: screens) != nil)
+            .interactiveDismissDisabled(confirmationOwner(for: sheet, screens: screens) != nil)
         }
     }
 
-    private func retryPopup(for sheet: RegionalWeatherState.Sheet, screens: WeatherScreens) -> Popup? {
-        guard sheet == .air, screens.regional.hasExplicitAir, screens.session.retry else { return nil }
-        return screens.shell.popups.first
+    private func confirmation(for sheet: RegionalWeatherState.Sheet, screens: WeatherScreens) -> Popup? {
+        guard let owner = confirmationOwner(for: sheet, screens: screens) else { return nil }
+        return screens.shell.popups.first { $0.retryOwner == owner }
+    }
+
+    private func confirmationOwner(for sheet: RegionalWeatherState.Sheet, screens: WeatherScreens) -> Popup.RetryOwner? {
+        guard sheet == .air, screens.regional.hasExplicitAir else { return nil }
+        if screens.session.positionRetry != nil { return .position }
+        return screens.session.retry ? .weather : nil
     }
 }
 
@@ -665,6 +680,7 @@ struct RegionalAirDetails: View {
     var pollutant: String? = nil
     var limit = 48
     var sourceIndex: Int? = nil
+    var aqiGrade: AirGrade? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -687,12 +703,16 @@ struct RegionalAirDetails: View {
             }
             if let key = ForecastFormat.airUnitKey(forecast.units.airUnit) { Text(catalog(key)) }
             if let source = station.measurementSource { Text(source).font(.caption) }
-            if !values.isEmpty {
+            if !values.isEmpty || aqiGrade != nil {
                 Text(catalog(measurementTitle(station.measurementKind))).font(.headline)
                     .accessibilityIdentifier("regional-air-current-heading")
                 if let observedAt = station.observedAt {
                     Text(localTime(observedAt, zone: forecast.zone, catalog: catalog, date: true))
                 } else if let observedAt = observation.dataTime { Text(observedAt) }
+                if let aqiGrade {
+                    Text(AirQuality.usableGradeText(observation.text("aqi")) ?? catalog(aqiGrade.str))
+                        .accessibilityIdentifier("regional-air-aqi-grade")
+                }
                 if let summary = forecast.weather.currentWeather?.summaryAir { Text(summary) }
                 stationReadings(values)
             }

@@ -14,6 +14,8 @@ struct Popup: Identifiable {
         var action: () -> Void = {}
     }
 
+    enum RetryOwner: Equatable { case weather, position }
+
     let id = UUID()
     var title: String
     var lines: [String]
@@ -22,6 +24,7 @@ struct Popup: Identifiable {
     /// A popup with its own box over the backdrop instead of the title, lines and buttons (IN-10: the start choice O02,
     /// `.ionic_popup`).
     var custom: AnyView? = nil
+    var retryOwner: RetryOwner? = nil
 }
 
 /// What the shell shows and how it reacts (IN-07, #2956): the start screen or the selected tab, the side menu, the
@@ -200,8 +203,13 @@ final class ShellModel {
 
     /// A tap on a button of the popup shown: it closes, then the button's action runs (`onTap`, then the promise).
     func tapPopupButton(_ index: Int) {
-        guard let popup = popups.first, popup.buttons.indices.contains(index) else { return }
-        popups.removeFirst()
+        guard let popup = popups.first else { return }
+        tapPopupButton(index, in: popup.id)
+    }
+
+    func tapPopupButton(_ index: Int, in id: UUID) {
+        guard let popup = popups.first(where: { $0.id == id }), popup.buttons.indices.contains(index) else { return }
+        dismiss(id)
         popup.buttons[index].action()
     }
 

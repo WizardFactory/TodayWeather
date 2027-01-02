@@ -58,6 +58,7 @@ final class RegionalWeatherState {
     private var linkedAir: City?
     private var airLoadingRevision: Int?
     private var offeredAirTab = false
+    var linkedReading: RegionalReading?
     var sheet: Sheet? {
         didSet {
             if oldValue == .air && sheet != .air { linkedAir = nil }
@@ -70,10 +71,11 @@ final class RegionalWeatherState {
     }
 
     var hasUsableWeather: Bool {
-        session.selected.flatMap(session.repository.regionalEntry)?.weather["currentWeather"] != nil
+        session.selected.flatMap(session.repository.regionalEntry)?.weather["currentWeather"]?.objectValue != nil
     }
 
     var airLinkLoading: Bool {
+        if hasExplicitAir && session.hasPendingPositionOperation { return true }
         guard connected, let place = session.selected else { return false }
         let entry = session.repository.regionalEntry(place)
         return session.hasPendingWeatherOperation ||
@@ -81,7 +83,7 @@ final class RegionalWeatherState {
     }
 
     func airRetryDismissed() {
-        if sheet != .air && !offeredAirTab { linkedAir = nil }
+        if sheet != .air && !offeredAirTab && !offersAirTab { linkedAir = nil }
         reconcileAvailability()
     }
 
@@ -615,14 +617,20 @@ final class RegionalWeatherState {
             sheet = nil
         }
         if sheet == .air && !hasExplicitAir && forecast?.hasAir != true { sheet = nil }
+        if offersAirTab { offeredAirTab = true }
         guard hasExplicitAir, hasUsableWeather, !session.retry, session.positionRetry == nil,
-              !(session.selected?.currentPosition == true && session.locating) else { return }
-        if hasAirTab && shell.selected == .air { offeredAirTab = true }
-        let savedAnswer = forecast?.hasStationAir(for: preferredPollutant ?? "aqi") == true
+              !session.hasPendingPositionOperation else { return }
+        let code = preferredPollutant ?? "aqi"
+        let savedAnswer = forecast?.hasStationAir(for: code, sourceIndex: forecast?.explicitAirStationIndex(for: code),
+                                                  displaysGrade: code == "aqi") == true
         if !hasAirTab && shell.selected == .forecast && sheet == nil &&
             (!session.hasPendingWeatherOperation || offerLiveAirPage || savedAnswer) {
             sheet = .air
         }
+    }
+
+    private var offersAirTab: Bool {
+        hasExplicitAir && hasUsableWeather && hasAirTab && shell.selected == .air
     }
 
     private var offerLiveAirPage: Bool {
@@ -642,12 +650,14 @@ final class RegionalWeatherState {
         let airEligibility = airTicket == nil ? [] : (air?.rows ?? []).compactMap { row in
             RegionalForecast.instant(row["at"]?.stringValue)?.addingTimeInterval(0.001)
         }
+        let linkedExpiry = hasExplicitAir ? RegionalForecast.regionalAirTime(linkedReading?.observedAt)?
+            .addingTimeInterval(10_800.001) : nil
         let times = dailyBoundaries + [calendar.dateInterval(of: .hour, for: now)?.end, presentation?.nextChange,
                                       RegionalForecast.nextWarningBoundary(warnings, after: now),
                                       RegionalForecast.nextWarningBoundary(actionWarnings, after: now),
                                       RegionalForecast.nextWarningBoundary(detailWarnings, after: now),
                                       RegionalForecast.instant(air?.selectionPayload?["expiresAt"]?.stringValue),
-                                      forecast?.nextAirBoundary, forecast?.nextStationAirBoundary, air?.validUntil, detailAir?.validUntil,
+                                      forecast?.nextAirBoundary, forecast?.nextStationAirBoundary, linkedExpiry, air?.validUntil, detailAir?.validUntil,
                                       pollen?.validUntil, detailPollen?.validUntil, domesticExpiry,
                                       forecast?.policy.uvWindow.map { Date(timeIntervalSince1970: $0.endMs / 1000) }] +
             airEligibility.map(Optional.some)

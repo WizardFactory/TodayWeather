@@ -352,6 +352,37 @@ class RegionalForecastPresentationTest {
         """.trimIndent()
     }
 
+    @Test
+    fun gradeOnlyExplicitAirShowsTheActualScaleAndHidesCoveredStatus() {
+        val units = mutableStateOf("airnow")
+        val covered = mutableStateOf(false)
+        val wire = json("""
+            {"airInfoList":[{},{"last":{"stationName":"Madrid North","dataTime":"2026-04-15T08:27:23.456Z",
+              "source":"airnow","aqiValue":-100,"aqiGrade":5,"aqiStr":"—"}},
+              {"last":{"stationName":"Madrid South","dataTime":"2026-04-15T08:27:23.456Z",
+              "source":"airnow","aqiGrade":6,"aqiStr":"  "}},
+              {"last":{"stationName":"Invalid grade","dataTime":"2026-04-15T08:27:23.456Z",
+              "source":"airnow","aqiGrade":7,"aqiStr":"Unsupported label"}}]}
+        """)
+        rule.setContent {
+            val forecast = RegionalForecast.of(WeatherEntry(wire, now, liveWeather = wire), "ES",
+                UnitSettings.defaults("ES").copy(airUnit = units.value), now, true, null, null, null)
+            RegionalAirDetails(forecast, "aqi", explicit = true, covered = covered.value, onClose = {})
+        }
+        rule.onNodeWithText("Madrid North", substring = true).assertExists()
+        rule.onNodeWithText("Very unhealthy", substring = true).assertExists()
+        rule.onNodeWithText("Hazardous", substring = true).assertExists()
+        rule.onNodeWithText("Unsupported label", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("regional-air-unavailable").assertDoesNotExist()
+        rule.runOnIdle { units.value = "airkorea" }
+        rule.onNodeWithTag("regional-air-unavailable").assertExists()
+        rule.onNodeWithText("Very unhealthy", substring = true).assertDoesNotExist()
+        rule.runOnIdle { covered.value = true }
+        rule.onNodeWithTag("regional-air-unavailable", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle { covered.value = false }
+        rule.onNodeWithTag("regional-air-unavailable").assertExists()
+    }
+
     private fun forecast(country: String, data: String, unit: String = "C", warnings: CoordinateWarnings? = null,
                          zone: String = "UTC"): RegionalForecast {
         val weather = json(data)

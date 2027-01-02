@@ -72,7 +72,7 @@ public final class WeatherSession {
     /// Lookups started so far; a lookup ends the turn only while it is the latest (CODEX-IN10-2).
     @ObservationIgnored private var lookups = 0
     /// Widget entries so far (#3487): a load or lookup that started before the newest one opens no confirmation.
-    @ObservationIgnored private var widgetVisits = 0
+    private var widgetVisits = 0
     /// The lookup started last (running or finished); awaiting it waits for that lookup's end.
     @ObservationIgnored public private(set) var lookup: Task<Void, Never>?
 
@@ -83,6 +83,21 @@ public final class WeatherSession {
         let id = UUID()
         let key: String
         let target: String?
+        let schedulesPosition: Bool
+    }
+
+    private struct PositionOperation {
+        let visit: Int
+        let location: Location?
+    }
+
+    private var positionOperation: PositionOperation?
+
+    public var hasPendingPositionOperation: Bool {
+        guard let place = selected, place.currentPosition, !place.disable else { return false }
+        if weatherOperation?.schedulesPosition == true && hasPendingWeatherOperation { return true }
+        guard let positionOperation else { return false }
+        return positionOperation.visit == widgetVisits && positionOperation.location == place.location
     }
 
     private var weatherOperation: WeatherOperation?
@@ -94,9 +109,11 @@ public final class WeatherSession {
             weatherOperation.target == WeatherRepository.summaryRequest(place, units, acceptLanguage())
     }
 
-    private func beginWeather(_ place: Place, units: UnitSettings, language: String) -> UUID {
+    private func beginWeather(_ place: Place, units: UnitSettings, language: String,
+                              schedulesPosition: Bool = false) -> UUID {
         let operation = WeatherOperation(key: WeatherRepository.key(place),
-                                         target: WeatherRepository.summaryRequest(place, units, language))
+                                         target: WeatherRepository.summaryRequest(place, units, language),
+                                         schedulesPosition: schedulesPosition)
         weatherOperation = operation
         return operation.id
     }
@@ -265,7 +282,8 @@ public final class WeatherSession {
     private func scheduleRetry() {
         let scheduled: UUID?
         if let place = selected, let units = holder.state?.units, !place.disable {
-            scheduled = beginWeather(place, units: units, language: acceptLanguage())
+            scheduled = beginWeather(place, units: units, language: acceptLanguage(),
+                                     schedulesPosition: place.currentPosition && location != nil)
         } else {
             scheduled = nil
         }
@@ -385,6 +403,7 @@ public final class WeatherSession {
         lookups += 1
         let lookup = lookups
         let visit = widgetVisits
+        positionOperation = PositionOperation(visit: visit, location: place.location)
         self.lookup = Task { @MainActor [weak self] in
             guard let self else { return }
             let step = TabLocation.decide(record: location.recorded, hasSaved: place.address != nil || place.location != nil)
@@ -396,6 +415,7 @@ public final class WeatherSession {
                 if let fix = await location.position() {
                     let normalized = GeoLocation.normalize(lat: fix.lat, long: fix.long)
                     // The indicator hides when the position settles, before the new location's weather loads.
+                    positionOperation = nil
                     locating = false
                     await moved(Location(lat: normalized.lat, long: normalized.long))
                     // A later lookup may have started while the new location's weather loaded: its turn is its own.
@@ -410,6 +430,7 @@ public final class WeatherSession {
             case .requestServices:
                 location.requestServices()
             }
+            positionOperation = nil
             locating = false
             if let message, visit == widgetVisits {
                 retry = false

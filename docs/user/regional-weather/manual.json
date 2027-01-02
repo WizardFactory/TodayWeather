@@ -70,7 +70,7 @@
       "instruction": "Read the available pollutant information. If the reading is unavailable, check any other readings shown. Close the sheet or leave the Air tab to return.",
       "screenshot": "screenshots/web-madrid-air-unavailable.png",
       "caption": "The Air details explain that PM2.5 is unavailable for this request. Close returns to the forecast.",
-      "expected": "A missing reading remains unavailable. If the forecast itself fails, use its retry control. Canceling before the Air detail opens leaves it closed."
+      "expected": "A missing reading remains unavailable. Answer any weather or location confirmation. Canceling before the Air sheet opens leaves it closed. An Air page already visible keeps the same pollutant when you dismiss a confirmation for that place."
     }
   ]
 }

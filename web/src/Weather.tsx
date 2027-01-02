@@ -68,6 +68,8 @@ import {
   airCredit,
   airWindow,
   forecastDescription,
+  explicitAqiGrade,
+  regionalAirDeadline,
   gradeClass,
   gradeLabel,
   observedAir,
@@ -306,10 +308,12 @@ export default function WeatherPage({
 
   const failed = query.isError || (query.errorUpdatedAt > 0 && !query.isSuccess) ||
     (!query.isPlaceholderData && live?.failedOnline === true);
+  const linkedReading = regionalVisit?.kind === "air" ? regionalVisit.reading : undefined;
   const { active, forecast, selection, messages, warningCached, warningZone, cacheCompatibility, airLoading } = useRegionalWeather(
     redirectTo ? undefined : place, data, showStored || live?.snapshot === true,
     view === "hourly" || view === "daily" || view === "overview", units,
     failed, query.isPending || query.isPlaceholderData, languageReady, requestedAir !== undefined,
+    linkedReading?.at ?? undefined,
   );
   const displayedWarnings = active;
   const agency = officialWarningLinks(region, viewedCountry || null, displayedWarnings.length > 0).footer;
@@ -565,7 +569,6 @@ export default function WeatherPage({
     </button>
     : undefined;
   // The reading of the region that was opened from the nation page: on the air page, or in the forecast's air detail.
-  const linkedReading = regionalVisit?.kind === "air" ? regionalVisit.reading : undefined;
   const regionalReading = linkedReading && (
       <p className="notice" role="note">
         {linkedReading.region} · {pollutantLabel(linkedReading.metric)} · {
@@ -574,7 +577,8 @@ export default function WeatherPage({
               t("nation.representative", { name: linkedReading.city ?? placeName(place) }) :
               t("nation.currentReading")
         } · {airValue(linkedReading.value, linkedReading.metric)}
-        {linkedReading.at && <> · <Stamp at={linkedReading.at} zone="KST" /></>}
+        {linkedReading.at && <> · <Stamp at={linkedReading.at} zone="KST"
+          timeZone={/(?:Z|[+-]\d{2}:?\d{2})$/i.test(linkedReading.at) ? "Asia/Seoul" : undefined} /></>}
       </p>
   );
   return (
@@ -1274,12 +1278,16 @@ function AirDetails({
       offset - (el.clientWidth - bar.offsetWidth) / 2,
     );
   }, [w.location.id, stationIndex, code, observedBarIndex]);
+  const stationOld = !!station && isOld(station.observedAt, 3, now, zone);
+  const explicitAqi = explicit && code === "aqi";
+  const aqGrade = explicitAqi && p && station?.observedAt && !stationOld ? explicitAqiGrade(standard, p) : undefined;
   const hasStationReading = stationAvailability(w, station, code, now).available;
   const hasForecast = coordinate?.rows.some((row) =>
     code === "aqi" ? Object.values(row.indexes).some(usableAirValue)
       : usableAirValue(row.pollutants[code]));
+  const linkedDeadline = regionalAirDeadline(linkedReading?.at ?? undefined);
   const hasRegionalReading = linkedReading?.metric === code && usableAirValue(linkedReading.value) &&
-    !!linkedReading.at && !isOld(linkedReading.at, 3, now, "KST");
+    Number.isFinite(linkedDeadline) && now < linkedDeadline;
   const message = explicit && !hasStationReading && !hasForecast && !hasRegionalReading
     ? <p role="status" data-air-entry-status={pending ? "loading" : "unavailable"}>
         {t(pending ? "air.link.loading" : "air.link.unavailable", { pollutant: pollutantLabel(code) })}
@@ -1300,6 +1308,8 @@ function AirDetails({
         {coordinate && <AirForecastTable data={coordinate} zone={forecastZone} />}
       </>
     );
+  const currentGrade = explicitAqi ? aqGrade?.grade ?? null : p.grade;
+  const currentLabel = explicitAqi ? aqGrade?.label ?? t("common.noInfo") : p.label || gradeLabel(standard, p.grade);
   const max = Math.max(1, ...slots.map((v) => v?.value ?? 0));
   const otherStation = (c: Pollutant) =>
     station.pollutants[c].station &&
@@ -1329,23 +1339,23 @@ function AirDetails({
             </label>
           )}
         </div>
-        <div className="air-detail-main">
-          <div className={`air-orb large ${gradeClass(standard, p.grade)}`}>
+        <div className={`air-detail-main${explicitAqi ? " explicit-aqi" : ""}`}>
+          <div className={`air-orb large ${gradeClass(standard, currentGrade)}`}>
             <span>{pollutantLabel(code)}</span>
             <strong>{airValue(p.value, code)}</strong>
-            <span>{p.label || gradeLabel(standard, p.grade)}</span>
+            <span>{currentLabel}</span>
           </div>
           <div>
             <span className="eyebrow">{standardName(standard)}</span>
-            <h2>{p.label || gradeLabel(standard, p.grade)}</h2>
-            <p>{p.guide || t("air.guideFallback")}</p>
+            <h2>{currentLabel}</h2>
+            <p>{(!explicitAqi || aqGrade ? p.guide : "") || t("air.guideFallback")}</p>
             {otherStation(code) && (
               <p className="muted-text">
                 {t("air.otherStation", { name: otherStation(code) })}
               </p>
             )}
             <Stamp at={station.observedAt} zone={zone} />
-            {isOld(station.observedAt, 3, Date.now(), zone) && (
+            {stationOld && (
               <p className="warning-text">{t("air.stale")}</p>
             )}
           </div>
@@ -1374,6 +1384,7 @@ function AirDetails({
         >
           {POLLUTANTS.map((c) => {
             const measure = observedAir(c, station.pollutants[c]);
+            const currentAqi = explicitAqi && c === "aqi";
             return (
               <button
                 key={c}
@@ -1387,10 +1398,10 @@ function AirDetails({
                 <strong>{airValue(measure.value, c)}</strong>
                 <small
                   className={
-                    "grade " + gradeClass(standard, measure.grade)
+                    "grade " + gradeClass(standard, currentAqi ? currentGrade : measure.grade)
                   }
                 >
-                  {measure.label || gradeLabel(standard, measure.grade)}
+                  {currentAqi ? currentLabel : measure.label || gradeLabel(standard, measure.grade)}
                 </small>
                 {otherStation(c) && (
                   <span className="pollutant-station">{otherStation(c)}</span>

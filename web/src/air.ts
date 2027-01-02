@@ -26,6 +26,25 @@ export function gradeLabel(standard: string, grade: number | null) {
   const n = level(standard, grade);
   return t(n ? scale(standard)[n - 1] : "common.noInfo");
 }
+/** Explicit AQI uses only an independently valid grade in the requested scale. */
+export function explicitAqiGrade(standard: string, measure: AirMeasure) {
+  const grade = measure.grade;
+  if (grade === null || !Number.isInteger(grade) || grade < 1 ||
+      !Object.hasOwn(names, standard) || grade > scale(standard).length) return undefined;
+  const supplied = measure.label.trim();
+  return {
+    grade,
+    label: supplied && !/^[-–—]+$/.test(supplied) ? supplied : gradeLabel(standard, grade),
+  };
+}
+
+export function regionalAirDeadline(at?: string) {
+  const stamp = at?.trim().replace(" ", "T");
+  if (!stamp) return Infinity;
+  const instant = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(stamp) ? stamp : stamp + "+09:00");
+  return Number.isFinite(instant) ? instant + 10_800_001 : Infinity;
+}
+
 /** CSS class `grade-<scale>-<level>`; colors live in style.css. */
 export function gradeClass(standard: string, grade: number | null) {
   const n = level(standard, grade);
@@ -133,7 +152,7 @@ export function stationAvailability(weather: Weather, station: AirStation | unde
   const stamp = station.observedAt;
   const zone = weather.source === "KMA" ? "KST" : "local";
   const observed = !!stamp && !isOld(stamp, 3, now, zone) &&
-    (usableAirValue(measure.value) || code === "aqi" && level(weather.units.airUnit, measure.grade) > 0);
+    (usableAirValue(measure.value) || code === "aqi" && !!explicitAqiGrade(weather.units.airUnit, measure));
   const forecasts = airWindow(measure.hourly, stamp).flatMap(row => {
     if (!row?.forecast || !usableAirValue(row.value)) return [];
     const at = stationInstant(row.at, weather);

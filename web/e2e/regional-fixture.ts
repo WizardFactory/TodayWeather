@@ -13,12 +13,13 @@ export async function regionalFixture(
     missingForecast?: boolean | "hourly";
     representativeCity?: string;
     representativeValue?: number;
+    observedAt?: string;
     omitLocalAir?: boolean;
   } = {},
 ) {
   let missingMetric = true;
   let reversed = false;
-  const observed = "2026-09-23 23:00";
+  const observed = options.observedAt ?? "2026-09-23 23:00";
   // Bulletin A is a row from before the raw codes: no type, hazard or level code. Bulletin B carries them, as the
   // server sends them in every language (#2613 DR-10); only its words follow the request language.
   type Bulletin = Record<string, unknown> & { announcement: string };

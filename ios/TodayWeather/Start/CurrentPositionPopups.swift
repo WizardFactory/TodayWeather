@@ -94,7 +94,7 @@ final class CurrentPositionPopups {
                               Popup.Button(text: catalog(button.key), style: button.positive ? .positive : .standard) { [weak self] in
                                   self?.retryButton(button)
                               }
-                          })
+                          }, retryOwner: .position)
         retryPopupID = popup.id
         shownRetry = confirm
         shell.show(popup)

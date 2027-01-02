@@ -3,6 +3,7 @@ package net.wizardfactory.todayweather.core.domain.air
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import net.wizardfactory.todayweather.core.domain.AirQuality
 import net.wizardfactory.todayweather.core.domain.Js
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
@@ -80,7 +81,7 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
         val cw = scope.currentWeather as? JsonObject
         AirMain(
             title = translate(scope.mainName),
-            value = ForecastPage.collapse(texts.decimal(Js.display(scope.mainInfo))),
+            value = ForecastPage.collapse(scope.explicitGradeKey?.let(::translate) ?: texts.decimal(Js.display(scope.mainInfo))),
             unit = AirQuality.codeUnit(code ?: "undefined"),
             grade = code == "aqi",
             color = color(scope.airCodeGrade, null),
@@ -134,8 +135,9 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
     /** The station card (`stnList`): each station; a tap selects it. */
     val stations: List<AirCell>? = scope.stnList?.mapIndexed { i, s ->
         val grade = s["grade"]
+        val label = (s["gradeLabelKey"] as? JsonPrimitive)?.contentOrNull?.let(::translate) ?: Js.display(s["str"])
         AirCell(ForecastPage.collapse(Js.display(s["stationName"])), glyph(grade), color(grade, null),
-            ForecastPage.collapse(if (code == "aqi") Js.display(s["str"]) else texts.decimal(Js.display(s["value"]))), selected = i == scope.stnIndex)
+            ForecastPage.collapse(if (code == "aqi") label else texts.decimal(Js.display(s["value"]))), selected = i == scope.stnIndex)
     }
     val stationsTitle: String = ForecastPage.collapse(texts["LOC_STATION"] + " (" + translate(scope.airCodeName) + ")")
 

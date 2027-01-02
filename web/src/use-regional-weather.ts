@@ -10,7 +10,7 @@ import { warningUnitQuery } from "./warning-preferences";
 import {
   bulletinWarnings, cityTime, regionalForecast, regionalWarnings, selectionRequestForWeather, selectionTargets, warningEnd,
 } from "./regional-weather";
-import { stationAvailability } from "./air";
+import { regionalAirDeadline, stationAvailability } from "./air";
 import { readTransportSettings } from "./transport-config";
 
 const liveMode = readTransportSettings(import.meta.env).mode === "live";
@@ -34,6 +34,7 @@ export function useRegionalWeather(
   pendingWeather: boolean,
   languageReady: boolean,
   explicitAir: boolean,
+  linkedAirAt: string | undefined,
 ) {
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
   const client = useQueryClient();
@@ -140,6 +141,7 @@ export function useRegionalWeather(
     ...(air.data?.rows ?? []).map(row => Date.parse(row.at)),
   ];
   if (weather) {
+    if (explicitAir && linkedAirAt) deadlines.push(regionalAirDeadline(linkedAirAt));
     if (explicitAir) {
       for (const station of weather.air)
         for (const code of POLLUTANTS)

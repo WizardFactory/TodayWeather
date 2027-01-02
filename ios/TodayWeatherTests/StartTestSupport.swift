@@ -15,6 +15,7 @@ final class TestLocation: AppLocation {
     var servicesEnabled: Bool
     var answer: SystemAuthorization
     var fixes: [Location?]
+    var beforeFix: (() async -> Void)?
     var onLocationOn: () -> Void = {}
     private(set) var record = LocationRecord()
     private(set) var prompts = 0
@@ -44,6 +45,7 @@ final class TestLocation: AppLocation {
 
     func position() async -> Location? {
         positions += 1
+        await beforeFix?()
         return fixes.isEmpty ? nil : fixes.removeFirst()
     }
 

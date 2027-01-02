@@ -73,6 +73,7 @@ internal fun rememberRegionalForecast(
     retryShown: Boolean,
     units: UnitSettings,
     now: () -> Long = System::currentTimeMillis,
+    linkedAirAt: Long? = null,
 ): RegionalForecast {
     val context = LocalContext.current
     // The resource context contains the catalog language. Network negotiation also needs the raw device region.
@@ -286,7 +287,7 @@ internal fun rememberRegionalForecast(
         }
     }
     var time by remember(visit, entry, warnings, proof, air, pollen, foreground, active) { mutableLongStateOf(now()) }
-    LaunchedEffect(visit, entry, warnings, proof, air, pollen, foreground, active, scope.status) {
+    LaunchedEffect(visit, entry, warnings, proof, air, pollen, foreground, active, scope.status, linkedAirAt) {
         if (!foreground || !active) return@LaunchedEffect
         while (true) {
             val instant = now()
@@ -303,6 +304,7 @@ internal fun rememberRegionalForecast(
                 pollen?.validUntilMillis,
                 entry?.let { it.loadedAt + WeatherRepository.GATE_MS },
                 stationDeadline,
+                linkedAirAt?.plus(10_800_001),
                 boundary,
             ).filterNotNull().filter { it > instant }.min()
             delay(next - instant)
