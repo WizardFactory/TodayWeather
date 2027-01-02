@@ -35,6 +35,26 @@ class RegionalForecastTest {
         coordinatePollenForecastAvailable = true, windSpeedUnit = "bft", precipitationUnit = "in", liveWeather = weather)
 
     @Test
+    fun explicitStationEvidenceUsesVisibleStationsOrTheRawSelection() {
+        val point = Instant.parse("2027-01-02T11:17:23.250Z").toEpochMilli()
+        val record = json("""
+            {"source":"KMA","airInfoList":[{},{"last":{"stationName":"Model","dataTime":"2027-01-02 20:00",
+              "pm25Value":-1,"aqiGrade":2},"pollutants":{"pm25":{"hourly":[
+                {"date":"2027-01-02T20:17:23.250+09:00","pubDate":"2027-01-02 20:00","val":0}]}}},
+              {"last":{"stationName":"Only PM10","dataTime":"2027-01-02 20:00","pm10Value":11}}]}
+        """)
+        fun forecast(at: Long) = RegionalForecast.of(WeatherEntry(record, at), "KR", UnitSettings.defaults("KR"), at,
+            allowWarnings = false, warnings = null, air = null, pollen = null)
+        assertFalse(regionalAirAvailable(forecast(point), "pm25", null, stationIndex = 0))
+        assertTrue(regionalAirAvailable(forecast(point - 1), "pm25", null, stationIndex = 1))
+        assertTrue(regionalAirAvailable(forecast(point), "pm25", null, stationIndex = 1))
+        assertTrue(regionalAirAvailable(forecast(point), "pm25", null))
+        assertFalse(regionalAirAvailable(forecast(point), "pm25", null, stationIndex = 2))
+        assertFalse(regionalAirAvailable(forecast(point + 1), "pm25", null))
+        assertTrue(regionalAirAvailable(forecast(point), "aqi", null, stationIndex = 1))
+    }
+
+    @Test
     fun sameHourReadingUsesTheRetainedHistoricalChartWithoutReplacingForecastHours() {
         val record = json("""
             {"timeTable":[{"date":"20261213","time":6,"t3h":2.7},{"date":"20261214","time":6,"t3h":6}],

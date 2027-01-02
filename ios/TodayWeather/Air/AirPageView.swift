@@ -14,6 +14,8 @@ struct AirPageContent {
     let hour: String
     let chartLabel: String
     let localization: NativeLocale?
+    let stationIndex: Int
+    let displaysAQIGrade: Bool
     /// The cell taps so far (`AirScope.scrolls`): each brings the page to the top.
     var scrolls = 0
 
@@ -25,6 +27,8 @@ struct AirPageContent {
         hour = texts["LOC_HOUR"]
         chartLabel = texts["LOC_NATIVE_AIR_CHART"]
         localization = texts.localization
+        stationIndex = scope.stnIndex
+        displaysAQIGrade = scope.aqiCode == "aqi" && (scope.airCodeGrade?.numberValue?.double ?? 0) >= 1
         scrolls = scope.scrolls
     }
 
@@ -102,13 +106,15 @@ struct AirPageView: View {
             if let regional, let regionalCatalog {
                 if let linkedPollutant, linkWeatherReady {
                     RegionalAirLinkStatus(forecast: regional, catalog: regionalCatalog, pollutant: linkedPollutant,
-                                          linkedReading: regionalReading, pending: linkPending)
+                                          linkedReading: regionalReading, pending: linkPending,
+                                          sourceIndex: content.stationIndex, displaysGrade: content.displaysAQIGrade)
                         .foregroundStyle(colors.page.text.color)
                         .padding(12)
                         .modifier(RegionalContentColumn())
                 }
-                if regional.hasAir {
-                    RegionalAirDetails(forecast: regional, catalog: regionalCatalog)
+                let stationIndex = linkedPollutant == nil ? nil : content.stationIndex
+                if regional.hasAir || regional.stationAir(at: stationIndex) != nil {
+                    RegionalAirDetails(forecast: regional, catalog: regionalCatalog, sourceIndex: stationIndex)
                         .modifier(RegionalContentColumn())
                         .foregroundStyle(colors.page.text.color)
                 } else if linkedPollutant == nil && regional.country != "KR" {

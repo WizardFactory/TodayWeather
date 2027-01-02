@@ -359,7 +359,7 @@ internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, readin
     RegionalPopup(R.string.regional_air_details, "regional-air-details", onClose) {
         reading?.let { RegionalReadingText(it, Color.Black) }
         if (explicit) RegionalAirLinkStatus(forecast, code, reading, pending, Color.Black)
-        RegionalAirContent(forecast, code, Color.Black)
+        RegionalAirContent(forecast, code, Color.Black, explicit = explicit)
     }
 }
 
@@ -390,21 +390,32 @@ internal fun CompactForecastAir(forecast: RegionalForecast, color: Color) {
     }
 }
 
-@Composable
-internal fun RegionalAirLinkStatus(forecast: RegionalForecast, code: String, reading: RegionalReading?,
-                                    pending: Boolean, color: Color, stationIndex: Int = 0) {
-    val selected = forecast.airStations.getOrNull(stationIndex)
-    val observed = selected?.let { station ->
-        station.readingAt?.let { it >= forecast.now - 3 * 60 * 60 * 1000 } == true &&
-            (station.last.nonnegative(code + "Value") != null || code == "aqi" && station.last.nonnegative("aqiGrade") != null)
-    } == true
-    val future = forecast.airForecast?.rows?.filterIsInstance<JsonObject>()?.any { row ->
+internal fun regionalAirAvailable(
+    forecast: RegionalForecast, code: String, reading: RegionalReading?, stationIndex: Int? = null,
+    allowCoordinate: Boolean = true,
+): Boolean {
+    val regionalAt = reading?.observedAt?.let(::regionalAirTimestamp)
+    if (reading?.metric == code && reading.value.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true &&
+        regionalAt != null && regionalAt >= forecast.now - 10_800_000) return true
+    val stations = forecast.airStations.filter { stationIndex == null || it.sourceIndex == stationIndex }
+    val hasStationReading = stations.any { station ->
+        val fresh = station.readingAt?.let { it >= forecast.now - 10_800_000 } == true
+        fresh && (station.last.nonnegative(code + "Value") != null || code == "aqi" && station.last.validAirGrade() != null) ||
+            station.forecastHours.any { it.at >= forecast.now && code in it.values }
+    }
+    if (hasStationReading) return true
+    return allowCoordinate && forecast.airForecast?.rows?.filterIsInstance<JsonObject>()?.any { row ->
         if (code == "aqi") row.obj("indexes")?.let { indexes ->
             listOf("uaqi", "us", "owm").any { indexes.nonnegative(it) != null } ||
                 indexes.obj("local")?.nonnegative("aqi") != null
         } == true else row.obj("pollutants")?.nonnegative(code) != null
-    } == true || selected?.forecastHours?.any { code in it.values } == true
-    if (!observed && !future && reading?.metric != code) {
+    } == true
+}
+
+@Composable
+internal fun RegionalAirLinkStatus(forecast: RegionalForecast, code: String, reading: RegionalReading?,
+                                    pending: Boolean, color: Color, stationIndex: Int? = null) {
+    if (!regionalAirAvailable(forecast, code, reading, stationIndex)) {
         val resource = if (pending) R.string.regional_air_link_loading else R.string.regional_air_link_unavailable
         RegionalText(stringResource(resource, pollutantLabels[code] ?: code), color,
             modifier = Modifier.testTag(if (pending) "regional-air-loading" else "regional-air-unavailable")
@@ -413,10 +424,13 @@ internal fun RegionalAirLinkStatus(forecast: RegionalForecast, code: String, rea
 }
 
 @Composable
-internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color: Color) {
+internal fun RegionalAirContent(
+    forecast: RegionalForecast, code: String, color: Color, stationIndex: Int? = null, explicit: Boolean = false,
+) {
     // One locale date and time to the minute for the station reading and every hour row (AND-AIRTIME-01).
     val timeFormat = displayFormats().minuteDateTime(forecast.zone)
-    val observed = forecast.airStations.filter { it.hasObservation }
+    val stations = forecast.airStations.filter { stationIndex == null || it.sourceIndex == stationIndex }
+    val observed = stations.filter { it.hasObservation || explicit && code == "aqi" && it.last.validAirGrade() != null }
     if (observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
         val title = if (observed.any { it.observedHours.isNotEmpty() || it.last.text("stationName") != null }) {
             R.string.regional_air_observed
@@ -434,12 +448,19 @@ internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color:
                 "owm", "openweather" -> "OpenWeather"
                 else -> forecast.units.airUnit
             }
-            val values = listOfNotNull(name, time, standard, reading.observedValues(code).takeIf(String::isNotBlank), reading.text("attribution"))
+            val grade = reading.validAirGrade()
+            val gradeText = if (explicit && code == "aqi" && reading.nonnegative("aqiValue") == null && grade != null)
+                reading.text("aqiStr") ?: listOf(R.string.LOC_FORECAST_GRADE_GOOD, R.string.LOC_FORECAST_GRADE_MODERATE,
+                    R.string.LOC_FORECAST_GRADE_UNHEALTHY, R.string.LOC_FORECAST_GRADE_VERY_UNHEALTHY)
+                    .getOrNull(grade - 1)?.let { stringResource(it) }
+            else null
+            val values = listOfNotNull(name, time, standard, reading.observedValues(code).takeIf(String::isNotBlank),
+                gradeText, reading.text("attribution"))
             RegionalText(values.joinToString(" · "), color)
             for (row in station.observedHours) RegionalAirHourRow(row, code, timeFormat, color)
         }
     }
-    val stationsWithForecast = forecast.airStations.filter { it.forecastHours.isNotEmpty() }
+    val stationsWithForecast = stations.filter { it.forecastHours.isNotEmpty() }
     if (stationsWithForecast.isNotEmpty()) {
         RegionalText(stringResource(R.string.regional_air_model_forecast), color, strong = true, modifier = Modifier.semantics { heading() })
         for (station in stationsWithForecast) {

@@ -62,8 +62,8 @@
       "title": "Follow the link to a pollutant",
       "instruction": "Open a shared Air link. On a Korean-region device, check the Air tab. On other devices, look for the Air details over the forecast.",
       "screenshot": "screenshots/web-madrid-air-loading.png",
-      "caption": "The Air tab shows Madrid and names PM2.5 while the reading loads.",
-      "expected": "The requested pollutant remains selected. If the weather is still loading, the forecast may show loading or saved weather first."
+      "caption": "The Air tab identifies Madrid, Spain, and names PM2.5 while the reading loads.",
+      "expected": "The requested pollutant remains selected. On a device that opens an Air detail sheet, saved weather without that reading stays visible while the forecast loads."
     },
     {
       "title": "Read the result and return to the forecast",

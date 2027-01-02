@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -105,17 +106,22 @@ abstract class DeepLinkScreens {
     protected lateinit var memory: Memory
     protected lateinit var preview: LinkPreview
     private lateinit var opener: LinkOpener
+    protected lateinit var weatherSession: WeatherSession
 
     /** What the share button sent: the tab shared from and its pollutant. */
     protected val shared = mutableListOf<Pair<WeatherView, String?>>()
 
-    protected fun show(places: List<Place>, deviceRegion: String = "KR", regional: Boolean = false, response: String? = null) {
+    protected fun show(
+        places: List<Place>, deviceRegion: String = "KR", regional: Boolean = false,
+        response: String? = null, responseFor: HttpGet? = null,
+    ) {
         memory = Memory(AppState(places = places, placeIndex = 0, units = UnitSettings.defaults("KR"),
             cordovaExtras = mapOf("startVersion" to JsonPrimitive(1))))
         preview = LinkPreview(memory)
-        val http = HttpGet { _, _ -> response ?: seoulBody }
+        val http = responseFor ?: HttpGet { _, _ -> response ?: seoulBody }
         val repository = WeatherRepository("https://server.test.invalid", null, http, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         val session = WeatherSession(repository, scope, preview, { listOf("ko-KR") }, { null })
+        weatherSession = session
         opener = LinkOpener(memory.flow, preview, openPlace = { session.openPlace(it.toDouble()) },
             reload = { session.reload(WeatherSession.Sender.DEEPLINK) })
         rule.setContent {
@@ -173,6 +179,59 @@ class DeepLinkScreenTest : DeepLinkScreens() {
         rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
         rule.onNodeWithText("Madrid").assertIsDisplayed()
         rule.onNodeWithTag("regional-air-details").assertIsDisplayed()
+        rule.onNodeWithTag("regional-air-unavailable").assertTextContains("PM₂.₅", substring = true)
+    }
+
+    @Test fun actualAirWeatherFastFailureSettlesVisibleSheetAfterBack() = fastAirRetry("ES", back = true)
+    @Test fun actualAirWeatherFastFailureSettlesVisibleTabAfterClose() = fastAirRetry("KR", back = false)
+
+    private fun fastAirRetry(region: String, back: Boolean) {
+        val madrid = Place(false, false, "Madrid", "Madrid, España", "ES", Location(40.417, -3.704))
+        val weather = """{"country":"ES","thisTime":[{"date":"20270102","time":12,"t3h":12},{"date":"20270102","time":13,"t3h":13}],
+            "hourly":[{"date":"20270102","time":13,"t3h":13}],"daily":[{"date":"20270102","tmn":9,"tmx":14}],
+            "air":[],"airForecastAvailable":false,"timezone":{"timezoneId":"Europe/Madrid"}}"""
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val air = java.util.concurrent.atomic.AtomicInteger()
+        val fail = java.util.concurrent.atomic.AtomicBoolean(false)
+        val response = HttpGet { url, _ ->
+            when {
+                java.net.URI(url).path.endsWith("/air-forecast") -> {
+                    air.incrementAndGet()
+                    "{}"
+                }
+                java.net.URI(url).path.endsWith("/warnings") -> "{}"
+                else -> {
+                    attempts.incrementAndGet()
+                    if (fail.get()) throw net.wizardfactory.todayweather.core.data.HttpStatusException(503)
+                    weather
+                }
+            }
+        }
+        fun has(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        fun drain() {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(120))
+            rule.waitForIdle()
+        }
+        show(listOf(madrid), deviceRegion = region, regional = true, responseFor = response)
+        open("https://link.todayweather.ai/loc?lat=40.417&lon=-3.704&name=Madrid&view=air&pollutant=pm25")
+        rule.waitUntil(5000) { has("regional-air-unavailable") }
+        fail.set(true)
+        rule.runOnIdle { weatherSession.reload(WeatherSession.Sender.TAB) }
+        rule.waitUntil(5000) { has("weather-retry-dialog") }
+        val before = attempts.get()
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_OK)).performClick()
+        drain()
+        rule.waitUntil(5000) { attempts.get() == before + 1 && has("weather-retry-dialog") }
+        if (back) rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        else rule.onNodeWithText(rule.activity.getString(R.string.LOC_CLOSE)).performClick()
+        drain()
+        rule.onNodeWithTag("weather-retry-dialog").assertDoesNotExist()
+        rule.onNodeWithTag("regional-air-loading").assertDoesNotExist()
+        rule.onNodeWithTag("regional-air-unavailable").assertExists()
+        if (region == "ES") rule.onNodeWithTag("regional-air-details").assertIsDisplayed()
+        else rule.onNodeWithTag(ShellTags.page(Tab.AIR)).assertExists()
+        assertEquals(before + 1, attempts.get())
+        assertEquals(0, air.get())
     }
 
     @Test

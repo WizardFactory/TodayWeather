@@ -29,7 +29,8 @@ extension HostedShellTests {
             let server: NationTests.Server
 
             init(kind: String = "weather", event: String = "fixture-1", started: Bool = true,
-                 languages: [String] = ["ko-KR"]) throws {
+                 languages: [String] = ["ko-KR"], weatherDelay: Double = 0,
+                 location: @escaping @MainActor () -> any AppLocation = { CoreLocationAccess() }) throws {
                 var state = WidgetNavigationTests.state(startupPage: "1")
                 if !started { state.cordovaExtras["startVersion"] = nil }
                 state.restorePushPlaces()
@@ -48,14 +49,14 @@ extension HostedShellTests {
                 let special = SpecialAnswer(.answer(0, try NationFixtures.body("special")))
                 self.special = special
                 let server = NationTests.Server { url in
-                    if url.path.contains("/weather/") { return .answer(0, city) }
+                    if url.path.contains("/weather/") { return .answer(weatherDelay, city) }
                     if url.path.hasSuffix("/kma/special") { return special.value }
                     return .fail(0, 404)
                 }
                 self.server = server
                 launch = AppLaunch(store: MemoryStore(), environment: .init(preferredLanguages: languages, photosURL: nil,
                     version: "fixture", serverURL: "https://notification.test.invalid"), weatherHTTP: server,
-                    weatherCache: nil, placeSearch: { nil })
+                    weatherCache: nil, location: location, placeSearch: { nil })
             }
 
             func tap(_ data: JSONObject? = nil, id: String = "fixture-request") {
@@ -291,6 +292,43 @@ extension HostedShellTests {
             try await wait(hosted) { f.selected == "대구" && f.launch.weather?.regional.sheet == .air }
             #expect(f.launch.shell?.selected == .forecast)
             #expect(f.launch.weather?.regional.preferredPollutant == "pm25")
+        }
+
+        @Test(arguments: [true, false])
+        func aCurrentPositionAirPushRequiresTheMovementVersionAndWeather(matchingVersion: Bool) async throws {
+            let fix = Location(lat: 37.56, long: 126.98)
+            let location = TestLocation(system: .authorizedWhenInUse, fixes: [fix])
+            var f = try Fixture(kind: "air", languages: ["en-ES"], weatherDelay: 2, location: { location })
+            f.state.places[0] = Place(currentPosition: true, disable: false, name: "Current position",
+                                      address: "Seoul", country: "KR", location: fix)
+            f.state.restorePushPlaces()
+            let bound = f.state.bindPushSlot(for: 0)
+            let slot = try #require(bound)
+            let identity = try #require(f.state.pushPlaces?.first)
+            let version = try #require(identity.movingVersion)
+            let payload = f.payload.setting("eventId", .string("fixture-current-air"))
+                .setting("placeKey", .string(identity.key))
+                .setting("cityIndex", .string(String(slot)))
+                .setting("navMetric", .string("pm25"))
+                .setting("currentLocationVersion", .string(matchingVersion ? version : String(repeating: "0", count: 32)))
+            f.launch.migrationFinished(f.state)
+            let hosted = try f.host()
+            defer { hosted.close() }
+            f.tap(payload)
+            let screens = try #require(f.launch.weather)
+            if matchingVersion {
+                try await wait(hosted) { location.positions == 1 && screens.session.hasPendingWeatherOperation }
+                #expect(screens.session.selected?.currentPosition == true)
+                #expect(screens.regional.sheet == nil)
+                #expect(screens.regional.preferredPollutant == "pm25")
+                try await wait(hosted) { screens.regional.sheet == .air }
+                #expect(!screens.session.hasPendingWeatherOperation)
+            } else {
+                try await hosted.settle(250)
+                #expect(screens.session.selected?.currentPosition != true)
+                #expect(location.positions == 0)
+                #expect(!screens.regional.hasExplicitAir)
+            }
         }
 
         @Test func rainOnlyOpensWeather() async throws {

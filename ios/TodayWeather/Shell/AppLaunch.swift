@@ -242,6 +242,7 @@ final class AppLaunch {
         weather.onStar = { [weak self] in self?.star() }
         weather.onSearch = { [weak self] tab in self?.places?.openSearch(from: tab) }
         positionPopups = CurrentPositionPopups(session: session, shell: shell)
+        positionPopups?.onCancelRetry = { [weak weather] in weather?.regional.airRetryDismissed() }
         places = makePlaces(shell, session: session, location: location, unsaved: unsaved)
         places?.onOpenPlace = { [weak opener] in opener?.show($0) }
         if case .start = shell.screen { startPage = makeStartPage(shell, location: location) }

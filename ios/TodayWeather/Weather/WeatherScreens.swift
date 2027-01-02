@@ -120,6 +120,9 @@ final class WeatherScreens {
             _ = shell.screen
             _ = session.applies
             _ = session.retry
+            _ = session.positionRetry
+            _ = session.locating
+            _ = session.hasPendingWeatherOperation
             _ = session.selected?.photo
             _ = session.selected
             _ = session.repository.weather
@@ -668,12 +671,11 @@ final class WeatherScreens {
         let popup = Popup(title: texts["LOC_ERROR"], lines: [texts["LOC_FAIL_TO_GET_WEATHER_INFO"]], buttons: [
             Popup.Button(text: texts["LOC_CLOSE"]) { [weak self] in
                 self?.retryShown = false
-                self?.session.closeRetry()
                 self?.regional.airRetryDismissed()
+                self?.session.closeRetry()
             },
             Popup.Button(text: texts["LOC_OK"], style: .positive) { [weak self] in
                 self?.retryShown = false
-                self?.regional.airRetryAccepted()
                 self?.session.confirmRetry()
             },
         ])
@@ -760,7 +762,8 @@ private struct AirTabHostView: View {
                             regional: screens.regional.forecast, regionalCatalog: Catalog(locale: screens.shell.locale),
                             regionalReading: screens.regionalReading, regionalTexts: .of(screens.shell.locale.catalog),
                             linkedPollutant: screens.regional.hasExplicitAir ? screens.airScope?.aqiCode : nil,
-                            linkWeatherReady: screens.regional.hasUsableWeather && !screens.session.retry,
+                            linkWeatherReady: screens.regional.hasUsableWeather && !screens.session.retry &&
+                                screens.session.positionRetry == nil,
                             linkPending: screens.regional.airLinkLoading)
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }

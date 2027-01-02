@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { selectForecast, type Place, type SelectionScope, type Units, type Weather } from "@todayweather/core";
+import { POLLUTANTS, selectForecast, type Place, type SelectionScope, type Units, type Weather } from "@todayweather/core";
 import { fetchCoordinateAirForecast, fetchCoordinatePollenForecast, fetchCoordinateWarnings } from "./api";
 import { forecastProducts } from "./forecast-products";
 import { forecastMessages, presentationChange } from "./forecast-presentation";
@@ -10,6 +10,7 @@ import { warningUnitQuery } from "./warning-preferences";
 import {
   bulletinWarnings, cityTime, regionalForecast, regionalWarnings, selectionRequestForWeather, selectionTargets, warningEnd,
 } from "./regional-weather";
+import { stationAvailability } from "./air";
 import { readTransportSettings } from "./transport-config";
 
 const liveMode = readTransportSettings(import.meta.env).mode === "live";
@@ -32,6 +33,7 @@ export function useRegionalWeather(
   weatherFailed: boolean,
   pendingWeather: boolean,
   languageReady: boolean,
+  explicitAir: boolean,
 ) {
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
   const client = useQueryClient();
@@ -138,6 +140,11 @@ export function useRegionalWeather(
     ...(air.data?.rows ?? []).map(row => Date.parse(row.at)),
   ];
   if (weather) {
+    if (explicitAir) {
+      for (const station of weather.air)
+        for (const code of POLLUTANTS)
+          deadlines.push(stationAvailability(weather, station, code, now).deadline);
+    }
     const clock = cityTime(weather);
     const date = clock.wallStamp(now).slice(0, 10);
     const tomorrow = new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10);

@@ -250,6 +250,24 @@ for (const [city, label] of [["Hongseong", "홍성"], ["Future City", "Future Ci
   });
 }
 
+for (const locale of ["ko-KR", "fr-FR"]) {
+  test.describe(`C7 regional reading in ${locale}`, () => {
+    test.use({ locale });
+    test("visible representative zero answers only its requested metric", async ({ page }) => {
+      await page.clock.setFixedTime(atKoreanMidnight);
+      await regionalFixture(page, { representativeCity: "Hongseong", representativeValue: 0, omitLocalAir: true });
+      await page.goto("/nation/air");
+      const name = locale === "ko-KR" ? "충남 상세 보기" :
+        fr["nation.openRegion"].replace("{name}", fr["region.chungnam"]);
+      await page.locator(".region-list").getByRole("button", { name }).click();
+      const destination = locale === "ko-KR" ? page.locator("main") : page.getByRole("dialog");
+      const reading = destination.getByRole("note").filter({ hasText: /PM2[.,]5|초미세먼지/ });
+      await expect(reading).toContainText(/0\s*[µ㎍]/);
+      await expect(destination.locator("[data-air-entry-status]")).toHaveCount(0);
+    });
+  });
+}
+
 test("the selected bulletin retains the second area when the available list changes", async ({
   page,
 }) => {

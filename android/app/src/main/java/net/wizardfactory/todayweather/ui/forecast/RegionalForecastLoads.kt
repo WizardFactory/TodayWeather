@@ -291,7 +291,10 @@ internal fun rememberRegionalForecast(
         while (true) {
             val instant = now()
             time = instant
-            val local = Calendar.getInstance(zone ?: TimeZone.getTimeZone("UTC")).apply { timeInMillis = instant }
+            val clockZone = zone ?: TimeZone.getTimeZone("UTC")
+            val local = Calendar.getInstance(clockZone).apply { timeInMillis = instant }
+            val stationDeadline = regionalStationDeadlines(entry?.weather, clockZone, instant)
+                .filter { it > instant }.minOrNull()
             val boundary = (instant / 60_000 + 60 - local.get(Calendar.MINUTE)) * 60_000
             val next = sequenceOf(
                 evaluate(instant).nextChangeMs,
@@ -299,6 +302,7 @@ internal fun rememberRegionalForecast(
                 air?.validUntilMillis,
                 pollen?.validUntilMillis,
                 entry?.let { it.loadedAt + WeatherRepository.GATE_MS },
+                stationDeadline,
                 boundary,
             ).filterNotNull().filter { it > instant }.min()
             delay(next - instant)

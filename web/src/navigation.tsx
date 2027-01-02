@@ -47,7 +47,7 @@ export function useAirEntry(direct?: Pollutant): Pollutant | undefined {
   const route = useLocation();
   const navigation = useNavigationType();
   if (endedAirEntries.has(route.key)) return;
-  if (navigation !== "POP") return airDetailOf(route.state?.airDetail) ?? direct;
+  if (navigation !== "POP") return airDetailOf(route.state?.airDetail);
   // A completed handover belongs to this document once. Router state restored
   // by Back, Forward or a reload is ordinary navigation.
   if (route.key !== "default" || (activeRoute !== undefined && activeRoute !== route.key)) return;
@@ -100,7 +100,8 @@ export function startDocument(win: Window = window): boolean {
     /* Nothing was handed over. */
   }
   const handover = acceptHandover(raw, win.location.href, Date.now());
-  if (handover)
+  if (handover) {
+    directDocumentArrival = false;
     arrival = {
       focus: handover.focus === true,
       notice: handover.notice === "listFull" || handover.notice === "storage" ? handover.notice : undefined,
@@ -108,6 +109,7 @@ export function startDocument(win: Window = window): boolean {
       airDetail: airDetailOf(handover.airDetail),
       regionalVisit: handover.regionalVisit,
     };
+  }
   return clean;
 }
 

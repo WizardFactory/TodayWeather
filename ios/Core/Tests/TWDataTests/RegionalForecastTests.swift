@@ -113,6 +113,29 @@ struct RegionalForecastTests {
         #expect(observed.publishedAt == nil && modeled.publishedAt == Self.now.addingTimeInterval(-14400))
     }
 
+    @Test func explicitStationEvidenceFollowsRawIndexAndLastPoint() throws {
+        let record = try json(#"""
+        {"source":"KMA","airInfoList":[{},{"last":{"stationName":"Selected","dataTime":"2027-01-02 20:00",
+          "aqiGrade":2,"pm25Value":-1},"pollutants":{"pm25":{"hourly":[
+          {"date":"2027-01-02 20:17:23.250","pubDate":"2027-01-02 20:00","val":0}]}}},
+          {"last":{"stationName":"Other","dataTime":"2027-01-02 20:00","pm10Value":11}}]}
+        """#)
+        let point = try #require(RegionalForecast.instant("2027-01-02T11:17:23.250Z"))
+        func forecast(_ offset: TimeInterval) -> RegionalForecast {
+            RegionalForecast(record: record, country: "KR", units: .defaults(region: "KR"),
+                             timeZoneId: nil, now: point.addingTimeInterval(offset))
+        }
+        #expect(forecast(0).stationAir(at: 0) == nil)
+        #expect(forecast(0).stationAir(at: 1)?.measurement.stationName == "Selected")
+        #expect(forecast(-0.001).hasStationAir(for: "pm25", sourceIndex: 1))
+        #expect(forecast(0).hasStationAir(for: "pm25", sourceIndex: 1))
+        #expect(!forecast(0.001).hasStationAir(for: "pm25", sourceIndex: 1))
+        #expect(!forecast(0).hasStationAir(for: "pm25", sourceIndex: 2))
+        #expect(!forecast(0).hasStationAir(for: "aqi", sourceIndex: 1))
+        #expect(forecast(0).hasStationAir(for: "aqi", sourceIndex: 1, displaysGrade: true))
+        #expect(forecast(0).nextStationAirBoundary == point.addingTimeInterval(0.001))
+    }
+
     @Test func kmaPreciseAreasRequireFreshDomesticWeather() throws {
         let record = try json("""
         {"currentWeather":{"specialInfo":[

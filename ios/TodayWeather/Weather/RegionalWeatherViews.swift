@@ -629,6 +629,8 @@ struct RegionalAirLinkStatus: View {
     let pollutant: String
     let linkedReading: RegionalReading?
     let pending: Bool
+    var sourceIndex: Int? = nil
+    var displaysGrade = false
 
     var body: some View {
         if !available {
@@ -642,16 +644,16 @@ struct RegionalAirLinkStatus: View {
     }
 
     private var available: Bool {
-        if linkedReading?.metric == pollutant { return true }
-        if let station = forecast.stationAir {
-            if let at = station.observedAt, at >= forecast.now.addingTimeInterval(-10_800),
-               RegionalForecast.airValues(station.measurement)[pollutant] != nil {
-                return true
-            }
-            if station.modeled.contains(where: { $0.readings[pollutant] != nil }) { return true }
-        }
+        if let linkedReading, linkedReading.metric == pollutant,
+           let value = Double(linkedReading.value), value.isFinite, value >= 0,
+           let at = RegionalForecast.regionalAirTime(linkedReading.observedAt),
+           at >= forecast.now.addingTimeInterval(-10_800) { return true }
+        if forecast.hasStationAir(for: pollutant, sourceIndex: sourceIndex, displaysGrade: displaysGrade) { return true }
         return forecast.airHours.contains { hour in
-            if pollutant != "aqi" { return hour.pollutants?[pollutant]?.numberValue?.double != nil }
+            if pollutant != "aqi" {
+                guard let value = hour.pollutants?[pollutant]?.numberValue?.double else { return false }
+                return value.isFinite && value >= 0
+            }
             return !RegionalForecast.airReadings(indexes: hour.indexes, pollutants: nil).isEmpty
         }
     }
@@ -662,10 +664,11 @@ struct RegionalAirDetails: View {
     let catalog: Catalog
     var pollutant: String? = nil
     var limit = 48
+    var sourceIndex: Int? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let station = forecast.stationAir {
+            if let station = forecast.stationAir(at: sourceIndex) {
                 stationDetails(station)
             }
             AirForecastRows(forecast: forecast, catalog: catalog, limit: limit)

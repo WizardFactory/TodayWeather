@@ -73,6 +73,8 @@ import {
   observedAir,
   pollutantUnit,
   standardName,
+  stationAvailability,
+  usableAirValue,
 } from "./air";
 import {
   amount,
@@ -85,7 +87,7 @@ import {
 import { coreText, detectLanguage, t, useLanguage } from "./i18n";
 import { placeArea, placeName } from "./places";
 import { HourlyChart, DailyChart } from "./Charts";
-import { type RegionalVisit } from "./regional-navigation";
+import { type RegionalReading, type RegionalVisit } from "./regional-navigation";
 import { iconKind } from "./format";
 import { AdSlot } from "./ads/AdSlot";
 import {
@@ -166,7 +168,7 @@ export default function WeatherPage({
 }: {
   view?: string;
   preview?: Place;
-  savePreview?: () => void;
+  savePreview?: (activeMetric?: Pollutant) => void;
 }) {
   const uiLanguage = useLanguage();
   // The full request locale: it is both the cache key and the Accept-Language of this render's request.
@@ -197,6 +199,7 @@ export default function WeatherPage({
   const directAir = view === "air" && (hiddenAir || search.get("from") === "link" ||
     (preview && navigationType === "POP") || route.state?.regionalVisit?.kind === "air");
   const requestedAir = useAirEntry(directAir ? linkedPollutant : undefined);
+  const [openedAir, setOpenedAir] = useState<{ route: string; weather: string }>();
   const [detailPollutant, setDetailPollutant] = useState<{ routeKey: string; code: Pollutant }>();
   const openDetail = (kind: "warning" | "air" | "pollen", trigger: HTMLElement) => {
     dismissAutomaticAir();
@@ -306,7 +309,7 @@ export default function WeatherPage({
   const { active, forecast, selection, messages, warningCached, warningZone, cacheCompatibility, airLoading } = useRegionalWeather(
     redirectTo ? undefined : place, data, showStored || live?.snapshot === true,
     view === "hourly" || view === "daily" || view === "overview", units,
-    failed, query.isPending || query.isPlaceholderData, languageReady,
+    failed, query.isPending || query.isPlaceholderData, languageReady, requestedAir !== undefined,
   );
   const displayedWarnings = active;
   const agency = officialWarningLinks(region, viewedCountry || null, displayedWarnings.length > 0).footer;
@@ -314,11 +317,18 @@ export default function WeatherPage({
   const explicitAir = requestedAir !== undefined && dismissedAir !== route.key;
   const weatherLoading = query.fetchStatus === "fetching";
   const airPending = weatherLoading || airLoading;
-  const automaticAir = !hasAirTab && data && explicitAir;
+  const hasSavedAnswer = data && requestedAir !== undefined &&
+    stationAvailability(data, data.air[0], requestedAir, forecast?.now ?? Date.now()).available;
+  const awaitingLiveWeather = weatherLoading && (showStored || live?.snapshot || query.isPlaceholderData);
+  const automaticAir = !hasAirTab && data && explicitAir &&
+    (!awaitingLiveWeather || hasSavedAnswer || (openedAir?.route === route.key && openedAir.weather === key));
   const open = detail?.routeKey === route.key ? detail : undefined;
   const modal = open?.kind ?? (automaticAir ? "air" : undefined);
+  useLayoutEffect(() => {
+    if (automaticAir && modal === "air") setOpenedAir({ route: route.key, weather: key });
+  }, [automaticAir, modal, route.key, key]);
   function dismissAutomaticAir() {
-    if (!automaticAir) return;
+    if (!explicitAir) return;
     endAirEntry(route.key);
     setDismissedAir(route.key);
   }
@@ -555,15 +565,16 @@ export default function WeatherPage({
     </button>
     : undefined;
   // The reading of the region that was opened from the nation page: on the air page, or in the forecast's air detail.
-  const regionalReading = regionalVisit?.kind === "air" && (
+  const linkedReading = regionalVisit?.kind === "air" ? regionalVisit.reading : undefined;
+  const regionalReading = linkedReading && (
       <p className="notice" role="note">
-        {regionalVisit.reading.region} · {pollutantLabel(regionalVisit.reading.metric)} · {
-          regionalVisit.reading.scope === "province-average" ? t("nation.provinceAverage") :
-            regionalVisit.reading.scope === "representative-point" ?
-              t("nation.representative", { name: regionalVisit.reading.city ?? placeName(place) }) :
+        {linkedReading.region} · {pollutantLabel(linkedReading.metric)} · {
+          linkedReading.scope === "province-average" ? t("nation.provinceAverage") :
+            linkedReading.scope === "representative-point" ?
+              t("nation.representative", { name: linkedReading.city ?? placeName(place) }) :
               t("nation.currentReading")
-        } · {airValue(regionalVisit.reading.value, regionalVisit.reading.metric)}
-        {regionalVisit.reading.at && <> · <Stamp at={regionalVisit.reading.at} zone="KST" /></>}
+        } · {airValue(linkedReading.value, linkedReading.metric)}
+        {linkedReading.at && <> · <Stamp at={linkedReading.at} zone="KST" /></>}
       </p>
   );
   return (
@@ -608,8 +619,13 @@ export default function WeatherPage({
             <button
               className="button primary"
               type="button"
-              onClick={savePreview ?? (() => select(place, (segment) =>
-                placePath(segment, view as PlaceView, linkedPollutant, search.get("from") === "link")))}
+              onClick={() => {
+                const activeMetric = explicitAir ? detailPollutant?.routeKey === route.key
+                  ? detailPollutant.code : requestedAir : undefined;
+                if (savePreview) savePreview(activeMetric);
+                else select(place, (segment) =>
+                  placePath(segment, view as PlaceView, linkedPollutant, search.get("from") === "link"), activeMetric);
+              }}
             >
               {t("link.addFavorite")}
             </button>
@@ -665,6 +681,8 @@ export default function WeatherPage({
               code={explicitAir ? requestedAir : linkedPollutant}
               explicit={explicitAir}
               pending={airPending}
+              linkedReading={linkedReading}
+              now={forecast?.now}
               coordinate={forecast?.freshAir}
               forecastZone={forecast?.time.zone}
               trend={forecast?.stationTrend}
@@ -712,6 +730,8 @@ export default function WeatherPage({
                     setCode={(code) => setDetailPollutant({ routeKey: route.key, code })}
                     explicit={explicitAir}
                     pending={airPending}
+                    linkedReading={linkedReading}
+                    now={forecast.now}
                     coordinate={forecast.freshAir} forecastZone={forecast.time.zone} trend={forecast.stationTrend} inline
                   />
                 </DetailDialog>
@@ -1212,6 +1232,8 @@ function AirDetails({
   inline = false,
   explicit = false,
   pending = false,
+  linkedReading,
+  now = Date.now(),
 }: {
   weather: Weather;
   code: Pollutant;
@@ -1222,6 +1244,8 @@ function AirDetails({
   inline?: boolean;
   explicit?: boolean;
   pending?: boolean;
+  linkedReading?: RegionalReading;
+  now?: number;
 }) {
   const [stationIndex, setStationIndex] = useState(0);
   const barChartRef = useRef<HTMLDivElement>(null);
@@ -1250,12 +1274,13 @@ function AirDetails({
       offset - (el.clientWidth - bar.offsetWidth) / 2,
     );
   }, [w.location.id, stationIndex, code, observedBarIndex]);
-  const hasObservation = !!station && !!p && (p.value != null || p.grade != null) &&
-    !!station.observedAt && !isOld(station.observedAt, 3, Date.now(), zone);
+  const hasStationReading = stationAvailability(w, station, code, now).available;
   const hasForecast = coordinate?.rows.some((row) =>
-    code === "aqi" ? Object.values(row.indexes).some((index) => index != null)
-      : row.pollutants[code] != null);
-  const message = explicit && !hasObservation && !hasForecast
+    code === "aqi" ? Object.values(row.indexes).some(usableAirValue)
+      : usableAirValue(row.pollutants[code]));
+  const hasRegionalReading = linkedReading?.metric === code && usableAirValue(linkedReading.value) &&
+    !!linkedReading.at && !isOld(linkedReading.at, 3, now, "KST");
+  const message = explicit && !hasStationReading && !hasForecast && !hasRegionalReading
     ? <p role="status" data-air-entry-status={pending ? "loading" : "unavailable"}>
         {t(pending ? "air.link.loading" : "air.link.unavailable", { pollutant: pollutantLabel(code) })}
       </p>

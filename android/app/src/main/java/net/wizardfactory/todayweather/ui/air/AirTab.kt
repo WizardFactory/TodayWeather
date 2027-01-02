@@ -149,7 +149,8 @@ internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>,
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (retainMetric && explicitReady) RegionalAirLinkStatus(
                                 regional, shown ?: "aqi", regionalAir?.reading, explicitPending, color, visit.stnIndex)
-                            if (regional.hasAir) RegionalAirContent(regional, shown ?: "aqi", color)
+                            if (regional.hasAir || retainMetric) RegionalAirContent(regional, shown ?: "aqi", color,
+                                visit.stnIndex.takeIf { retainMetric }, explicit = retainMetric)
                             else if (!retainMetric) RegionalText(stringResource(R.string.regional_air_unavailable), color)
                         }
                     }

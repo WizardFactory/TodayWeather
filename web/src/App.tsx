@@ -18,6 +18,7 @@ import {
   watchController,
   knowsKeysAtRender,
   trackAirEntryRoute,
+  useAirEntry,
   type ControllerAtStart,
 } from "./navigation";
 import { placePath, placeSegment, type Salt } from "./addresses";
@@ -70,7 +71,7 @@ import {
   type Pollutant,
   type Units,
 } from "@todayweather/core";
-import { AppContext, useApp, type ViewedPlace } from "./context";
+import { AppContext, useApp, type AppContextValue, type ViewedPlace } from "./context";
 import { api, readStoredWeather, unitQuery, type Capabilities } from "./api";
 import {
   defaultState,
@@ -567,7 +568,7 @@ export default function App({
    * Select (and save) a place, then open it at its address (AD-2). `destination` builds the address from the place's
    * segment for a link landing or a saved preview, which replaces the current address (AD-3).
    */
-  const select = (place: Place, destination?: (segment: string) => string) => {
+  const select: AppContextValue["select"] = (place, destination, airDetail) => {
     const before = latestState.current;
     // Full list (the existing toast) or AD-14 (the place counts as unsaved): a preview stays at its own address;
     // another place opens unsaved at its coordinate address, and the notice goes with it (CODEX-3285-7).
@@ -599,7 +600,7 @@ export default function App({
     const segment = placeSegment(next.places, addressed, next.selectedId!);
     go(destination?.(segment) ?? weatherRoute(next, addressed, next.selectedId!), {
       replace: !!destination,
-      state: destination ? { linkPlaceKind: "saved" } : undefined,
+      state: destination ? { linkPlaceKind: "saved", airDetail } : undefined,
     });
   };
   /** Replace the places and settings (backup import) once the preferences are confirmed (CODEX-3285-6). */
@@ -1016,7 +1017,7 @@ function LinkArrivalBanner({ compact }: { compact: boolean }) {
 function CoordinatePlace({
   savePreview,
 }: {
-  savePreview: (place: Place, destination: (segment: string) => string) => void;
+  savePreview: AppContextValue["select"];
 }) {
   const { state, addressSalt } = useApp();
   const [search] = useSearchParams();
@@ -1025,6 +1026,7 @@ function CoordinatePlace({
   const regionalVisit = route.state?.regionalVisit ??
     (route.key === "default" ? arrived().regionalVisit : undefined);
   const value = parseCoordinateLink(search);
+  const airDetail = useAirEntry(value?.view === "air" ? value.pollutant ?? "aqi" : undefined);
   if (!value) {
     return (
       <Empty title={t("link.invalidLocation")}>
@@ -1046,7 +1048,7 @@ function CoordinatePlace({
     return (
       <Redirect
         to={routeTo(saved ? placeSegment(state.places, addressSalt, saved.id) : match.id)}
-        state={{ linkPlaceKind: saved ? "saved" : "catalog", airDetail: requestedView === "air" ? pollutant : undefined, regionalVisit }}
+        state={{ linkPlaceKind: saved ? "saved" : "catalog", airDetail, regionalVisit }}
       />
     );
   }
@@ -1055,7 +1057,7 @@ function CoordinatePlace({
     target.set("view", "hourly");
     target.set("from", "link");
     target.delete("pollutant");
-    return <Redirect to={`/loc?${target}`} state={{ airDetail: pollutant, regionalVisit }} />;
+    return <Redirect to={`/loc?${target}`} state={{ airDetail, regionalVisit }} />;
   }
   const place = {
     id: placeId(lat, lon),
@@ -1070,7 +1072,7 @@ function CoordinatePlace({
     <WeatherPage
       view={view}
       preview={place}
-      savePreview={() => savePreview(place, routeTo)}
+      savePreview={(activeMetric) => savePreview(place, routeTo, activeMetric)}
     />
   );
 }
@@ -1549,7 +1551,9 @@ function NationPage() {
     const view = air ? "air" : state.settings.startup === "daily" ? "daily" : "hourly";
     const regionalVisit: RegionalVisit | undefined = "regionalVisit" in row
       ? row.regionalVisit : tomorrow ? { kind: "forecast", date: koreanTomorrow() } : undefined;
-    const options = { state: { regionalVisit, linkPlaceKind: saved ? "saved" : "catalog" } };
+    const options = {
+      state: { regionalVisit, linkPlaceKind: saved ? "saved" : "catalog", airDetail: air ? pollutant : undefined },
+    };
     if (saved || anchor.catalog) {
       const segment = saved ? placeSegment(state.places, addressSalt, saved.id) : anchor.catalog!.id;
       go(placePath(segment, view, air ? pollutant : null), options);

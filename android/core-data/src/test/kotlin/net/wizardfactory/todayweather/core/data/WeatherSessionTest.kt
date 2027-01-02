@@ -6,8 +6,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -66,6 +68,63 @@ class WeatherSessionTest {
             { testScheduler.currentTime }, dispatcher, dispatcher)
         val session = WeatherSession(repository, backgroundScope, state, { listOf("ko-KR") }, { photos }) { 0.5 }
         return Setup(state, session, requests)
+    }
+
+    @Test
+    fun initialAndRetriedWeatherReserveTheMatchingOperationBeforeDispatch() = runTest {
+        val t = setup(index = 1, http = HttpGet { _, _ -> throw HttpStatusException(503) })
+        fun pending() = t.session.matchesWeatherOperation(t.session.weatherOperation.value, london, t.state.value.units)
+
+        t.session.reload(WeatherSession.Sender.INIT)
+        assertEquals(0, t.requests.size)
+        assertTrue(pending())
+        assertFalse(t.session.matchesWeatherOperation(t.session.weatherOperation.value, current, t.state.value.units))
+        runCurrent()
+        assertTrue(t.session.retry.value)
+        assertFalse(pending())
+
+        t.session.confirmRetry()
+        assertFalse(t.session.retry.value)
+        assertTrue(pending())
+        runCurrent()
+        assertTrue(t.session.retry.value)
+        assertFalse(pending())
+        t.session.closeRetry()
+        assertEquals(2, t.requests.size)
+    }
+
+    @Test
+    fun aReceivedBodyDoesNotSettleSelectedWeatherBeforeConversionAndPublication() = runTest {
+        val tasks = ArrayDeque<Runnable>()
+        val compute = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                tasks.addLast(block)
+            }
+        }
+        val units = UnitSettings.defaults("KR")
+        val state = Memory(AppState(places = listOf(current, london), placeIndex = 1, units = units))
+        var bodies = 0
+        val repository = WeatherRepository("https://server.test.invalid", null, { _, _ ->
+            bodies++
+            londonBody
+        }, { testScheduler.currentTime }, StandardTestDispatcher(testScheduler), compute)
+        val session = WeatherSession(repository, backgroundScope, state, { listOf("ko-KR") }, { null })
+
+        session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertEquals(1, bodies)
+        assertTrue(repository.loading.value.isEmpty(), "the HTTP indicator ends at the body")
+        assertTrue(session.matchesWeatherOperation(session.weatherOperation.value, london, units))
+        assertTrue(repository.weather.value.isEmpty())
+        tasks.removeFirst().run()
+        runCurrent()
+        assertTrue(session.matchesWeatherOperation(session.weatherOperation.value, london, units))
+        assertTrue(repository.weather.value.isEmpty(), "conversion still held")
+        tasks.removeFirst().run()
+        runCurrent()
+        assertTrue(repository.weather.value.isNotEmpty(), "weather published before the operation settles")
+        assertNull(session.weatherOperation.value)
+        assertEquals(1, bodies)
     }
 
     /**

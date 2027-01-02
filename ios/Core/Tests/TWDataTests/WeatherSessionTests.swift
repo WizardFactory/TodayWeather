@@ -133,6 +133,26 @@ struct WeatherSessionTests {
         #expect(f.requests == 3, "OK reloads (reloadEvent 'retryPopup')")
     }
 
+    @Test func scheduledAndRetriedWeatherStaysPendingUntilTheMatchingOutcome() async throws {
+        let f = try Fixture(byURL: { _ in .fail(100, 503) })
+        f.session.reload(.initial)
+        #expect(f.requests == 0)
+        #expect(f.session.hasPendingWeatherOperation)
+        try #require(await due(f.clock, within: 100) { f.requests == 1 })
+        await f.clock.advance(by: 1000)
+        try #require(await eventually { f.session.retry })
+        #expect(!f.session.hasPendingWeatherOperation)
+        f.session.confirmRetry()
+        #expect(!f.session.retry)
+        #expect(f.session.hasPendingWeatherOperation)
+        try #require(await due(f.clock, within: 100) { f.requests == 2 })
+        await f.clock.advance(by: 1000)
+        try #require(await eventually { f.session.retry })
+        #expect(!f.session.hasPendingWeatherOperation)
+        f.session.closeRetry()
+        #expect(f.requests == 2)
+    }
+
     /// #3487 (GEM-1): a widget's place owns the retry state. Seoul's load fails after a widget opened London, so it asks
     /// nothing; without the widget entry the same late failure asks.
     @Test func aFailureThatStartedBeforeAWidgetEntryDoesNotAskToRetry() async throws {

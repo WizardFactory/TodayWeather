@@ -12,6 +12,8 @@ export async function regionalFixture(
   options: {
     missingForecast?: boolean | "hourly";
     representativeCity?: string;
+    representativeValue?: number;
+    omitLocalAir?: boolean;
   } = {},
 ) {
   let missingMetric = true;
@@ -71,7 +73,7 @@ export async function regionalFixture(
           row.sidoName === "충남"
             ? {
                 ...row,
-                pm25Value: 41,
+                pm25Value: options.representativeValue ?? 41,
                 dataTime: observed,
                 coverage: options.representativeCity ? "representative-point" : "province-average",
                 representativeCity: options.representativeCity,
@@ -118,10 +120,11 @@ export async function regionalFixture(
       hourly: options.missingForecast
         ? body.hourly.filter(({ date }) => date !== "20260924")
         : body.hourly,
+      ...(options.omitLocalAir ? { airForecastAvailable: false } : {}),
       daily: options.missingForecast === true
         ? body.daily.filter(({ date }) => date !== "20260924")
         : body.daily,
-      airInfoList: body.airInfoList.map((station) => ({
+      airInfoList: options.omitLocalAir ? [] : body.airInfoList.map((station) => ({
         ...station,
         last: {
           ...station.last,

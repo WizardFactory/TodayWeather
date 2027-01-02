@@ -54,6 +54,7 @@ internal data class RegionalAirStation(
     val forecastSource: String?,
     /** The reading's `observedAt`, `dataTime` or `date` as epoch milliseconds; null when it is absent or unreadable. */
     val readingAt: Long? = null,
+    val sourceIndex: Int = 0,
 ) {
     val hasObservation get() = last.hasAirValues() || observedHours.isNotEmpty()
 }
@@ -126,7 +127,7 @@ internal class RegionalForecast private constructor(
     val airLoading: Boolean = false,
 ) {
     val hasWarning get() = warnings.isNotEmpty()
-    val hasAir get() = airStations.isNotEmpty() || !airSummary.isNullOrBlank() || airForecast != null
+    val hasAir get() = airStations.any { it.hasObservation || it.forecastHours.isNotEmpty() } || !airSummary.isNullOrBlank() || airForecast != null
 
     fun priorSameHour(selected: Long): RegionalHour? {
         val day = Calendar.getInstance(zone).apply {
@@ -330,10 +331,14 @@ private fun solarTime(text: String?, day: String, zone: TimeZone): Double? {
     val time = if (':' in text) text else if (text.length <= 2) text.padStart(2, '0') + ":00" else text.padStart(4, '0').let {
         it.take(2) + ":" + it.takeLast(2)
     }
+    return wallInstant(day, time, zone)?.toDouble()
+}
+
+private fun wallInstant(day: String, time: String, zone: TimeZone): Long? {
     val wall = Warnings.jsDate(JsonPrimitive("${day}T${time}Z")) ?: return null
     return listOf(wall - 86_400_000, wall, wall + 86_400_000)
         .map { wall - zone.getOffset(it) }.distinct()
-        .singleOrNull { it + zone.getOffset(it) == wall }?.toDouble()
+        .singleOrNull { it + zone.getOffset(it) == wall }
 }
 
 private fun localTimestamp(value: String, zone: TimeZone): Double? {
@@ -345,6 +350,18 @@ private fun parseInstant(value: String?) = value?.let {
     if (absoluteSuffix.containsMatchIn(it)) Warnings.jsDate(JsonPrimitive(it))?.toDouble()
     else it.toDoubleOrNull()?.takeIf { n -> n.isFinite() && n >= 1e12 }
 }
+
+private val stationClock = Regex("\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?")
+
+private fun stationTime(value: String, zone: TimeZone): Long? {
+    parseInstant(value)?.let { return it.toLong() }
+    val day = parseDay(value.take(10).replace('.', '-')) ?: return null
+    val time = value.drop(11)
+    if (!stationClock.matches(time)) return null
+    return wallInstant(day, time, zone)
+}
+
+internal fun regionalAirTimestamp(at: String): Long? = stationTime(at, TimeZone.getTimeZone("Asia/Seoul"))
 
 internal fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
 internal fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite)
@@ -391,12 +408,22 @@ private fun JsonObject.metrics(tempUnit: String, windUnit: String, at: Double? =
 
 internal val airCodes = listOf("aqi", "khai", "pm25", "pm10", "o3", "no2", "so2", "co")
 internal fun JsonObject.hasAirValues() = airCodes.any { nonnegative(it + "Value") != null }
+internal fun JsonObject.validAirGrade(): Int? = number("aqiGrade")
+    ?.takeIf { it in 1.0..6.0 && it == it.toInt().toDouble() }
+    ?.toInt()?.takeIf { it <= 4 || text("aqiStr") != null }
+
+internal fun regionalStationDeadlines(weather: JsonObject?, zone: TimeZone, now: Long): List<Long> =
+    airStations(weather, weather?.obj("currentWeather"), zone, now).flatMap { station ->
+        listOfNotNull(station.readingAt?.plus(10_800_001)) + station.forecastHours.map { it.at + 1 }
+    }
 
 private fun airStations(weather: JsonObject?, current: JsonObject?, zone: TimeZone, now: Long): List<RegionalAirStation> {
-    val rows = if (weather?.get("airInfoList") is JsonArray) weather.objects("airInfoList")
-        else listOfNotNull(weather?.obj("airInfo") ?: current?.obj("arpltn"))
-    fun time(value: String?) = value?.let { parseInstant(it) ?: localTimestamp(it, zone) }?.toLong()
-    return rows.mapNotNull { station ->
+    val rows = weather?.get("airInfoList") as? JsonArray
+        ?: JsonArray(listOfNotNull(weather?.obj("airInfo") ?: current?.obj("arpltn")))
+    val stationZone = if (weather?.text("source") == "KMA") TimeZone.getTimeZone("Asia/Seoul") else zone
+    fun time(value: String?) = value?.let { stationTime(it, stationZone) }
+    return rows.mapIndexedNotNull { index, item ->
+        val station = item as? JsonObject ?: return@mapIndexedNotNull null
         val metadata = station.filterKeys { it in setOf("stationName", "sidoName", "source", "attribution", "observedAt", "dataTime") }
         val last = JsonObject(metadata + (station.obj("last") ?: station))
         val readingAt = time(last.text("observedAt") ?: last.text("dataTime") ?: last.text("date"))
@@ -414,8 +441,8 @@ private fun airStations(weather: JsonObject?, current: JsonObject?, zone: TimeZo
             }
         }
         RegionalAirStation(last, observed.map { RegionalAirHour(it.key, it.value) },
-            forecasts.map { RegionalAirHour(it.key, it.value) }, station.text("forecastSource"), readingAt)
-            .takeIf { it.hasObservation || it.forecastHours.isNotEmpty() }
+            forecasts.map { RegionalAirHour(it.key, it.value) }, station.text("forecastSource"), readingAt, index)
+            .takeIf { it.hasObservation || it.forecastHours.isNotEmpty() || it.last.validAirGrade() != null }
     }
 }
 

@@ -1,5 +1,6 @@
-import type { AirMeasure, AirStation, Pollutant } from "@todayweather/core";
+import type { AirMeasure, AirStation, Pollutant, Weather } from "@todayweather/core";
 import { t, type MessageKey } from "./i18n";
+import { isOld } from "./format";
 // Mobile WeatherUtil.aqiStandard grade scales (client-data-contracts AQI standard tables).
 const FOUR: MessageKey[] = [
   "air.grade.good",
@@ -91,4 +92,59 @@ export function airWindow<T extends { at: string }>(
     : -1;
   if (index < 0) index = hourly.length - 1;
   return Array.from({ length: 24 }, (_, i) => hourly[index - 12 + i] ?? null);
+}
+
+
+export const usableAirValue = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+function stationInstant(at: string, weather: Weather) {
+  const stamp = at.trim().replace(" ", "T");
+  const parts = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(:\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(stamp);
+  if (!parts) return NaN;
+  const wall = parts[1] + (parts[2] ?? ":00");
+  if (parts[3] || weather.source === "KMA") return Date.parse(wall + (parts[3] ?? "+09:00"));
+  // Overseas wall-clock observations retain the conservative age check in isOld.
+  // A model point needs a known offset or the accepted weather's explicit zone.
+  if (!weather.timeZoneId) return NaN;
+  try {
+    const clock = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: weather.timeZoneId, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    const localSecond = wall.slice(0, 19);
+    const nominal = Date.parse(localSecond + "Z");
+    const wallAt = (instant: number) => clock.format(instant).replace(" ", "T");
+    const matches = new Set([-86400000, 0, 86400000].map(delta => {
+      const trial = nominal + delta;
+      return nominal - (Date.parse(wallAt(trial) + "Z") - trial);
+    }).filter(instant => wallAt(instant) === localSecond));
+    if (matches.size === 1) return [...matches][0] + (Date.parse(wall + "Z") - nominal);
+  } catch {
+    // An unrecognized source zone cannot establish a future reading.
+  }
+  return NaN;
+}
+
+/** Match the same selected station and chart window rendered in AirDetails. */
+export function stationAvailability(weather: Weather, station: AirStation | undefined, code: Pollutant, now: number) {
+  if (!station) return { available: false, deadline: Infinity };
+  const measure = observedAir(code, station.pollutants[code]);
+  const stamp = station.observedAt;
+  const zone = weather.source === "KMA" ? "KST" : "local";
+  const observed = !!stamp && !isOld(stamp, 3, now, zone) &&
+    (usableAirValue(measure.value) || code === "aqi" && level(weather.units.airUnit, measure.grade) > 0);
+  const forecasts = airWindow(measure.hourly, stamp).flatMap(row => {
+    if (!row?.forecast || !usableAirValue(row.value)) return [];
+    const at = stationInstant(row.at, weather);
+    return at >= now ? [at] : [];
+  });
+  const ageBasis = stamp && zone === "local" && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(stamp.trim())
+    ? Date.parse(stamp.trim().slice(0, 10) + "T23:59:59-12:00")
+    : stamp ? stationInstant(stamp, weather) : NaN;
+  return {
+    available: observed || forecasts.length > 0,
+    deadline: Math.min(observed && Number.isFinite(ageBasis) ? ageBasis + 10800001 : Infinity,
+      ...forecasts.map(at => at + 1)),
+  };
 }

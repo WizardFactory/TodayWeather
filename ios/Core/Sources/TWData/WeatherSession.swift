@@ -79,6 +79,32 @@ public final class WeatherSession {
     /// The retry confirmation is open (`LOC_ERROR`, `LOC_FAIL_TO_GET_WEATHER_INFO`, `LOC_CLOSE` and `LOC_OK`).
     public private(set) var retry = false
 
+    private struct WeatherOperation {
+        let id = UUID()
+        let key: String
+        let target: String?
+    }
+
+    private var weatherOperation: WeatherOperation?
+
+    /// A selected weather operation begins at scheduling and settles after publication or final failure.
+    public var hasPendingWeatherOperation: Bool {
+        guard let place = selected, let units = holder.state?.units, let weatherOperation else { return false }
+        return weatherOperation.key == WeatherRepository.key(place) &&
+            weatherOperation.target == WeatherRepository.summaryRequest(place, units, acceptLanguage())
+    }
+
+    private func beginWeather(_ place: Place, units: UnitSettings, language: String) -> UUID {
+        let operation = WeatherOperation(key: WeatherRepository.key(place),
+                                         target: WeatherRepository.summaryRequest(place, units, language))
+        weatherOperation = operation
+        return operation.id
+    }
+
+    private func endWeather(_ operation: UUID) {
+        if weatherOperation?.id == operation { weatherOperation = nil }
+    }
+
     /// TabCtrl's `applyEvent`s so far: one at each `loadWeatherData` (also when the gate stops the load) and one after
     /// each applied response. The weather pages apply the selected place on each.
     public private(set) var applies = 0
@@ -203,8 +229,7 @@ public final class WeatherSession {
 
     /// O03 `forecast`'s OK: `reloadEvent 'retryPopup'` once it has closed.
     public func confirmPositionRetry() {
-        positionRetry = nil
-        Task { @MainActor [weak self] in self?.reload(.retry) }
+        scheduleRetry()
     }
 
     /// O03 `forecast`'s Search: `disableCity(true)`; the app opens the Locations tab.
@@ -234,8 +259,24 @@ public final class WeatherSession {
 
     /// The retry confirmation's OK: a forced reload after it closed (`setTimeout(…, 0)` in `showRetryConfirm`).
     public func confirmRetry() {
+        scheduleRetry()
+    }
+
+    private func scheduleRetry() {
+        let scheduled: UUID?
+        if let place = selected, let units = holder.state?.units, !place.disable {
+            scheduled = beginWeather(place, units: units, language: acceptLanguage())
+        } else {
+            scheduled = nil
+        }
         retry = false
-        Task { @MainActor [weak self] in self?.reload(.retry) }
+        positionRetry = nil
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { if let scheduled { endWeather(scheduled) } }
+            guard scheduled == nil || (weatherOperation?.id == scheduled && hasPendingWeatherOperation) else { return }
+            reload(.retry)
+        }
     }
 
     /// S02's row tap or add (`setCityIndex` then `goPage()`, IN-11): `index` is selected when given and valid (an add
@@ -302,8 +343,10 @@ public final class WeatherSession {
             return nil
         }
         let visit = widgetVisits
+        let operation = beginWeather(place, units: units, language: language)
         let weather = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { endWeather(operation) }
             let started = clock.now
             let result = await repository.load(place, units: units, acceptLanguage: language, force: false)
             // `updateWeatherData` reports each load; an answer a later request replaced applies nowhere, so it is no load.
@@ -321,8 +364,7 @@ public final class WeatherSession {
             // `showRetryConfirm(strError, strFailToGetWeatherInfo, 'weather')`; one at a time: a new one closes the open
             // one.
             case .failed:
-                guard visit == widgetVisits else { break }
-                positionRetry = nil
+                guard visit == widgetVisits, positionRetry == nil else { break }
                 retry = true
             case .skipped, .superseded: break
             }
@@ -387,7 +429,10 @@ public final class WeatherSession {
         guard let now = holder.state, now.placeIndex == 0, let place = now.places.first else { return }
         var request = place
         request.location = fix
-        let result = await repository.load(request, units: now.units, acceptLanguage: acceptLanguage(), force: true)
+        let language = acceptLanguage()
+        let operation = beginWeather(request, units: now.units, language: language)
+        defer { endWeather(operation) }
+        let result = await repository.load(request, units: now.units, acceptLanguage: language, force: true)
         if case .loaded(let key, let entry, let updated) = result { save(key: key, entry: entry, updated: updated) }
     }
 

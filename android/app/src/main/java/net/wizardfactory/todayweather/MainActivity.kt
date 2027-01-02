@@ -136,6 +136,7 @@ import net.wizardfactory.todayweather.ui.air.rememberAirTab
 import net.wizardfactory.todayweather.ui.forecast.ForecastTabReturn
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.RetryDialog
+import net.wizardfactory.todayweather.ui.forecast.regionalAirAvailable
 import net.wizardfactory.todayweather.ui.forecast.RegionalAirDetails
 import net.wizardfactory.todayweather.ui.forecast.regionalEntry
 import net.wizardfactory.todayweather.ui.forecast.rememberRegionalForecast
@@ -606,14 +607,8 @@ fun AppContent(
     var airLinkOpened by rememberSaveable { mutableStateOf(false) }
     val matchingAirLink = airLinkTarget != null && airLinkTarget == viewedKey
     val applies by session.applies.collectAsState()
-    var airRetryApply by rememberSaveable { mutableStateOf<Int?>(null) }
-    val weatherLoading = selectedPlace?.let { WeatherRepository.key(it) in loading } == true
-    val awaitingRetry = airRetryApply != null
-    LaunchedEffect(airRetryApply, weatherLoading, applies) {
-        airRetryApply?.let { before ->
-            if (weatherLoading || applies > before + 1) airRetryApply = null
-        }
-    }
+    val weatherOperation by session.weatherOperation.collectAsState()
+    val airWeatherPending = selectedPlace?.let { session.matchesWeatherOperation(weatherOperation, it, state.units) } == true
     val airDestination = if (capabilities.hasAirTab) Tab.AIR else Tab.HOURLY
     // PR-1, E-8 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
     // own link (S03's air cells, S05's current weather), by any input; the tab the composition opens on is not.
@@ -742,7 +737,6 @@ fun AppContent(
         airLinkTarget = null
         reachedAirTarget = false
         airLinkOpened = false
-        airRetryApply = null
         inlineAir = null
         val over = saved.filter(known)
         if (over.isEmpty()) return
@@ -910,10 +904,15 @@ fun AppContent(
             reachedAirTarget = true
         }
     }
+    val airPrompt = retry || positionRetry != null
+    val canOfferLinkedAir = !airPrompt && !(selectedPlace?.currentPosition == true && locating)
+    val savedAirAvailable = regional?.let {
+        regionalAirAvailable(it, airCode ?: "aqi", regionalAir?.reading, allowCoordinate = false)
+    } == true
     val linkedSheet = showLinkedAir && !capabilities.hasAirTab &&
-        (airLinkOpened || selectedEntry != null && !retry &&
-            (!weatherLoading || selectedEntry.liveWeather != null || regional?.hasAir == true))
-    if ((linkedSheet || showLinkedAir && capabilities.hasAirTab && selectedEntry != null) && !retry) {
+        (airLinkOpened || selectedEntry != null && canOfferLinkedAir &&
+            (!airWeatherPending || selectedEntry.liveWeather != null || savedAirAvailable))
+    if ((linkedSheet || showLinkedAir && capabilities.hasAirTab && selectedEntry != null) && canOfferLinkedAir) {
         SideEffect { airLinkOpened = true }
     }
     val inlineAirCode = if (linkedSheet) airCode ?: "aqi" else inlineAir
@@ -923,7 +922,6 @@ fun AppContent(
         inlineAir = null
         airLinkTarget = null
         airLinkOpened = false
-        airRetryApply = null
     }
     // A widget tap with no enabled place (#3487): what covers the tabs closes and Locations opens under the note.
     if (widgetPrompt == WidgetPrompt.NoPlace || widgetPrompt == WidgetPrompt.PushNoPlace) {
@@ -1073,7 +1071,7 @@ fun AppContent(
                     if (regional != null && airSheetVisible && !retry) {
                         // Without an Air tab the reading a region was opened with stands here (#2613, #3486).
                         RegionalAirDetails(regional, code, regionalAir?.reading?.takeIf { regionalTab == navigation.selected },
-                            explicit = showLinkedAir, pending = weatherLoading || awaitingRetry || regional.airLoading, onClose = ::dismissAir)
+                            explicit = showLinkedAir, pending = airWeatherPending || regional.airLoading, onClose = ::dismissAir)
                     }
                 }
                 if (about) About { texts[it] }.let { a -> IonicAlert(a.title, a.lines, a.ok, onClose = { about = false }) }
@@ -1119,33 +1117,34 @@ fun AppContent(
                         else -> {}
                     }
                 }
+                fun dismissPositionRetry() {
+                    if (!airLinkOpened && showLinkedAir) dismissAir()
+                    session.closePositionRetry()
+                }
                 positionRetry?.let { confirm ->
-                    LocationRetryPopup(confirm, onBack = session::closePositionRetry) { button ->
+                    LocationRetryPopup(confirm, onBack = ::dismissPositionRetry) { button ->
                         when (button) {
-                            RetryButton.CLOSE -> session.closePositionRetry()
+                            RetryButton.CLOSE -> dismissPositionRetry()
                             RetryButton.SEARCH -> {
                                 session.searchInsteadOfPosition()
                                 openLocations()
                             }
                             RetryButton.APP_SETTINGS -> {
-                                session.closePositionRetry()
+                                dismissPositionRetry()
                                 openAppSettings()
                             }
                             RetryButton.LOCATION_SETTINGS -> {
-                                session.closePositionRetry()
+                                dismissPositionRetry()
                                 openLocationSettings()
                             }
                             RetryButton.RETRY -> session.confirmPositionRetry()
                         }
                     }
                 }
-                if (retry) RetryDialog(onClose = {
+                if (retry && positionRetry == null) RetryDialog(onClose = {
                     if (!airLinkOpened && showLinkedAir) dismissAir()
                     session.closeRetry()
-                }, onRetry = {
-                    if (showLinkedAir) airRetryApply = applies
-                    session.confirmRetry()
-                })
+                }, onRetry = session::confirmRetry)
                 // Last, so no popup the session opened covers a widget's prompt (#3487).
                 widgetPrompt?.let { WidgetPromptPopup(it, state, onWidgetChoice) }
             },
@@ -1188,8 +1187,8 @@ fun AppContent(
                     rememberAirTab(state, entries, loading, theme, bellHost, airCode.takeUnless { airLinkTarget != null && reachedAirTarget && !matchingAirLink }, applies, onWeather = { navigation.selected = airBack?.origin ?: Tab.HOURLY },
                         onUnits = openUnits, locating = locating, onShown = { airShown = it }, regional = regional,
                         regionalAir = regionalAir.takeIf { regionalTab == tab }, retainMetric = showLinkedAir,
-                        explicitReady = selectedEntry != null && !retry,
-                        explicitPending = weatherLoading || awaitingRetry || regional?.airLoading == true)
+                        explicitReady = selectedEntry != null && !airPrompt,
+                        explicitPending = airWeatherPending || regional?.airLoading == true)
                 }
                 else -> placesPage?.let { page ->
                     // A new visit gets a new tab: its state and its opening run again.
