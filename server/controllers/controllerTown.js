@@ -2422,8 +2422,18 @@ function ControllerTown() {
         var attemptedAreaNos = [];
         async.waterfall([
                 function findAreaNo(callback) {
+                    var lookupRegion = req.params.region;
+                    if (lookupRegion === '강원특별자치도') {
+                        lookupRegion = '강원도';
+                    }
+                    else if (lookupRegion === '전북특별자치도' || lookupRegion === '전북자치도') {
+                        lookupRegion = '전라북도';
+                    }
+                    else if (lookupRegion === '전남광주통합특별시') {
+                        lookupRegion = ['동구', '서구', '남구', '북구', '광산구'].indexOf(req.params.city) >= 0 ? '광주광역시' : '전라남도';
+                    }
                     var query = {
-                        "town.first": req.params.region,
+                        "town.first": lookupRegion,
                         "town.second": req.params.city,
                         "town.third" : req.params.town
                     };

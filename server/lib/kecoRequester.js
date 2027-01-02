@@ -133,11 +133,12 @@ Keco.prototype.getCtprvnSidoList = function() {
 /**
  *
  * @param regionName
+ * @param [cityName]
  * @returns {string}
  */
-Keco.prototype.convertRegionToSido = function(regionName) {
+Keco.prototype.convertRegionToSido = function(regionName, cityName) {
     switch (regionName) {
-        case '강원도': case '강원':
+        case '강원특별자치도': case '강원도': case '강원':
             return '강원';
         case '서울특별시': case '서울시': case '서울':
             return '서울';
@@ -165,7 +166,9 @@ Keco.prototype.convertRegionToSido = function(regionName) {
             return '인천';
         case '전라남도':case '전남':
             return '전남';
-        case '전라북도':case '전북':
+        case '전남광주통합특별시':
+            return ['동구', '서구', '남구', '북구', '광산구'].indexOf(cityName) >= 0 ? '광주' : '전남';
+        case '전북특별자치도': case '전북자치도': case '전라북도': case '전북':
             return '전북';
         case '제주특별자치도':case '제주도':case '제주':
             return '제주';

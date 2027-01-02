@@ -775,10 +775,10 @@ pub fn announcement_text(p: crate::domestic::publication::Publication) -> Option
         p.hour()
     ))
 }
-/// `keco.convertRegionToSido(regionName)`.
-pub fn region_to_sido(region: &str) -> &'static str {
+/// `keco.convertRegionToSido(regionName, cityName)`.
+pub fn region_to_sido(region: &str, city: &str) -> &'static str {
     match region {
-        "강원도" | "강원" => "강원",
+        "강원특별자치도" | "강원도" | "강원" => "강원",
         "서울특별시" | "서울시" | "서울" => "서울",
         "경기도" | "경기" => "경기",
         "경상남도" | "경남" => "경남",
@@ -792,7 +792,14 @@ pub fn region_to_sido(region: &str) -> &'static str {
         "충청남도" | "충남" => "충남",
         "인천광역시" | "인천시" | "인천" => "인천",
         "전라남도" | "전남" => "전남",
-        "전라북도" | "전북" => "전북",
+        "전남광주통합특별시" => {
+            if matches!(city, "동구" | "서구" | "남구" | "북구" | "광산구") {
+                "광주"
+            } else {
+                "전남"
+            }
+        }
+        "전북특별자치도" | "전북자치도" | "전라북도" | "전북" => "전북",
         "제주특별자치도" | "제주도" | "제주" => "제주",
         "세종특별자치시" | "세종시" | "세종" => "세종",
         _ => "",
@@ -800,15 +807,20 @@ pub fn region_to_sido(region: &str) -> &'static str {
 }
 /// `_convertDustFrcstRegion(region, city)` over `manager.codeTable` (`region.csv`).
 pub fn dust_region(region: &str, city: &str) -> String {
-    let sido = region_to_sido(region);
+    let sido = region_to_sido(region, city);
     if sido != "강원" && sido != "경기" {
         return sido.into();
     }
+    let lookup_region = if region == "강원특별자치도" {
+        "강원도"
+    } else {
+        region
+    };
     let u: Vec<u16> = crate::domestic::kma::js::units(city);
     let city = crate::domestic::kma::js::from16(&u[..u.len().min(3)]);
     let name = super::region_table()
         .iter()
-        .find(|r| r.first == region && r.second == city)
+        .find(|r| r.first == lookup_region && r.second == city)
         .map(|r| r.region_name.as_str());
     match name {
         Some("강원동부") => "영동".into(),
@@ -988,5 +1000,62 @@ mod tests {
         let want = OrderedJson::String(name.encode_utf16().collect());
         assert_eq!(out.get("stationName"), Some(&want));
         assert_eq!(out.get("attribution"), Some(&want));
+    }
+
+    #[test]
+    fn region_to_sido_normalizes_renamed_and_merged_provinces() {
+        assert_eq!(region_to_sido("강원특별자치도", ""), "강원");
+        assert_eq!(region_to_sido("강원도", ""), "강원");
+        assert_eq!(region_to_sido("강원", ""), "강원");
+
+        assert_eq!(region_to_sido("전북특별자치도", ""), "전북");
+        assert_eq!(region_to_sido("전북자치도", ""), "전북");
+        assert_eq!(region_to_sido("전라북도", ""), "전북");
+        assert_eq!(region_to_sido("전북", ""), "전북");
+
+        for district in ["동구", "서구", "남구", "북구", "광산구"] {
+            assert_eq!(
+                region_to_sido("전남광주통합특별시", district),
+                "광주",
+                "{district}"
+            );
+        }
+        for city in ["목포시", "여수시", "순천시", ""] {
+            assert_eq!(region_to_sido("전남광주통합특별시", city), "전남", "{city}");
+        }
+
+        assert_eq!(region_to_sido("광주광역시", ""), "광주");
+        assert_eq!(region_to_sido("전라남도", ""), "전남");
+        assert_eq!(region_to_sido("경기도", ""), "경기");
+        assert_eq!(region_to_sido("", ""), "");
+        assert_eq!(region_to_sido("알수없는도", "없음시"), "");
+    }
+
+    #[test]
+    fn dust_region_normalizes_renamed_and_merged_provinces() {
+        assert_eq!(dust_region("강원특별자치도", "강릉시"), "영동");
+        assert_eq!(dust_region("강원도", "강릉시"), "영동");
+        assert_eq!(dust_region("강원특별자치도", "평창군"), "영서");
+        assert_eq!(dust_region("강원특별자치도", "춘천시"), "영서");
+        assert_eq!(dust_region("강원도", "춘천시"), "영서");
+
+        assert_eq!(dust_region("전북특별자치도", "전주시완산구"), "전북");
+        assert_eq!(dust_region("전북자치도", "전주시완산구"), "전북");
+        assert_eq!(dust_region("전라북도", "전주시완산구"), "전북");
+
+        for district in ["동구", "서구", "남구", "북구", "광산구"] {
+            assert_eq!(
+                dust_region("전남광주통합특별시", district),
+                "광주",
+                "{district}"
+            );
+        }
+        for city in ["목포시", "여수시", ""] {
+            assert_eq!(dust_region("전남광주통합특별시", city), "전남", "{city}");
+        }
+
+        assert_eq!(dust_region("경기도", "수원시팔달구"), "경기남부");
+        assert_eq!(dust_region("경기도", "의정부시"), "경기북부");
+        assert_eq!(dust_region("알수없는도", "없음시"), "");
     }
 }

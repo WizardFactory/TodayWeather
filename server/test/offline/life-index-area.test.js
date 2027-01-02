@@ -20,7 +20,7 @@ function load(file, dependencies, logs) {
     return module.exports;
 }
 function harness(options = {}) {
-    const reads = [], geoQueries = [], logs = [];
+    const reads = [], addressQueries = [], geoQueries = [], logs = [];
     let mfds = 0, next = 0;
     const exact = {areaNo: 4119700000, geo: [126.8, 37.48]};
     const nearby = options.nearby || [exact, {areaNo: 4119900000}, {areaNo: 4119086000}];
@@ -35,7 +35,7 @@ function harness(options = {}) {
         async, '../lib/kmaTimeLib': time, '../models/kma/kma.lifeindex.model': model
     }, logs);
     const areas = {find: query => {
-        if (query.geo) { geoQueries.push(query); }
+        if (query.geo) { geoQueries.push(query); } else { addressQueries.push(query); }
         return {limit: n => ({lean: () => ({exec: cb => setImmediate(() =>
             cb(query.geo ? options.nearAreaError : options.areaError, (query.geo ? nearby : options.noAddress ? [] : [exact]).slice(0, n)))})})};
     }};
@@ -45,7 +45,7 @@ function harness(options = {}) {
     }, logs);
     const req = {sessionID: 'area-regression', params: {region: '경기도', city: '부천시소사구', town: ''},
         gCoord: {lon: 126.81, lat: 37.49}, midData: {dailyData: [{date: '20261003'}]}, current: {date: '20261003'}};
-    return {controller, req, reads, geoQueries, logs,
+    return {controller, req, reads, addressQueries, geoQueries, logs,
         run: () => new Promise(resolve => new Town().getLifeIndexKma(req, {}, () => {
             next++; resolve({mfds, next});
         }))};
@@ -251,4 +251,29 @@ test('R2183-3 past-date rows in every candidate omit indices without warning', a
     assert.equal(h.logs.filter(x => x.level === 'warn').length, 0);
     const err = await new Promise(resolve => h.controller.appendData2(4119900000, [{date: '20261003'}], resolve));
     assert.equal(err.code, 'LIFE_INDEX_NOT_FOUND');
+});
+
+test('findAreaNo normalizes renamed and merged provinces before querying modelAreaNo (#3572)', async () => {
+    const cases = [
+        {region: '강원특별자치도', city: '춘천시', town: '', wantFirst: '강원도'},
+        {region: '전북특별자치도', city: '전주시완산구', town: '', wantFirst: '전라북도'},
+        {region: '전북자치도', city: '전주시완산구', town: '', wantFirst: '전라북도'},
+        {region: '전남광주통합특별시', city: '동구', town: '', wantFirst: '광주광역시'},
+        {region: '전남광주통합특별시', city: '서구', town: '', wantFirst: '광주광역시'},
+        {region: '전남광주통합특별시', city: '남구', town: '', wantFirst: '광주광역시'},
+        {region: '전남광주통합특별시', city: '북구', town: '', wantFirst: '광주광역시'},
+        {region: '전남광주통합특별시', city: '광산구', town: '', wantFirst: '광주광역시'},
+        {region: '전남광주통합특별시', city: '목포시', town: '', wantFirst: '전라남도'},
+        {region: '전남광주통합특별시', city: '', town: '', wantFirst: '전라남도'},
+        {region: '경기도', city: '부천시소사구', town: '', wantFirst: '경기도'}
+    ];
+    for (const c of cases) {
+        const h = harness({noAddress: true});
+        h.req.params = {region: c.region, city: c.city, town: c.town};
+        await h.run();
+        assert.equal(h.addressQueries.length, 1, `${c.region}/${c.city}`);
+        assert.equal(h.addressQueries[0]['town.first'], c.wantFirst, `${c.region}/${c.city}`);
+        assert.equal(h.addressQueries[0]['town.second'], c.city, `${c.region}/${c.city}`);
+        assert.equal(h.addressQueries[0]['town.third'], c.town, `${c.region}/${c.city}`);
+    }
 });

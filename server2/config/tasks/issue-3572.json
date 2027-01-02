@@ -1,0 +1,44 @@
+{
+  "task": "issue-3572",
+  "issue": "https://github.com/WizardFactory/TodayWeather/issues/3572",
+  "scope": "Normalize renamed and merged Korean provinces (강원특별자치도, 전북특별자치도/전북자치도, 전남광주통합특별시) in AirKorea dust forecast region resolution and KMA life-index primary areaNo lookups across server1 and server2",
+  "server2_paths": [
+    "server2/config/tasks/issue-3572.json",
+    "server2/src/domestic/kma/source/airkorea.rs",
+    "server2/src/domestic/kma/source/life.rs",
+    "server2/tests/domestic/air.rs",
+    "server2/tests/domestic/air_s3.rs"
+  ],
+  "outside": [
+    {
+      "path": "server/lib/kecoRequester.js",
+      "category": "legacy-coexistence",
+      "reason": "Normalize 강원특별자치도, 전북특별자치도/전북자치도, and 전남광주통합특별시 inline in Keco.prototype.convertRegionToSido for legacy server1 parity"
+    },
+    {
+      "path": "server/controllers/kecoController.js",
+      "category": "legacy-coexistence",
+      "reason": "Pass city to convertRegionToSido and normalize 강원특별자치도 to 강원도 in _convertDustFrcstRegion for legacy server1 parity"
+    },
+    {
+      "path": "server/controllers/controllerTown.js",
+      "category": "legacy-coexistence",
+      "reason": "Normalize 강원특별자치도, 전북특별자치도/전북자치도, and 전남광주통합특별시 inline in findAreaNo before querying modelAreaNo for legacy server1 parity"
+    },
+    {
+      "path": "server/test/offline/keco-region.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression tests for AirKorea sido and dust forecast region normalization"
+    },
+    {
+      "path": "server/test/offline/life-index-area.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression test asserting normalized town.first passed to modelAreaNo.find"
+    },
+    {
+      "path": "server/test/offline/run.js",
+      "category": "legacy-coexistence",
+      "reason": "Register keco-region.test.js in the offline test runner"
+    }
+  ]
+}
