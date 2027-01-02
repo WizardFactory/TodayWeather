@@ -32,6 +32,21 @@ try {
   assert.equal(rejected.body.result.structuredContent.status, 'permission_required');
   assert.equal(service.calls.length, calls + 1);
   assert.ok(service.calls.every(call => call.method === 'GET'));
+  const pollen = {
+    de: 'Kiefer: Niedrig', en: 'Pine: Low', es: 'Pino: Bajo', fr: 'Pin: Faible',
+    ja: 'マツ: 少ない', ko: '소나무: 낮음', pt: 'Pinheiro: Baixo',
+  };
+  for (const [language, reading] of Object.entries(pollen)) {
+    const reply = await tool(service, 'get_weather', {
+      language, place: seoul, time: { kind: 'civil', day: 'tomorrow' }, view: 'life', metrics: ['pollen'],
+    });
+    const answer = reply.body.result.structuredContent;
+    assert.ok(answer.facts.some(fact => fact.metric === 'pollen' && fact.value === 'kma_pine_grade_0'));
+    assert.ok(answer.summary.includes(reading), answer.summary);
+    assert.ok(!answer.summary.includes('kma_pine_grade_0'), answer.summary);
+  }
+  assert.equal(service.calls.length, calls + 1 + Object.keys(pollen).length);
+  console.log('PASS authenticated KMA pollen in seven languages');
   console.log('PASS authenticated modern briefing, ambiguity, card reuse, Google JSON text, precipitation onset and denied point');
   console.log(JSON.stringify({ weatherReads: service.calls.length, writes: 0 }));
 } finally {

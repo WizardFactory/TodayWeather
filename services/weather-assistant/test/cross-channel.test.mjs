@@ -187,7 +187,14 @@ test('Portuguese assistant answers and discovery use Brazilian Portuguese', () =
     ...['AppShortcuts', 'Localizable'].map(table =>
       readFileSync(new URL('ios/Support/AssistantLocalizations/pt.lproj/' + table + '.strings', root), 'utf8')),
     readFileSync(new URL('android/app/src/assistant/res/values-pt/weather_app_functions_strings.xml', root), 'utf8'),
-    ...readFileSync(new URL(serviceRoot + 'src/http/tools.ts', root), 'utf8').matchAll(/^    pt: (.*)$/gm),
+    ...[
+      serviceRoot + 'src/http/tools.ts',
+      serviceRoot + 'src/http/card.ts',
+      serviceRoot + 'src/presentation/format.ts',
+      'ios/Core/Sources/TWDomain/Assistant/AssistantPresentation.swift',
+      'android/app/src/assistant/kotlin/net/wizardfactory/todayweather/assistant/WeatherAppFunctions.kt',
+    ].flatMap(path => [...readFileSync(new URL(path, root), 'utf8')
+      .matchAll(/^\s*(?:"?pt"?:|\* - pt —) (.*)$/gm)].map(match => match[1])),
   ];
   for (const text of sources) {
     assert.doesNotMatch(String(text), /\b(?:ozono|azoto|respetiva|introduza|ligaç(?:ão|ões)|utilizador)\b|\bface a\b/iu);

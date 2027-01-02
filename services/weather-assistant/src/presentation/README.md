@@ -12,7 +12,17 @@ produce a catalog link.
   and decisions. Compatible daily temperature lows and highs share a date
   and retain their units. For a window with additional entries beyond the text
   limit, send the structured facts alongside the summary when the host supports
-  them. Cards and detail links are optional.
+  them. Cards and detail links are optional. The text and MCP card translate
+  KMA and Google pollen categories through the same presentation catalog. Valid
+  indices for unknown plants display the general pollen label and level, and
+  malformed values display as unavailable. Structured facts retain their codes.
+  The card deduplicates identical pollen rows and keeps different readings for
+  a shared place and day within its row limit.
+- The catalog owns Brazilian Portuguese assistant wording and the localized
+  pollen kinds and levels. After building the service, run
+  `node ios/tools/import_assistant_assets.mjs` from the repository root to
+  regenerate both native phrase copies. The `--check` flag verifies the copies.
+  Upstream ranked summary prose uses English for Portuguese, Spanish and French.
 - `resolvePresentationPreferences(tags, savedUnits, explicit, deviceRegion)`
   supplies a supported wire language and separately selects a device region.
   The optional `preferences(context)` hook supplies trusted device or profile

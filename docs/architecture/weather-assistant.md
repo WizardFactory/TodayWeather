@@ -16,7 +16,7 @@ after the answer. [Request sequence](diagrams/weather-assistant.html) ·
 | Google MCP profile | `/mcp/google/v1` uses a separate opt-in, stateless 2025-11-25 binding with a stable tool list. The entire result is serialized JSON in TextContent. |
 | Native public-name fallback | `POST /v1/places/resolve` requires a configured HTTPS authority and a separate short-lived app grant. An explicit public-name miss can use this route when the adapter is configured. The body contains language and a public query with optional hints, or one scoped reference. An exact authenticated catalog match can include a separate public catalog point. |
 | iOS | With `TW_WEATHER_ASSISTANT` compiled in, `WeatherReadIntent` and the App Shortcuts provider request an on-device read using a local entity or an explicit public place. The app target omits assistant registration by default. |
-| Android | With `twWeatherAppFunctions=true`, six AppFunctions and their generated inventory are packaged. Their service and private preview are enabled on API 36 and later. The default APK omits the assistant service, inventory and resources. |
+| Android | With `twWeatherAppFunctions=true`, six AppFunctions and their generated inventory are packaged. The weather description says hourly results are individual samples and can have gaps. Their service and private preview are enabled on API 36 and later. The default APK omits the assistant service, inventory and resources. |
 | WebApp | Existing catalog and verified public point links open the weather or air view after an explicit action. The desktop and standalone PWA exercise the same detail contract. |
 
 The Node service binds to loopback. The default entry point has no active
@@ -34,6 +34,18 @@ The optional native transport sends explicit public queries only. It accepts a
 point only from a validated exact catalog envelope, and falls back to
 clarification if the lookup has no usable match.
 
+Before requesting a lookup grant, the native apps compare the name and locality
+against fixed private aliases and stored names and addresses, including the
+current-position row. They split each field and stored label on commas,
+semicolons, slashes, ideographic commas and Arabic commas. A request stays local
+if it contains every part of a private label across those fields, regardless of
+order. Comparison ignores case, width, whitespace runs, diacritics and edge
+punctuation. Reworded or shortened labels can escape this whole-part check. The
+service checks the same fixed aliases before a place-provider lookup. All three
+reject coordinate-like text after compatibility normalization and whitespace
+collapsing, including decimal pairs with Unicode digits and separators. Raw
+control and format characters also block lookup.
+
 ## Weather evidence and answers
 
 The service reads a fixed Weather API origin and allows only the versioned
@@ -42,6 +54,12 @@ unapproved use or attribution, invalid places and unresolved times stop the
 affected read. Time resolution uses one request instant, IANA local calendars
 and half-open windows. Repeated times can prompt for an offset. Missing or
 reversed intervals do not produce a substitute forecast.
+
+Domestic source rows at 24:00 belong to the next local calendar day. If the
+clock skips midnight, the row uses the first valid instant of that day. A dry
+23:00 sample from the same issue can establish onset when the window starts at
+the next day's boundary. The 24:00 sample falls outside a window that ends
+there. A wall clock entered by a user still ranges from 00:00 to 23:59.
 
 Facts carry a source, time span, coverage, retrieval time and verified expiry.
 A missing issue or observation timestamp remains a typed gap. Retrieval time
@@ -58,8 +76,18 @@ or terrain evidence suppresses the affected decision. The known facts and
 reasons remain available.
 
 Answers support Korean, English, Japanese, Spanish, Portuguese, German and
-French. Discovery metadata and host-language availability have their own
-scope. Output can contain an allowlisted public preview. Details for a saved
+French. Assistant-owned Portuguese text uses Brazilian Portuguese. The
+upstream ranked summary is available in English, Korean, Japanese, German and
+Chinese. Briefings in Portuguese, Spanish and French display that line in
+English. Discovery metadata and host-language availability have their own
+scope.
+
+The presentation catalog localizes KMA pollen grades and Google pollen
+indices. The structured facts retain their original codes. A valid index for
+an unlisted plant appears as general pollen with the index level. A malformed
+reading displays as unavailable. The MCP card keeps distinct pollen readings
+for the same day and place within its row limit. Android's current weather
+request supplies KMA pollen grades. Output can contain an allowlisted public preview. Details for a saved
 place use an in-process action and require the appropriate local authorization.
 Private point coordinates, labels and app identifiers are excluded from
 external links and service observations. Opening an existing link leaves
