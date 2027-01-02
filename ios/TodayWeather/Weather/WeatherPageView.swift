@@ -127,7 +127,9 @@ struct WeatherPageView: View {
                     $0.owner == "compatibility" && regional?.state.allowsCompatibility == true ? nil : $0.messages
                 }
                 WeatherBlockView(block: .header, content: content, theme: theme, actions: controls,
-                                 messages: messages, warningAction: regional?.state.openWarnings)
+                                 messages: messages, warningAction: regional.map { presentation in
+                                     { openWarning("regional-warning", perform: presentation.state.openWarnings) }
+                                 })
                 Spacer().frame(height: WeatherMetrics.gap)
                 if lostReturnAnchor, let regional {
                     Text(regional.catalog("LOC_FORECAST_UNAVAILABLE"))
@@ -171,13 +173,17 @@ struct WeatherPageView: View {
                         }
                         if regional.state.hasWarningDetails || forecast.country == "KR" {
                             Button {
-                                if regional.state.hasWarningDetails { regional.state.openWarningList() }
+                                if regional.state.hasWarningDetails {
+                                    openWarning("regional-warning-list", perform: regional.state.openWarningList)
+                                }
                                 else { actions.perform(.warnings) }
                             } label: {
                                 Label(regional.catalog("LOC_FORECAST_WARNINGS"), systemImage: "exclamationmark.circle")
                                     .frame(minHeight: 44)
                             }
                             .accessibilityIdentifier("regional-warning-list")
+                            .accessibilityFocused($forecastFocus, equals: "regional-warning-list")
+                            .focused($keyboardFocus, equals: "regional-warning-list")
                         }
                     }
                     .modifier(RegionalContentColumn())
@@ -295,6 +301,12 @@ struct WeatherPageView: View {
         presentation.state.openReading(instant, daily: daily)
     }
 
+    private func openWarning(_ focus: String, perform: () -> Void) {
+        lostReturnAnchor = false
+        detailReturn = capture(focus)
+        perform()
+    }
+
     private func readingList(_ forecast: RegionalForecast, presentation: RegionalWeatherPresentation, daily: Bool) -> some View {
         ForecastReadingList(forecast: forecast, presentation: presentation, daily: daily,
                             accessibilityFocus: $forecastFocus, keyboardFocus: $keyboardFocus,
@@ -303,6 +315,14 @@ struct WeatherPageView: View {
 
     private func returnFocus(_ key: String) -> String {
         if key == "regional-inline-air" { return regional?.state.forecast?.hasAir == true ? key : "forecast-chart" }
+        if key == "regional-warning" || key == "regional-warning-list" {
+            if key == "regional-warning",
+               regional?.state.presentation?.messages.contains(where: { $0.action == "warnings" && !$0.isRanked }) == true {
+                return key
+            }
+            return regional?.state.hasWarningDetails == true || regional?.state.forecast?.country == "KR"
+                ? "regional-warning-list" : "forecast-chart"
+        }
         guard key.hasPrefix("forecast-day-"), let value = Double(key.dropFirst("forecast-day-".count)),
               let forecast = regional?.state.forecast else { return key }
         let date = Date(timeIntervalSince1970: value)
@@ -726,7 +746,7 @@ struct MainBox: View {
             }
         }
         .accessibilityIdentifier(key)
-        .modifier(ForecastTargetFocus(binding: message.action == "air" ? semanticFocus : nil, key: key))
+        .modifier(ForecastTargetFocus(binding: message.action == "air" || key == "regional-warning" ? semanticFocus : nil, key: key))
     }
 
     private static func rankedRowSpacing(_ rows: [RankedForecastRow], scale: TextScale) -> CGFloat {

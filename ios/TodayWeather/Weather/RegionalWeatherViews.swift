@@ -466,7 +466,7 @@ struct RegionalWeatherSheet: ViewModifier {
                 .padding(.top, 8)
                 Divider()
                 ScrollView {
-                    if let forecast = state.forecast {
+                    if let forecast = sheet == .warnings ? state.warningActionForecast : state.forecast {
                         switch sheet {
                         case .warnings, .warningList:
                             WarningDetails(forecast: forecast, catalog: catalog, continuationIds: state.presentation?.continuationIds ?? [],

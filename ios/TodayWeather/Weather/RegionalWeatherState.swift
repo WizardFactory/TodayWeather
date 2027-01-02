@@ -35,9 +35,13 @@ final class RegionalWeatherState {
     private let session: WeatherSession
     private let shell: ShellModel
     private var request: Request?
+    private var readingGeneration: String?
     private var warnings: CoordinateWarnings?
+    private var actionWarnings: CoordinateWarnings?
     private var air: CoordinateAirForecast?
     private var pollen: CoordinatePollenForecast?
+    private var airTicket: SelectionProducts.Dispatch?
+    private var pollenTicket: SelectionProducts.Dispatch?
     private var detailWarnings: CoordinateWarnings?
     private var detailAir: CoordinateAirForecast?
     private var detailPollen: CoordinatePollenForecast?
@@ -55,7 +59,10 @@ final class RegionalWeatherState {
     var sheet: Sheet?
     private(set) var sheetDismissals = 0
 
-    func sheetDismissed() { sheetDismissals += 1 }
+    func sheetDismissed() {
+        sheetDismissals += 1
+        if sheet != .warnings { actionWarnings = nil }
+    }
 
     var reading: Date?
     var isDailyReading = false
@@ -139,6 +146,8 @@ final class RegionalWeatherState {
         if newVisit {
             products.enter(current, targets: available)
             warningTicket = nil
+            airTicket = nil
+            pollenTicket = nil
             airMemory = airMemory.filter { $0.value.1.validUntil > now }
             pollenMemory = pollenMemory.filter { $0.value.1.validUntil > now }
             warningMemory = warningMemory.filter { _, receipt in
@@ -153,9 +162,11 @@ final class RegionalWeatherState {
             for target in available {
                 if let receipt = airMemory[target], products.reuse(receipt.0, at: instant, zone: entry?.timeZoneId) {
                     air = receipt.1
+                    airTicket = receipt.0
                 }
                 if let receipt = pollenMemory[target], products.reuse(receipt.0, at: instant, zone: entry?.timeZoneId) {
                     pollen = receipt.1
+                    pollenTicket = receipt.0
                 }
             }
         } else {
@@ -201,19 +212,36 @@ final class RegionalWeatherState {
             units: state.units, locale: Locale(identifier: shell.locale.acceptLanguage), text: { catalog($0) })
     }
 
-    var forecast: RegionalForecast? {
+    var forecast: RegionalForecast? { forecast(forWarningAction: false) }
+    var warningActionForecast: RegionalForecast? { forecast(forWarningAction: true) }
+
+    private func forecast(forWarningAction: Bool) -> RegionalForecast? {
         guard let place = session.selected, !place.disable, let state = session.state else { return nil }
         let entry = session.repository.regionalEntry(place)
         let city = city(place, entry: entry)
         let matches = matchesRequest(city, units: state.units)
-        let shownWarnings = warningTicket == nil ? detailWarnings ?? warnings : warnings
-        let shownAir = detailAir.flatMap { now < $0.validUntil ? $0 : nil } ?? air
-        let shownPollen = detailPollen.flatMap { now < $0.validUntil ? $0 : nil } ?? pollen
+        let shownWarnings = forWarningAction ? actionWarnings : originalWarningRows.isEmpty ? detailWarnings : warnings
+        let current = scope(for: place, entry: entry, units: state.units)
+        let matchingReading = matches && matchingReadingGeneration(entry)
+        let canUseReceipt = matchingReading && selectionActive && selectionScope == current &&
+            (current.status == "live" || current.status == "failed")
+        let instant = ForecastPresentation.milliseconds(now)
+        let acceptedAir = canUseReceipt && airTicket.map {
+            $0.target.key == current.generation &&
+            ForecastPresentation.canReplace(air?.selectionPayload, target: $0.target, scope: current, at: instant)
+        } == true
+        let acceptedPollen = canUseReceipt && pollenTicket.map {
+            $0.target.key == current.generation &&
+            ForecastPresentation.canReplace(pollen?.selectionPayload, target: $0.target, scope: current, at: instant,
+                                            zone: entry?.timeZoneId)
+        } == true
+        let shownAir = acceptedAir ? air : detailAir.flatMap { now < $0.validUntil ? $0 : nil } ?? air
+        let shownPollen = acceptedPollen ? pollen : detailPollen.flatMap { now < $0.validUntil ? $0 : nil } ?? pollen
         let record = entry?.weather ?? JSONObject()
-        guard record["currentWeather"] != nil || matches && (shownAir != nil || shownWarnings != nil || detailWarnings != nil) else { return nil }
+        guard record["currentWeather"] != nil || matches && (shownAir != nil || shownWarnings != nil) else { return nil }
         return RegionalForecast(record: record, country: city.country, units: state.units, timeZoneId: entry?.timeZoneId,
-            now: now, air: matches && entry?.coordinateAirForecastAvailable == true ? shownAir : nil,
-            pollen: matches && entry?.coordinatePollenForecastAvailable == true ? shownPollen : nil,
+            now: now, air: matchingReading && entry?.coordinateAirForecastAvailable == true ? shownAir : nil,
+            pollen: matchingReading && entry?.coordinatePollenForecastAvailable == true ? shownPollen : nil,
             warnings: matches ? shownWarnings : nil,
             includeDomesticWarnings: connected && weatherLoad(place, units: state.units) != .failed &&
                 (entry.map { $0.isLive && (now.timeIntervalSince($0.loadedAt) < 600 ||
@@ -223,14 +251,18 @@ final class RegionalWeatherState {
 
     // The accepted bulletin owns its summary action. The manual list can also show
     // a matching bulletin whose request no longer has selection authority.
-    var showsWarningMarkers: Bool { warningTicket != nil }
+    private var originalWarningRows: [CoordinateWarnings.Warning] {
+        warnings?.current(at: now).warnings ?? []
+    }
+
+    var showsWarningMarkers: Bool { warningTicket != nil && !originalWarningRows.isEmpty }
     var hasWarningDetails: Bool { forecast?.hasWarning == true || !additionalWarnings.isEmpty }
 
     var additionalWarnings: [CoordinateWarnings.Warning] {
-        guard warningTicket != nil, let place = session.selected, !place.disable, let units = session.state?.units,
+        let acceptedRows = originalWarningRows
+        guard !acceptedRows.isEmpty, let place = session.selected, !place.disable, let units = session.state?.units,
               matchesRequest(city(place, entry: session.repository.regionalEntry(place)), units: units),
               let detailWarnings else { return [] }
-        let acceptedRows = warnings?.current(at: now).warnings ?? []
         return detailWarnings.current(at: now).warnings.filter { row in
             !acceptedRows.contains {
                 $0.payload == row.payload &&
@@ -242,6 +274,10 @@ final class RegionalWeatherState {
 
     private func matchesRequest(_ city: City, units: UnitSettings) -> Bool {
         request?.city == city && request?.units == units && request?.locale == shell.locale.acceptLanguage
+    }
+
+    private func matchingReadingGeneration(_ entry: WeatherEntry?) -> Bool {
+        request?.weatherDate == entry?.loadedAt && readingGeneration == entry?.selectionEvidence?.generation
     }
 
     var officialFooter: URL? {
@@ -260,7 +296,10 @@ final class RegionalWeatherState {
         }
     }
 
-    func openWarnings() { sheet = .warnings }
+    func openWarnings() {
+        actionWarnings = warningTicket == nil ? nil : warnings
+        sheet = .warnings
+    }
     func openWarningList() { sheet = .warningList }
 
     func closeForLink() {
@@ -278,6 +317,8 @@ final class RegionalWeatherState {
             if selectionActive {
                 selectionActive = false
                 warningTicket = nil
+                airTicket = nil
+                pollenTicket = nil
                 if let selectionScope { products.enter(selectionScope, targets: []) }
             }
             // Locations has no effect on transport for the same selected target.
@@ -285,7 +326,9 @@ final class RegionalWeatherState {
                 discardDetails()
             } else if let place, !place.disable, let units = session.state?.units,
                       matchesRequest(city(place, entry: entry), units: units) {
-                if request?.weatherDate != entry?.loadedAt {
+                if !matchingReadingGeneration(entry) {
+                    air = nil
+                    pollen = nil
                     detailAir = nil
                     detailPollen = nil
                 }
@@ -296,9 +339,13 @@ final class RegionalWeatherState {
         }
         let city = city(place, entry: entry)
         let next = Request(city: city, weatherDate: entry?.loadedAt, units: state.units, locale: shell.locale.acceptLanguage)
-        if !matchesRequest(city, units: state.units) {
+        if !matchesRequest(city, units: state.units) || !matchingReadingGeneration(entry) {
             air = nil
             pollen = nil
+            airTicket = nil
+            pollenTicket = nil
+            detailAir = nil
+            detailPollen = nil
         }
         reconcileSelection(place, entry: entry, units: state.units)
         if let pendingAir, pendingAir.key != city.key || pendingAir.location != city.location { self.pendingAir = nil }
@@ -327,10 +374,10 @@ final class RegionalWeatherState {
         if cityChanged || preferencesChanged {
             if warningTicket == nil { warnings = nil }
             detailWarnings = nil
-        }
-        if cityChanged || preferencesChanged || weatherChanged {
-            detailAir = nil
-            detailPollen = nil
+            if sheet == .warnings {
+                actionWarnings = nil
+                sheet = nil
+            }
         }
         if entry?.coordinateAirForecastAvailable != true {
             air = nil
@@ -341,6 +388,7 @@ final class RegionalWeatherState {
             detailPollen = nil
         }
         request = next
+        readingGeneration = entry?.selectionEvidence?.generation
         if warningContextChanged || (weatherChanged && !warningAlreadyRequested) {
             loadWarnings(place, request: next)
         }
@@ -371,6 +419,7 @@ final class RegionalWeatherState {
                                                            scope: dispatchedScope, at: at),
                            self.products.accept(airTicket, air: response, at: at) {
                             self.air = response
+                            self.airTicket = airTicket
                             self.detailAir = nil
                             self.airMemory[airTicket.target] = (airTicket, response)
                         } else if let response, self.session.now < response.validUntil,
@@ -385,6 +434,7 @@ final class RegionalWeatherState {
                                                            scope: dispatchedScope, at: at, zone: entry?.timeZoneId),
                            self.products.accept(pollenTicket, pollen: response, at: at, zone: entry?.timeZoneId) {
                             self.pollen = response
+                            self.pollenTicket = pollenTicket
                             self.detailPollen = nil
                             self.pollenMemory[pollenTicket.target] = (pollenTicket, response)
                         } else if let response, response.region == city.country, self.session.now < response.validUntil {
@@ -433,18 +483,22 @@ final class RegionalWeatherState {
     private func applyWarningResponse(_ response: CoordinateWarnings, city: City,
                                       ticket: SelectionProducts.Dispatch?, scope: ForecastSelectionScope?) {
         let country = response.selectionPayload?["location"]?["country"]?.stringValue
-        guard city.country == nil ? country != "KR"
-                : (country == city.country || (country == nil && city.country == "ES")) else { return }
+        guard city.country == nil ? country == nil || country == "FR" || country == "ES"
+                : (country == city.country || (country == nil && city.country == "ES")),
+              matchesWarningIssuer(response, country: city.country ?? country) else { return }
 
         if ForecastPresentation.authoritative(response, country: city.country, at: now) {
             if response.warnings.isEmpty {
                 detailWarnings = nil
                 if let ticket, products.empty(ticket) {
                     warnings = nil
+                    actionWarnings = nil
                     warningMemory[ticket.target] = nil
                     warningTicket = nil
-                } else if warningTicket == nil {
+                } else if warningTicket == nil,
+                          ticket.flatMap({ warningMemory[$0.target] })?.1.current(at: now).warnings.isEmpty != false {
                     warnings = nil
+                    actionWarnings = nil
                 }
                 return
             }
@@ -453,6 +507,7 @@ final class RegionalWeatherState {
                ForecastPresentation.canReplace(response.selectionPayload, target: ticket.target, scope: scope, at: instant),
                products.accept(ticket, warnings: response, at: instant) {
                 warnings = response
+                if sheet == .warnings { actionWarnings = response }
                 detailWarnings = nil
                 warningTicket = ticket
                 warningMemory[ticket.target] = (ticket, response)
@@ -461,19 +516,29 @@ final class RegionalWeatherState {
             }
         } else if warningTicket == nil, warnings?.current(at: now).warnings.isEmpty != false,
                   detailWarnings?.current(at: now).warnings.isEmpty != false,
-                  response.sources.contains(where: {
-                      $0.state == .current && ($0.asOf ?? .distantFuture) <= now && ($0.freshUntil ?? .distantPast) > now &&
-                      (city.country != "ES" || $0.issuer.lowercased() == "aemet")
-                  }), !response.current(at: now).warnings.isEmpty {
+                  !response.current(at: now).warnings.isEmpty {
             // Older Spanish payloads and unknown-country requests can supply an
             // original bulletin for manual reading without establishing authority.
             detailWarnings = response
         }
     }
 
+    private func matchesWarningIssuer(_ response: CoordinateWarnings, country: String?) -> Bool {
+        guard let issuer = response.sources.first?.issuer,
+              issuer == "meteo-france" && (country == nil || country == "FR") ||
+                issuer.lowercased() == "aemet" && (country == nil || country == "ES"),
+              response.sources.allSatisfy({ $0.issuer == issuer }) else { return false }
+        let current = response.sources.contains {
+            $0.state == .current && ($0.asOf ?? .distantFuture) <= now && ($0.freshUntil ?? .distantPast) > now
+        }
+        return current && response.warnings.allSatisfy { $0.issuer == issuer }
+    }
+
     private func clearSelectionMemory() {
         products = SelectionProducts()
         warningTicket = nil
+        airTicket = nil
+        pollenTicket = nil
         warningMemory.removeAll()
         airMemory.removeAll()
         pollenMemory.removeAll()
@@ -485,6 +550,7 @@ final class RegionalWeatherState {
         warningLoad?.cancel()
         warningResponseReceived = false
         warnings = nil
+        actionWarnings = nil
         detailWarnings = nil
         air = nil
         detailAir = nil
@@ -495,13 +561,12 @@ final class RegionalWeatherState {
     private func accepts(_ revision: Int) -> Bool {
         guard !Task.isCancelled, generation == revision, let place = session.selected, let state = session.state else { return false }
         let entry = session.repository.regionalEntry(place)
-        return request == Request(city: city(place, entry: entry), weatherDate: entry?.loadedAt,
-                                  units: state.units, locale: shell.locale.acceptLanguage)
+        return matchingReadingGeneration(entry) && matchesRequest(city(place, entry: entry), units: state.units)
     }
 
     private func reconcileAvailability() {
         let forecast = forecast
-        if sheet == .warnings && forecast?.hasWarning != true ||
+        if sheet == .warnings && warningActionForecast?.hasWarning != true ||
             sheet == .warningList && forecast?.hasWarning != true && additionalWarnings.isEmpty {
             sheet = nil
         }
@@ -521,12 +586,19 @@ final class RegionalWeatherState {
         utc.timeZone = .gmt
         let dailyBoundaries = [calendar.dateInterval(of: .day, for: now)?.end, utc.dateInterval(of: .day, for: now)?.end]
         let domesticExpiry = forecast?.domesticWarnings.isEmpty == false ? request?.weatherDate?.addingTimeInterval(600) : nil
+        // A point disappears from detail at its instant and loses selection eligibility one millisecond later.
+        let airEligibility = airTicket == nil ? [] : (air?.rows ?? []).compactMap { row in
+            RegionalForecast.instant(row["at"]?.stringValue)?.addingTimeInterval(0.001)
+        }
         let times = dailyBoundaries + [calendar.dateInterval(of: .hour, for: now)?.end, presentation?.nextChange,
                                       RegionalForecast.nextWarningBoundary(warnings, after: now),
+                                      RegionalForecast.nextWarningBoundary(actionWarnings, after: now),
                                       RegionalForecast.nextWarningBoundary(detailWarnings, after: now),
+                                      RegionalForecast.instant(air?.selectionPayload?["expiresAt"]?.stringValue),
                                       forecast?.nextAirBoundary, air?.validUntil, detailAir?.validUntil,
                                       pollen?.validUntil, detailPollen?.validUntil, domesticExpiry,
-                                      forecast?.policy.uvWindow.map { Date(timeIntervalSince1970: $0.endMs / 1000) }]
+                                      forecast?.policy.uvWindow.map { Date(timeIntervalSince1970: $0.endMs / 1000) }] +
+            airEligibility.map(Optional.some)
         guard let next = times.compactMap({ $0 }).filter({ $0 > now }).min() else { return }
         deadline = Task { [weak self] in
             guard let session = self?.session else { return }
