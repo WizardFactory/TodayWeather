@@ -495,7 +495,7 @@ async fn forecast_zone_fields_come_from_the_newest_list_alone() {
     .await;
     let now = 1_791_936_000_000.;
     let zones = source(&peer, now).zones(now, deadline()).await.unwrap();
-    let found = zones.find_by_name("서울특별시", "종로구");
+    let found = zones.find_by_name("서울특별시", "종로구", "");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].get("ht"), None, "the newest list has no ht");
     assert_eq!(zones.docs().len(), 1);
@@ -548,7 +548,7 @@ async fn a_late_zone_list_completed_earlier_does_not_replace_the_newer_one() {
     let s3 = source(&peer, now);
     let warm = s3.zones(now, deadline()).await.unwrap();
     assert!(
-        warm.find_by_name("서울특별시", "종로구")[0]
+        warm.find_by_name("서울특별시", "종로구", "")[0]
             .get("ht")
             .is_none()
     );
@@ -566,7 +566,7 @@ async fn a_late_zone_list_completed_earlier_does_not_replace_the_newer_one() {
         &zone_docs(&cold),
         "warm refresh equals a cold read",
     );
-    let found = refreshed.find_by_name("서울특별시", "종로구");
+    let found = refreshed.find_by_name("서울특별시", "종로구", "");
     assert_eq!(found[0].get("ht"), None, "B stays: A is older");
     // A list completed later replaces it.
     put_zones(
@@ -583,6 +583,6 @@ async fn a_late_zone_list_completed_earlier_does_not_replace_the_newer_one() {
         &zone_docs(&cold),
         "the newer list replaces it, as a cold read selects it",
     );
-    assert!(replaced.find_by_name("서울특별시", "종로구").is_empty());
-    assert_eq!(replaced.find_by_name("인천광역시", "남동구").len(), 1);
+    assert!(replaced.find_by_name("서울특별시", "종로구", "").is_empty());
+    assert_eq!(replaced.find_by_name("인천광역시", "남동구", "").len(), 1);
 }

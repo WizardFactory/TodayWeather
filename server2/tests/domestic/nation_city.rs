@@ -37,8 +37,8 @@ impl KmaStore for Slow {
     fn mid_model(&self, model: MidModel, reg_id: &Value) -> StoreResult {
         self.0.mid_model(model, reg_id)
     }
-    fn forecast_zone(&self, region: &str, city: &str) -> StoreResult {
-        self.0.forecast_zone(region, city)
+    fn forecast_zone(&self, region: &str, city: &str, town: &str) -> StoreResult {
+        self.0.forecast_zone(region, city, town)
     }
     fn stn_hourly_and_min_rns(
         &self,

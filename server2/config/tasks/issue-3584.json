@@ -1,0 +1,50 @@
+{
+  "task": "issue-3584",
+  "issue": "https://github.com/WizardFactory/TodayWeather/issues/3584",
+  "scope": "Map Incheon Ongjin-gun Baengnyeong-myeon and Daecheong-myeon to dedicated KMA mid-term temperature zone 11A00101 (백령도) in server1 and server2, threading town through forecast zone lookup and server2 mids preloader",
+  "server2_paths": [
+    "server2/config/tasks/issue-3584.json",
+    "server2/examples/kma_response_first_measure/source.rs",
+    "server2/examples/zone_retry_smoke.rs",
+    "server2/src/domestic/kma/chain.rs",
+    "server2/src/domestic/kma/data.rs",
+    "server2/src/domestic/kma/mod.rs",
+    "server2/src/domestic/kma/source/mod.rs",
+    "server2/src/domestic/kma/source/zone.rs",
+    "server2/src/domestic/kma/source/zone_retry_tests.rs",
+    "server2/tests/domestic/air_forecast_s3.rs",
+    "server2/tests/domestic/nation_city.rs",
+    "server2/tests/domestic/observed_history.rs",
+    "server2/tests/domestic/parity_evidence.rs",
+    "server2/tests/domestic/recorded.rs",
+    "server2/tests/domestic/replay.rs",
+    "server2/tests/domestic/source.rs",
+    "server2/tests/domestic/source_s3.rs",
+    "server2/tests/domestic/source_s3_oracle.rs",
+    "server2/tests/domestic/towns.rs",
+    "server2/tests/domestic/zone_select.rs",
+    "server2/tests/solar_terms.rs"
+  ],
+  "outside": [
+    {
+      "path": "server/controllers/kma/kma.forecast.zone.controller.js",
+      "category": "legacy-coexistence",
+      "reason": "Map Incheon Ongjin-gun 백령면/대청면 to 백령도 (11A00101) in findForecastZoneByName for legacy server1 parity"
+    },
+    {
+      "path": "server/controllers/controllerTown.js",
+      "category": "legacy-coexistence",
+      "reason": "Forward townName from getAllDataFromDb and getMid through _findForecastZoneByName to findForecastZoneByName"
+    },
+    {
+      "path": "server/test/offline/daily-forecast.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Update _findForecastZoneByName stub to 4 parameters and assert req.params.town forwarding"
+    },
+    {
+      "path": "server/test/offline/forecast-zone.test.js",
+      "category": "legacy-coexistence",
+      "reason": "Add offline regression tests covering all 7 Ongjin-gun townships, empty town, 강화군, and mainland Incheon"
+    }
+  ]
+}

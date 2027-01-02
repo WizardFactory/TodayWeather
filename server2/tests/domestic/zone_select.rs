@@ -294,12 +294,12 @@ async fn interleaved_page_times_order_lists_by_their_last_page() {
     let now = kst(NOW_DAY, 120000);
     let zones = source(&bucket, now).zones(now, deadline()).await.unwrap();
     assert_eq!(
-        zones.find_by_name("서울특별시", "종로구").len(),
+        zones.find_by_name("서울특별시", "종로구", "").len(),
         1,
         "A answers"
     );
     assert!(
-        zones.find_by_name("인천광역시", "남동구").is_empty(),
+        zones.find_by_name("인천광역시", "남동구", "").is_empty(),
         "B is not newer"
     );
     assert_eq!(zones.docs().len(), 1001, "A alone");

@@ -223,10 +223,10 @@ async fn store(memory: &Memory, records: &[RawRecord]) {
         .unwrap();
 }
 fn seoul(zones: &Zones) -> usize {
-    zones.find_by_name("서울특별시", "종로구").len()
+    zones.find_by_name("서울특별시", "종로구", "").len()
 }
 fn incheon_found(zones: &Zones) -> usize {
-    zones.find_by_name("인천광역시", "남동구").len()
+    zones.find_by_name("인천광역시", "남동구", "").len()
 }
 
 /// The injected wall clock (epoch milliseconds).
@@ -620,4 +620,37 @@ async fn a_reconfirmed_list_moves_the_check_time() {
     tokio::time::advance(Duration::from_secs(60)).await;
     read(&s, &clock).await;
     assert_eq!(memory.lists(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn mids_preloader_selects_baengnyeongdo_zone_by_town() {
+    let memory = Memory::default();
+    let clock = clock_at(noon());
+    let s = source(&memory, &clock, None, false);
+    let zones = Zones::packaged();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    for (town, expected_temp_zone) in [
+        ("백령면", "11A00101"),
+        ("대청면", "11A00101"),
+        ("연평면", "11B20201"),
+        ("", "11B20201"),
+    ] {
+        let loaded = s
+            .mids(
+                "인천광역시",
+                "옹진군",
+                town,
+                &zones,
+                noon(),
+                deadline,
+                deadline,
+            )
+            .await
+            .unwrap();
+        assert!(
+            loaded.contains_key(&(MidModel::Temp, expected_temp_zone.into())),
+            "town={town} expected {expected_temp_zone}, got keys={:?}",
+            loaded.keys().collect::<Vec<_>>()
+        );
+    }
 }

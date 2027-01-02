@@ -110,8 +110,8 @@ pub trait KmaStore {
     fn town_model(&self, model: TownModel, mx: &Value, my: &Value) -> StoreResult;
     /// DB 2.0: documents of `regId` sorted by `pubDate` descending; DB 1.0: the model documents.
     fn mid_model(&self, model: MidModel, reg_id: &Value) -> StoreResult;
-    /// `KmaForecastZoneCode.findForecastZoneByName(region, city).exec`.
-    fn forecast_zone(&self, region: &str, city: &str) -> StoreResult;
+    /// `KmaForecastZoneCode.findForecastZoneByName(region, city, town).exec`.
+    fn forecast_zone(&self, region: &str, city: &str, town: &str) -> StoreResult;
     /// `controllerKmaStnWeather.getStnHourlyAndMinRns(town, dateTime, current)`.
     fn stn_hourly_and_min_rns(&self, town: &Value, date_time: &str, current: &Value)
     -> StoreResult;

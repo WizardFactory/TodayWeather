@@ -243,11 +243,11 @@ test('an upsert failure leaves every other row unretired', async () => {
 
 const guideZones = [
     ['11B10101', '서울'], ['11F20501', '광주'], ['11B20702', '광주'], ['11D20402', '고성'], ['11H20404', '고성'],
-    ['11H10701', '대구'], ['11H10707', '군위'], ['11B20101', '강화'], ['11B20201', '인천'],
+    ['11H10701', '대구'], ['11H10707', '군위'], ['11B20101', '강화'], ['11B20201', '인천'], ['11A00101', '백령도'],
     ['21F20801', '목포'], ['11F20401', '여수'], ['11F20603', '순천'], ['21F20804', '무안']
 ].map(([regId, regName]) => ({regId, regName, regSp: 'C'})).concat([{regId: '11H10603', regName: '군위', regSp: 'C', retired: true}]);
-const lookup = (ctrl, region, city) => new Promise((resolve, reject) =>
-    ctrl.findForecastZoneByName(region, city).exec((err, rows) => err ? reject(err) : resolve(rows.map(r => r.regId))));
+const lookup = (ctrl, region, city, town) => new Promise((resolve, reject) =>
+    ctrl.findForecastZoneByName(region, city, town).exec((err, rows) => err ? reject(err) : resolve(rows.map(r => r.regId))));
 test('town mapping returns the guide codes, including 군위 for both provinces', async () => {
     const t = controller([], guideZones);
     for (const [region, city, expected] of [
@@ -260,6 +260,27 @@ test('town mapping returns the guide codes, including 군위 for both provinces'
         ['전남광주통합특별시', '여수시', '11F20401'], ['전남광주통합특별시', '순천시', '11F20603'],
         ['전남광주통합특별시', '무안군', '21F20804']]) {
         assert.deepEqual(await lookup(t.ctrl, region, city), [expected], region + ' ' + city);
+    }
+});
+
+test('Incheon Ongjin-gun maps 백령면 and 대청면 to 백령도 (11A00101) and other townships to 인천 (11B20201)', async () => {
+    const t = controller([], guideZones);
+    for (const [region, city, town, expected] of [
+        ['인천광역시', '옹진군', '백령면', '11A00101'],
+        ['인천광역시', '옹진군', '대청면', '11A00101'],
+        ['인천광역시', '옹진군', '연평면', '11B20201'],
+        ['인천광역시', '옹진군', '덕적면', '11B20201'],
+        ['인천광역시', '옹진군', '북도면', '11B20201'],
+        ['인천광역시', '옹진군', '영흥면', '11B20201'],
+        ['인천광역시', '옹진군', '자월면', '11B20201'],
+        ['인천광역시', '옹진군', '', '11B20201'],
+        ['인천광역시', '옹진군', undefined, '11B20201'],
+        ['인천광역시', '강화군', '강화읍', '11B20101'],
+        ['인천광역시', '강화군', '', '11B20101'],
+        ['인천광역시', '남동구', '구월동', '11B20201'],
+        ['인천광역시', '남동구', '', '11B20201']
+    ]) {
+        assert.deepEqual(await lookup(t.ctrl, region, city, town), [expected], `${region} ${city} ${town}`);
     }
 });
 
