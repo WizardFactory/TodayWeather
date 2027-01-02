@@ -4,6 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const http = require('http');
+const os = require('os');
 const path = require('path');
 const async = require('async');
 const h = require('./harness');
@@ -351,6 +353,20 @@ test('validator: truncated +3d daily fails and is excluded from collision hash',
     assert.equal(col.eligibleCount, 0);
 });
 
+test('validator: missing D-7..D-1 history days and KST date mismatch both fail (Claude R3 + Codex R2)', () => {
+    const rNoHistory = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.midData.dailyData = b.midData.dailyData.filter(d => d.fromToday >= 0);
+    }), {now: FIXED_NOW});
+    assert.equal(rNoHistory.axes.daily.status, 'FAIL');
+    assert.ok(rNoHistory.axes.daily.findings.some(f => f.code === 'DAILY_HISTORY_MISSING'));
+
+    const rWrongDate = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.midData.dailyData.find(d => d.fromToday === -2).date = '20261001';
+    }), {now: FIXED_NOW});
+    assert.equal(rWrongDate.axes.daily.status, 'FAIL');
+    assert.ok(rWrongDate.axes.daily.findings.some(f => f.code === 'DAILY_DATE_MISMATCH'));
+});
+
 test('validator: 00-06 KST +9d horizon passes daily check and yields NOT_RUN for 6-day collision check', () => {
     const earlyNow = '2026-10-15T03:30:00+09:00';
     const r = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
@@ -376,14 +392,12 @@ test('validator: 00-06 KST +9d horizon passes daily check and yields NOT_RUN for
 test('validator: valid 6-day cross-city collision across different expectedMidTemp warns; same expectedMidTemp passes', () => {
     const rSeoul = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL), {now: FIXED_NOW});
     const rBusan = verifier.validateCityResponse(BUSAN, makeHealthyResponse(BUSAN), {now: FIXED_NOW});
-    // Both fixtures have identical +5..+10d temperatures while expectedMidTemp differs (11B10101 vs 11H20201)
     const warnCol = verifier.detectCrossCityCollisions([rSeoul, rBusan]);
     assert.equal(warnCol.status, 'WARN');
     assert.equal(warnCol.eligibleCount, 2);
     assert.equal(warnCol.collisions.length, 1);
     assert.deepEqual(warnCol.collisions[0].midTemps, [SEOUL.expectedMidTemp, BUSAN.expectedMidTemp].sort());
 
-    // Distinct temperatures across Seoul & Busan -> PASS
     const rBusanDistinct = verifier.validateCityResponse(BUSAN, makeHealthyResponse(BUSAN, b => {
         b.midData.dailyData.filter(d => d.fromToday >= 5).forEach(d => { d.tmx += 5; });
     }), {now: FIXED_NOW});
@@ -391,7 +405,6 @@ test('validator: valid 6-day cross-city collision across different expectedMidTe
     assert.equal(passCol.status, 'PASS');
     assert.equal(passCol.collisions.length, 0);
 
-    // Same expectedMidTemp (인천 112 and 검단구 both 11B20201) -> PASS even with identical temperatures
     const geomdan = manifest.cities.find(c => c.name === '인천 검단구');
     const rIncheon = verifier.validateCityResponse(INCHEON, makeHealthyResponse(INCHEON), {now: FIXED_NOW});
     const rGeomdan = verifier.validateCityResponse(geomdan, makeHealthyResponse(geomdan), {now: FIXED_NOW});
@@ -399,7 +412,7 @@ test('validator: valid 6-day cross-city collision across different expectedMidTe
     assert.equal(sameZoneCol.status, 'PASS');
 });
 
-test('validator: stale arpltn.dataTime (>=8h) fails; mixed per-station forecast pubDate warns; stale newest (>15h) fails', () => {
+test('validator: stale arpltn.dataTime (>=8h) fails; mixed per-station forecast pubDate warns; stale/future/missing pubDate fails', () => {
     const rStaleObs = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
         b.current.arpltn.dataTime = '2026-10-15 06:00'; // 8.5h old
     }), {now: FIXED_NOW});
@@ -407,8 +420,8 @@ test('validator: stale arpltn.dataTime (>=8h) fails; mixed per-station forecast 
     assert.ok(rStaleObs.axes.air.findings.some(f => f.code === 'ARPLTN_STALE'));
 
     const rMixedPub = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
-        b.airInfoList[0].pollutants.pm25.hourly[0].pubDate = '2026-10-15 11:00'; // 3.5h old (newest <= 15h)
-        b.airInfoList[0].pollutants.pm25.hourly[1].pubDate = '2026-10-15 05:00'; // older trailing row
+        b.airInfoList[0].pollutants.pm25.hourly[0].pubDate = '2026-10-15 11:00';
+        b.airInfoList[0].pollutants.pm25.hourly[1].pubDate = '2026-10-15 05:00';
     }), {now: FIXED_NOW});
     assert.equal(rMixedPub.axes.air.status, 'WARN');
     assert.ok(rMixedPub.axes.air.findings.some(f => f.code === 'AIR_FORECAST_MIXED_PUBDATE'));
@@ -419,6 +432,27 @@ test('validator: stale arpltn.dataTime (>=8h) fails; mixed per-station forecast 
     }), {now: FIXED_NOW});
     assert.equal(rStaleForecast.axes.air.status, 'FAIL');
     assert.ok(rStaleForecast.axes.air.findings.some(f => f.code === 'AIR_FORECAST_STALE'));
+
+    const rFutureForecast = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.airInfoList[0].forecastPubDate = '2026-10-15 15:00'; // 30m in future
+        b.airInfoList[0].pollutants.pm25.hourly.forEach(s => { s.pubDate = '2026-10-15 15:00'; });
+    }), {now: FIXED_NOW});
+    assert.equal(rFutureForecast.axes.air.status, 'FAIL');
+    assert.ok(rFutureForecast.axes.air.findings.some(f => f.code === 'AIR_FORECAST_PUBDATE_FUTURE'));
+
+    // Empty object entry in airInfoList has no forecast pubDate -> FAIL (Claude R3 + Codex R3)
+    const rMissingPub = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.airInfoList = [{}];
+    }), {now: FIXED_NOW});
+    assert.equal(rMissingPub.axes.air.status, 'FAIL');
+    assert.ok(rMissingPub.axes.air.findings.some(f => f.code === 'AIR_FORECAST_PUBDATE_MISSING'));
+
+    // { dataTime } alone in arpltn without any numeric value+grade pair -> FAIL (Claude R3 + Codex R3)
+    const rEmptyArpltn = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.current.arpltn = {dataTime: '2026-10-15 14:00'};
+    }), {now: FIXED_NOW});
+    assert.equal(rEmptyArpltn.axes.air.status, 'FAIL');
+    assert.ok(rEmptyArpltn.axes.air.findings.some(f => f.code === 'ARPLTN_NO_VALID_METRICS'));
 });
 
 test('validator: string AQI grade fails, comparisonAvailable:false warns, and empty airInfoList fails', () => {
@@ -442,17 +476,156 @@ test('validator: string AQI grade fails, comparisonAvailable:false warns, and em
     assert.ok(rEmptyAir.axes.air.findings.some(f => f.code === 'AIR_INFO_LIST_EMPTY'));
 });
 
-test('validator: summarizeRun aggregates counts, overallStatus, and markdown output', () => {
+test('validator: non-string shortestPubDate fails without throwing (Codex R4)', () => {
+    const rNum = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.shortestPubDate = 202610151330;
+    }), {now: FIXED_NOW});
+    assert.equal(rNum.axes.short.status, 'FAIL');
+    assert.ok(rNum.axes.short.findings.some(f => f.code === 'SHORTEST_PUBDATE_INVALID'));
+});
+
+test('validator: fsn without valid integer fsnGrade in 0..3 fails (Codex R5)', () => {
+    const rMissingGrade = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        delete b.midData.dailyData.find(d => d.fromToday === 0).fsnGrade;
+    }), {now: FIXED_NOW});
+    assert.equal(rMissingGrade.axes.extras.status, 'FAIL');
+    assert.ok(rMissingGrade.axes.extras.findings.some(f => f.code === 'FSN_GRADE_INVALID'));
+
+    const rBadGrade = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.midData.dailyData.find(d => d.fromToday === 0).fsnGrade = 4;
+    }), {now: FIXED_NOW});
+    assert.equal(rBadGrade.axes.extras.status, 'FAIL');
+    assert.ok(rBadGrade.axes.extras.findings.some(f => f.code === 'FSN_GRADE_INVALID'));
+});
+
+test('validator: future timestamps fail and absent summary1st+summary2nd warns', () => {
+    const rFutureObs = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.current.stnDateTime = '2026.10.15 15:00'; // 30m ahead of FIXED_NOW
+    }), {now: FIXED_NOW});
+    assert.equal(rFutureObs.axes.current.status, 'FAIL');
+    assert.ok(rFutureObs.axes.current.findings.some(f => f.code === 'CURRENT_OBS_FUTURE'));
+
+    const rNoSummary = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        delete b.current.summary1st;
+        delete b.current.summary1stMeta;
+        delete b.current.summary2nd;
+        delete b.current.summary2ndMeta;
+    }), {now: FIXED_NOW});
+    assert.equal(rNoSummary.status, 'WARN');
+    assert.ok(rNoSummary.axes.extras.findings.some(f => f.code === 'SUMMARY_ABSENT'));
+});
+
+test('URL guard: blocks /gather, /push-list, /v000903/push, and --base-url with query or forbidden path (Codex R1)', async () => {
+    const blockedUrls = [
+        'https://example.test/push-list',
+        'https://example.test/v000903/push',
+        'https://example.test/gather/kma',
+        'https://example.test/v000903/gather/weather/v000903/coord/37.5,126.9',
+        'https://example.test/push/weather/v000903/coord/37.5,126.9',
+        'https://example.test/weather/v000903/coord/37.5,126.9?redirect=/push',
+        'https://example.test/weather/v000903/addr/서울특별시'
+    ];
+    for (const u of blockedUrls) {
+        assert.throws(() => verifier.validateRequestUrl(u), /Refusing/, u);
+        await assert.rejects(() => verifier.httpGetJson(u, 1000), /Refusing/, u);
+    }
+
+    assert.throws(() => verifier.parseCliArgs(['--tier', 't1', '--base-url', 'https://example.test?x=1']), /query string/);
+    assert.throws(() => verifier.parseCliArgs(['--tier', 't1', '--base-url', 'https://example.test/push']), /forbidden/);
+    assert.throws(() => verifier.parseCliArgs(['--tier', 't1', '--base-url', 'https://example.test/gather']), /forbidden/);
+
+    const valid = verifier.buildCoordWeatherUrl('https://example.test', SEOUL, 'kaq');
+    assert.ok(verifier.validateRequestUrl(valid));
+});
+
+test('HTTP client: mid-body disconnect resolves with error and preserves it in envelope finding (Claude R1)', async () => {
+    const server = http.createServer((req, res) => {
+        res.writeHead(200, {'Content-Type': 'application/json', 'Content-Length': '5000'});
+        res.write('{"source":"KMA","partial":');
+        setTimeout(() => {
+            res.socket.destroy();
+        }, 15);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    try {
+        const url = verifier.buildCoordWeatherUrl(`http://127.0.0.1:${port}`, SEOUL, 'kaq');
+        const resp = await verifier.httpGetJson(url, 3000);
+        assert.equal(resp.body, null);
+        assert.ok(typeof resp.error === 'string' && resp.error.length > 0, 'error captured: ' + resp.error);
+
+        const validated = verifier.validateCityResponse(SEOUL, resp, {now: FIXED_NOW});
+        assert.equal(validated.status, 'FAIL');
+        assert.equal(validated.axes.envelope.status, 'FAIL');
+        assert.ok(validated.axes.envelope.findings.some(f => f.code === 'HTTP_ERROR' && f.message.includes(resp.error)));
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+    }
+});
+
+test('CLI --airkorea-probe: issues second airForecastSource=airkorea request and validates dustForecast.sido (Claude R2)', async () => {
+    const seenSources = [];
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tw-3586-probe-'));
+    const miniManifestPath = path.join(tmpDir, 'manifest.json');
+    fs.writeFileSync(miniManifestPath, JSON.stringify({cities: [SEOUL]}), 'utf8');
+
+    const server = http.createServer((req, res) => {
+        const parsed = new URL(req.url, 'http://127.0.0.1');
+        const src = parsed.searchParams.get('airForecastSource');
+        seenSources.push(src);
+        const healthy = makeHealthyResponse(SEOUL, b => {
+            if (src === 'kaq') {
+                // Omit dustForecast on KAQ response to prove the probe body is actually used
+                b.midData.dailyData.forEach(d => { delete d.dustForecast; });
+            } else if (src === 'airkorea') {
+                b.midData.dailyData.find(d => d.fromToday === 0).dustForecast = {
+                    sido: SEOUL.expectedDustZone,
+                    pm10Grade: 1,
+                    pm25Grade: 1
+                };
+            }
+        });
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify(healthy.body));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    const outDir = path.join(tmpDir, 'out');
+    try {
+        await verifier.runCli([
+            '--tier', 't1',
+            '--base-url', `http://127.0.0.1:${port}`,
+            '--manifest', miniManifestPath,
+            '--airkorea-probe',
+            '--out', outDir
+        ]);
+        assert.deepEqual(seenSources, ['kaq', 'airkorea']);
+        const summary = JSON.parse(fs.readFileSync(path.join(outDir, 'summary.json'), 'utf8'));
+        assert.equal(summary.cities.length, 1);
+        assert.equal(
+            summary.cities[0].axes.air.findings.some(f => f.code === 'DUST_ZONE_MISMATCH' || f.code === 'DUST_ZONE_ABSENT'),
+            false
+        );
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(tmpDir, {recursive: true, force: true});
+    }
+});
+
+test('validator: summarizeRun supports optional generatedAt in 2-arg and 3-arg forms', () => {
     const rPass = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL), {now: FIXED_NOW});
     const rWarn = verifier.validateCityResponse(BUSAN, makeHealthyResponse(BUSAN, b => {
         b.current.yesterday = {missing: true, comparisonAvailable: false};
         b.midData.dailyData.filter(d => d.fromToday >= 5).forEach(d => { d.tmx += 3; });
     }), {now: FIXED_NOW});
-    const summary = verifier.summarizeRun([rPass, rWarn], null, {tier: 't1', baseUrl: 'https://example.test'});
-    assert.equal(summary.overallStatus, 'WARN');
-    assert.deepEqual(summary.counts, {total: 2, pass: 1, warn: 1, fail: 0});
-    assert.equal(summary.crossCityCollisions.status, 'PASS');
-    const md = verifier.formatSummaryMarkdown(summary);
+
+    const summary2 = verifier.summarizeRun([rPass, rWarn], {generatedAt: '2026-10-15T05:30:00.000Z', tier: 't1'});
+    assert.equal(summary2.meta.generatedAt, '2026-10-15T05:30:00.000Z');
+    assert.equal(summary2.overallStatus, 'WARN');
+    assert.deepEqual(summary2.counts, {total: 2, pass: 1, warn: 1, fail: 0});
+    assert.equal(summary2.crossCityCollisions.status, 'PASS');
+
+    const md = verifier.formatSummaryMarkdown(summary2);
     assert.ok(md.includes('97-City KMA Verification Summary'));
     assert.ok(md.includes('YESTERDAY_COMPARISON_UNAVAILABLE'));
 });

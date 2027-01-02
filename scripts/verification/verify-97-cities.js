@@ -10,9 +10,13 @@
  * Exports:
  *   - validateCityResponse(city, response, options)
  *   - detectCrossCityCollisions(cityResults)
- *   - summarizeRun(cityResults, collisionReport, meta)
+ *   - summarizeRun(cityResults, collisionReportOrMeta, meta)
  *   - parseKstTimestamp(value)
  *   - loadManifest(manifestPath)
+ *   - validateRequestUrl(urlString)
+ *   - buildCoordWeatherUrl(baseUrl, city, airForecastSource)
+ *   - httpGetJson(urlString, timeoutMs)
+ *   - formatSummaryMarkdown(summary)
  *
  * CLI usage:
  *   node scripts/verification/verify-97-cities.js --tier t1|t2 \
@@ -54,6 +58,10 @@ const KST_OFFSET_MS = 9 * 3600 * 1000;
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 const HOUR_MS = 3600 * 1000;
 const MINUTE_MS = 60 * 1000;
+const MAX_FUTURE_SKEW_MS = 5 * MINUTE_MS;
+
+const FORBIDDEN_ROUTE_RE = /\/(?:gather|push)(?:[^/?#]*)(?:\/|$)/i;
+const COORD_WEATHER_PATH_RE = /\/weather\/v000903\/coord\/-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/;
 
 /**
  * Parse a KMA/AirKorea timestamp string into epoch milliseconds.
@@ -195,14 +203,62 @@ function hasAtMost3Decimals(n) {
     return Math.abs(n - Number(n.toFixed(3))) < 1e-9;
 }
 
+/**
+ * Strictly validate an outbound request URL before any HTTP call.
+ * - Protocol must be http: or https:
+ * - Pathname must end with /weather/v000903/coord/<lat>,<lon>
+ * - Neither pathname nor search may contain /gather or /push anywhere
+ */
+function validateRequestUrl(urlString) {
+    let parsed;
+    try {
+        parsed = new URL(urlString);
+    } catch (err) {
+        throw new Error('Invalid request URL: ' + String(urlString));
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('Unsupported URL protocol: ' + parsed.protocol);
+    }
+    const decodedPath = decodeURIComponent(parsed.pathname);
+    const decodedSearch = decodeURIComponent(parsed.search || '');
+    if (FORBIDDEN_ROUTE_RE.test(decodedPath) || /\/(?:gather|push)/i.test(decodedPath) || /\/(?:gather|push)/i.test(decodedSearch)) {
+        throw new Error('Refusing to call forbidden /gather or /push route: ' + parsed.pathname + parsed.search);
+    }
+    if (!COORD_WEATHER_PATH_RE.test(decodedPath)) {
+        throw new Error('Refusing to call non-coord-weather pathname: ' + parsed.pathname);
+    }
+    return parsed;
+}
+
+function validateBaseUrl(baseUrl) {
+    let parsed;
+    try {
+        parsed = new URL(baseUrl);
+    } catch (err) {
+        throw new Error('Invalid --base-url: ' + String(baseUrl));
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('--base-url must use http: or https:');
+    }
+    if (parsed.search || parsed.hash) {
+        throw new Error('--base-url must not contain query string or hash: ' + baseUrl);
+    }
+    const decodedPath = decodeURIComponent(parsed.pathname);
+    if (FORBIDDEN_ROUTE_RE.test(decodedPath) || /\/(?:gather|push)/i.test(decodedPath)) {
+        throw new Error('--base-url must not contain forbidden /gather or /push path: ' + baseUrl);
+    }
+    return parsed;
+}
+
 function normalizeResponseInput(response) {
     if (!response || typeof response !== 'object') {
-        return {statusCode: 0, body: null, rawBytes: 0, latencyMs: 0};
+        return {statusCode: 0, body: null, rawBytes: 0, latencyMs: 0, error: null};
     }
     const isWrapper = Object.prototype.hasOwnProperty.call(response, 'body') && (
         Object.prototype.hasOwnProperty.call(response, 'statusCode') ||
         Object.prototype.hasOwnProperty.call(response, 'rawBytes') ||
-        Object.prototype.hasOwnProperty.call(response, 'latencyMs')
+        Object.prototype.hasOwnProperty.call(response, 'latencyMs') ||
+        Object.prototype.hasOwnProperty.call(response, 'error')
     );
     if (isWrapper) {
         const rawBytes = isFiniteNumber(response.rawBytes)
@@ -213,6 +269,7 @@ function normalizeResponseInput(response) {
             body: response.body,
             rawBytes,
             latencyMs: isFiniteNumber(response.latencyMs) ? response.latencyMs : 0,
+            error: response.error || null,
             airkoreaProbeBody: response.airkoreaProbeBody
         };
     }
@@ -220,7 +277,8 @@ function normalizeResponseInput(response) {
         statusCode: 200,
         body: response,
         rawBytes: Buffer.byteLength(JSON.stringify(response), 'utf8'),
-        latencyMs: 0
+        latencyMs: 0,
+        error: null
     };
 }
 
@@ -251,11 +309,13 @@ function validateCityResponse(city, response, options) {
     // ------------------------------------------------------------------
     // Axis 1: Envelope
     // ------------------------------------------------------------------
-    if (resp.statusCode !== 200) {
+    if (resp.error) {
+        addFinding(axes.envelope, 'FAIL', 'HTTP_ERROR', `HTTP request error (status=${resp.statusCode}): ${resp.error}`);
+    } else if (resp.statusCode !== 200) {
         addFinding(axes.envelope, 'FAIL', 'HTTP_STATUS', `Expected HTTP 200, got ${resp.statusCode}`);
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-        addFinding(axes.envelope, 'FAIL', 'INVALID_BODY', 'Response body is not a JSON object');
+        addFinding(axes.envelope, 'FAIL', 'INVALID_BODY', resp.error ? `No JSON body (${resp.error})` : 'Response body is not a JSON object');
         return finalizeCityResult(city, axes, midTempSignature, resp.latencyMs, resp.rawBytes);
     }
     if (resp.rawBytes >= MAX_PAYLOAD_BYTES) {
@@ -281,10 +341,8 @@ function validateCityResponse(city, response, options) {
     const locLon = loc && (loc.long !== undefined ? loc.long : loc.lon);
     if (!isFiniteNumber(locLat) || !isFiniteNumber(locLon)) {
         addFinding(axes.envelope, 'FAIL', 'COORDS_MISSING', 'Missing or non-finite location coordinates');
-    } else {
-        if (!hasAtMost3Decimals(locLat) || !hasAtMost3Decimals(locLon)) {
-            addFinding(axes.envelope, 'FAIL', 'COORDS_PRECISION', `Coordinates not rounded to 3 decimals: (${locLat}, ${locLon})`);
-        }
+    } else if (!hasAtMost3Decimals(locLat) || !hasAtMost3Decimals(locLon)) {
+        addFinding(axes.envelope, 'FAIL', 'COORDS_PRECISION', `Coordinates not rounded to 3 decimals: (${locLat}, ${locLon})`);
     }
     if (resp.latencyMs > 9000) {
         addFinding(axes.envelope, 'FAIL', 'LATENCY_FAIL', `Latency ${resp.latencyMs}ms > 9000ms`);
@@ -327,6 +385,8 @@ function validateCityResponse(city, response, options) {
         }
         if (!Number.isFinite(obsMs)) {
             addFinding(axes.current, 'FAIL', 'CURRENT_OBS_TIME_INVALID', 'Unable to parse current observation timestamp');
+        } else if ((obsMs - nowMs) > MAX_FUTURE_SKEW_MS) {
+            addFinding(axes.current, 'FAIL', 'CURRENT_OBS_FUTURE', `Observation timestamp is ${Math.round((obsMs - nowMs) / MINUTE_MS)}m in the future`);
         } else {
             const ageMin = (nowMs - obsMs) / MINUTE_MS;
             if (ageMin > 180) {
@@ -397,17 +457,26 @@ function validateCityResponse(city, response, options) {
         if (pubDates.size > 1) {
             addFinding(axes.short, 'FAIL', 'SHORTEST_MIXED_PUBDATE', `Multiple shortest pubDates found: ${Array.from(pubDates).join(', ')}`);
         }
-        const shortestPubStr = (typeof body.shortestPubDate === 'string' && body.shortestPubDate.trim())
-            ? body.shortestPubDate.trim()
-            : (pubDates.size === 1 ? Array.from(pubDates)[0] : null);
-        if (pubDates.size === 1 && body.shortestPubDate && Array.from(pubDates)[0] !== body.shortestPubDate.trim()) {
-            addFinding(axes.short, 'FAIL', 'SHORTEST_PUBDATE_MISMATCH', `shortest[].pubDate (${Array.from(pubDates)[0]}) !== shortestPubDate (${body.shortestPubDate})`);
-        }
-        const shortestPubMs = parseKstTimestamp(shortestPubStr);
-        if (!Number.isFinite(shortestPubMs)) {
-            addFinding(axes.short, 'FAIL', 'SHORTEST_PUBDATE_INVALID', 'Missing or invalid shortestPubDate');
-        } else if ((nowMs - shortestPubMs) > 3 * HOUR_MS) {
-            addFinding(axes.short, 'FAIL', 'SHORTEST_STALE', `shortestPubDate age ${((nowMs - shortestPubMs) / HOUR_MS).toFixed(1)}h > 3h`);
+
+        const hasTopPub = body.shortestPubDate !== undefined && body.shortestPubDate !== null;
+        if (hasTopPub && typeof body.shortestPubDate !== 'string') {
+            addFinding(axes.short, 'FAIL', 'SHORTEST_PUBDATE_INVALID', `shortestPubDate must be a string, got ${typeof body.shortestPubDate}`);
+        } else {
+            const topPubTrimmed = (typeof body.shortestPubDate === 'string' && body.shortestPubDate.trim())
+                ? body.shortestPubDate.trim()
+                : null;
+            const shortestPubStr = topPubTrimmed || (pubDates.size === 1 ? Array.from(pubDates)[0] : null);
+            if (pubDates.size === 1 && topPubTrimmed && Array.from(pubDates)[0] !== topPubTrimmed) {
+                addFinding(axes.short, 'FAIL', 'SHORTEST_PUBDATE_MISMATCH', `shortest[].pubDate (${Array.from(pubDates)[0]}) !== shortestPubDate (${topPubTrimmed})`);
+            }
+            const shortestPubMs = parseKstTimestamp(shortestPubStr);
+            if (!Number.isFinite(shortestPubMs)) {
+                addFinding(axes.short, 'FAIL', 'SHORTEST_PUBDATE_INVALID', 'Missing or invalid shortestPubDate');
+            } else if ((shortestPubMs - nowMs) > MAX_FUTURE_SKEW_MS) {
+                addFinding(axes.short, 'FAIL', 'SHORTEST_PUBDATE_FUTURE', `shortestPubDate is ${Math.round((shortestPubMs - nowMs) / MINUTE_MS)}m in the future`);
+            } else if ((nowMs - shortestPubMs) > 3 * HOUR_MS) {
+                addFinding(axes.short, 'FAIL', 'SHORTEST_STALE', `shortestPubDate age ${((nowMs - shortestPubMs) / HOUR_MS).toFixed(1)}h > 3h`);
+            }
         }
     }
 
@@ -426,6 +495,8 @@ function validateCityResponse(city, response, options) {
             const pubMs = parseKstTimestamp(midData[pubField]);
             if (!Number.isFinite(pubMs)) {
                 addFinding(axes.daily, 'FAIL', `MID_${pubField.toUpperCase()}_INVALID`, `Missing or invalid midData.${pubField}`);
+            } else if ((pubMs - nowMs) > MAX_FUTURE_SKEW_MS) {
+                addFinding(axes.daily, 'FAIL', `MID_${pubField.toUpperCase()}_FUTURE`, `midData.${pubField} is ${Math.round((pubMs - nowMs) / MINUTE_MS)}m in the future`);
             } else if ((nowMs - pubMs) > 36 * HOUR_MS) {
                 addFinding(axes.daily, 'FAIL', `MID_${pubField.toUpperCase()}_STALE`, `midData.${pubField} age ${((nowMs - pubMs) / HOUR_MS).toFixed(1)}h > 36h`);
             }
@@ -465,43 +536,48 @@ function validateCityResponse(city, response, options) {
                 addFinding(axes.daily, 'FAIL', 'DAILY_HORIZON_TRUNCATED', `Max daily fromToday=${maxOffset} < required +${requiredMaxFromToday}d`);
             }
 
+            const missingHistoryDays = [];
             const missingForecastDays = [];
+            const dateMismatches = [];
             let badTempOrder = false;
             let badTempSentinel = false;
             let badSkyAmPm = false;
 
-            for (let d = 0; d <= requiredMaxFromToday; d++) {
+            for (let d = -7; d <= requiredMaxFromToday; d++) {
                 const row = byOffset.get(d);
                 if (!row) {
-                    missingForecastDays.push(d);
+                    if (d < 0) {
+                        missingHistoryDays.push(d);
+                    } else {
+                        missingForecastDays.push(d);
+                    }
                     continue;
+                }
+                const expectedDate = toKstDateString(todayKstMs + d * 24 * HOUR_MS);
+                const actualDate = typeof row.date === 'string' ? row.date.trim().replace(/[-./]/g, '') : '';
+                if (actualDate !== expectedDate) {
+                    dateMismatches.push(`D${d >= 0 ? '+' : ''}${d}: expected ${expectedDate}, got ${JSON.stringify(row.date)}`);
                 }
                 if (!isValidTempC(row.tmn) || !isValidTempC(row.tmx)) {
                     badTempSentinel = true;
                 } else if (row.tmn > row.tmx) {
                     badTempOrder = true;
                 }
-                if (typeof row.skyAm !== 'string' || !row.skyAm.trim() || typeof row.skyPm !== 'string' || !row.skyPm.trim()) {
-                    badSkyAmPm = true;
-                }
-            }
-            // Check historical D-7..D-1 rows if present (non-sentinel & tmn <= tmx; skyAm/skyPm not required)
-            for (let d = -7; d <= -1; d++) {
-                const row = byOffset.get(d);
-                if (!row) {
-                    continue;
-                }
-                if (row.tmn !== undefined && row.tmx !== undefined) {
-                    if (!isValidTempC(row.tmn) || !isValidTempC(row.tmx)) {
-                        badTempSentinel = true;
-                    } else if (row.tmn > row.tmx) {
-                        badTempOrder = true;
+                if (d >= 0) {
+                    if (typeof row.skyAm !== 'string' || !row.skyAm.trim() || typeof row.skyPm !== 'string' || !row.skyPm.trim()) {
+                        badSkyAmPm = true;
                     }
                 }
             }
 
+            if (missingHistoryDays.length > 0) {
+                addFinding(axes.daily, 'FAIL', 'DAILY_HISTORY_MISSING', `Missing D-7..D-1 history days: ${missingHistoryDays.join(', ')}`);
+            }
             if (missingForecastDays.length > 0 && maxOffset >= requiredMaxFromToday) {
                 addFinding(axes.daily, 'FAIL', 'DAILY_GAPS', `Missing forecast days: ${missingForecastDays.join(', ')}`);
+            }
+            if (dateMismatches.length > 0) {
+                addFinding(axes.daily, 'FAIL', 'DAILY_DATE_MISMATCH', `KST date mismatch in dailyData: ${dateMismatches.slice(0, 3).join('; ')}`);
             }
             if (badTempSentinel) {
                 addFinding(axes.daily, 'FAIL', 'DAILY_TEMP_INVALID', 'One or more dailyData tmn/tmx values are invalid or -50 sentinel');
@@ -541,6 +617,8 @@ function validateCityResponse(city, response, options) {
         const arpltnMs = parseKstTimestamp(arpltn.dataTime);
         if (!Number.isFinite(arpltnMs)) {
             addFinding(axes.air, 'FAIL', 'ARPLTN_TIME_INVALID', `Invalid arpltn.dataTime: ${JSON.stringify(arpltn.dataTime)}`);
+        } else if ((arpltnMs - nowMs) > MAX_FUTURE_SKEW_MS) {
+            addFinding(axes.air, 'FAIL', 'ARPLTN_TIME_FUTURE', `arpltn.dataTime is ${Math.round((arpltnMs - nowMs) / MINUTE_MS)}m in the future`);
         } else {
             const ageHours = (nowMs - arpltnMs) / HOUR_MS;
             if (ageHours >= 8) {
@@ -550,7 +628,7 @@ function validateCityResponse(city, response, options) {
             }
         }
 
-        // Exact Value <-> Grade pairs; grades must be numeric
+        // Exact Value <-> Grade pairs; grades must be numeric; at least one valid pair required
         const pairs = [
             ['pm25Value', 'pm25Grade'],
             ['pm25Value24', 'pm25Grade24'],
@@ -558,18 +636,26 @@ function validateCityResponse(city, response, options) {
             ['pm10Value24', 'pm10Grade24'],
             ['khaiValue', 'khaiGrade']
         ];
+        let validMetricPairs = 0;
         for (const [valKey, gradeKey] of pairs) {
             const hasVal = arpltn[valKey] !== undefined && arpltn[valKey] !== null;
             const hasGrade = arpltn[gradeKey] !== undefined && arpltn[gradeKey] !== null;
             if (hasGrade && !isFiniteNumber(arpltn[gradeKey])) {
                 addFinding(axes.air, 'FAIL', 'AQI_GRADE_NOT_NUMERIC', `arpltn.${gradeKey} must be a finite number, got ${typeof arpltn[gradeKey]} (${JSON.stringify(arpltn[gradeKey])})`);
+                continue;
             }
-            if (hasGrade && isFiniteNumber(arpltn[gradeKey]) && (!hasVal || !isFiniteNumber(arpltn[valKey]) || arpltn[valKey] < 0)) {
-                addFinding(axes.air, 'FAIL', 'AQI_PAIR_MISMATCH', `arpltn.${gradeKey} present without valid numeric ${valKey}`);
-            }
-            if (hasVal && isFiniteNumber(arpltn[valKey]) && arpltn[valKey] >= 0 && !hasGrade) {
+            if (hasGrade && isFiniteNumber(arpltn[gradeKey])) {
+                if (!hasVal || !isFiniteNumber(arpltn[valKey]) || arpltn[valKey] < 0) {
+                    addFinding(axes.air, 'FAIL', 'AQI_PAIR_MISMATCH', `arpltn.${gradeKey} present without valid numeric ${valKey}`);
+                } else {
+                    validMetricPairs++;
+                }
+            } else if (hasVal && isFiniteNumber(arpltn[valKey]) && arpltn[valKey] >= 0 && !hasGrade) {
                 addFinding(axes.air, 'FAIL', 'AQI_PAIR_MISMATCH', `arpltn.${valKey} present without ${gradeKey}`);
             }
+        }
+        if (validMetricPairs === 0) {
+            addFinding(axes.air, 'FAIL', 'ARPLTN_NO_VALID_METRICS', 'current.arpltn has no valid numeric value+grade pair (pm10, pm25, or khai)');
         }
     }
 
@@ -587,6 +673,8 @@ function validateCityResponse(city, response, options) {
                 const lastMs = parseKstTimestamp(entry.last.dataTime);
                 if (!Number.isFinite(lastMs)) {
                     addFinding(axes.air, 'FAIL', 'AIR_LAST_TIME_INVALID', `airInfoList[${i}].last.dataTime invalid`);
+                } else if ((lastMs - nowMs) > MAX_FUTURE_SKEW_MS) {
+                    addFinding(axes.air, 'FAIL', 'AIR_LAST_TIME_FUTURE', `airInfoList[${i}].last.dataTime is in the future`);
                 } else {
                     const ageHours = (nowMs - lastMs) / HOUR_MS;
                     if (ageHours >= 8) {
@@ -597,40 +685,53 @@ function validateCityResponse(city, response, options) {
                 }
             }
 
-            // Per-entry forecast pubDate checks (newest <= 15h FAIL; mixed pubDates or older trailing rows WARN)
-            const pubStrings = [];
+            // Per-entry forecast pubDate checks:
+            // - Inspect entry.pubDate, entry.forecastPubDate, and pollutants[*].hourly[*].pubDate
+            // - Missing all forecast pubDates -> FAIL
+            // - Newest pubDate > 15h old or > 5m in the future -> FAIL
+            // - Mixed multiple distinct pubDates -> WARN
             const distinctPubs = new Set();
-            if (typeof entry.forecastPubDate === 'string' && entry.forecastPubDate.trim()) {
-                pubStrings.push(entry.forecastPubDate.trim());
-                distinctPubs.add(entry.forecastPubDate.trim());
+            for (const topField of ['pubDate', 'forecastPubDate']) {
+                if (typeof entry[topField] === 'string' && entry[topField].trim()) {
+                    distinctPubs.add(entry[topField].trim());
+                }
             }
             if (entry.pollutants && typeof entry.pollutants === 'object') {
                 for (const pol of Object.values(entry.pollutants)) {
                     if (pol && Array.isArray(pol.hourly)) {
                         for (const slot of pol.hourly) {
                             if (slot && typeof slot.pubDate === 'string' && slot.pubDate.trim()) {
-                                const s = slot.pubDate.trim();
-                                pubStrings.push(s);
-                                distinctPubs.add(s);
+                                distinctPubs.add(slot.pubDate.trim());
                             }
                         }
                     }
                 }
             }
-            if (distinctPubs.size > 0) {
+            if (distinctPubs.size === 0) {
+                addFinding(axes.air, 'FAIL', 'AIR_FORECAST_PUBDATE_MISSING', `airInfoList[${i}] has no forecast pubDate`);
+            } else {
                 let newestMs = -Infinity;
                 let anyInvalid = false;
+                let anyFuture = false;
                 for (const s of distinctPubs) {
                     const ms = parseKstTimestamp(s);
                     if (!Number.isFinite(ms)) {
                         anyInvalid = true;
-                    } else if (ms > newestMs) {
-                        newestMs = ms;
+                    } else {
+                        if ((ms - nowMs) > MAX_FUTURE_SKEW_MS) {
+                            anyFuture = true;
+                        }
+                        if (ms > newestMs) {
+                            newestMs = ms;
+                        }
                     }
                 }
                 if (anyInvalid || !Number.isFinite(newestMs)) {
                     addFinding(axes.air, 'FAIL', 'AIR_FORECAST_PUBDATE_INVALID', `airInfoList[${i}] has invalid forecast pubDate`);
                 } else {
+                    if (anyFuture) {
+                        addFinding(axes.air, 'FAIL', 'AIR_FORECAST_PUBDATE_FUTURE', `airInfoList[${i}] has forecast pubDate >5m in the future`);
+                    }
                     const newestAgeHours = (nowMs - newestMs) / HOUR_MS;
                     if (newestAgeHours > 15) {
                         addFinding(axes.air, 'FAIL', 'AIR_FORECAST_STALE', `airInfoList[${i}] newest forecast pubDate age ${newestAgeHours.toFixed(1)}h > 15h`);
@@ -645,21 +746,40 @@ function validateCityResponse(city, response, options) {
 
     // Optional --airkorea-probe: check dustForecast.sido === expectedDustZone
     if (opts.airkoreaProbe && city && city.expectedDustZone) {
-        const dustSidos = new Set();
-        if (midData && Array.isArray(midData.dailyData)) {
-            for (const row of midData.dailyData) {
-                if (row && row.dustForecast && typeof row.dustForecast.sido === 'string') {
-                    dustSidos.add(row.dustForecast.sido);
+        const probeBody = opts.airkoreaProbeBody || resp.airkoreaProbeBody || null;
+        if (opts.airkoreaProbeError) {
+            addFinding(axes.air, 'FAIL', 'AIRKOREA_PROBE_ERROR', `airkorea-probe request failed: ${opts.airkoreaProbeError}`);
+        } else {
+            const dustSidos = new Set();
+            const collectDustSidos = targetBody => {
+                if (!targetBody || typeof targetBody !== 'object') {
+                    return;
                 }
+                if (targetBody.dustForecast && typeof targetBody.dustForecast.sido === 'string') {
+                    dustSidos.add(targetBody.dustForecast.sido);
+                }
+                const targetDaily = targetBody.midData && Array.isArray(targetBody.midData.dailyData)
+                    ? targetBody.midData.dailyData
+                    : null;
+                if (targetDaily) {
+                    for (const row of targetDaily) {
+                        if (row && row.dustForecast && typeof row.dustForecast.sido === 'string') {
+                            dustSidos.add(row.dustForecast.sido);
+                        }
+                    }
+                }
+            };
+            if (probeBody) {
+                collectDustSidos(probeBody);
+            } else {
+                collectDustSidos(body);
             }
-        }
-        if (resp.airkoreaProbeBody && resp.airkoreaProbeBody.dustForecast && resp.airkoreaProbeBody.dustForecast.sido) {
-            dustSidos.add(resp.airkoreaProbeBody.dustForecast.sido);
-        }
-        if (dustSidos.size === 0) {
-            addFinding(axes.air, 'WARN', 'DUST_ZONE_ABSENT', `airkorea-probe enabled but no dustForecast.sido present (expected ${city.expectedDustZone})`);
-        } else if (!dustSidos.has(city.expectedDustZone) || dustSidos.size > 1) {
-            addFinding(axes.air, 'FAIL', 'DUST_ZONE_MISMATCH', `Expected dustForecast.sido='${city.expectedDustZone}', got ${Array.from(dustSidos).join(', ')}`);
+
+            if (dustSidos.size === 0) {
+                addFinding(axes.air, 'WARN', 'DUST_ZONE_ABSENT', `airkorea-probe enabled but no dustForecast.sido present (expected ${city.expectedDustZone})`);
+            } else if (!dustSidos.has(city.expectedDustZone) || dustSidos.size > 1) {
+                addFinding(axes.air, 'FAIL', 'DUST_ZONE_MISMATCH', `Expected dustForecast.sido='${city.expectedDustZone}', got ${Array.from(dustSidos).join(', ')}`);
+            }
         }
     }
 
@@ -693,17 +813,15 @@ function validateCityResponse(city, response, options) {
             }
         }
 
-        // fsn when present: 0..100 & grade 0..3; sunrise < sunset
+        // fsn when present: 0..100 AND fsnGrade must be integer 0..3; sunrise < sunset
         let d0RiseSetOk = false;
         for (const [offset, row] of byOffset.entries()) {
             if (row.fsn !== undefined && row.fsn !== null) {
                 if (!isFiniteNumber(row.fsn) || row.fsn < 0 || row.fsn > 100) {
                     addFinding(axes.extras, 'FAIL', 'FSN_INVALID', `D${offset >= 0 ? '+' : ''}${offset} fsn out of 0..100: ${row.fsn}`);
                 }
-                if (row.fsnGrade !== undefined && row.fsnGrade !== null) {
-                    if (!Number.isInteger(row.fsnGrade) || row.fsnGrade < 0 || row.fsnGrade > 3) {
-                        addFinding(axes.extras, 'FAIL', 'FSN_GRADE_INVALID', `D${offset >= 0 ? '+' : ''}${offset} fsnGrade out of 0..3: ${row.fsnGrade}`);
-                    }
+                if (!Number.isInteger(row.fsnGrade) || row.fsnGrade < 0 || row.fsnGrade > 3) {
+                    addFinding(axes.extras, 'FAIL', 'FSN_GRADE_INVALID', `D${offset >= 0 ? '+' : ''}${offset} fsn present without valid integer fsnGrade in 0..3: ${JSON.stringify(row.fsnGrade)}`);
                 }
             }
             if (row.sunrise !== undefined || row.sunset !== undefined) {
@@ -728,6 +846,9 @@ function validateCityResponse(city, response, options) {
         const has2ndText = typeof current.summary2nd === 'string' && current.summary2nd.trim().length > 0;
         const has2ndMeta = current.summary2ndMeta !== undefined && current.summary2ndMeta !== null;
 
+        if (!has1stText && !has1stMeta && !has2ndText && !has2ndMeta) {
+            addFinding(axes.extras, 'WARN', 'SUMMARY_ABSENT', 'Both summary1st and summary2nd are absent');
+        }
         if (has1stText !== has1stMeta) {
             addFinding(axes.extras, 'FAIL', 'SUMMARY1ST_PAIR', 'summary1st and summary1stMeta must appear together');
         }
@@ -849,9 +970,23 @@ function detectCrossCityCollisions(cityResults) {
 
 /**
  * Summarize a verification run into structured JSON and Markdown-ready totals.
+ * Supports both summarizeRun(results, collisionReport, meta) and summarizeRun(results, meta).
  */
-function summarizeRun(cityResults, collisionReport, meta) {
+function summarizeRun(cityResults, collisionReportOrMeta, metaArg) {
     const results = Array.isArray(cityResults) ? cityResults : [];
+    let collisionReport = null;
+    let meta = metaArg || {};
+
+    if (collisionReportOrMeta && typeof collisionReportOrMeta === 'object') {
+        const isCollisionObj = Object.prototype.hasOwnProperty.call(collisionReportOrMeta, 'collisions') &&
+            Object.prototype.hasOwnProperty.call(collisionReportOrMeta, 'eligibleCount');
+        if (isCollisionObj) {
+            collisionReport = collisionReportOrMeta;
+        } else if (!metaArg) {
+            meta = collisionReportOrMeta;
+        }
+    }
+
     const counts = {total: results.length, pass: 0, warn: 0, fail: 0};
     for (const r of results) {
         if (r.status === 'FAIL') counts.fail++;
@@ -867,8 +1002,8 @@ function summarizeRun(cityResults, collisionReport, meta) {
     }
     return {
         meta: Object.assign({
-            generatedAt: new Date().toISOString()
-        }, meta || {}),
+            generatedAt: meta.generatedAt || new Date().toISOString()
+        }, meta),
         overallStatus,
         counts,
         crossCityCollisions: collision,
@@ -924,12 +1059,31 @@ function formatSummaryMarkdown(summary) {
 // ------------------------------------------------------------------
 function httpGetJson(urlString, timeoutMs) {
     return new Promise((resolve, reject) => {
-        const parsed = new URL(urlString);
-        if (/^\/(?:gather|push)(?:\/|$)/i.test(parsed.pathname)) {
-            return reject(new Error('Refusing to call forbidden route: ' + parsed.pathname));
+        let parsed;
+        try {
+            parsed = validateRequestUrl(urlString);
+        } catch (err) {
+            return reject(err);
         }
+
+        const deadlineMs = timeoutMs || 15000;
         const transport = parsed.protocol === 'https:' ? https : http;
         const start = Date.now();
+        let settled = false;
+        let deadlineTimer = null;
+
+        function finish(result) {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            if (deadlineTimer) {
+                clearTimeout(deadlineTimer);
+                deadlineTimer = null;
+            }
+            resolve(result);
+        }
+
         const req = transport.request({
             protocol: parsed.protocol,
             hostname: parsed.hostname,
@@ -941,37 +1095,93 @@ function httpGetJson(urlString, timeoutMs) {
                 'Accept-Language': 'ko-KR,ko;q=0.9',
                 'User-Agent': 'TodayWeather-Verify97/1.0'
             },
-            timeout: timeoutMs || 15000
+            timeout: deadlineMs
         }, res => {
             const chunks = [];
             res.on('data', chunk => chunks.push(chunk));
+            res.on('aborted', () => {
+                finish({
+                    statusCode: res.statusCode || 0,
+                    rawBytes: Buffer.concat(chunks).length,
+                    latencyMs: Date.now() - start,
+                    body: null,
+                    error: 'Response aborted mid-body'
+                });
+            });
+            res.on('error', err => {
+                finish({
+                    statusCode: res.statusCode || 0,
+                    rawBytes: Buffer.concat(chunks).length,
+                    latencyMs: Date.now() - start,
+                    body: null,
+                    error: 'Response stream error: ' + (err && err.message ? err.message : String(err))
+                });
+            });
+            res.on('close', () => {
+                if (!res.complete) {
+                    finish({
+                        statusCode: res.statusCode || 0,
+                        rawBytes: Buffer.concat(chunks).length,
+                        latencyMs: Date.now() - start,
+                        body: null,
+                        error: 'Response closed before completion'
+                    });
+                }
+            });
             res.on('end', () => {
-                const latencyMs = Date.now() - start;
                 const buf = Buffer.concat(chunks);
+                if (!res.complete) {
+                    finish({
+                        statusCode: res.statusCode || 0,
+                        rawBytes: buf.length,
+                        latencyMs: Date.now() - start,
+                        body: null,
+                        error: 'Response ended before completion'
+                    });
+                    return;
+                }
                 let body = null;
+                let parseError = null;
                 try {
                     body = JSON.parse(buf.toString('utf8'));
-                } catch (_) {
+                } catch (err) {
                     body = null;
+                    parseError = 'Invalid JSON body: ' + err.message;
                 }
-                resolve({
+                finish({
                     statusCode: res.statusCode || 0,
                     rawBytes: buf.length,
-                    latencyMs,
-                    body
+                    latencyMs: Date.now() - start,
+                    body,
+                    error: parseError
                 });
             });
         });
-        req.on('timeout', () => {
-            req.destroy(new Error(`Request timed out after ${timeoutMs || 15000}ms`));
-        });
-        req.on('error', err => {
-            resolve({
+
+        deadlineTimer = setTimeout(() => {
+            req.destroy();
+            finish({
                 statusCode: 0,
                 rawBytes: 0,
                 latencyMs: Date.now() - start,
                 body: null,
-                error: err.message
+                error: `Overall request deadline exceeded (${deadlineMs}ms)`
+            });
+        }, deadlineMs);
+        if (typeof deadlineTimer.unref === 'function') {
+            deadlineTimer.unref();
+        }
+
+        req.on('timeout', () => {
+            req.destroy(new Error(`Request socket timed out after ${deadlineMs}ms`));
+        });
+        req.on('error', err => {
+            finish({
+                statusCode: 0,
+                rawBytes: 0,
+                latencyMs: Date.now() - start,
+                body: null,
+                error: err && err.message ? err.message : String(err)
             });
         });
         req.end();
@@ -979,11 +1189,14 @@ function httpGetJson(urlString, timeoutMs) {
 }
 
 function buildCoordWeatherUrl(baseUrl, city, airForecastSource) {
+    validateBaseUrl(baseUrl);
     const cleanBase = baseUrl.replace(/\/+$/, '');
     const params = new URLSearchParams(Object.assign({}, DEFAULT_UNITS, {
         airForecastSource: airForecastSource || 'kaq'
     }));
-    return `${cleanBase}/weather/v000903/coord/${city.lat},${city.lon}?${params.toString()}`;
+    const fullUrl = `${cleanBase}/weather/v000903/coord/${city.lat},${city.lon}?${params.toString()}`;
+    validateRequestUrl(fullUrl);
+    return fullUrl;
 }
 
 function printHelp() {
@@ -993,7 +1206,7 @@ function printHelp() {
         'Options:',
         '  --tier <t1|t2>        Target set: t1 (14 representative cities) or t2 (all 97 KMA stations + 2 regression points). Default: t1',
         `  --base-url <url>      Base server URL. Default: ${DEFAULT_BASE_URL}`,
-        '  --airkorea-probe      Also verify dustForecast.sido matches manifest expectedDustZone',
+        '  --airkorea-probe      Also send an airForecastSource=airkorea request and verify dustForecast.sido matches manifest expectedDustZone',
         '  --concurrency <n>     Concurrent requests (1..8). Default: 4',
         '  --out <dir>           Output directory for summary.json and summary.md. Default: reports/97-city-audit/<timestamp>',
         '  --manifest <path>     Override manifest JSON path',
@@ -1031,8 +1244,11 @@ function parseCliArgs(argv) {
             throw new Error('Unknown argument: ' + a);
         }
     }
-    if (!args.help && args.tier !== 't1' && args.tier !== 't2') {
-        throw new Error('--tier must be t1 or t2, got: ' + args.tier);
+    if (!args.help) {
+        if (args.tier !== 't1' && args.tier !== 't2') {
+            throw new Error('--tier must be t1 or t2, got: ' + args.tier);
+        }
+        validateBaseUrl(args.baseUrl);
     }
     return args;
 }
@@ -1062,11 +1278,21 @@ async function runCli(argv) {
             const city = targets[idx];
             const url = buildCoordWeatherUrl(args.baseUrl, city, 'kaq');
             const resp = await httpGetJson(url, 15000);
-            results[idx] = validateCityResponse(city, resp, {
+            const validateOpts = {
                 now: new Date(),
                 expectedUnits: DEFAULT_UNITS,
                 airkoreaProbe: args.airkoreaProbe
-            });
+            };
+            if (args.airkoreaProbe) {
+                const probeUrl = buildCoordWeatherUrl(args.baseUrl, city, 'airkorea');
+                const probeResp = await httpGetJson(probeUrl, 15000);
+                if (probeResp.error || probeResp.statusCode !== 200 || !probeResp.body) {
+                    validateOpts.airkoreaProbeError = probeResp.error || `HTTP ${probeResp.statusCode}`;
+                } else {
+                    validateOpts.airkoreaProbeBody = probeResp.body;
+                }
+            }
+            results[idx] = validateCityResponse(city, resp, validateOpts);
         }
     }
 
@@ -1112,6 +1338,12 @@ module.exports = {
     summarizeRun,
     parseKstTimestamp,
     loadManifest,
+    validateRequestUrl,
+    validateBaseUrl,
+    buildCoordWeatherUrl,
+    httpGetJson,
+    parseCliArgs,
+    runCli,
     formatSummaryMarkdown,
     DEFAULT_UNITS,
     VALID_RANKED_KINDS
