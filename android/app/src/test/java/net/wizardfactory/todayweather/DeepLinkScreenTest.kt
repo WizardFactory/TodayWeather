@@ -15,6 +15,13 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -24,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,6 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +55,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.LinkOpener
 import net.wizardfactory.todayweather.core.data.LinkPreview
+import net.wizardfactory.todayweather.core.data.PushEntry
 import net.wizardfactory.todayweather.core.data.StateAccess
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.WeatherSession
@@ -61,9 +71,12 @@ import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
+import net.wizardfactory.todayweather.core.storage.bindPushSlot
+import net.wizardfactory.todayweather.core.storage.restorePushPlaces
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
+import net.wizardfactory.todayweather.ui.forecast.regionalAirTimestamp
 import net.wizardfactory.todayweather.ui.nation.NationTags
 import net.wizardfactory.todayweather.ui.shell.MenuRow
 import net.wizardfactory.todayweather.ui.settings.SettingsTags
@@ -105,17 +118,24 @@ abstract class DeepLinkScreens {
     protected lateinit var memory: Memory
     protected lateinit var preview: LinkPreview
     private lateinit var opener: LinkOpener
+    protected lateinit var weatherSession: WeatherSession
 
     /** What the share button sent: the tab shared from and its pollutant. */
     protected val shared = mutableListOf<Pair<WeatherView, String?>>()
 
-    protected fun show(places: List<Place>, deviceRegion: String = "KR", regional: Boolean = false) {
-        memory = Memory(AppState(places = places, placeIndex = 0, units = UnitSettings.defaults("KR"),
+    protected fun show(
+        places: List<Place>, deviceRegion: String = "KR", regional: Boolean = false,
+        response: String? = null, responseFor: HttpGet? = null,
+        initialIndex: Int = 0, location: LocationAccess? = null,
+        forecastNow: () -> Long = System::currentTimeMillis,
+    ) {
+        memory = Memory(AppState(places = places, placeIndex = initialIndex, units = UnitSettings.defaults("KR"),
             cordovaExtras = mapOf("startVersion" to JsonPrimitive(1))))
         preview = LinkPreview(memory)
-        val http = HttpGet { _, _ -> seoulBody }
+        val http = responseFor ?: HttpGet { _, _ -> response ?: seoulBody }
         val repository = WeatherRepository("https://server.test.invalid", null, http, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
-        val session = WeatherSession(repository, scope, preview, { listOf("ko-KR") }, { null })
+        val session = WeatherSession(repository, scope, preview, { listOf("ko-KR") }, { null }, location = location)
+        weatherSession = session
         opener = LinkOpener(memory.flow, preview, openPlace = { session.openPlace(it.toDouble()) },
             reload = { session.reload(WeatherSession.Sender.DEEPLINK) })
         rule.setContent {
@@ -136,9 +156,18 @@ abstract class DeepLinkScreens {
             AppContent(LinkPreview.overlay(saved!!, unsaved), entries, loading, retry, session, host, "test", onExit = {}, places = places,
                 link = link, onLinkHandled = opener::handled, preview = shown != null, onAddPreview = { preview.add() },
                 share = { view, pollutant -> shared += view to pollutant; true },
-                regionalWeather = repository.takeIf { regional }, deviceRegion = deviceRegion)
+                regionalWeather = repository.takeIf { regional }, deviceRegion = deviceRegion, forecastNow = forecastNow)
         }
         session.reload(WeatherSession.Sender.INIT)
+        rule.waitForIdle()
+    }
+
+    protected fun openPush(entry: PushEntry) {
+        rule.runOnIdle {
+            val index = requireNotNull(entry.index(memory.current()!!))
+            weatherSession.beginWidgetEntry()
+            opener.openPush(index, WeatherView.AIR, (entry.kind as PushEntry.Kind.Air).metric)
+        }
         rule.waitForIdle()
     }
 
@@ -161,6 +190,168 @@ abstract class DeepLinkScreens {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
 class DeepLinkScreenTest : DeepLinkScreens() {
+
+    @Test
+    fun madridPm25ExplainsSettledAbsentAir() {
+        val madrid = Place(false, false, "Madrid", "", "ES", Location(40.417, -3.704))
+        val response = """{"country":"ES","thisTime":[{"date":"20270102","time":12,"t3h":12},{"date":"20270102","time":13,"t3h":13}],
+            "hourly":[{"date":"20270102","time":13,"t3h":13}],"daily":[{"date":"20270102","tmn":9,"tmx":14}],
+            "air":[],"timezone":{"timezoneId":"Europe/Madrid"}}"""
+        show(listOf(madrid), deviceRegion = "ES", regional = true, response = response)
+        open("https://link.todayweather.ai/loc?lat=40.417&lon=-3.704&name=Madrid&view=air&pollutant=pm25")
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithText("Madrid").assertIsDisplayed()
+        rule.onNodeWithTag("regional-air-details").assertIsDisplayed()
+        rule.onNodeWithTag("regional-air-unavailable").assertTextContains("PM₂.₅", substring = true)
+    }
+
+    @Test fun actualAirWeatherFastFailureSettlesVisibleSheetAfterBack() = fastAirRetry("ES", back = true)
+    @Test fun actualAirWeatherFastFailureSettlesVisibleTabAfterClose() = fastAirRetry("KR", back = false)
+
+    private fun fastAirRetry(region: String, back: Boolean) {
+        val madrid = Place(false, false, "Madrid", "Madrid, España", "ES", Location(40.417, -3.704))
+        val weather = """{"country":"ES","thisTime":[{"date":"20270102","time":12,"t3h":12},{"date":"20270102","time":13,"t3h":13}],
+            "hourly":[{"date":"20270102","time":13,"t3h":13}],"daily":[{"date":"20270102","tmn":9,"tmx":14}],
+            "air":[],"airForecastAvailable":false,"timezone":{"timezoneId":"Europe/Madrid"}}"""
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val air = java.util.concurrent.atomic.AtomicInteger()
+        val fail = java.util.concurrent.atomic.AtomicBoolean(false)
+        val response = HttpGet { url, _ ->
+            when {
+                java.net.URI(url).path.endsWith("/air-forecast") -> {
+                    air.incrementAndGet()
+                    "{}"
+                }
+                java.net.URI(url).path.endsWith("/warnings") -> "{}"
+                else -> {
+                    attempts.incrementAndGet()
+                    if (fail.get()) throw net.wizardfactory.todayweather.core.data.HttpStatusException(503)
+                    weather
+                }
+            }
+        }
+        fun has(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        fun drain() {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(120))
+            rule.waitForIdle()
+        }
+        show(listOf(madrid), deviceRegion = region, regional = true, responseFor = response)
+        open("https://link.todayweather.ai/loc?lat=40.417&lon=-3.704&name=Madrid&view=air&pollutant=pm25")
+        rule.waitUntil(5000) { has("regional-air-unavailable") }
+        fail.set(true)
+        rule.runOnIdle { weatherSession.reload(WeatherSession.Sender.TAB) }
+        rule.waitUntil(5000) { has("weather-retry-dialog") }
+        val before = attempts.get()
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_OK)).performClick()
+        drain()
+        rule.waitUntil(5000) { attempts.get() == before + 1 && has("weather-retry-dialog") }
+        if (back) rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        else rule.onNodeWithText(rule.activity.getString(R.string.LOC_CLOSE)).performClick()
+        drain()
+        rule.onNodeWithTag("weather-retry-dialog").assertDoesNotExist()
+        rule.onNodeWithTag("regional-air-loading").assertDoesNotExist()
+        rule.onNodeWithTag("regional-air-unavailable").assertExists()
+        if (region == "ES") rule.onNodeWithTag("regional-air-details").assertIsDisplayed()
+        else rule.onNodeWithTag(ShellTags.page(Tab.AIR)).assertExists()
+        assertEquals(before + 1, attempts.get())
+        assertEquals(0, air.get())
+    }
+
+    @Test fun aVisibleAirTabKeepsTheRequestAfterItsFirstPositionConfirmation() = currentAirPosition("KR")
+    @Test fun aPositionConfirmationCoversTheExistingAirSheet() = currentAirPosition("ES")
+
+    private fun currentAirPosition(region: String) {
+        val fix = Location(40.417, -3.704)
+        val current = Place(true, false, "Current Madrid", "Madrid, España", "ES", fix)
+        val sameCoordinate = current.copy(currentPosition = false, name = "Saved Madrid")
+        val first = CompletableDeferred<Location?>()
+        val second = CompletableDeferred<Location?>()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val weather = java.util.concurrent.atomic.AtomicInteger()
+        val air = java.util.concurrent.atomic.AtomicInteger()
+        val access = object : LocationAccess {
+            override fun enabled() = true
+            override fun status() = PermissionStatus.GRANTED
+            override suspend fun request() = PermissionStatus.GRANTED
+            override suspend fun requestHighAccuracy() = false
+            override suspend fun position() = when (calls.incrementAndGet()) {
+                1 -> first.await()
+                2 -> second.await()
+                else -> null
+            }
+        }
+        val response = HttpGet { url, _ ->
+            val path = java.net.URI(url).path
+            when {
+                path.endsWith("/air-forecast") -> {
+                    air.incrementAndGet()
+                    "{}"
+                }
+                path.endsWith("/warnings") -> "{}"
+                else -> {
+                    weather.incrementAndGet()
+                    """{"country":"ES","thisTime":[{"date":"20270102","time":12,"t3h":12},{"date":"20270102","time":13,"t3h":13}],
+                       "hourly":[{"date":"20270102","time":13,"t3h":13}],"daily":[{"date":"20270102","tmn":9,"tmx":14}],
+                       "air":[],"airForecastAvailable":false,"timezone":{"timezoneId":"Europe/Madrid"}}"""
+                }
+            }
+        }
+        fun visible(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        fun drain() {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(120))
+            rule.waitForIdle()
+        }
+        val status = "regional-air-unavailable"
+        val loading = "regional-air-loading"
+        val detail = "regional-air-details"
+        show(listOf(current, sameCoordinate), deviceRegion = region, regional = true, responseFor = response,
+            initialIndex = 1, location = access)
+        rule.runOnIdle { memory.change { requireNotNull(it.restorePushPlaces().bindPushSlot(0)).first } }
+        val state = requireNotNull(memory.current())
+        val identity = requireNotNull(state.pushPlaces?.firstOrNull())
+        val version = requireNotNull(identity.movingVersion)
+        fun notification(movement: String) = requireNotNull(PushEntry.parse(mapOf(
+            "navVersion" to "1", "navKind" to "air", "navMetric" to "pm25", "eventId" to "mounted-current",
+            "placeKey" to identity.key, "currentLocationVersion" to movement
+        ), null, null, null))
+        assertNull(notification("0".repeat(32)).index(state))
+        openPush(notification(version))
+        rule.waitUntil(5000) { calls.get() == 1 }
+        if (region == "ES") {
+            rule.onNodeWithTag(detail).assertDoesNotExist()
+            rule.runOnIdle { first.complete(fix) }
+            drain()
+            rule.waitUntil(5000) { visible(status) }
+            rule.runOnIdle { weatherSession.reload(WeatherSession.Sender.TAB) }
+            drain()
+            assertEquals(2, calls.get(), "matching refresh started its second position lookup")
+            rule.onNodeWithTag(loading).assertExists()
+            rule.runOnIdle { second.complete(null) }
+        } else {
+            rule.waitUntil(5000) { visible(loading) }
+            rule.runOnIdle { first.complete(null) }
+        }
+        drain()
+        rule.waitUntil(5000) { weatherSession.positionRetry.value != null }
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_FAIL_TO_FIND_YOUR_CURRENT_LOCATION),
+            substring = true, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag(loading, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag(status, useUnmergedTree = true).assertDoesNotExist()
+        if (region == "ES") {
+            rule.onNodeWithTag(detail, useUnmergedTree = true)
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        }
+        val beforeClose = weather.get()
+        rule.onNode(hasText(rule.activity.getString(R.string.LOC_CLOSE)) and !hasAnyAncestor(hasTestTag(detail)))
+            .performTouchInput { click() }
+        rule.waitUntil(5000) { visible(status) }
+        rule.onNodeWithTag(status).assertTextContains("PM₂.₅", substring = true)
+        if (region == "ES") rule.onNodeWithTag(detail).assertIsDisplayed()
+        else rule.onNodeWithTag(ShellTags.page(Tab.AIR)).assertExists()
+        assertEquals(beforeClose, weather.get())
+        assertEquals(0, air.get())
+    }
+
     @Test
     fun aLinkToAPlaceNotSavedShowsItOnItsTabWithAddToFavorites() {
         show(listOf(hoehyeon))
@@ -208,6 +399,64 @@ class DeepLinkScreenTest : DeepLinkScreens() {
         open("https://link.todayweather.ai/air/seoul?pollutant=pm25")
         rule.onNodeWithTag("regional-air-details").assertExists()
         rule.onNodeWithTag("regional-air-reading").assertDoesNotExist()
+    }
+
+    @Test fun currentAqiStationCardsUseOnlyValidGradesForTheActiveScale() {
+        val at = java.time.Instant.now().minusSeconds(60)
+        val weather = """{"country":"KR","thisTime":[{"date":"20270102","time":21,"t3h":12},
+            {"date":"20270102","time":22,"t3h":13}],"hourly":[{"date":"20270102","time":22,"t3h":13}],
+            "daily":[{"date":"20270102","tmn":9,"tmx":14}],"air":[],"airForecastAvailable":false,
+            "timezone":{"timezoneId":"Asia/Seoul"},"airInfoList":[
+            {"last":{"stationName":"Invalid station","dataTime":"$at","source":"airkorea","aqiValue":-100,"aqiGrade":7,"aqiStr":"Unsupported label"}},
+            {"last":{"stationName":"Valid station","dataTime":"$at","source":"airkorea","aqiValue":-100,"aqiGrade":3,"aqiStr":"—"}}
+            ]}"""
+        show(listOf(hoehyeon), regional = true, response = weather)
+        open("https://link.todayweather.ai/loc?lat=37.56&lon=126.98&view=air&pollutant=aqi")
+        rule.onNodeWithTag(ShellTags.page(Tab.AIR)).assertExists()
+        rule.onNodeWithTag("regional-air-unavailable").assertExists()
+        rule.onNodeWithText("Unsupported label", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag(AirTags.station(1)).performScrollTo().performClick()
+        rule.onNodeWithTag("regional-air-unavailable").assertDoesNotExist()
+        rule.onNodeWithTag("air-main-value", useUnmergedTree = true)
+            .assertTextContains(rule.activity.getString(R.string.LOC_UNHEALTHY))
+        rule.onNodeWithText("Unsupported label", substring = true, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun offHourRegionalReadingExpiresAfterTheInclusiveBoundary() {
+        val observedAt = "2026-12-31T06:17:23.456Z"
+        val expiry = requireNotNull(regionalAirTimestamp(observedAt)) + 10_800_000
+        var now = expiry - 1_000
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val weather = """{"country":"KR","thisTime":[{"date":"20270102","time":21,"t3h":12},
+            {"date":"20270102","time":22,"t3h":13}],"hourly":[{"date":"20270102","time":22,"t3h":13}],
+            "daily":[{"date":"20270102","tmn":9,"tmx":14}],"air":[],"airForecastAvailable":false,
+            "timezone":{"timezoneId":"Asia/Seoul"}}"""
+        show(listOf(hoehyeon), deviceRegion = "ES", regional = true, forecastNow = { now },
+            responseFor = HttpGet { url, _ ->
+                requests.incrementAndGet()
+                if (java.net.URI(url).path.contains("/weather/")) weather else "{}"
+            })
+        openRegional(RegionalEntry.Air("서울", "pm25",
+            RegionalReading("서울", "pm25", "41", observedAt, "province-average", "서울")))
+        val reading = rule.onNodeWithTag("regional-air-reading")
+        val unavailable = rule.onNodeWithTag("regional-air-unavailable")
+        reading.assertTextContains(observedAt, substring = true)
+        unavailable.assertDoesNotExist()
+        val before = requests.get()
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        for (instant in listOf(expiry - 1, expiry)) {
+            rule.runOnIdle { now = instant }
+            looper.idleFor(java.time.Duration.ofMillis(1))
+            reading.assertExists()
+            unavailable.assertDoesNotExist()
+        }
+        rule.runOnIdle { now = expiry + 1 }
+        rule.mainClock.advanceTimeBy(1_200)
+        looper.idleFor(java.time.Duration.ofMillis(1_200))
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("regional-air-unavailable").fetchSemanticsNodes().isNotEmpty() }
+        unavailable.assertTextContains("PM₂.₅", substring = true)
+        reading.assertExists()
+        assertEquals(before, requests.get())
     }
 
     @Test

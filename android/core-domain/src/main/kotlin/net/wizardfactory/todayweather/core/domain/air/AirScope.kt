@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import net.wizardfactory.todayweather.core.domain.AddressFormat
 import net.wizardfactory.todayweather.core.domain.AirQuality
@@ -62,6 +63,7 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
     var airCodeValue: JsonElement? = null; private set
     var airCodeStr: JsonElement? = null; private set
     var mainInfo: JsonElement? = null; private set
+    var explicitGradeKey: String? = null; private set
     var airCodeActionGuide: JsonElement? = null; private set
     var forecastPubdate: JsonElement? = null; private set
     var forecastSource: JsonElement? = null; private set
@@ -164,17 +166,33 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
         this.hasPush = hasPush
         currentPosition = cityData["currentPosition"]
         val value = prop(latest, key(selected, "Value"))
-        val hasValue = Js.present(value)
-        // A stale grade or guide must not describe a missing regional measurement.
-        val display = if (retainsMetric && !hasValue && latest is JsonObject) {
-            JsonObject(latest - listOf(key(selected, "Grade"), key(selected, "Str"), key(selected, "ActionGuide")))
+        val explicitAQI = retainsMetric && selected == "aqi"
+        val hasValue = Js.present(value) && (!retainsMetric || Js.number(value) >= 0)
+        explicitGradeKey = null
+        val display = if (retainsMetric && latest is JsonObject) {
+            val grade = if (explicitAQI) AirQuality.explicitGrade(Js.number(latest["aqiGrade"]), airUnit) else null
+            val label = if (grade != null) AirQuality.usableGradeText((latest["aqiStr"] as? JsonPrimitive)?.content) else null
+            when {
+                grade != null && label != null -> JsonObject(latest + ("aqiStr" to JsonPrimitive(label)))
+                grade != null -> {
+                    explicitGradeKey = grade.str
+                    JsonObject(latest - "aqiStr")
+                }
+                explicitAQI || !hasValue ->
+                    JsonObject(latest - listOf(key(selected, "Grade"), key(selected, "Str"), key(selected, "ActionGuide")))
+                else -> latest
+            }
         } else latest
         airInfo = display
         airCodeGrade = prop(display, key(selected, "Grade"))
         airCodeValue = if (hasValue) value else JsonPrimitive("-")
         airCodeStr = prop(display, key(selected, "Str"))
         if (selected == "aqi") {
-            mainInfo = if (Js.truthy(airCodeStr)) airCodeStr else JsonPrimitive("-")
+            mainInfo = when {
+                Js.truthy(airCodeStr) -> airCodeStr
+                explicitAQI && hasValue -> value
+                else -> JsonPrimitive("-")
+            }
             airCodeStr = JsonPrimitive("")
         } else {
             mainInfo = airCodeValue
@@ -200,9 +218,20 @@ class AirScope(val metrics: ChartMetrics, airUnit: String?, private val zone: Ti
                     val last = prop(s, "last")
                     buildJsonObject {
                         prop(last, "stationName")?.let { put("stationName", it) }
-                        prop(last, key(selected, "Grade"))?.let { put("grade", it) }
+                        val rawGrade = prop(last, key(selected, "Grade"))
+                        val rawLabel = prop(last, key(selected, "Str"))
+                        if (explicitAQI) {
+                            AirQuality.explicitGrade(Js.number(rawGrade), airUnit)?.let { grade ->
+                                put("grade", requireNotNull(rawGrade))
+                                val label = AirQuality.usableGradeText((rawLabel as? JsonPrimitive)?.contentOrNull)
+                                if (label != null) put("str", JsonPrimitive(label))
+                                else put("gradeLabelKey", JsonPrimitive(grade.str))
+                            }
+                        } else {
+                            rawGrade?.let { put("grade", it) }
+                            rawLabel?.let { put("str", it) }
+                        }
                         put("value", prop(last, key(selected, "Value")).takeIf { Js.truthy(it) } ?: JsonPrimitive("-"))
-                        prop(last, key(selected, "Str"))?.let { put("str", it) }
                     }
                 }
             }

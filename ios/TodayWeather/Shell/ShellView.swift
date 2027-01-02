@@ -808,6 +808,7 @@ struct IonicPopupView: View {
     /// False: the lines without a scroll view (the screenshot tests render it, as `SideMenu(scrolls: false)`).
     var scrolls = true
     var insets: ShellInsets = .zero
+    var buttonIdentifier = "popup-button"
     @Environment(\.shellDivision) private var division
     @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 15
     @ScaledMetric(relativeTo: .body) private var lineSize: CGFloat = 14
@@ -880,7 +881,7 @@ struct IonicPopupView: View {
                         }
                         .buttonStyle(.plain)
                         .opacity(0.87)
-                        .accessibilityIdentifier("popup-button-\(index)")
+                        .accessibilityIdentifier("\(buttonIdentifier)-\(index)")
                     }
                 }
                 .padding(10)

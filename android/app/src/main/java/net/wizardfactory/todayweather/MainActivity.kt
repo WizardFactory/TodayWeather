@@ -43,6 +43,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Bundle
+import kotlinx.serialization.json.JsonObject
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -120,13 +121,13 @@ import net.wizardfactory.todayweather.core.domain.settings.About
 import net.wizardfactory.todayweather.core.domain.settings.Handoffs
 import net.wizardfactory.todayweather.core.domain.settings.SettingLists
 import net.wizardfactory.todayweather.core.domain.shell.AppLanguage
-import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.RegionalPolicy
 import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.domain.start.RetryButton
 import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.startShows
 import net.wizardfactory.todayweather.location.AndroidLocationAccess
 import net.wizardfactory.todayweather.location.LocationGlyph
@@ -134,10 +135,13 @@ import net.wizardfactory.todayweather.location.LocationSwitch
 import net.wizardfactory.todayweather.review.InAppReviewHost
 import net.wizardfactory.todayweather.review.InAppReviewLaunchResult
 import net.wizardfactory.todayweather.ui.air.rememberAirTab
+import net.wizardfactory.todayweather.ui.forecast.ForecastTabReturn
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.RetryDialog
+import net.wizardfactory.todayweather.ui.forecast.regionalAirAvailable
 import net.wizardfactory.todayweather.ui.forecast.RegionalAirDetails
 import net.wizardfactory.todayweather.ui.forecast.regionalEntry
+import net.wizardfactory.todayweather.ui.forecast.regionalAirTimestamp
 import net.wizardfactory.todayweather.ui.forecast.rememberRegionalForecast
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
@@ -377,7 +381,7 @@ class MainActivity : ComponentActivity() {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
-                    share = weatherShare::share, forecastNow = app::forecastNow, onInteraction = ::interacted, regionalWeather = app.weather,
+                    share = weatherShare::share, shareForecast = weatherShare::shareForecast, forecastNow = app::forecastNow, onInteraction = ::interacted, regionalWeather = app.weather,
                     onReviewOverlayChanged = { reviewOverlayBlocked = it })
             }
         }
@@ -569,6 +573,7 @@ fun AppContent(
      * over the app: the banner hides under it until the app is back in front (BA-6, CODEX-3271-4).
      */
     share: ((WeatherView, String?) -> Boolean)? = null,
+    shareForecast: ((WeatherView, String?, List<String>?) -> Boolean)? = null,
     forecastNow: () -> Long = System::currentTimeMillis,
     /** A deliberate weather interaction: a tab selected or a scroll, by any input (App Open's PR-1 and E-8, #3258). */
     onInteraction: () -> Unit = {},
@@ -594,20 +599,17 @@ fun AppContent(
         selectedEntry?.responseCountry ?: selectedPlace.country.takeIf { selectedEntry != null && selectedEntry.liveWeather == null }
     } else selectedEntry?.responseCountry ?: selectedPlace?.country
     val viewedKey = selectedPlace?.let { WeatherRepository.locationKey(it) }
-    val regional = if (regionalWeather != null) {
-        rememberRegionalForecast(regionalWeather, selectedPlace, selectedEntry, viewedCountry,
-            active = navigation.selected != Tab.LOCATIONS, weatherFailed = retry, units = state.units)
-    } else null
-    var hourlyMetric by rememberSaveable { mutableStateOf(HourlyPill.WEATHER) }
-    var metricCity by rememberSaveable { mutableStateOf(viewedKey) }
-    LaunchedEffect(viewedKey, selectedEntry?.liveWeather, regional?.policy?.pills, regional?.feedsPending) {
-        if (viewedKey != metricCity && selectedEntry?.liveWeather != null && regional?.feedsPending == false) {
-            if (hourlyMetric !in regional.policy.pills) hourlyMetric = HourlyPill.WEATHER
-            metricCity = viewedKey
-        }
-    }
-    var inlineAir by remember(viewedKey) { mutableStateOf<String?>(null) }
+    var inlineAir by rememberSaveable(viewedKey) { mutableStateOf<String?>(null) }
     var airLinkTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var reachedAirTarget by rememberSaveable { mutableStateOf(false) }
+    var airLinkOpened by rememberSaveable { mutableStateOf(false) }
+    val matchingAirLink = airLinkTarget != null && airLinkTarget == selectedPlace?.let(::airPlaceKey)
+    val applies by session.applies.collectAsState()
+    val weatherOperation by session.weatherOperation.collectAsState()
+    val airWeatherPending = selectedPlace?.let { session.matchesWeatherOperation(weatherOperation, it, state.units) } == true
+    val positionOperation by session.positionOperation.collectAsState()
+    val airPositionPending = selectedPlace?.let { session.matchesPositionOperation(positionOperation, weatherOperation, it, state.units) } == true
+    val airDestination = if (capabilities.hasAirTab) Tab.AIR else Tab.HOURLY
     // PR-1, E-8 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
     // own link (S03's air cells, S05's current weather), by any input; the tab the composition opens on is not.
     val interaction by rememberUpdatedState(onInteraction)
@@ -620,13 +622,28 @@ fun AppContent(
     var airLinks by rememberSaveable { mutableIntStateOf(0) }
     var focusDate by rememberSaveable { mutableStateOf<String?>(null) }
     var regionalAir by rememberSaveable(stateSaver = regionalAirSaver) { mutableStateOf<RegionalEntry.Air?>(null) }
-    // A widget's pollutant (#3487) stays selected, showing unavailable when the place has no reading of it.
-    var widgetMetric by rememberSaveable { mutableStateOf(false) }
     var regionalTab by rememberSaveable { mutableStateOf<Tab?>(null) }
     var regionalPlace by rememberSaveable { mutableStateOf<String?>(null) }
     var regionalVisit by rememberSaveable { mutableIntStateOf(0) }
     var reachedRegionalPlace by rememberSaveable { mutableStateOf(false) }
+    var forecastReturn by rememberSaveable(stateSaver = ForecastTabReturn.Saver) { mutableStateOf<ForecastTabReturn?>(null) }
+    val matchingForecastReturn = forecastReturn?.takeIf { it.place == viewedKey && it.visit == regionalVisit }
+    val airBack = matchingForecastReturn?.takeIf { navigation.selected == Tab.AIR }
+    LaunchedEffect(forecastReturn, viewedKey, regionalVisit, navigation.selected, capabilities.hasAirTab) {
+        val token = forecastReturn ?: return@LaunchedEffect
+        if (!capabilities.hasAirTab || token.place != viewedKey || token.visit != regionalVisit ||
+            navigation.selected !in setOf(Tab.AIR, token.origin)) forecastReturn = null
+    }
+
     val activePlace = state.places.getOrNull(state.placeIndex)?.let { regionalPlaceID(WeatherRepository.key(it)) }
+    val linkedAirReading = regionalAir?.reading?.takeIf {
+        matchingAirLink && regionalTab == navigation.selected && regionalPlace == activePlace
+    }
+    val regional = if (regionalWeather != null) {
+        rememberRegionalForecast(regionalWeather, selectedPlace, selectedEntry, viewedCountry,
+            active = navigation.selected != Tab.LOCATIONS, retryShown = retry, units = state.units, now = forecastNow,
+            linkedAirAt = linkedAirReading?.observedAt?.let(::regionalAirTimestamp))
+    } else null
     LaunchedEffect(navigation.selected, activePlace, regionalVisit) {
         if (regionalTab != null) {
             if (regionalPlace == activePlace) reachedRegionalPlace = true
@@ -655,6 +672,7 @@ fun AppContent(
     val leftKorea = NationRoutes.leftKorea(shownRegion, deviceRegion)
     val pages = saved.filter(known).let { if (leftKorea) it.filterNot(NationRoutes::known) else it }
     fun open(route: String, openerKey: String? = null) {
+        forecastReturn = null
         val current = saved.filter(known)
         if (openerKey != null && current.isNotEmpty()) {
             returnFocus = returnFocus + (current.last() to openerKey)
@@ -714,6 +732,7 @@ fun AppContent(
     var about by rememberSaveable { mutableStateOf(false) }
     // A link closes the menu, About and every page over the tabs at once (an open nationwide page's request ends).
     fun closeForLink() {
+        forecastReturn = null
         navigation.menuOpen = false
         about = false
         warning = null
@@ -723,7 +742,10 @@ fun AppContent(
         regionalAir = null
         regionalTab = null
         regionalPlace = null
-        widgetMetric = false
+        airLinkTarget = null
+        reachedAirTarget = false
+        airLinkOpened = false
+        inlineAir = null
         val over = saved.filter(known)
         if (over.isEmpty()) return
         over.filter(NationRoutes::known).forEach { nation?.close(it) }
@@ -738,7 +760,6 @@ fun AppContent(
     val savingWithdrawal by (privacy?.savingWithdrawal ?: remember { MutableStateFlow(false) }).collectAsState()
     val activeSaveFailure = if (analyticsPopup || savingWithdrawal) null else saveFailure
     val analyticsChoice by (privacy?.choice ?: remember { MutableStateFlow(false) }).collectAsState()
-    val applies by session.applies.collectAsState()
     val locating by session.locating.collectAsState()
     val startPopup by session.startPopup.collectAsState()
     val autoSearch by session.autoSearch.collectAsState()
@@ -747,7 +768,6 @@ fun AppContent(
     var searchFrom by rememberSaveable { mutableStateOf<String?>(null) }
     fun openLocations() {
         airCode = null
-        widgetMetric = false
         searchFrom = null
         navigation.selected = Tab.LOCATIONS
     }
@@ -777,6 +797,8 @@ fun AppContent(
     val addPreview by rememberUpdatedState(onAddPreview)
     val shareTab by rememberUpdatedState(navigation.selected)
     val sharePollutant by rememberUpdatedState(airShown ?: airCode)
+    val sharePresentation by rememberUpdatedState(regional?.presentAt)
+    val shareCompatibility by rememberUpdatedState(regional?.allowsCompatibility != false)
     // The system's share sheet covers the app from the tap until the app is resumed again (BA-6, CODEX-3271-4); then the
     // other cover conditions decide on their own. Saved with the screens' state: an activity recreated under the sheet keeps
     // it (it is never resumed in between), and only an actual return (ON_RESUME) ends it.
@@ -787,12 +809,16 @@ fun AppContent(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val bellHost = remember(host, alarms, share) {
+    val bellHost = remember(host, alarms, share, shareForecast) {
         WeatherTabHost(host.texts, host.photos, host.readCache, host.onPrevious, host.onNext, host.onExpand,
             onBell = if (alarms == null) host.onBell else ({ open(AlarmRoutes.of(selectedIndex)) }),
             onShare = if (share == null) host.onShare else ({
                 val view = when (shareTab) { Tab.DAILY -> WeatherView.DAILY; Tab.AIR -> WeatherView.AIR; else -> WeatherView.HOURLY }
-                if (share(view, if (view == WeatherView.AIR) sharePollutant else null)) shareSheet.value = true
+                val code = if (view == WeatherView.AIR) sharePollutant else null
+                val messages = if (code != null || view == WeatherView.AIR) null else sharePresentation?.invoke(forecastNow())
+                    ?.takeUnless { it.owner == "compatibility" && shareCompatibility }?.messages?.map { it.text }
+                val opened = shareForecast?.invoke(view, code, messages) ?: share(view, code)
+                if (opened) shareSheet.value = true
             }),
             onLocationGlyph = host.onLocationGlyph, locationEnabled = host.locationEnabled,
             onSearch = ::openSearch, unsaved = { previewShown }, onStar = { addPreview() })
@@ -824,10 +850,10 @@ fun AppContent(
                     closeForLink()
                     airCode = if (route.view == WeatherView.AIR) route.pollutant else null
                     inlineAir = null
-                    airLinkTarget = if (route.view == WeatherView.AIR && !capabilities.hasAirTab) {
-                        (route.preview ?: route.index?.let(state.places::getOrNull))?.let { WeatherRepository.locationKey(it) }
+                    airLinkTarget = if (route.view == WeatherView.AIR) {
+                        (route.preview ?: route.index?.let(state.places::getOrNull))?.let(::airPlaceKey)
                     } else null
-                    widgetMetric = link.widget && airCode != null
+                    reachedAirTarget = false
                     if (route.view == WeatherView.AIR) airLinks++
                     val tab = when (route.view) {
                         WeatherView.HOURLY -> Tab.HOURLY
@@ -836,7 +862,6 @@ fun AppContent(
                     }
                     focusDate = (link.regional as? RegionalEntry.Forecast)?.date
                     // The date is shown on the weather chart, not on another metric chosen before.
-                    if (link.regional is RegionalEntry.Forecast) hourlyMetric = HourlyPill.WEATHER
                     regionalAir = link.regional as? RegionalEntry.Air
                     if (link.regional != null || hadRegional) regionalVisit++
                     regionalTab = tab.takeIf { link.regional != null }
@@ -875,11 +900,40 @@ fun AppContent(
             onLinkHandled(link.id)
         }
     }
-    LaunchedEffect(viewedKey, airLinkTarget, regional?.hasAir, navigation.selected) {
-        if (airLinkTarget != null && viewedKey == airLinkTarget && regional?.hasAir == true && navigation.selected == Tab.HOURLY) {
-            inlineAir = airCode ?: "aqi"
+    val showLinkedAir = matchingAirLink && navigation.selected == airDestination && pages.isEmpty()
+    LaunchedEffect(viewedKey, airLinkTarget, navigation.selected, pages.isEmpty(), airLinks, link?.id) {
+        if (airLinkTarget == null) return@LaunchedEffect
+        if (link != null) return@LaunchedEffect
+        if (navigation.selected != airDestination || pages.isNotEmpty() || reachedAirTarget && !matchingAirLink) {
             airLinkTarget = null
+            inlineAir = null
+            airCode = null
+            airLinkOpened = false
+        } else if (matchingAirLink) {
+            reachedAirTarget = true
         }
+    }
+    val airPrompt = retry || positionRetry != null
+    val canOfferLinkedAir = !airPrompt && !airPositionPending
+    val hasUsableAirWeather = selectedEntry?.weather?.get("currentWeather") is JsonObject
+    val offeredAirTab = showLinkedAir && capabilities.hasAirTab && hasUsableAirWeather
+    val linkedAirPending = airPositionPending || airWeatherPending || regional?.airLoading == true
+    val savedAirAvailable = regional?.let {
+        regionalAirAvailable(it, airCode ?: "aqi", regionalAir?.reading, allowCoordinate = false)
+    } == true
+    val linkedSheet = showLinkedAir && !capabilities.hasAirTab &&
+        (airLinkOpened || hasUsableAirWeather && canOfferLinkedAir &&
+            (!airWeatherPending || selectedEntry?.liveWeather != null || savedAirAvailable))
+    if (linkedSheet || offeredAirTab) {
+        SideEffect { airLinkOpened = true }
+    }
+    val inlineAirCode = if (linkedSheet) airCode ?: "aqi" else inlineAir
+    val airSheetVisible = inlineAirCode != null && (navigation.selected == Tab.HOURLY || navigation.selected == Tab.DAILY) &&
+        (linkedSheet || airLinkTarget == null && regional?.hasAir == true)
+    fun dismissAir() {
+        inlineAir = null
+        airLinkTarget = null
+        airLinkOpened = false
     }
     // A widget tap with no enabled place (#3487): what covers the tabs closes and Locations opens under the note.
     if (widgetPrompt == WidgetPrompt.NoPlace || widgetPrompt == WidgetPrompt.PushNoPlace) {
@@ -895,7 +949,7 @@ fun AppContent(
     val placesLoading by (placesPage?.loading ?: emptyPlacesLoading).collectAsState()
     val placesPopup by (placesPage?.popup ?: emptyPlacesPopup).collectAsState()
     val reviewOverlayBlocked = navigation.menuOpen ||
-        (inlineAir != null && regional?.hasAir == true && (navigation.selected == Tab.HOURLY || navigation.selected == Tab.DAILY)) ||
+        airSheetVisible ||
         about ||
         analyticsPopup ||
         privacyAlert != null ||
@@ -933,6 +987,7 @@ fun AppContent(
             ),
             // A pull bypasses the freshness gate for the selected place.
             onRefresh = { session.reload(WeatherSession.Sender.TAB) },
+            onTabBack = airBack?.takeIf { pages.isEmpty() }?.let { token -> { navigation.selected = token.origin } },
             // SettingCtrl's `clickMenu` and `settingRadio`: the rows that leave the menu close it first (`toggleLeft`).
             onMenuRow = { row ->
                 when (row) {
@@ -980,11 +1035,9 @@ fun AppContent(
             navigation = navigation,
             onSelect = { tab ->
                 searchFrom = null
-                inlineAir = null
-                airLinkTarget = null
-                if (tab == Tab.LOCATIONS) {
-                    airCode = null
-                    widgetMetric = false
+                if (tab != airDestination) {
+                    if (airLinkTarget != null || tab == Tab.LOCATIONS) airCode = null
+                    dismissAir()
                 }
             },
             // `doTabForecast`: with no enabled place a weather or Air tab asks how to start instead.
@@ -1026,11 +1079,11 @@ fun AppContent(
             },
             popups = {
                 if (shareSheet.value) CoverBanner()
-                inlineAir?.let { code ->
-                    if (regional?.hasAir == true && (navigation.selected == Tab.HOURLY || navigation.selected == Tab.DAILY)) {
+                inlineAirCode?.let { code ->
+                    if (regional != null && airSheetVisible && !retry) {
                         // Without an Air tab the reading a region was opened with stands here (#2613, #3486).
                         RegionalAirDetails(regional, code, regionalAir?.reading?.takeIf { regionalTab == navigation.selected },
-                            onClose = { inlineAir = null })
+                            explicit = showLinkedAir, pending = linkedAirPending, covered = showLinkedAir && airPrompt, onClose = ::dismissAir)
                     }
                 }
                 if (about) About { texts[it] }.let { a -> IonicAlert(a.title, a.lines, a.ok, onClose = { about = false }) }
@@ -1076,27 +1129,34 @@ fun AppContent(
                         else -> {}
                     }
                 }
+                fun dismissPositionRetry() {
+                    if (!airLinkOpened && !offeredAirTab && showLinkedAir) dismissAir()
+                    session.closePositionRetry()
+                }
                 positionRetry?.let { confirm ->
-                    LocationRetryPopup(confirm, onBack = session::closePositionRetry) { button ->
+                    LocationRetryPopup(confirm, onBack = ::dismissPositionRetry) { button ->
                         when (button) {
-                            RetryButton.CLOSE -> session.closePositionRetry()
+                            RetryButton.CLOSE -> dismissPositionRetry()
                             RetryButton.SEARCH -> {
                                 session.searchInsteadOfPosition()
                                 openLocations()
                             }
                             RetryButton.APP_SETTINGS -> {
-                                session.closePositionRetry()
+                                dismissPositionRetry()
                                 openAppSettings()
                             }
                             RetryButton.LOCATION_SETTINGS -> {
-                                session.closePositionRetry()
+                                dismissPositionRetry()
                                 openLocationSettings()
                             }
                             RetryButton.RETRY -> session.confirmPositionRetry()
                         }
                     }
                 }
-                if (retry) RetryDialog(onClose = session::closeRetry, onRetry = session::confirmRetry)
+                if (retry && positionRetry == null) RetryDialog(onClose = {
+                    if (!airLinkOpened && !offeredAirTab && showLinkedAir) dismissAir()
+                    session.closeRetry()
+                }, onRetry = session::confirmRetry)
                 // Last, so no popup the session opened covers a widget's prompt (#3487).
                 widgetPrompt?.let { WidgetPromptPopup(it, state, onWidgetChoice) }
             },
@@ -1104,7 +1164,7 @@ fun AppContent(
             when (tab) {
                 Tab.HOURLY, Tab.DAILY -> key(regionalVisit) { rememberWeatherTab(tab, state, entries, loading, theme, bellHost, forecastCharts, forecastImages, onAirInfo = { code ->
                     // `goAirInfoPage(code)`: /tab/air?code=.
-                    widgetMetric = false
+                    airLinkTarget = null
                     if (capabilities.hasAirTab) {
                         airCode = code
                         navigation.selected = Tab.AIR
@@ -1113,19 +1173,33 @@ fun AppContent(
                     }
                 }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup,
                     onWarnings = { openNation(NationRoutes.WARNINGS) }, now = forecastNow,
-                    regionalDate = focusDate.takeIf { regionalTab == tab },
+                    regionalDate = matchingForecastReturn?.takeIf { it.origin == tab }?.date ?: focusDate.takeIf { regionalTab == tab },
+                    tabReturn = matchingForecastReturn?.takeIf { it.origin == tab },
+                    airSheetOpen = airSheetVisible, hasAirTab = capabilities.hasAirTab,
+                    finishReturn = { token ->
+                        if (forecastReturn == token) {
+                            if (token.date != null) {
+                                focusDate = token.date
+                                regionalTab = token.origin
+                                regionalPlace = activePlace
+                            }
+                            forecastReturn = null
+                        }
+                    },
+                    captureAir = { position ->
+                        if (capabilities.hasAirTab && viewedKey != null) {
+                            forecastReturn = ForecastTabReturn(tab, viewedKey, regionalVisit,
+                                focusDate.takeIf { regionalTab == tab }, position)
+                        }
+                    },
                     onRegionalWarning = { area -> openNation(NationRoutes.WARNINGS, area) },
                     regional = regional, footerLink = capabilities.officialWarningLinks(viewedCountry, regional?.hasWarning == true).footer,
-                    onExternal = handoffs.openSystem, hourlyMetric = hourlyMetric,
-                    onMetric = { metric ->
-                        hourlyMetric = metric
-                        metricCity = viewedKey
-                        if (tab == Tab.DAILY) navigation.selected = Tab.HOURLY
-                    }) }
+                    onExternal = handoffs.openSystem) }
                 Tab.AIR -> key(airLinks) {
-                    rememberAirTab(state, entries, loading, theme, bellHost, airCode, applies, onWeather = { navigation.selected = Tab.HOURLY },
+                    rememberAirTab(state, entries, loading, theme, bellHost, airCode.takeUnless { airLinkTarget != null && reachedAirTarget && !matchingAirLink }, applies, onWeather = { navigation.selected = airBack?.origin ?: Tab.HOURLY },
                         onUnits = openUnits, locating = locating, onShown = { airShown = it }, regional = regional,
-                        regionalAir = regionalAir.takeIf { regionalTab == tab }, retainMetric = widgetMetric)
+                        regionalAir = regionalAir.takeIf { regionalTab == tab }, retainMetric = showLinkedAir,
+                        explicitReady = hasUsableAirWeather && !airPrompt, explicitPending = linkedAirPending)
                 }
                 else -> placesPage?.let { page ->
                     // A new visit gets a new tab: its state and its opening run again.
@@ -1443,6 +1517,11 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         locationSwitch.unregister()
         ads.unfollow()
     }
+}
+
+private fun airPlaceKey(place: Place): String {
+    val point = WeatherRepository.locationKey(place)
+    return if (place.currentPosition) "current:$point" else point
 }
 
 private fun regionalPlaceID(key: String): String =

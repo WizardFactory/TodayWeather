@@ -250,6 +250,24 @@ for (const [city, label] of [["Hongseong", "홍성"], ["Future City", "Future Ci
   });
 }
 
+for (const locale of ["ko-KR", "fr-FR"]) {
+  test.describe(`C7 regional reading in ${locale}`, () => {
+    test.use({ locale });
+    test("visible representative zero answers only its requested metric", async ({ page }) => {
+      await page.clock.setFixedTime(atKoreanMidnight);
+      await regionalFixture(page, { representativeCity: "Hongseong", representativeValue: 0, omitLocalAir: true });
+      await page.goto("/nation/air");
+      const name = locale === "ko-KR" ? "충남 상세 보기" :
+        fr["nation.openRegion"].replace("{name}", fr["region.chungnam"]);
+      await page.locator(".region-list").getByRole("button", { name }).click();
+      const destination = locale === "ko-KR" ? page.locator("main") : page.getByRole("dialog");
+      const reading = destination.getByRole("note").filter({ hasText: /PM2[.,]5|초미세먼지/ });
+      await expect(reading).toContainText(/0\s*[µ㎍]/);
+      await expect(destination.locator("[data-air-entry-status]")).toHaveCount(0);
+    });
+  });
+}
+
 test("the selected bulletin retains the second area when the available list changes", async ({
   page,
 }) => {
@@ -621,3 +639,41 @@ test("daily starts on tomorrow's column even when hourly lacks that date", async
   const readoutId = await chart.getAttribute("aria-describedby");
   await expect(page.locator(`[id="${readoutId}"]`)).toContainText(/24/);
 });
+
+
+for (const standalone of [false, true]) {
+  test(`an off-hour regional reading expires at the scheduled millisecond in ${standalone ? "PWA layout" : "desktop"}`, async ({ page }) => {
+    if (standalone) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+    }
+    const observedAt = "2026-12-31T06:17:23.456Z";
+    const expiry = Date.parse(observedAt) + 10_800_000;
+    await page.clock.install({ time: expiry - 60_000 });
+    const requests: string[] = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.hostname === "todayweather.wizardfactory.net") requests.push(url.pathname);
+    });
+    await regionalFixture(page, { representativeCity: "Hongseong", representativeValue: 0,
+      omitLocalAir: true, observedAt });
+    await page.goto("/nation/air");
+    await page.locator(".region-list").getByRole("button", { name: "충남 상세 보기" }).click();
+    const reading = page.getByRole("note").filter({ hasText: "대표 관측 지점" });
+    const status = page.locator("[data-air-entry-status]");
+    await expect(reading).toContainText(/0\s*[µ㎍]/);
+    await expect(reading).toContainText("2026-12-31 15:17:23 KST");
+    await expect(status).toHaveCount(0);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+    const baseline = [...requests];
+    const untilExpiry = expiry - await page.evaluate(() => Date.now());
+    await page.clock.runFor(untilExpiry - 1);
+    await expect(status).toHaveCount(0);
+    await page.clock.runFor(1);
+    await expect(status).toHaveCount(0);
+    await page.clock.runFor(1);
+    await expect(status).toHaveAttribute("data-air-entry-status", "unavailable", { timeout: 1000 });
+    await expect(reading).toContainText("대표 관측 지점");
+    expect(requests).toEqual(baseline);
+  });
+}

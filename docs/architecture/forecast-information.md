@@ -44,9 +44,15 @@ A past probability does not establish measured rainfall. [Domestic history](../.
 | Korean KMA with a nonempty `summary` and a valid `summaryForDate` for today in Seoul | Show the combined `summary`. [Server ranking](../../server/lib/solarTerms/summary.js) selects up to two distinct topics, including eligible air or active warning information. | Suppress the separate air line. Never reuse an expired dated summary as the fallback. |
 | [Web header](../../web/src/Weather.tsx) without that valid combined summary | Show change since yesterday and today's range. | Check web air content separately. |
 
-The candidate introduces a second selection. [Swift](../../ios/Core/Sources/TWDomain/RegionalProfile.swift), [Kotlin](../../android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/RegionalProfile.kt) and [Web](../../packages/weather-core/src/regionalPolicy.ts) take up to two triggered regional items in country order. They do not subtract subjects already selected by the server. Compare [iOS composition](../../ios/TodayWeather/Weather/WeatherPageView.swift), [Android composition](../../android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherTab.kt) and [Web regional content](../../web/src/RegionalForecast.tsx).
+Earlier review builds promoted up to two regional items independently of the server summary. The #3464 presentation uses one selected set of forecast messages for Hourly and Daily. The hourly plot remains visible through metric disclosures. Accessible time and date choices reach the same detail as chart actions. Daily shows a comparison for yesterday, today and tomorrow, with missing data called out and an on-demand view for other dates.
 
-In the [iOS regional views](../../ios/TodayWeather/Weather/RegionalWeatherViews.swift), Hourly metric controls replace the chart with lists for other metrics. Daily keeps the comparative chart and adds up to ten rows starting today before the older detail cards. The new rows can add precipitation basis, UV, warnings and pollen. A second rendering of every low and high can push the three-day detail down even when no new risk exists.
+The hourly detail uses the viewed city's clock. Exact readings at a repeated local hour carry distinct UTC offsets. Native details can look up earlier rows already preserved in the historical chart series while regional metrics still use their forecast window. Same-hour comparisons use matching readings from consecutive civil dates.
+
+## Regional presentation correction for #3563
+
+WebApp and native clients consume the same B forecast selection through presentation adapters. An independently authorized warning can open before the first weather response. A stored preview cannot supply live evidence. Same-scope weather failure keeps an eligible independent bulletin on its original clock, while compatibility prose that depends on the failed weather is suppressed through retry.
+
+Hourly offers a dated reading for each supported instant and keeps the temperature plot when wind and humidity are expanded. Daily keeps a three-day comparison and opens a detail for the chosen civil date. Each populated forecast section or native page provides a compact Air action. The full Air details retain source, basis and supported separate measurements. This changes consumption and rendering within clients while retaining the existing request routes and field contracts.
 
 ## What travels with a forecast fact
 
@@ -63,7 +69,7 @@ Keep the place or warning footprint, phenomenon, observation or forecast status,
 
 ## Review cases and proposed checks
 
-See [selected dated comparisons](../evidence/ux/forecast-review-2026-12-14/README.md) and the [pending design](../../specs/issue-3464.md). The proposal has no effect on the baseline described above.
+See [selected dated comparisons](../evidence/ux/forecast-review-2026-12-14/README.md) and the [consumer specification](../../specs/issue-3464.md). The table below preserves the observations that prompted the change.
 
 Examples are observations from 2026-12-14 iOS hosted views using saved coordinate responses. They illustrate review scenarios. Current forecasts and actual user behavior may differ. Use equivalent fixtures rather than expecting these values on another day.
 

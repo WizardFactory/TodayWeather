@@ -89,6 +89,7 @@ public struct AirScope: Sendable {
     }
 
     private var retainsMetric = false
+    public private(set) var explicitGradeKey: String?
 
     /// `init`: the pollutant of the link (`?code=`), else the overall index; false when no place is enabled.
     @discardableResult
@@ -193,11 +194,21 @@ public struct AirScope: Sendable {
         self.hasPush = hasPush
         currentPosition = cityData["currentPosition"]
         let value = try Self.prop(latest, Self.key(selected, "Value"))
-        let hasValue = Js.present(value)
-        // A stale grade or guide must not describe a missing regional measurement.
+        let explicitAQI = retainsMetric && Self.isAqi(selected)
+        let hasValue = Js.present(value) && (!retainsMetric || Js.number(value) >= 0)
         let display: JSONValue?
-        if retainsMetric, !hasValue, var last = latest?.objectValue {
-            for suffix in ["Grade", "Str", "ActionGuide"] { last[Self.key(selected, suffix)] = nil }
+        explicitGradeKey = nil
+        if retainsMetric, var last = latest?.objectValue {
+            if explicitAQI, let grade = AirQuality.explicitGrade(last["aqiGrade"]?.numberValue?.double, standard: standard) {
+                if let label = AirQuality.usableGradeText(last["aqiStr"]?.stringValue) {
+                    last["aqiStr"] = .string(label)
+                } else {
+                    last["aqiStr"] = nil
+                    explicitGradeKey = grade.str
+                }
+            } else if explicitAQI || !hasValue {
+                for suffix in ["Grade", "Str", "ActionGuide"] { last[Self.key(selected, suffix)] = nil }
+            }
             display = .object(last)
         } else {
             display = latest
@@ -207,7 +218,7 @@ public struct AirScope: Sendable {
         airCodeValue = hasValue ? value : .string("-")
         airCodeStr = try Self.prop(display, Self.key(selected, "Str"))
         if Self.isAqi(selected) {
-            mainInfo = Js.truthy(airCodeStr) ? airCodeStr : .string("-")
+            mainInfo = Js.truthy(airCodeStr) ? airCodeStr : (explicitAQI && hasValue ? value : .string("-"))
             airCodeStr = .string("")
         } else {
             mainInfo = airCodeValue
@@ -234,10 +245,21 @@ public struct AirScope: Sendable {
                     let last = try Self.prop(s, "last")
                     var o = JSONObject()
                     if let n = try Self.prop(last, "stationName") { o["stationName"] = n }
-                    if let g = try Self.prop(last, Self.key(selected, "Grade")) { o["grade"] = g }
+                    let rawGrade = try Self.prop(last, Self.key(selected, "Grade"))
+                    let rawLabel = try Self.prop(last, Self.key(selected, "Str"))
+                    let grade = explicitAQI ? AirQuality.explicitGrade(rawGrade?.numberValue?.double, standard: standard) : nil
+                    if !explicitAQI || grade != nil { o["grade"] = rawGrade }
                     let v = try Self.prop(last, Self.key(selected, "Value"))
                     o["value"] = Js.truthy(v) ? v : .string("-")
-                    if let str = try Self.prop(last, Self.key(selected, "Str")) { o["str"] = str }
+                    if let grade {
+                        if let label = AirQuality.usableGradeText(rawLabel?.stringValue) {
+                            o["str"] = .string(label)
+                        } else {
+                            o["gradeLabelKey"] = .string(grade.str)
+                        }
+                    } else if !explicitAQI {
+                        o["str"] = rawLabel
+                    }
                     return o
                 }
             }

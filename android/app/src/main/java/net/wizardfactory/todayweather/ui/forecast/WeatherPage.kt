@@ -81,6 +81,7 @@ import androidx.compose.material3.Text
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import net.wizardfactory.todayweather.core.data.ForecastPresentation
 import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 import net.wizardfactory.todayweather.core.domain.chart.DailyChart
 import net.wizardfactory.todayweather.core.domain.chart.HourlyChart
@@ -98,6 +99,7 @@ import net.wizardfactory.todayweather.core.domain.forecast.TextRun
 import net.wizardfactory.todayweather.core.domain.forecast.WeatherRow
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.ui.chart.DailyChartView
+import net.wizardfactory.todayweather.ui.chart.ForecastGustMarker
 import net.wizardfactory.todayweather.ui.chart.HourlyChartView
 import net.wizardfactory.todayweather.ui.chart.zoomed
 import net.wizardfactory.todayweather.ui.chart.rememberOpeningScroll
@@ -169,6 +171,17 @@ fun WeatherPage(
     hourlyOverride: (@Composable () -> Unit)? = null,
     afterChart: @Composable () -> Unit = {},
     footer: @Composable () -> Unit = {},
+    messages: List<ForecastPresentation.Message>? = null,
+    onForecastWarning: () -> Unit = {},
+    pickColumn: ((Int) -> Unit)? = null,
+    gusts: List<ForecastGustMarker> = emptyList(),
+    pickGust: ((Long) -> Unit)? = null,
+    chartScroll: ScrollState? = null,
+    chartFocus: Modifier = Modifier,
+    forecastAir: ((String, String) -> Unit)? = null,
+    compactAir: Boolean = false,
+    datedDetails: Boolean = false,
+    forecastFocus: (String) -> Modifier = { Modifier },
 ) {
     val daily = content.type == ForecastType.MID
     val colors = ForecastColors.of(theme, daily)
@@ -176,25 +189,26 @@ fun WeatherPage(
     Column(modifier.fillMaxSize().background(colors.page).scrollOwner(scrollState).verticalScroll(scrollState).testTag(ForecastTags.PAGE)) {
         // `.card:first-child`: the header block, its 5 dp margin, the chart and 10 dp of padding.
         Column(Modifier.fillMaxWidth().cardShadow().background(colors.card)) {
-            HeaderBlock(page, content.metrics, theme, colors, photo, photoGradient, onPrevious, onNext, onAction)
+            HeaderBlock(page, content.metrics, theme, colors, photo, photoGradient, onPrevious, onNext, onAction, messages, onForecastWarning, forecastAir, forecastFocus)
             Spacer(Modifier.height(5.dp))
             beforeChart()
             if (content.regionalDate != null && content.regionalLoaded && content.regionalColumn == null) {
                 Text(stringResource(R.string.regional_date_unavailable, content.regionalDate),
                     color = colors.text, modifier = Modifier.padding(8.dp).testTag("regional-date-unavailable"))
             }
-            Box(Modifier.testTag(ForecastTags.block(1))) {
+            Box(Modifier.testTag(ForecastTags.block(1)).then(chartFocus)) {
                 if (hourlyOverride != null) hourlyOverride() else Zoomed {
                     if (!daily && page.showChart && content.hourly != null) {
                         HourlyChartView(content.hourly, expanded, onToggleExpanded, colors = colors.chart,
-                            scrollState = if (content.regionalDate == null) rememberOpeningScroll(content.hourly, content.hourly.openingOffset, content.scrolls)
-                            else rememberRegionalScroll(content.regionalDate, content.regionalColumn?.times(content.hourly.columnWidth)))
+                            scrollState = chartScroll ?: if (content.regionalDate == null) rememberOpeningScroll(content.hourly, content.hourly.openingOffset, content.scrolls)
+                            else rememberRegionalScroll(content.regionalDate, content.regionalColumn?.times(content.hourly.columnWidth)),
+                            pickColumn = pickColumn, gusts = gusts, pickGust = pickGust)
                     }
                     if (daily && content.daily != null) {
                         DailyChartView(content.daily, colors = colors.chart,
-                            scrollState = if (content.regionalDate == null) rememberOpeningScroll(content.daily, content.daily.openingOffset, content.scrolls)
+                            scrollState = chartScroll ?: if (content.regionalDate == null) rememberOpeningScroll(content.daily, content.daily.openingOffset, content.scrolls)
                             else rememberRegionalScroll(content.regionalDate, content.regionalColumn?.times(content.daily.columnWidth)),
-                            regionalColumn = content.regionalColumn)
+                            regionalColumn = content.regionalColumn, pickColumn = pickColumn)
                     }
                 }
             }
@@ -206,17 +220,20 @@ fun WeatherPage(
         @Composable
         fun card(title: String?, action: PageAction? = null, body: @Composable ColumnScope.() -> Unit) =
             Card(colors, title, Modifier.testTag(ForecastTags.block(block++)), action?.let { { onAction(it) } }, body)
-        page.hourlyAqi?.let { cells -> card(page.hourlyAqiTitle, PageAction.AirInfo("aqi")) { AqiTable(cells, colors, null) } }
-        page.currentAir?.let { cells -> card(null) { AqiTable(cells, colors, onAction) } }
+        page.hourlyAqi?.takeUnless { compactAir }?.let { cells -> card(page.hourlyAqiTitle, PageAction.AirInfo("aqi")) { AqiTable(cells, colors, null) } }
+        page.currentAir?.takeUnless { compactAir }?.let { cells -> card(null) { AqiTable(cells, colors, onAction) } }
         page.detailWeather?.let { rows -> card(page.detailWeatherTitle) { WeatherRows(rows, theme, colors, onAction) } }
-        page.detailAir?.let { rows -> card(page.detailAirTitle) { AirRows(rows, colors, onAction) } }
-        page.dailyAqi?.let { aqi ->
+        page.detailAir?.let { rows ->
+            val visibleRows = if (compactAir) rows.filter { it.action is PageAction.AirForecastInfo || it.action == PageAction.Units } else rows
+            if (visibleRows.isNotEmpty()) card(page.detailAirTitle) { AirRows(visibleRows, colors, onAction) }
+        }
+        page.dailyAqi?.takeUnless { compactAir }?.let { aqi ->
             card(aqi.title) {
                 aqi.cells?.let { cells -> AqiTable(cells, colors, null, Modifier.clickable { onAction(PageAction.AirInfo("aqi")) }) }
                 aqi.legacyRows?.let { rows -> DustRows(rows, colors, onAction) }
             }
         }
-        page.dayDetails?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors, content.regionalDate) } }
+        page.dayDetails?.takeUnless { datedDetails }?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors, content.regionalDate) } }
         page.attribution?.let { Box(Modifier.testTag(ForecastTags.block(block++))) { Attribution(it, colors, onAction) } }
         footer()
     }
@@ -230,6 +247,8 @@ fun WeatherPage(
 private fun HeaderBlock(
     page: ForecastPage, metrics: ChartMetrics, theme: Theme, colors: ForecastColors, photo: ImageBitmap?, gradient: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onAction: (PageAction) -> Unit,
+    messages: List<ForecastPresentation.Message>? = null, onForecastWarning: () -> Unit = {},
+    forecastAir: ((String, String) -> Unit)? = null, forecastFocus: (String) -> Modifier = { Modifier },
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = metrics.headerHeight.dp).background(colors.header).swipe(onPrevious, onNext)
         .testTag(ForecastTags.HEADER)) {
@@ -242,7 +261,7 @@ private fun HeaderBlock(
             horizontalArrangement = Arrangement.Center,
         ) {
             if (page.arrows) Arrow(Glyphs.CHEVRON_LEFT, colors, width, onPrevious, Modifier.testTag(ForecastTags.PREVIOUS))
-            MainBox(page, metrics, theme, colors, onAction, Modifier.width(width * 0.8f))
+            MainBox(page, metrics, theme, colors, onAction, Modifier.width(width * 0.8f), messages, onForecastWarning, forecastAir, forecastFocus)
             if (page.arrows) Arrow(Glyphs.CHEVRON_RIGHT, colors, width, onNext, Modifier.testTag(ForecastTags.NEXT))
         }
     }
@@ -258,19 +277,30 @@ internal fun Arrow(glyph: String, colors: ForecastColors, width: Dp, onClick: ()
 
 /** `.main-box`: the temperature with its unit sign and the sky image side by side, then the summary lines. */
 @Composable
-private fun MainBox(page: ForecastPage, metrics: ChartMetrics, theme: Theme, colors: ForecastColors, onAction: (PageAction) -> Unit, modifier: Modifier) {
+private fun MainBox(
+    page: ForecastPage, metrics: ChartMetrics, theme: Theme, colors: ForecastColors,
+    onAction: (PageAction) -> Unit, modifier: Modifier,
+    messages: List<ForecastPresentation.Message>?, onForecastWarning: () -> Unit,
+    forecastAir: ((String, String) -> Unit)?, forecastFocus: (String) -> Modifier,
+) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         val hero = page.hero ?: return@Column
         Row(verticalAlignment = Alignment.CenterVertically) {
             Temperature(hero.temperature, metrics.bigFontSize, colors.headerText, colors.headerOutline)
             ThemeImage(hero.sky, theme, metrics.bigImageSize.dp)
         }
-        if (hero.rankedRows.isNotEmpty()) {
+        if (messages != null) {
+            ForecastMessages(messages, colors, onAction, onForecastWarning, forecastAir, forecastFocus)
+        } else if (hero.rankedRows.isNotEmpty()) {
             hero.rankedRows.forEachIndexed { index, row ->
                 val action = row.action
-                val tagged = Modifier.fillMaxWidth().testTag("forecast-ranked-row-${index + 1}")
+                val tag = "forecast-ranked-row-${index + 1}"
+                val tagged = Modifier.fillMaxWidth().testTag(tag).then(forecastFocus(tag))
                 val control = if (action == null) tagged else tagged.heightIn(min = 48.dp)
-                    .clickable(role = Role.Button) { onAction(action) }
+                    .clickable(role = Role.Button) {
+                        if (action is PageAction.AirInfo && forecastAir != null) forecastAir(action.code, tag)
+                        else onAction(action)
+                    }
                 Box(control, contentAlignment = Alignment.Center) {
                     OutlinedText(row.text, line(21.sp, 24.sp, colors.headerText).copy(textAlign = TextAlign.Center),
                         colors.headerOutline, maxLines = Int.MAX_VALUE)
@@ -282,8 +312,37 @@ private fun MainBox(page: ForecastPage, metrics: ChartMetrics, theme: Theme, col
         } else {
             Summary(hero.summary, colors, Modifier)
         }
-        hero.summaryAir?.let {
+        if (messages == null) hero.summaryAir?.let {
             Summary(it, colors, Modifier.clickable { onAction(PageAction.AirInfo("aqi")) }.testTag(ForecastTags.SUMMARY_AIR))
+        }
+    }
+}
+
+@Composable
+internal fun ForecastMessages(
+    messages: List<ForecastPresentation.Message>,
+    colors: ForecastColors,
+    onAction: (PageAction) -> Unit,
+    onWarning: () -> Unit,
+    forecastAir: ((String, String) -> Unit)? = null,
+    forecastFocus: (String) -> Modifier = { Modifier },
+) {
+    messages.forEachIndexed { index, message ->
+        val tag = when {
+            message.ranked -> "forecast-ranked-row-${index + 1}"
+            message.action == "warnings" -> "regional-warning"
+            else -> "forecast-message-${message.id}"
+        }
+        val action = when (message.action) {
+            "air" -> ({ if (forecastAir != null) forecastAir("aqi", tag) else onAction(PageAction.AirInfo("aqi")) })
+            "warnings" -> if (message.ranked) ({ onAction(PageAction.Warnings) }) else onWarning
+            else -> null
+        }
+        val item = Modifier.fillMaxWidth().testTag(tag).then(forecastFocus(tag))
+        val control = if (action != null) item.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = action) else item
+        Box(control, contentAlignment = Alignment.Center) {
+            OutlinedText(message.text, line(21.sp, 24.sp, colors.headerText).copy(textAlign = TextAlign.Center),
+                colors.headerOutline, maxLines = Int.MAX_VALUE)
         }
     }
 }

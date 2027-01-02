@@ -1122,6 +1122,15 @@ th {
   font-size: max(var(--tw-type-display-size), var(--font-floor));
   margin: 5px 0;
 }
+.air-detail-main.explicit-aqi > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.air-detail-main.explicit-aqi .air-orb span {
+  max-width: 90%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .air-detail-main > div:last-child p {
   font-size: max(var(--tw-type-label-size), var(--font-floor));
   color: var(--muted);
@@ -2601,6 +2610,13 @@ textarea {
   justify-content: center;
   gap: var(--tw-space-2);
 }
+.chart-extras .chart-wind > span:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 2px;
+  line-height: var(--tw-type-chart-axis-leading);
+}
 .chart-wind-direction {
   display: inline-flex;
   align-items: center;
@@ -2903,7 +2919,7 @@ textarea {
 .hero-ranked-rows button {
   text-decoration: underline;
 }
-.hero-ranked-rows button {
+.hero-ranked-rows button:not(.regional-warning) {
   padding: 0;
   border: 0;
   background: none;
@@ -3086,3 +3102,110 @@ button.region-row { width: 100%; background: none; border: 0; border-bottom: 1px
 .region-row small { display: block; color: var(--muted); }
 .chart-column[aria-current="date"] :is(.chart-date, .chart-day-date) { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 4px; }
 .warning-action { border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; cursor: pointer; padding: 0; }
+
+.hero-ranked-rows button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.hero-ranked-summary {
+  display: block;
+  overflow: visible;
+}
+.chart-detail-button,
+.chart-gust-marker,
+.forecast-choice {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  font: inherit;
+}
+.hourly-columns .chart-column {
+  pointer-events: none;
+}
+.chart-hour-button {
+  pointer-events: auto;
+  min-width: 0;
+  min-height: 44px;
+  width: 100%;
+  padding: 0;
+  text-align: center;
+}
+.chart-hour-button .chart-hour {
+  white-space: nowrap;
+}
+.chart-day-button {
+  display: grid;
+  margin-inline: auto;
+  padding: 0;
+}
+.chart-gust-markers {
+  position: relative;
+}
+.chart-gust-marker {
+  position: absolute;
+  transform: translateX(-50%);
+  width: 80px;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+.forecast-slot-list {
+  margin-block-start: var(--tw-space-2);
+}
+.forecast-slot-list:not([open]) > ul {
+  display: none;
+}
+.forecast-slot-list ul {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+}
+.three-day-comparison {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tw-space-2);
+  margin-block-end: var(--tw-space-3);
+}
+.three-day-comparison > div {
+  border: 1px solid var(--tw-border-subtle);
+  border-radius: var(--tw-radius-md);
+  padding: var(--tw-space-2);
+  overflow-wrap: anywhere;
+}
+.three-day-comparison dt,
+.reading-values dt {
+  color: var(--tw-text-secondary);
+}
+.three-day-comparison dd,
+.reading-values dd {
+  margin-inline-start: 0;
+}
+.reading-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--tw-space-2);
+}
+.reading-controls select {
+  display: block;
+  max-width: 100%;
+  min-height: 44px;
+}
+.reading-values > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--tw-space-2);
+  padding-block: var(--tw-space-1);
+}
+.forecast-warning-actions {
+  margin-block: var(--tw-space-3);
+}
+@media (max-width: 380px) {
+  .three-day-comparison {
+    grid-template-columns: 1fr;
+  }
+}

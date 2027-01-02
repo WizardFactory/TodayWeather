@@ -29,16 +29,19 @@ object ShareMessage {
      */
     fun build(
         city: JsonObject?, texts: Texts, view: WeatherView = WeatherView.HOURLY, pollutant: String? = null,
-        now: Long = System.currentTimeMillis(),
+        now: Long = System.currentTimeMillis(), forecastMessages: List<String>? = null,
     ): String? {
         if (city == null || !Js.present(city["location"])) return null
         val name = city["name"]
         val cityName = if (Js.truthy(name)) Js.string(name) else AddressFormat.shorten((city["address"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
         val head = cityName + "\n"
-        val current = city["currentWeather"] as? JsonObject ?: return head
+        val current = city["currentWeather"] as? JsonObject
         val ranked = if (view == WeatherView.AIR) emptyList() else RankedForecast.select(city, now).rows
-        val allowMarkedLegacy = view == WeatherView.AIR || ForecastScope.summaryExpiry(current["summaryForDate"], now) != null
-        val weather = weatherLines(current, texts, ranked, allowMarkedLegacy) ?: return head
+        val allowMarkedLegacy = view == WeatherView.AIR || ForecastScope.summaryExpiry(current?.get("summaryForDate"), now) != null
+        val presented = forecastMessages.takeUnless { view == WeatherView.AIR }
+        val weather = current?.let { weatherLines(it, texts, ranked, allowMarkedLegacy, presented) }
+            ?: presented?.takeIf { it.isNotEmpty() }?.take(2)?.joinToString(separator = "\n", postfix = "\n")
+            ?: return head
         return head + weather + "\n" + texts.app + " " + link(city, cityName, view, pollutant)
     }
 
@@ -55,12 +58,14 @@ object ShareMessage {
     /** `_makeMessageForTodayWeather`, or null where it throws. */
     private fun weatherLines(
         current: JsonObject, texts: Texts, ranked: List<RankedForecastRow>, allowMarkedLegacy: Boolean,
+        presented: List<String>?,
     ): String? {
         val skyIcon = (current["skyIcon"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         val today = current["today"]
         val tmx = if (Js.truthy(today)) (today as? JsonObject)?.get("tmx") else null
         val tmn = if (Js.truthy(today)) (today as? JsonObject)?.get("tmn") else null
         val head = texts.current + " " + Js.string(current["t1h"]) + "˚ " + emoji(skyIcon) + "\n"
+        if (presented != null) return head + presented.take(2).joinToString("") { it + "\n" }
         val range = if (ranked.isEmpty() ||
             (Js.present(tmx) && Js.present(tmn) && ranked.none { it.kind == RankedForecastKind.RANGE })
         ) {

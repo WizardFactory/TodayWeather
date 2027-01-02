@@ -4,7 +4,7 @@ import {
   type ComponentProps,
   type MouseEvent,
 } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { addressOf, cleanAddress } from "./addresses";
 import { POLLUTANTS, type Pollutant } from "@todayweather/core";
 import type { RegionalVisit } from "./regional-navigation";
@@ -24,12 +24,36 @@ import type { RegionalVisit } from "./regional-navigation";
  */
 
 let clean: boolean | undefined;
+let directDocumentArrival = false;
 const HANDOVER = "tw.web.v1.navigation";
 export type Notice = "listFull" | "storage";
 export type Arrival = {
   focus?: boolean; notice?: Notice; section?: string; airDetail?: Pollutant; regionalVisit?: RegionalVisit;
 };
 const airDetailOf = (value: unknown) => POLLUTANTS.find((code) => code === value);
+let activeRoute: string | undefined;
+const endedAirEntries = new Set<string>();
+
+export function endAirEntry(key: string) {
+  endedAirEntries.add(key);
+}
+
+export function trackAirEntryRoute(key: string) {
+  if (activeRoute !== undefined && activeRoute !== key) endAirEntry(activeRoute);
+  activeRoute = key;
+}
+
+export function useAirEntry(direct?: Pollutant): Pollutant | undefined {
+  const route = useLocation();
+  const navigation = useNavigationType();
+  if (endedAirEntries.has(route.key)) return;
+  if (navigation !== "POP") return airDetailOf(route.state?.airDetail);
+  // A completed handover belongs to this document once. Router state restored
+  // by Back, Forward or a reload is ordinary navigation.
+  if (route.key !== "default" || (activeRoute !== undefined && activeRoute !== route.key)) return;
+  const entry = arrived().airDetail;
+  return entry ?? (directDocumentArrival ? direct : undefined);
+}
 type Handover = Arrival & { to: string; at: number };
 let arrival: Arrival = {};
 /** A hand-over older than this belongs to a navigation that never arrived (cancelled or failed). */
@@ -64,6 +88,10 @@ export function acceptHandover(raw: string | null, href: string, now: number): H
 export function startDocument(win: Window = window): boolean {
   if (clean !== undefined) return clean;
   clean = cleanAddress(addressOf(win.location));
+  const navigation = win.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+  // Before the router assigns its state, a new document entry has no history state.
+  // This fallback also works when a browser does not expose navigation timing.
+  directDocumentArrival = navigation ? navigation.type === "navigate" : win.history?.state == null;
   let raw: string | null = null;
   try {
     raw = win.sessionStorage.getItem(HANDOVER);
@@ -72,7 +100,8 @@ export function startDocument(win: Window = window): boolean {
     /* Nothing was handed over. */
   }
   const handover = acceptHandover(raw, win.location.href, Date.now());
-  if (handover)
+  if (handover) {
+    directDocumentArrival = false;
     arrival = {
       focus: handover.focus === true,
       notice: handover.notice === "listFull" || handover.notice === "storage" ? handover.notice : undefined,
@@ -80,6 +109,7 @@ export function startDocument(win: Window = window): boolean {
       airDetail: airDetailOf(handover.airDetail),
       regionalVisit: handover.regionalVisit,
     };
+  }
   return clean;
 }
 

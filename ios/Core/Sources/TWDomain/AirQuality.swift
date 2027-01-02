@@ -72,6 +72,18 @@ public enum AirQuality {
         return AirStandard(grades: grades, maxValue: std.max)
     }
 
+    public static func explicitGrade(_ number: Double?, standard: AirStandard?) -> AirGrade? {
+        guard let number, let grade = Int(exactly: number), let bands = standard?.grades,
+              grade > 0, bands.indices.contains(grade - 1) else { return nil }
+        return bands[grade - 1]
+    }
+
+    public static func usableGradeText(_ text: String?) -> String? {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty, !text.allSatisfy({ "-–—".contains($0) }) else { return nil }
+        return text
+    }
+
     /// The grade index (0-based) for a 1-based grade number clamped to the last grade, or nil.
     private static func gradeIndex(_ grade: Double, count: Int) -> Int? {
         var g = grade

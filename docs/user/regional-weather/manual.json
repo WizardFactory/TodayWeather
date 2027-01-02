@@ -36,6 +36,41 @@
       "screenshot": "screenshots/android-warning-detail.png",
       "caption": "The Android example shows the original test notice for Dong-gu, Daegu, and its issue time.",
       "expected": "The detail keeps the bulletin and area you selected. If a weather summary cannot identify a single affected area, it opens the warning list. An unverified status means current validity is unknown."
+    },
+    {
+      "title": "Open an exact forecast hour",
+      "instruction": "Open Hourly and expand the wind and humidity rows. Tap a gust marker in the chart or choose its time from the forecast time list.",
+      "screenshot": "screenshots/web-hourly-gust.png",
+      "caption": "The Dallas example shows a 35.9 mph gust at 7:00 AM, between the 6:00 and 9:00 chart columns.",
+      "expected": "The detail uses the selected time. Previous and Next move between available readings. Return to now brings you back to the forecast around the current time."
+    },
+    {
+      "title": "Inspect a day in the forecast",
+      "instruction": "Open Daily and tap a date in the chart or the three-day comparison. Use the date picker, Previous or Next to change days. Choose Hourly when readings are available for that date.",
+      "screenshot": "screenshots/web-daily-reading.png",
+      "caption": "This Seoul example labels the high and low separately and shows 0 mm of measured precipitation on December 13.",
+      "expected": "Return from the hourly reading to the selected day. Closing the date detail keeps your selection and returns focus to the control that opened it."
+    },
+    {
+      "title": "Read each published warning period",
+      "instruction": "Tap the warning message or open Weather warnings below the forecast. Read the original levels, publication time and coverage periods.",
+      "screenshot": "screenshots/web-vigilance-periods.png",
+      "caption": "In this Paris example, the forecast summary shows yellow with a later increase to red. The original list shows the yellow, orange and red periods.",
+      "expected": "The list identifies the issuing agency and retains the original warning periods. Times are marked UTC until the app knows the location's time zone."
+    },
+    {
+      "title": "Follow the link to a pollutant",
+      "instruction": "Open a shared Air link. On a Korean-region device, check the Air tab. On other devices, look for the Air details over the forecast.",
+      "screenshot": "screenshots/web-madrid-air-loading.png",
+      "caption": "The Air tab identifies Madrid, Spain, and names PM2.5 while the reading loads.",
+      "expected": "The requested pollutant remains selected. On a device that opens an Air detail sheet, saved weather without that reading stays visible while the forecast loads."
+    },
+    {
+      "title": "Read the result and return to the forecast",
+      "instruction": "Read the available pollutant information. If the reading is unavailable, check any other readings shown. Close the sheet or leave the Air tab to return.",
+      "screenshot": "screenshots/web-madrid-air-unavailable.png",
+      "caption": "The Air details explain that PM2.5 is unavailable for this request. Close returns to the forecast.",
+      "expected": "A missing reading remains unavailable. Answer any weather or location confirmation. Canceling before the Air sheet opens leaves it closed. An Air page already visible keeps the same pollutant when you dismiss a confirmation for that place."
     }
   ]
 }

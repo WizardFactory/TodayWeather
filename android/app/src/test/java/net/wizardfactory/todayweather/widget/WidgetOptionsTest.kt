@@ -99,6 +99,18 @@ class WidgetOptionsTest {
         assertEquals(WidgetTarget("current", null, null, null), WidgetOptions.entry(legacy))
     }
 
+    @Test fun currentAirWidgetCarriesEverySupportedPollutantWithoutMatchingASavedCoordinate() {
+        val alias = home.copy(location = current.location)
+        val state = AppState(places = listOf(current, alias), placeIndex = 1)
+        for (metric in listOf("pm25", "pm10", "o3")) {
+            val target = tap(WidgetOptions.key(current), Kind.AIR, WeatherView.AIR, metric)
+            assertEquals(metric, target.metric)
+            assertEquals(WidgetOutcome.Open(0), target.outcome(state, heldThroughStart = false))
+            assertEquals(WidgetOutcome.Open(1), tap(WidgetOptions.key(alias), Kind.AIR, WeatherView.AIR, metric)
+                .outcome(state, heldThroughStart = false))
+        }
+    }
+
     @Test fun recentsAndExtrasThisVersionDoesNotWriteOpenNothing() {
         val key = WidgetOptions.key(daegu)
         val recents = WidgetOptions.openIntent(context, key, Kind.FORECAST, WeatherView.DAILY).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)

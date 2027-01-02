@@ -67,27 +67,6 @@ struct WeatherFitTests {
         }
     }
 
-    /// Every theme colors the header block, the cards and the page as its SCSS does (the photo theme without a photo
-    /// shows the light page).
-    @Test func themesColorThePage() throws {
-        for (theme, header, page) in [(Theme.light, 0xFFFFFF, 0xF5F5F5), (.dark, 0x1C1C1D, 0x171717), (.old, 0x03A9F4, 0x03A9F4),
-                                      (.photo, 0xFFFFFF, 0xF5F5F5)] as [(Theme, UInt32, UInt32)] {
-            let content = try Self.content("kma-seoul-hourly", catalog: "ko", width: 393)
-            let renderer = ImageRenderer(content: WeatherPageView(content: content, theme: theme, scrolls: false).frame(width: 393))
-            renderer.proposedSize = ProposedViewSize(width: 393, height: nil)
-            renderer.scale = 1
-            let image = Bitmap(try #require(renderer.cgImage))
-            func pixel(_ x: Int, _ y: Int) -> UInt32 {
-                let i = (y * image.width + x) * 4
-                return UInt32(image.pixels[i]) << 16 | UInt32(image.pixels[i + 1]) << 8 | UInt32(image.pixels[i + 2])
-            }
-            #expect(pixel(3, 3) == header, "\(theme): header block")
-            // The page's color shows in the 5 pt gap under the first card.
-            let gap = Int(content.metrics.headerHeight + 5 + (content.hourly.map { HourlyChartLayout($0, expanded: true).wrapperHeight } ?? 0) + 10 + 3)
-            #expect(pixel(3, gap) == page, "\(theme): page at \(gap)")
-        }
-    }
-
     /// CODEX-IN08-2: narrow iPad windows (Split View's third and half of a portrait iPad Pro 11", a small Stage Manager
     /// window) at `xxxLarge`, with the page's sizes taken from the window: both pages of both places ask for no more than
     /// the window's width (tables wrap their text), and the temperature with the sky image fits the main box.
@@ -138,5 +117,47 @@ struct WeatherFitTests {
         scope.open(record, enabledCount: 2, hasPush: false)
         let units = PageUnits(temperature: "C", windSpeed: "m/s", pressure: "hPa", distance: "km", precipitation: "mm", air: "airkorea")
         return WeatherPageContent(scope: scope, units: units, texts: WeatherScreens.texts(c))
+    }
+}
+
+extension HostedShellTests {
+    @MainActor
+    struct WeatherThemeTests {
+        /// The chart uses a mounted scroll view. Capture the window so the first card includes the chart and expander
+        /// when checking the same header and first gap against all four SCSS theme colors.
+        @Test func themesColorThePage() async throws {
+            let size = CGSize(width: 393, height: 852)
+            let content = try WeatherFitTests.content("kma-seoul-hourly", catalog: "ko", width: size.width, height: size.height)
+            let layout = HourlyChartLayout(try #require(content.hourly), expanded: true)
+            for (theme, header, page) in [(Theme.light, 0xFFFFFF, 0xF5F5F5), (.dark, 0x1C1C1D, 0x171717),
+                                          (.old, 0x03A9F4, 0x03A9F4), (.photo, 0xFFFFFF, 0xF5F5F5)] as [(Theme, UInt32, UInt32)] {
+                let view = WeatherPageView(content: content, theme: theme)
+                let hosted = try HostedView(view, size: size, safeAreaRegions: [])
+                defer { hosted.close() }
+                try await hosted.settle()
+                let scroll = try #require(HostedView.horizontalChart(in: hosted.host.view))
+                let chartTop = scroll.convert(scroll.bounds, to: hosted.window).minY
+                #expect(abs(chartTop - (content.metrics.headerHeight + WeatherMetrics.gap)) < 1, "\(theme): chart after the header")
+                _ = try #require(hosted.element("chart-expander"), "\(theme): chart expander is mounted")
+                let gap = Int(chartTop + layout.wrapperHeight + WeatherMetrics.cardPadding + WeatherMetrics.gap / 2)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                format.preferredRange = .standard
+                let screenshot = UIGraphicsImageRenderer(bounds: hosted.window.bounds, format: format).image { _ in
+                    hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
+                }
+                let image = Bitmap(try #require(screenshot.cgImage))
+                try #require((0..<image.height).contains(gap), "\(theme): gap at \(gap) within the capture")
+                func pixel(_ x: Int, _ y: Int) -> UInt32 {
+                    let index = (y * image.width + x) * 4
+                    return UInt32(image.pixels[index]) << 16 | UInt32(image.pixels[index + 1]) << 8 | UInt32(image.pixels[index + 2])
+                }
+                if let png = screenshot.pngData() {
+                    Attachment.record(png, named: "forecast-theme-\(theme).png")
+                }
+                #expect(pixel(3, 3) == header, "\(theme): header block")
+                #expect(pixel(3, gap) == page, "\(theme): page in the gap after the first card at \(gap)")
+            }
+        }
     }
 }

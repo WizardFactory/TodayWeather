@@ -680,13 +680,21 @@ test.describe("layout (LY-1 to LY-6)", () => {
           ancestors.push(`${s.position} ${s.overflowX}`);
         }
         let nearest = Infinity;
+        let nearestControl = "";
         for (const c of document.querySelectorAll("main a, main button, main [tabindex], main input, main select")) {
           const b = c.getBoundingClientRect();
           if (!b.width || !b.height) continue;
           const gap = b.bottom <= r.top ? r.top - b.bottom : b.top >= r.bottom ? b.top - r.bottom : -1;
-          if (c !== document.querySelector("main") && gap < nearest) nearest = gap;
+          if (c !== document.querySelector("main") && gap < nearest) {
+            nearest = gap;
+            nearestControl = [
+              c.outerHTML.split(">")[0] + ">",
+              c.parentElement?.className, c.parentElement?.parentElement?.className,
+              `button ${b.top}–${b.bottom}, ad ${r.top}–${r.bottom}, air ${air.top}–${air.bottom}`,
+            ].join(" ");
+          }
         }
-        return { width: r.width, airWidth: air.width, ancestors, nearest };
+        return { width: r.width, airWidth: air.width, ancestors, nearest, nearestControl };
       });
       expect(layout.width, `${width}`).toBe(layout.airWidth);
       if (width === 320) expect(layout.width).toBeGreaterThanOrEqual(250);
@@ -695,7 +703,7 @@ test.describe("layout (LY-1 to LY-6)", () => {
       const airMargin = await page.evaluate(() =>
         parseFloat(getComputedStyle(document.querySelector(".air-summary")!).marginBottom),
       );
-      expect(layout.nearest).toBeGreaterThanOrEqual(airMargin);
+      expect(layout.nearest, `${width}px: ${layout.nearestControl}`).toBeGreaterThanOrEqual(airMargin);
     }
   });
 });

@@ -35,6 +35,56 @@ class RegionalForecastTest {
         coordinatePollenForecastAvailable = true, windSpeedUnit = "bft", precipitationUnit = "in", liveWeather = weather)
 
     @Test
+    fun explicitStationEvidenceUsesVisibleStationsOrTheRawSelection() {
+        val point = Instant.parse("2027-01-02T11:17:23.250Z").toEpochMilli()
+        val record = json("""
+            {"source":"KMA","airInfoList":[{},{"last":{"stationName":"Model","dataTime":"2027-01-02 20:00",
+              "pm25Value":-1,"aqiGrade":2},"pollutants":{"pm25":{"hourly":[
+                {"date":"2027-01-02T20:17:23.250+09:00","pubDate":"2027-01-02 20:00","val":0}]}}},
+              {"last":{"stationName":"Only PM10","dataTime":"2027-01-02 20:00","pm10Value":11}}]}
+        """)
+        fun forecast(at: Long) = RegionalForecast.of(WeatherEntry(record, at), "KR", UnitSettings.defaults("KR"), at,
+            allowWarnings = false, warnings = null, air = null, pollen = null)
+        assertFalse(regionalAirAvailable(forecast(point), "pm25", null, stationIndex = 0))
+        assertTrue(regionalAirAvailable(forecast(point - 1), "pm25", null, stationIndex = 1))
+        assertTrue(regionalAirAvailable(forecast(point), "pm25", null, stationIndex = 1))
+        assertTrue(regionalAirAvailable(forecast(point), "pm25", null))
+        assertFalse(regionalAirAvailable(forecast(point), "pm25", null, stationIndex = 2))
+        assertFalse(regionalAirAvailable(forecast(point + 1), "pm25", null))
+        assertTrue(regionalAirAvailable(forecast(point), "aqi", null, stationIndex = 1))
+    }
+
+    @Test
+    fun sameHourReadingUsesTheRetainedHistoricalChartWithoutReplacingForecastHours() {
+        val record = json("""
+            {"timeTable":[{"date":"20261213","time":6,"t3h":2.7},{"date":"20261214","time":6,"t3h":6}],
+             "timeChart":[{"name":"yesterday","values":[{"value":{"date":"20261212","time":6,"t3h":0.4}},
+                           {"value":{"date":"20261213","time":6,"t3h":99}}]}]}
+        """)
+        val today = Instant.parse("2026-12-14T06:00:00+09:00").toEpochMilli()
+        val yesterday = Instant.parse("2026-12-13T06:00:00+09:00").toEpochMilli()
+        val forecast = RegionalForecast.of(WeatherEntry(record, today), "KR", UnitSettings.defaults("KR"), today,
+            allowWarnings = false, warnings = null, air = null, pollen = null)
+        assertEquals(listOf(6.0), forecast.hours.mapNotNull { it.metrics.tempC })
+        assertEquals(listOf(0.4, 2.7, 6.0), forecast.readingHours.mapNotNull { it.metrics.tempC })
+        assertEquals(0.4, forecast.priorSameHour(yesterday)?.metrics?.tempC)
+        assertEquals(2.7, forecast.priorSameHour(today)?.metrics?.tempC)
+    }
+
+    @Test
+    fun pastMeasuredZeroStaysDistinctFromMissingRainAndAForecastZero() {
+        val record = json("""
+            {"dayChart":[{"values":[{"date":"20261212"},
+              {"date":"20261213","rn1":0}, {"date":"20261214","r06":0,"r06Hours":24}]}]}
+        """)
+        val now = Instant.parse("2026-12-14T06:00:00+09:00").toEpochMilli()
+        val forecast = RegionalForecast.of(WeatherEntry(record, now), "KR", UnitSettings.defaults("KR"), now,
+            allowWarnings = false, warnings = null, air = null, pollen = null)
+        assertEquals(listOf(null, 0.0, 0.0), forecast.days.map { it.rainMm })
+        assertEquals(listOf(null, "observed", "forecast"), forecast.days.map { it.rainBasis })
+    }
+
+    @Test
     fun fc2_fc3_fc5_fc7_fc9_joinsExactHoursAndUsesRawSiWithFahrenheitAndBeaufort() {
         val forecast = forecast("JP")
         assertEquals(listOf(Tier1Key.WBGT_HEAT, Tier1Key.UV), forecast.policy.tier1Keys)

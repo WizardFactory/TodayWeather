@@ -45,7 +45,8 @@ struct YesterdayDeltaLocaleTests {
         let screen = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen)
         let size = screen.bounds.size
         let f = Self.fixture("de-DE", body: try Self.germanSeoul(), size: size)
-        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content), size: size)
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+            .modifier(RegionalWeatherSheet(screens: f.screens)), size: size)
         defer { hosted.close() }
         f.screens.handle(.launch)
         try #require(await AirLiveTests.wait(8) { hosted.element("forecast-hero-temperature") != nil })
@@ -63,12 +64,15 @@ struct YesterdayDeltaLocaleTests {
         #expect(!aqi.isEmpty && aqi.allSatisfy { $0.hasSuffix("|Gut") }, "\(aqi)")
         // IOS-NUM-03: the pollutant values keep Cordova's three decimals with the German separator (CO 0.6 ppm).
         #expect(air.contains { $0.contains("(0,600ppm") } && !air.contains { $0.contains("0.600") }, "\(air)")
-        _ = try await hosted.visibleElement("forecast-hourly-aqi-0")
-        try await hosted.settle(200)
-        try Self.capture(hosted, "de-ipad-hourly-aqi-row")
         _ = try await hosted.visibleElement("forecast-detail-temp_50.png")
         try await hosted.settle(200)
         try Self.capture(hosted, "de-ipad-weather-details")
+        _ = try await hosted.visibleElement("regional-inline-air")
+        try hosted.tap("regional-inline-air")
+        try #require(await AirLiveTests.wait(5) { hosted.element("regional-air-sheet") != nil })
+        let hourly = try await hosted.visibleElement("regional-station-modeled-0")
+        #expect(hourly.accessibilityLabel?.contains("AQI") == true)
+        try Self.capture(hosted, "de-ipad-hourly-aqi-row")
     }
 
     typealias Fixture = (server: WeatherTabTests.Server, shell: ShellModel, screens: WeatherScreens)

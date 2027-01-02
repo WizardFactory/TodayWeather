@@ -68,6 +68,14 @@ object AirQuality {
         }, std.max)
     }
 
+    fun explicitGrade(number: Double?, airUnit: String?): AirGrade? {
+        if (number == null || !number.isFinite() || number < 1 || number != number.toInt().toDouble()) return null
+        return standard(airUnit)?.grades?.getOrNull(number.toInt() - 1)
+    }
+
+    fun usableGradeText(text: String?): String? = text?.trim()
+        ?.takeIf { it.isNotEmpty() && !it.all { character -> character in "-–—" } }
+
     /** `$scope.grade2Color(grade, defaultColor)`. [grade] null means undefined. */
     fun gradeColor(standard: AirStandard?, grade: JsonElement?, defaultColor: String?): String {
         val color = defaultColor ?: ""

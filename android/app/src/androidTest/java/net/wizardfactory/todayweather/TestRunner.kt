@@ -110,7 +110,7 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     override fun appOpenRequest(): net.wizardfactory.todayweather.ads.AppOpenRequest =
         if (appOpenFixture()) FixtureAppOpen.request else AppOpenRecorder.wrap(super.appOpenRequest())
     // Manual and store captures read live data but never send analytics.
-    override fun analyticsSdk() = (if (TestRunner.args.getString("manual") == "true" || rankedForecastFixture() || RegionalNavigationFixture.enabled()) SilentAnalyticsSdk else super.analyticsSdk())
+    override fun analyticsSdk() = (if (TestRunner.args.getString("manual") == "true" || rankedForecastFixture() || RegionalNavigationFixture.enabled() || WarningRetryFixture.enabled()) SilentAnalyticsSdk else super.analyticsSdk())
         .also { analyticsSdkInUse = it }
 
     /** The SDK the usage analytics of this process uses (set when it is created at the start). */
@@ -121,7 +121,7 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     override fun startAnalytics() {}
     fun startAnalyticsWithArguments() = analytics.start()
     // An ad-free capture (manual and store screenshots, #3122): no consent request, no SDK start, no ads.
-    override fun adsPlatform() = if (adsOff() || rankedForecastFixture() || RegionalNavigationFixture.enabled()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
+    override fun adsPlatform() = if (adsOff() || rankedForecastFixture() || RegionalNavigationFixture.enabled() || WarningRetryFixture.enabled()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
     // Never trigger Google Play's in-app review dialog during device tests or manual/store captures (#3412).
     override fun inAppReviewPlatform(): net.wizardfactory.todayweather.review.InAppReviewPlatform =
         net.wizardfactory.todayweather.review.NoOpInAppReviewPlatform
@@ -135,6 +135,7 @@ class TestTodayWeatherApp : TodayWeatherApp() {
             check(language == TestRunner.args.getString("storeLocale")?.substringBefore('-')) { "Weather language: $language" }
             java.io.File(filesDir, "store-fixture.json").readText()
         }
+        WarningRetryFixture.enabled() -> WarningRetryFixture.http
         RegionalNavigationFixture.enabled() -> RegionalNavigationFixture.weather
         rankedForecastFixture() -> RankedForecastFixture.weather
         appOpenFixture() -> HeldWeather
@@ -142,6 +143,7 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     }
 
     override fun forecastNow() = when {
+        WarningRetryFixture.enabled() -> WarningRetryFixture.now
         RegionalNavigationFixture.enabled() -> RegionalNavigationFixture.now
         rankedForecastFixture() -> RankedForecastFixture.start * 1000
         else -> super.forecastNow()

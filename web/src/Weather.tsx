@@ -1,3 +1,5 @@
+import { ReadingDialog, ThreeDayComparison, type Reading } from "./ForecastReading";
+import { forecastHourLabels, forecastSlotLabel, kmaWarningName, type ForecastMessage } from "./forecast-presentation";
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { dateText, deviceRegion, hourText, requestLocale } from "./locale";
 import {
@@ -6,7 +8,7 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router-dom";
-import { AppLink, arrived, ExternalLink, Redirect, takeRegionalArrival, useGo } from "./navigation";
+import { AppLink, arrived, endAirEntry, ExternalLink, Redirect, takeRegionalArrival, useAirEntry, useGo } from "./navigation";
 import {
   isCoordinateId,
   isKeySegment,
@@ -14,7 +16,7 @@ import {
   placeSegment,
   type PlaceView,
 } from "./addresses";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Share2,
@@ -27,14 +29,11 @@ import {
   Eye,
   Sun,
   Thermometer,
-  ArrowDown,
-  ArrowUp,
 } from "lucide-react";
 import {
   formatValue,
   officialWarningLinks,
   shellCapabilities,
-  type HourlyPill,
   selectRankedSummary,
   PLACES,
   POLLUTANTS,
@@ -69,11 +68,15 @@ import {
   airCredit,
   airWindow,
   forecastDescription,
+  explicitAqiGrade,
+  regionalAirDeadline,
   gradeClass,
   gradeLabel,
   observedAir,
   pollutantUnit,
   standardName,
+  stationAvailability,
+  usableAirValue,
 } from "./air";
 import {
   amount,
@@ -86,11 +89,11 @@ import {
 import { coreText, detectLanguage, t, useLanguage } from "./i18n";
 import { placeArea, placeName } from "./places";
 import { HourlyChart, DailyChart } from "./Charts";
-import { type RegionalVisit } from "./regional-navigation";
+import { type RegionalReading, type RegionalVisit } from "./regional-navigation";
 import { iconKind } from "./format";
 import { AdSlot } from "./ads/AdSlot";
 import {
-  AirForecastTable, DetailDialog, ForecastContext, HourlyMetrics, PollenDetails, WarningDetails,
+  AirForecastTable, DetailDialog, ForecastTimedEvidence, PollenDetails, StationTrend, WarningDetails, warningTone,
 } from "./RegionalForecast";
 import { useRegionalWeather } from "./use-regional-weather";
 import { kmaGrades, type RegionalForecast } from "./regional-weather";
@@ -147,6 +150,19 @@ function airValue(value: number | null, code: string) {
   );
   return value === null || !unit ? text : `${text} ${unit}`;
 }
+type ForecastReturn = {
+  place: string;
+  origin: string;
+  tab: string;
+  y: number;
+  anchorY: number;
+  width: number;
+  trigger: string | null;
+  charts: { offset: number; at?: string; anchorOffset?: number }[];
+  reading?: Reading;
+};
+const airReturns = new WeakMap<QueryClient, ForecastReturn>();
+
 export default function WeatherPage({
   view: fixedView,
   preview,
@@ -154,7 +170,7 @@ export default function WeatherPage({
 }: {
   view?: string;
   preview?: Place;
-  savePreview?: () => void;
+  savePreview?: (activeMetric?: Pollutant) => void;
 }) {
   const uiLanguage = useLanguage();
   // The full request locale: it is both the cache key and the Accept-Language of this render's request.
@@ -166,19 +182,31 @@ export default function WeatherPage({
   const { state, setState, select, setViewedPlace, notify, contentInert, salt, addressSalt } =
     useApp();
   const go = useGo();
+  const client = useQueryClient();
   const route = useLocation();
   const region = deviceRegion();
   const { hasAirTab } = shellCapabilities(region);
   const hiddenAir = view === "air" && !hasAirTab;
-  const [pill, setPill] = useState<HourlyPill>("weather");
   const [detail, setDetail] = useState<{
-    kind: "warning" | "air" | "pollen"; trigger?: HTMLElement; routeKey: string;
+    kind: "warning" | "air" | "pollen" | "reading"; trigger?: HTMLElement; routeKey: string;
   }>();
-  const [autoAirDismissed, setAutoAirDismissed] = useState("");
-  const [detailPollutant, setDetailPollutant] = useState<{ routeKey: string; code: Pollutant }>();
-  const openDetail = (kind: "warning" | "air" | "pollen", trigger: HTMLElement) =>
-    setDetail({ kind, trigger, routeKey: route.key });
+  const [reading, setReading] = useState<Reading>();
+  const openReading = (next: Reading, trigger: HTMLElement) => {
+    dismissAutomaticAir();
+    setReading(next);
+    setDetail({ kind: "reading", trigger, routeKey: route.key });
+  };
+  const [dismissedAir, setDismissedAir] = useState<string>();
   const navigationType = useNavigationType();
+  const directAir = view === "air" && (hiddenAir || search.get("from") === "link" ||
+    (preview && navigationType === "POP") || route.state?.regionalVisit?.kind === "air");
+  const requestedAir = useAirEntry(directAir ? linkedPollutant : undefined);
+  const [openedAir, setOpenedAir] = useState<{ route: string; weather: string }>();
+  const [detailPollutant, setDetailPollutant] = useState<{ routeKey: string; code: Pollutant }>();
+  const openDetail = (kind: "warning" | "air" | "pollen", trigger: HTMLElement) => {
+    dismissAutomaticAir();
+    setDetail({ kind, trigger, routeKey: route.key });
+  };
   const [arrival] = useState(() => ({ key: route.key, visit: arrived().regionalVisit }));
   useEffect(() => { if (arrival.visit) takeRegionalArrival(); }, [arrival]);
   const regionalVisit: RegionalVisit | undefined = route.key === arrival.key && arrival.visit
@@ -226,8 +254,8 @@ export default function WeatherPage({
   }, [place?.id, catalogOnly, savedPlace]);
   const units = state.settings.units;
   const key = place ? weatherKey(place, units, requestLanguage) : "none";
-  const allowRanked = uiLanguage === "ko" &&
-    (state.settings.language ?? detectLanguage(navigator.languages ?? [])) === "ko" &&
+  const languageReady = (state.settings.language ?? detectLanguage(navigator.languages ?? [])) === uiLanguage;
+  const allowRanked = uiLanguage === "ko" && languageReady &&
     (!place?.country || place.country === "KR");
   // Render a valid stored snapshot immediately while the network request runs.
   const stored = useQuery({
@@ -245,7 +273,11 @@ export default function WeatherPage({
     queryKey: preview
       ? ["weather-preview", key, preview.name]
       : ["weather", key],
-    queryFn: ({ signal }) => fetchWeather(place!, units, signal, !preview, requestLanguage),
+    queryFn: async ({ signal }) => {
+      const onlineAtStart = navigator.onLine;
+      const result = await fetchWeather(place!, units, signal, !preview, requestLanguage);
+      return { ...result, failedOnline: result.snapshot && onlineAtStart };
+    },
     // A language change (the key's language part) keeps the shown weather, and with it the page's ad, until the
     // answer in the new language arrives (issue 3277, RQ-4), without the old language's summaries, as for stored
     // weather of another language (CODEX-3296-4). Any other change of place or units shows the loading state.
@@ -274,33 +306,81 @@ export default function WeatherPage({
     setViewedPlace({ routeKey: route.key, place: viewed });
   }, [setViewedPlace, route.key, viewedLat, viewedLon, viewedCountry]);
 
-  const { active, forecast, pendingAirPollen } = useRegionalWeather(
+  const failed = query.isError || (query.errorUpdatedAt > 0 && !query.isSuccess) ||
+    (!query.isPlaceholderData && live?.failedOnline === true);
+  const linkedReading = regionalVisit?.kind === "air" ? regionalVisit.reading : undefined;
+  const { active, forecast, selection, messages, warningCached, warningZone, cacheCompatibility, airLoading } = useRegionalWeather(
     redirectTo ? undefined : place, data, showStored || live?.snapshot === true,
     view === "hourly" || view === "daily" || view === "overview", units,
+    failed, query.isPending || query.isPlaceholderData, languageReady, requestedAir !== undefined,
+    linkedReading?.at ?? undefined,
   );
-  const regionalContextVisible = view === "hourly" || view === "daily";
-  const displayedWarnings = regionalContextVisible ? active : [];
+  const displayedWarnings = active;
   const agency = officialWarningLinks(region, viewedCountry || null, displayedWarnings.length > 0).footer;
   const hasAirDetails = Boolean(data && (data.air.length || data.airSummary || forecast?.freshAir));
-  const requestedAir = route.state?.airDetail ?? (route.key === "default" ? arrived().airDetail : undefined);
-  const automaticAir = !hasAirTab && hasAirDetails && requestedAir &&
-    autoAirDismissed !== route.key;
+  const explicitAir = requestedAir !== undefined && dismissedAir !== route.key;
+  const weatherLoading = query.fetchStatus === "fetching";
+  const airPending = weatherLoading || airLoading;
+  const hasSavedAnswer = data && requestedAir !== undefined &&
+    stationAvailability(data, data.air[0], requestedAir, forecast?.now ?? Date.now()).available;
+  const awaitingLiveWeather = weatherLoading && (showStored || live?.snapshot || query.isPlaceholderData);
+  const automaticAir = !hasAirTab && data && explicitAir &&
+    (!awaitingLiveWeather || hasSavedAnswer || (openedAir?.route === route.key && openedAir.weather === key));
   const open = detail?.routeKey === route.key ? detail : undefined;
   const modal = open?.kind ?? (automaticAir ? "air" : undefined);
+  useLayoutEffect(() => {
+    if (automaticAir && modal === "air") setOpenedAir({ route: route.key, weather: key });
+  }, [automaticAir, modal, route.key, key]);
+  function dismissAutomaticAir() {
+    if (!explicitAir) return;
+    endAirEntry(route.key);
+    setDismissedAir(route.key);
+  }
   const closeDetail = () => {
     setDetail(undefined);
-    setAutoAirDismissed(route.key);
+    dismissAutomaticAir();
   };
-  const lastMetricPlace = useRef<string>(undefined);
+  const placeIdentity = place ? JSON.stringify([place.id, place.lat, place.lon]) : "";
+  const returnOrigin = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    const token = airReturns.get(client);
+    if (!token) return;
+    if (token.place !== placeIdentity) {
+      airReturns.delete(client);
+      return;
+    }
+    if (view === "air") return;
+    if (token.origin !== route.pathname + route.search || token.tab !== view) {
+      airReturns.delete(client);
+      return;
+    }
+    if (!data || contentInert) return;
+    returnOrigin.current = route.key;
+    setReading(token.reading);
+    const frame = requestAnimationFrame(() => {
+      const charts = document.querySelectorAll<HTMLElement>(".chart-scroll");
+      token.charts.forEach(({ offset, at, anchorOffset }, index) => {
+        const chart = charts[index];
+        if (!chart) return;
+        const anchor = [...chart.querySelectorAll<HTMLElement>("[data-forecast-at]")]
+          .find(column => column.dataset.forecastAt === at);
+        chart.scrollLeft = anchor && anchorOffset !== undefined ? anchor.offsetLeft - anchorOffset : offset;
+      });
+      const control = [...document.querySelectorAll<HTMLElement>("[data-air-return]")]
+        .find(element => element.dataset.airReturn === token.trigger);
+      const y = control && window.innerWidth !== token.width
+        ? window.scrollY + control.getBoundingClientRect().top - token.anchorY : token.y;
+      window.scrollTo({ top: y, behavior: "instant" });
+      (control ?? document.querySelector<HTMLElement>(`[data-weather-section="${view}"] .chart-scroll`))
+        ?.focus({ preventScroll: true });
+      airReturns.delete(client);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [client, placeIdentity, route.key, view, !!data, contentInert]);
+
   useEffect(() => {
-    if (!forecast || !data || showStored || pendingAirPollen) return;
-    if (lastMetricPlace.current !== data.location.id && !forecast.pills.includes(pill))
-      setPill("weather");
-    lastMetricPlace.current = data.location.id;
-  }, [data, forecast, pill, showStored, pendingAirPollen]);
-  useEffect(() => {
-    if (open?.kind === "warning" && !displayedWarnings.length) setDetail(undefined);
-  }, [open, displayedWarnings.length]);
+    if (open?.kind === "warning" && viewedCountry !== "KR" && !displayedWarnings.length) setDetail(undefined);
+  }, [open, displayedWarnings.length, viewedCountry]);
   // Stored and live data can differ between an empty section and a chart.
   const hasChartRows = Boolean(
     view === "daily" ? data?.daily.length : data?.hourly.length,
@@ -321,7 +401,7 @@ export default function WeatherPage({
     query.isPending,
   ]);
   useEffect(() => {
-    if (contentInert || !pendingContentFocus.current) return;
+    if (contentInert || !pendingContentFocus.current || returnOrigin.current === route.key) return;
     // The shell's non-inert commit, not frame timing, owns menu-close readiness.
     const frame = requestAnimationFrame(() => {
       pendingContentFocus.current = false;
@@ -340,7 +420,8 @@ export default function WeatherPage({
         section.querySelector<HTMLElement>('.chart-scroll[role="group"]') ??
         section;
       target.focus({ preventScroll: true });
-      section.scrollIntoView({ block: "start", behavior: "instant" });
+      if (regionalVisit?.kind === "forecast" || !preview || navigationType === "PUSH")
+        section.scrollIntoView({ block: "start", behavior: "instant" });
     });
     return () => cancelAnimationFrame(frame);
   }, [
@@ -396,7 +477,7 @@ export default function WeatherPage({
     }
   }, [contentInert, view, route.key]);
   if (redirectTo) return <Redirect to={redirectTo}
-    state={{ linkPlaceKind, airDetail: hiddenAir ? linkedPollutant : undefined, regionalVisit }} />;
+    state={{ linkPlaceKind, airDetail: requestedAir, regionalVisit }} />;
   if (!place)
     return (
       <Empty title={t(catalogOnly ? "public.notFound" : "weather.selectFirst")}>
@@ -447,29 +528,57 @@ export default function WeatherPage({
         notify(t("weather.share.copyManually"));
     }
   }
+  const captureAir = (trigger: HTMLElement) => {
+    if (view !== "hourly" && view !== "daily") return;
+    airReturns.set(client, {
+      place: placeIdentity, tab: view, origin: route.pathname + route.search,
+      y: window.scrollY, anchorY: trigger.getBoundingClientRect().top, width: window.innerWidth,
+      trigger: trigger.dataset.airReturn ?? null, reading,
+      charts: [...document.querySelectorAll<HTMLElement>(".chart-scroll")].map(chart => {
+        const anchor = [...chart.querySelectorAll<HTMLElement>("[data-forecast-at]")]
+          .find(column => column.offsetLeft + column.offsetWidth > chart.scrollLeft);
+        return { offset: chart.scrollLeft, at: anchor?.dataset.forecastAt,
+          anchorOffset: anchor ? anchor.offsetLeft - chart.scrollLeft : undefined };
+      }),
+    });
+  };
   const openAir = hasAirTab
-    ? () => go(viewPath("air"), { state: { linkPlaceKind } })
+    ? (trigger: HTMLElement) => { captureAir(trigger); go(viewPath("air"), { state: { linkPlaceKind } }); }
     : hasAirDetails ? (trigger: HTMLElement) => openDetail("air", trigger) : undefined;
-  const contextStrip = data && forecast && regionalContextVisible ? (
-    <ForecastContext
-      weather={data}
-      forecast={forecast}
-      warnings={displayedWarnings}
-      onWarning={(trigger) => openDetail("warning", trigger)}
-      onAir={openAir}
-      onPollen={(trigger) => openDetail("pollen", trigger)}
-    />
-  ) : undefined;
+  const renderMessages = (entries: ForecastMessage[]) => (
+    <div className="hero-ranked-rows">
+      {entries.map(({ id, text, action, ranked, severity }) => (
+        <p key={id} data-forecast-message={id}>
+          {action === "warnings" ? ranked ? (
+            <AppLink to="/warnings" state={{ warningArea: PLACES.find(candidate => candidate.id === place.id)?.name ?? place.name }}>{text}</AppLink>
+          ) : <button className="regional-warning" data-severity-tone={warningTone(severity)} type="button" onClick={event => openDetail("warning", event.currentTarget)}>{text}</button>
+            : action === "air" && hasAirTab ? (
+              <AppLink to={viewPath("air")} state={{ linkPlaceKind }} data-air-return={id}
+                onClick={event => captureAir(event.currentTarget)}>{text}</AppLink>
+            ) : action === "air" ? (
+              <button type="button" onClick={event => openDetail("air", event.currentTarget)}>{text}</button>
+            ) : text}
+        </p>
+      ))}
+    </div>
+  );
+  const warningAction = view !== "air" && (displayedWarnings.length > 0 || viewedCountry === "KR")
+    ? <button className="button" type="button" onClick={event => openDetail("warning", event.currentTarget)}>
+      {displayedWarnings[0]?.issuerId === "kma" && !messages.some(message => message.action === "warnings")
+        ? kmaWarningName(displayedWarnings[0]) : t("forecast.warnings")}
+    </button>
+    : undefined;
   // The reading of the region that was opened from the nation page: on the air page, or in the forecast's air detail.
-  const regionalReading = regionalVisit?.kind === "air" && (
+  const regionalReading = linkedReading && (
       <p className="notice" role="note">
-        {regionalVisit.reading.region} · {pollutantLabel(regionalVisit.reading.metric)} · {
-          regionalVisit.reading.scope === "province-average" ? t("nation.provinceAverage") :
-            regionalVisit.reading.scope === "representative-point" ?
-              t("nation.representative", { name: regionalVisit.reading.city ?? placeName(place) }) :
+        {linkedReading.region} · {pollutantLabel(linkedReading.metric)} · {
+          linkedReading.scope === "province-average" ? t("nation.provinceAverage") :
+            linkedReading.scope === "representative-point" ?
+              t("nation.representative", { name: linkedReading.city ?? placeName(place) }) :
               t("nation.currentReading")
-        } · {airValue(regionalVisit.reading.value, regionalVisit.reading.metric)}
-        {regionalVisit.reading.at && <> · <Stamp at={regionalVisit.reading.at} zone="KST" /></>}
+        } · {airValue(linkedReading.value, linkedReading.metric)}
+        {linkedReading.at && <> · <Stamp at={linkedReading.at} zone="KST"
+          timeZone={/(?:Z|[+-]\d{2}:?\d{2})$/i.test(linkedReading.at) ? "Asia/Seoul" : undefined} /></>}
       </p>
   );
   return (
@@ -514,8 +623,13 @@ export default function WeatherPage({
             <button
               className="button primary"
               type="button"
-              onClick={savePreview ?? (() => select(place, (segment) =>
-                placePath(segment, view as PlaceView, linkedPollutant, search.get("from") === "link")))}
+              onClick={() => {
+                const activeMetric = explicitAir ? detailPollutant?.routeKey === route.key
+                  ? detailPollutant.code : requestedAir : undefined;
+                if (savePreview) savePreview(activeMetric);
+                else select(place, (segment) =>
+                  placePath(segment, view as PlaceView, linkedPollutant, search.get("from") === "link"), activeMetric);
+              }}
             >
               {t("link.addFavorite")}
             </button>
@@ -539,7 +653,8 @@ export default function WeatherPage({
               className={view === id ? "active" : ""}
               aria-pressed={view === id}
               onClick={() =>
-                go(viewPath(id), {
+                go(view === "air" && airReturns.get(client)?.tab === id
+                  ? airReturns.get(client)!.origin : viewPath(id), {
                   state: { linkPlaceKind, keepFocus: true },
                 })
               }
@@ -549,9 +664,9 @@ export default function WeatherPage({
           ))}
       </nav>
       {!data && query.isPending ? (
-        <Loading />
+        <>{messages.length > 0 ? renderMessages(messages) : warningAction}<Loading /></>
       ) : query.isError && !data ? (
-        <ErrorState error={query.error} retry={() => void query.refetch()} />
+        <>{messages.length > 0 ? renderMessages(messages) : warningAction}<ErrorState error={query.error} retry={() => void query.refetch()} /></>
       ) : data ? (
         <>
           <DataNotice
@@ -567,49 +682,61 @@ export default function WeatherPage({
             <AirDetails
               key={data.location.id}
               weather={data}
-              code={linkedPollutant}
+              code={explicitAir ? requestedAir : linkedPollutant}
+              explicit={explicitAir}
+              pending={airPending}
+              linkedReading={linkedReading}
+              now={forecast?.now}
               coordinate={forecast?.freshAir}
               forecastZone={forecast?.time.zone}
+              trend={forecast?.stationTrend}
               setCode={(code) => {
                 const params = new URLSearchParams(search);
                 if (code === "aqi") params.delete("pollutant");
                 else params.set("pollutant", code);
                 go(route.pathname + (params.size ? "?" + params : ""), {
                   replace: true,
-                  state: { linkPlaceKind, keepFocus: true, regionalVisit },
+                  state: { linkPlaceKind, keepFocus: true, regionalVisit, airDetail: explicitAir ? code : undefined },
                 });
               }}
             />
             </>
           ) : forecast && (
             <>
-              {view === "hourly" && contextStrip}
               <WeatherDetails
                 weather={data}
                 view={view}
-                airPath={hasAirTab ? viewPath("air") : undefined}
                 onAir={openAir}
-                linkPlaceKind={linkPlaceKind}
-                forecast={forecast} pill={pill} setPill={setPill} warnings={active}
-                dailyContext={view === "daily" ? contextStrip : undefined}
+                forecast={forecast} warnings={active}
+                renderMessages={renderMessages}
+                messages={messages}
+                compatibility={selection.owner === "compatibility" && !failed && !showStored}
+                warningZone={warningZone}
+                openReading={openReading}
+                warningAction={warningAction}
                 onPollen={(trigger) => openDetail("pollen", trigger)}
-                allowRanked={allowRanked}
+                allowRanked={allowRanked && cacheCompatibility}
+                selectedReading={reading}
                 focusDate={regionalVisit?.kind === "forecast" ? regionalVisit.date : undefined}
                 visitKey={route.key}
               />
-              {modal === "warning" && displayedWarnings.length > 0 && (
-                <DetailDialog title={t("regional.warning")} trigger={open?.trigger} onDismiss={closeDetail}>
-                  <WarningDetails warnings={displayedWarnings} zone={forecast.time.zone} />
-                </DetailDialog>
+              {modal === "reading" && reading && (
+                <ReadingDialog reading={reading} weather={data} forecast={forecast} trigger={open?.trigger}
+                  warnings={active} warningZone={warningZone} continuationIds={selection.vigilance?.continuationIds}
+                  select={setReading} close={closeDetail} />
               )}
-              {modal === "air" && hasAirDetails && (
-                <DetailDialog title={t("regional.airDetails")} trigger={open?.trigger} onDismiss={closeDetail}>
+              {modal === "air" && (
+                <DetailDialog title={t("regional.airDetails")} trigger={open?.trigger} fallbackFocus={automaticAir} onDismiss={closeDetail}>
                   {regionalReading}
                   <AirDetails
                     key={data.location.id} weather={data}
                     code={detailPollutant?.routeKey === route.key ? detailPollutant.code : linkPollutant(requestedAir)}
                     setCode={(code) => setDetailPollutant({ routeKey: route.key, code })}
-                    coordinate={forecast.freshAir} forecastZone={forecast.time.zone} inline
+                    explicit={explicitAir}
+                    pending={airPending}
+                    linkedReading={linkedReading}
+                    now={forecast.now}
+                    coordinate={forecast.freshAir} forecastZone={forecast.time.zone} trend={forecast.stationTrend} inline
                   />
                 </DetailDialog>
               )}
@@ -654,6 +781,15 @@ export default function WeatherPage({
           </footer>
         </>
       ) : null}
+      {modal === "warning" && (
+        <DetailDialog title={t("regional.warning")} trigger={open?.trigger} onDismiss={closeDetail}>
+          {warningCached && <p className="muted-text">{t("forecast.cachedWarning")}</p>}
+          {displayedWarnings.length > 0
+            ? <WarningDetails warnings={displayedWarnings} zone={warningZone} continuationIds={selection.vigilance?.continuationIds} />
+            : <p role="status">{t("common.noInfo")}</p>}
+          {viewedCountry === "KR" && <AppLink to="/warnings" state={{ warningArea: place.name }}>{t("forecast.warnings")}</AppLink>}
+        </DetailDialog>
+      )}
     </>
   );
 }
@@ -698,25 +834,26 @@ function useForecastSummary(w: Weather, allowRanked: boolean) {
 function WeatherDetails({
   weather: w,
   view,
-  airPath,
-  linkPlaceKind,
-  onAir, forecast, pill, setPill, warnings, onPollen, dailyContext,
+  onAir, forecast, warnings, onPollen, renderMessages, messages, compatibility, warningZone, openReading, warningAction,
   allowRanked,
+  selectedReading,
   focusDate,
   visitKey,
 }: {
   weather: Weather;
   view: string;
-  airPath?: string;
-  linkPlaceKind?: "catalog" | "saved";
   onAir?: (trigger: HTMLElement) => void;
   forecast: RegionalForecast;
-  pill: HourlyPill;
-  setPill: (pill: HourlyPill) => void;
   warnings: Parameters<typeof WarningDetails>[0]["warnings"];
   onPollen: (trigger: HTMLElement) => void;
-  dailyContext?: ReactNode;
+  renderMessages: (messages: ForecastMessage[]) => ReactNode;
+  messages: ForecastMessage[];
+  compatibility: boolean;
+  warningZone?: string;
+  openReading: (reading: Reading, trigger: HTMLElement) => void;
+  warningAction?: ReactNode;
   allowRanked: boolean;
+  selectedReading?: Reading;
   focusDate?: string;
   visitKey: string;
 }) {
@@ -724,16 +861,8 @@ function WeatherDetails({
   const summary = useForecastSummary(w, allowRanked);
   const now = w.current,
     unit = w.units.precipitationUnit,
-    standard = w.units.airUnit,
-    delta =
-      now.temperature !== null &&
-      w.yesterday?.temperature !== null &&
-      w.yesterday?.temperature !== undefined
-        ? now.temperature - w.yesterday.temperature
-        : null;
-  // Mobile rounds the yesterday difference in °F and keeps one decimal in °C.
-  const deltaDigits = w.units.temperatureUnit === "F" ? 0 : 1;
-  const today = w.daily.find((p) => p.at.slice(0, 10) === now.at.slice(0, 10));
+    standard = w.units.airUnit;
+  const today = w.daily.find(point => point.at.slice(0, 10) === now.at.slice(0, 10));
   const precipRows = upcomingPrecipitation(w, view);
   const snowLabel = t(
     w.source === "KMA" ? "metric.snowDepth" : "metric.snowfall",
@@ -745,10 +874,19 @@ function WeatherDetails({
           (h) =>
             h.forecast &&
             (!air.observedAt ||
-              h.at.replace("T", " ") >= air.observedAt.replace("T", " ")),
+              h.at.replace("T", " ") > air.observedAt.replace("T", " ")),
         )
         .slice(0, 4)
     : [];
+  const airMeasure = air && (air.pollutants.aqi.value === null
+    ? air.pollutants.aqi.label || gradeLabel(standard, air.pollutants.aqi.grade)
+    : `${t("pollutant.aqi")} ${formatValue(air.pollutants.aqi.value)}`);
+  const airContext = air && [standardName(standard), coreText(air.name),
+    air.observedAt && forecastSlotLabel(air.observedAt)].filter(Boolean).join(" · ");
+  const airCredits = airCredit(w.source, air);
+  const compactAir = air ? [airMeasure, airContext, ...airCredits].filter(Boolean).join(" · ")
+    : forecast.freshAir ? `${t("air.legend.forecast")} · ${forecast.freshAir.attribution}`
+      : `${t("air.provider.title")} · ${w.airSummary} · ${t("air.provider.note")}`;
   const wind = [
     windText(now.windDirection),
     `${formatValue(now.wind, 1)} ${w.units.windSpeedUnit}`,
@@ -799,6 +937,8 @@ function WeatherDetails({
     ]);
   if (now.discomfort)
     details.push([Thermometer, t("detail.discomfort"), now.discomfort]);
+  const hours = [...new Set([...forecast.pointsByInstant.keys(), ...forecast.hourly.map(hour => hour.atMs)])].sort((a, b) => a - b);
+  const hourLabels = forecastHourLabels(hours, forecast.time);
   return (
     <>
       <div className="overview-grid">
@@ -819,48 +959,18 @@ function WeatherDetails({
                 {formatValue(now.temperature)}
                 <span>°{w.units.temperatureUnit}</span>
               </div>
-              <h2>{now.description || t("weather.nowFallback")}</h2>
+              <h2>{(w.source !== "KMA" && now.icon ? t(`condition.${iconKind(now.icon)}`) : now.description)
+                || t("weather.nowFallback")}</h2>
             </div>
             <WeatherIcon icon={now.icon} size={110} />
           </div>
-          {summary.rows.length ? (
-            <div className="hero-ranked-rows">
-              {summary.rows.map(({ text, meta }) => (
-                <p key={meta.id}>
-                  {meta.kind === "air" ? (
-                    airPath ? <AppLink to={airPath} state={{ linkPlaceKind }}>{text}</AppLink> : onAir ? (
-                      <button type="button" onClick={(event) => onAir(event.currentTarget)}>{text}</button>
-                    ) : text
-                  ) : meta.kind === "warning" ? (
-                    <AppLink to="/warnings" state={{ warningArea: PLACES.find((place) => place.id === w.location.id)?.name }}>{text}</AppLink>
-                  ) : text}
-                </p>
-              ))}
-            </div>
-          ) : summary.legacyText ? (
-            <p className="hero-ranked-summary">{summary.legacyText}</p>
-          ) : (
-            <div className="hero-bottom">
-              <span>
-                {delta === null
-                  ? t("weather.yesterday.none")
-                  : Number(formatValue(Math.abs(delta), deltaDigits)) === 0
-                    ? t("weather.yesterday.same")
-                    : delta > 0
-                      ? t("weather.yesterday.warmer", {
-                          delta: formatValue(delta, deltaDigits),
-                        })
-                      : t("weather.yesterday.colder", {
-                          delta: formatValue(-delta, deltaDigits),
-                        })}
-              </span>
-              <span>
-                <ArrowDown size={14} />
-                {formatValue(today?.low)}° <ArrowUp size={14} />
-                {formatValue(today?.high)}°
-              </span>
-            </div>
-          )}
+          {messages.length > 0 ? renderMessages(messages)
+            : compatibility && summary.rows.length > 0
+              ? renderMessages(summary.rows.map(({ text, meta }) => ({
+                id: meta.id, text, ranked: true, action: meta.kind === "air" ? "air" : meta.kind === "warning" ? "warnings" : null,
+              })))
+              : compatibility && summary.legacyText
+                ? <p className="hero-ranked-summary">{summary.legacyText}</p> : null}
         </section>
       </div>
       <section
@@ -889,9 +999,22 @@ function WeatherDetails({
           }
         />
         {view === "hourly" ? (
-          <HourlyMetrics weather={w} forecast={forecast} active={pill} onChange={setPill} onAir={onAir}>
-            <HourlyChart weather={w} focusDate={focusDate} visitKey={visitKey} />
-          </HourlyMetrics>
+          <>
+            <HourlyChart weather={w} focusDate={focusDate} visitKey={visitKey}
+              gusts={forecast.hourly.flatMap(point => point.windGustMps === undefined ? [] : [{ at: forecast.time.wallStamp(point.atMs).slice(0, 16), instant: point.atMs, speed: point.windGustMps }])}
+              onPick={(at, trigger, instant) => {
+                const atMs = instant ?? forecast.time.forecastInstant(at);
+                if (Number.isFinite(atMs)) openReading({ kind: "hour", at: atMs }, trigger);
+              }} />
+            <details className="forecast-slot-list">
+              <summary>{t("forecast.chooseTime")}</summary>
+              <ul>{hours.map(atMs => <li key={atMs}>
+                <button className="forecast-choice" type="button" onClick={event => openReading({ kind: "hour", at: atMs }, event.currentTarget)}>
+                  {hourLabels.get(atMs)}
+                </button>
+              </li>)}</ul>
+            </details>
+          </>
         ) : (
           <HourlyChart weather={w} focusDate={view === "daily" ? undefined : focusDate} visitKey={visitKey} />
         )}
@@ -911,86 +1034,46 @@ function WeatherDetails({
           </p>
         )}
       </section>
-      <DailyChart weather={w} regional={{ forecast, warnings }} contextStrip={dailyContext}
-        focusDate={view === "daily" ? focusDate : undefined} visitKey={visitKey} />
-      <section className="panel air-summary" data-weather-section="air">
-        <SectionHead
-          title={t("weather.air.title")}
-          aside={airPath ? (
-            <AppLink aria-label={t("weather.air.more")} to={airPath} state={{ linkPlaceKind }}>
-              <ArrowUpRight size={18} />
-            </AppLink>
-          ) : onAir && (
-            <button type="button" className="button" onClick={(event) => onAir(event.currentTarget)}>
-              {t("regional.airDetails")}
-            </button>
-          )}
-        />
-        {air ? (
-          <>
-            <AirOrb
-              className={`air-orb ${gradeClass(standard, air.pollutants.aqi.grade)}`}
-              onAir={onAir}
-            >
-              <strong>{formatValue(air.pollutants.aqi.value)}</strong>
-              <span>
-                {air.pollutants.aqi.label ||
-                  gradeLabel(standard, air.pollutants.aqi.grade)}
-              </span>
-            </AirOrb>
-            <div className="air-small-values">
-              <span>
-                {pollutantLabel("pm10")}{" "}
-                <b>{airValue(air.pollutants.pm10.value, "pm10")}</b>
-              </span>
-              <span>
-                {pollutantLabel("pm25")}{" "}
-                <b>{airValue(air.pollutants.pm25.value, "pm25")}</b>
-              </span>
-            </div>
-            {aqiForecast.length > 0 && (
-              <div
-                className="air-forecast"
-                aria-label={t("weather.air.aqiForecast")}
-              >
-                {aqiForecast.map((h) => (
-                  <span key={h.at}>
-                    <small>{hourText(h.at)}</small>
-                    <b className={"grade " + gradeClass(standard, h.grade)}>
-                      {gradeLabel(standard, h.grade)}
-                    </b>
-                  </span>
-                ))}
-              </div>
-            )}
-            <Stamp at={air.observedAt} zone={zone} />
-            {isOld(air.observedAt, 3, Date.now(), zone) && (
-              <p className="warning-text">{t("weather.air.stale")}</p>
-            )}
-          </>
-        ) : (
-          <>
-            <Empty title={t("weather.air.none")}>
-              {t("weather.air.noneBody")}
-            </Empty>
-            <ProviderAirSummary weather={w} />
-          </>
-        )}
-        {forecast.freshAir && !air && <p>{t("air.legend.forecast")} · {forecast.freshAir.attribution}</p>}
-        {(air || w.airSummary) && airCredit(w.source, air).length > 0 && (
-          <div className="source-credit">
-            {airCredit(w.source, air).map((line) => (
-              <p key={line}>{line}</p>
-            ))}
-          </div>
-        )}
-      </section>
-      <AdSlot placement="weather" ready />
-      {forecast.coordinatePollen && (
-        <section className="panel coordinate-pollen">
-          <PollenDetails pollen={[forecast.coordinatePollen]} />
+      {(air || forecast.freshAir || w.airSummary) && (
+        <section className="panel forecast-air-compact" aria-label={t("weather.air.title")} data-weather-air="hourly">
+          <SectionHead title={t("weather.air.title")} aside={
+            onAir && <button className="button" type="button" data-air-return="hourly-air"
+              onClick={event => onAir(event.currentTarget)}>{t("regional.airDetails")}</button>
+          } />
+          <p>{compactAir}</p>
         </section>
       )}
+      <DailyChart weather={w} regional={{ forecast, warnings, warningZone }} selectedDate={selectedReading?.kind === "day" ? selectedReading.date : undefined}
+        focusDate={view === "daily" ? focusDate : undefined} visitKey={visitKey}
+        onPick={(at, trigger) => openReading({ kind: "day", date: at.slice(0, 10) }, trigger)} />
+      <ThreeDayComparison weather={w} forecast={forecast} selectedDate={selectedReading?.kind === "day" ? selectedReading.date : undefined} open={openReading} />
+      {(air || forecast.freshAir || w.airSummary) && (
+        <section className="panel air-summary forecast-air-compact" aria-label={t("weather.air.title")}
+          data-weather-section="air" data-weather-air="daily">
+          <SectionHead title={t("weather.air.title")} aside={!air && onAir && (
+            <button type="button" className="button" data-air-return="daily-air" onClick={event => onAir(event.currentTarget)}>
+              {t("regional.airDetails")}
+            </button>
+          )} />
+          {air ? <AirOrb className={`air-orb ${gradeClass(standard, air.pollutants.aqi.grade)}`} onAir={onAir}>
+            <strong>{airMeasure}</strong>
+            {air.pollutants.aqi.value !== null && <span>{air.pollutants.aqi.label || gradeLabel(standard, air.pollutants.aqi.grade)}</span>}
+          </AirOrb> : null}
+          {air ? <p>{airContext}</p> : !forecast.freshAir && w.airSummary ? <ProviderAirSummary weather={w} /> : <p>{compactAir}</p>}
+          {airCredits.length > 0 && (air || w.airSummary) && (
+            <div className="source-credit">{airCredits.map(credit => <p key={credit}>{credit}</p>)}</div>
+          )}
+          {aqiForecast.length > 0 && (
+            <div className="air-forecast" aria-label={t("weather.air.aqiForecast")}>
+              {aqiForecast.map(h => <span key={h.at}>
+                <small>{hourText(h.at)}</small>
+                <b className={"grade " + gradeClass(standard, h.grade)}>{gradeLabel(standard, h.grade)}</b>
+              </span>)}
+            </div>
+          )}
+        </section>
+      )}
+      <AdSlot placement="weather" ready />
       <div className="metrics-grid">
         {[
           [Droplets, t("metric.humidity"), `${formatValue(now.humidity)}%`, ""],
@@ -1033,6 +1116,15 @@ function WeatherDetails({
           );
         })}
       </div>
+      {warningAction && <div className="forecast-warning-actions">{warningAction}</div>}
+      {forecast.coordinatePollen && (
+        <section className="panel coordinate-pollen">
+          <SectionHead title={t("regional.pollen")} aside={
+            <button className="button" type="button" onClick={event => onPollen(event.currentTarget)}>{t("forecast.detail")}</button>
+          } />
+          <PollenDetails pollen={[forecast.coordinatePollen]} />
+        </section>
+      )}
       <section className="panel">
         <SectionHead title={t("weather.precipitation.title")} />
         <div className="detail-grid precip-grid">
@@ -1061,6 +1153,7 @@ function WeatherDetails({
             </button>
           )
         } />
+        <ForecastTimedEvidence forecast={forecast} weather={w} />
         <div className="detail-grid">
           {details.map(([I, label, value]) => (
             <div key={label}>
@@ -1087,7 +1180,7 @@ function AirOrb({ className, onAir, children }: {
 }) {
   return onAir
     ? <button className={className} type="button" aria-label={t("weather.air.more")}
-        onClick={(event) => onAir(event.currentTarget)}>{children}</button>
+        data-air-return="daily-air" onClick={(event) => onAir(event.currentTarget)}>{children}</button>
     : <div className={className}>{children}</div>;
 }
 
@@ -1139,14 +1232,24 @@ function AirDetails({
   setCode,
   coordinate,
   forecastZone = "UTC",
+  trend,
   inline = false,
+  explicit = false,
+  pending = false,
+  linkedReading,
+  now = Date.now(),
 }: {
   weather: Weather;
   code: Pollutant;
   setCode: (code: Pollutant) => void;
   coordinate?: RegionalForecast["freshAir"];
   forecastZone?: string;
+  trend?: RegionalForecast["stationTrend"];
   inline?: boolean;
+  explicit?: boolean;
+  pending?: boolean;
+  linkedReading?: RegionalReading;
+  now?: number;
 }) {
   const [stationIndex, setStationIndex] = useState(0);
   const barChartRef = useRef<HTMLDivElement>(null);
@@ -1175,19 +1278,38 @@ function AirDetails({
       offset - (el.clientWidth - bar.offsetWidth) / 2,
     );
   }, [w.location.id, stationIndex, code, observedBarIndex]);
+  const stationOld = !!station && isOld(station.observedAt, 3, now, zone);
+  const explicitAqi = explicit && code === "aqi";
+  const aqGrade = explicitAqi && p && station?.observedAt && !stationOld ? explicitAqiGrade(standard, p) : undefined;
+  const hasStationReading = stationAvailability(w, station, code, now).available;
+  const hasForecast = coordinate?.rows.some((row) =>
+    code === "aqi" ? Object.values(row.indexes).some(usableAirValue)
+      : usableAirValue(row.pollutants[code]));
+  const linkedDeadline = regionalAirDeadline(linkedReading?.at ?? undefined);
+  const hasRegionalReading = linkedReading?.metric === code && usableAirValue(linkedReading.value) &&
+    Number.isFinite(linkedDeadline) && now < linkedDeadline;
+  const message = explicit && !hasStationReading && !hasForecast && !hasRegionalReading
+    ? <p role="status" data-air-entry-status={pending ? "loading" : "unavailable"}>
+        {t(pending ? "air.link.loading" : "air.link.unavailable", { pollutant: pollutantLabel(code) })}
+      </p>
+    : null;
   if (!station || !p)
     return (
       <>
-        {(!coordinate || w.airSummary) && (
+        {message}
+        {((!coordinate && !explicit) || w.airSummary) && (
           <section className="panel">
-            {!coordinate && <Empty title={t("air.none.title")}>{t("air.none.body")}</Empty>}
+            {!coordinate && !explicit && <Empty title={t("air.none.title")}>{t("air.none.body")}</Empty>}
             <ProviderAirSummary weather={w} />
             {w.airSummary && <AirAttribution weather={w} />}
           </section>
         )}
+        {trend && <StationTrend data={trend} />}
         {coordinate && <AirForecastTable data={coordinate} zone={forecastZone} />}
       </>
     );
+  const currentGrade = explicitAqi ? aqGrade?.grade ?? null : p.grade;
+  const currentLabel = explicitAqi ? aqGrade?.label ?? t("common.noInfo") : p.label || gradeLabel(standard, p.grade);
   const max = Math.max(1, ...slots.map((v) => v?.value ?? 0));
   const otherStation = (c: Pollutant) =>
     station.pollutants[c].station &&
@@ -1196,6 +1318,7 @@ function AirDetails({
       : "";
   return (
     <>
+      {message}
       <section className="panel air-detail">
         <div className="section-head">
           <h2>{t("air.title")}{inline && ` · ${t("air.legend.observed")}`}</h2>
@@ -1216,23 +1339,23 @@ function AirDetails({
             </label>
           )}
         </div>
-        <div className="air-detail-main">
-          <div className={`air-orb large ${gradeClass(standard, p.grade)}`}>
+        <div className={`air-detail-main${explicitAqi ? " explicit-aqi" : ""}`}>
+          <div className={`air-orb large ${gradeClass(standard, currentGrade)}`}>
             <span>{pollutantLabel(code)}</span>
             <strong>{airValue(p.value, code)}</strong>
-            <span>{p.label || gradeLabel(standard, p.grade)}</span>
+            <span>{currentLabel}</span>
           </div>
           <div>
             <span className="eyebrow">{standardName(standard)}</span>
-            <h2>{p.label || gradeLabel(standard, p.grade)}</h2>
-            <p>{p.guide || t("air.guideFallback")}</p>
+            <h2>{currentLabel}</h2>
+            <p>{(!explicitAqi || aqGrade ? p.guide : "") || t("air.guideFallback")}</p>
             {otherStation(code) && (
               <p className="muted-text">
                 {t("air.otherStation", { name: otherStation(code) })}
               </p>
             )}
             <Stamp at={station.observedAt} zone={zone} />
-            {isOld(station.observedAt, 3, Date.now(), zone) && (
+            {stationOld && (
               <p className="warning-text">{t("air.stale")}</p>
             )}
           </div>
@@ -1261,6 +1384,7 @@ function AirDetails({
         >
           {POLLUTANTS.map((c) => {
             const measure = observedAir(c, station.pollutants[c]);
+            const currentAqi = explicitAqi && c === "aqi";
             return (
               <button
                 key={c}
@@ -1274,10 +1398,10 @@ function AirDetails({
                 <strong>{airValue(measure.value, c)}</strong>
                 <small
                   className={
-                    "grade " + gradeClass(standard, measure.grade)
+                    "grade " + gradeClass(standard, currentAqi ? currentGrade : measure.grade)
                   }
                 >
-                  {measure.label || gradeLabel(standard, measure.grade)}
+                  {currentAqi ? currentLabel : measure.label || gradeLabel(standard, measure.grade)}
                 </small>
                 {otherStation(c) && (
                   <span className="pollutant-station">{otherStation(c)}</span>
@@ -1404,8 +1528,9 @@ function AirDetails({
           </div>
         )}
         <AirAttribution weather={w} station={station} />
+        {trend && <StationTrend data={trend} />}
+        {coordinate && <AirForecastTable data={coordinate} zone={forecastZone} />}
       </section>
-      {coordinate && <AirForecastTable data={coordinate} zone={forecastZone} />}
       {!inline && <AdSlot placement="air" ready />}
     </>
   );

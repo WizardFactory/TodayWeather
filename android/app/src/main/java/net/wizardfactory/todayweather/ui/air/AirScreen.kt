@@ -156,10 +156,10 @@ fun AirScreen(
             Spacer(Modifier.height(10.dp))
         }
         Spacer(Modifier.height(5.dp))
-        regionalDetails()
         content.regionalReading?.let { reading ->
             RegionalReadingText(reading, colors.page.text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
+        regionalDetails()
         var block = 2
         val series = content.series
         page.chartTitle?.let { title ->

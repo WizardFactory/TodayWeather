@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.ui.forecast.ForecastColors
 import net.wizardfactory.todayweather.ui.forecast.RegionalAirContent
+import net.wizardfactory.todayweather.ui.forecast.RegionalAirLinkStatus
 import net.wizardfactory.todayweather.ui.forecast.RegionalForecast
 import net.wizardfactory.todayweather.ui.forecast.RegionalText
 import androidx.compose.foundation.rememberScrollState
@@ -65,11 +66,12 @@ internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>,
                    code: String?, applies: Int, onWeather: () -> Unit, onUnits: () -> Unit = {}, locating: Boolean = false,
                    /** The pollutant shown ([AirScope.aqiCode]) after each apply or tap: what a share from S05 sends. */
                    onShown: (String?) -> Unit = {}, regional: RegionalForecast? = null, regionalAir: RegionalEntry.Air? = null,
-                   retainMetric: Boolean = false): TabContent {
+                   retainMetric: Boolean = false, explicitReady: Boolean = false, explicitPending: Boolean = false): TabContent {
     val metrics = rememberScreenMetrics()
     val texts = host.texts
     val airUnit = state.units.airUnit
-    val visit = remember(metrics, regionalAir) { AirScope(metrics, airUnit) }
+    val visit = remember(metrics, regionalAir, retainMetric, code) { AirScope(metrics, airUnit) }
+    var chosenMetric by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     visit.airUnit = airUnit
     val index = state.placeIndex
     val place = state.places.getOrNull(index)
@@ -85,7 +87,7 @@ internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>,
         val last = seen[0]
         seen[0] = applies
         when {
-            last == null -> visit.open(record, code, enabled, hasPush, retainMetric = regionalAir != null || retainMetric)
+            last == null -> visit.open(record, chosenMetric ?: code, enabled, hasPush, retainMetric = regionalAir != null || retainMetric)
             last != applies -> visit.applyEvent(record, enabled, hasPush)
             else -> visit.apply(record, enabled, hasPush)
         }
@@ -124,6 +126,7 @@ internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>,
         page = {
             AirScreen(content, theme, onPrevious = host.onPrevious, onNext = host.onNext,
                 onCode = { c ->
+                    chosenMetric = c
                     visit.setCode(c)
                     toTop()
                 },
@@ -144,8 +147,11 @@ internal fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>,
                     if (regional != null && place?.disable == false) {
                         val color = ForecastColors.of(theme, daily = false).text
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (regional.hasAir) RegionalAirContent(regional, shown ?: "aqi", color)
-                            else RegionalText(stringResource(R.string.regional_air_unavailable), color)
+                            if (retainMetric && explicitReady) RegionalAirLinkStatus(
+                                regional, shown ?: "aqi", regionalAir?.reading, explicitPending, color, visit.stnIndex)
+                            if (regional.hasAir || retainMetric) RegionalAirContent(regional, shown ?: "aqi", color,
+                                visit.stnIndex.takeIf { retainMetric }, explicit = retainMetric)
+                            else if (!retainMetric) RegionalText(stringResource(R.string.regional_air_unavailable), color)
                         }
                     }
                 })

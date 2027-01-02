@@ -4,7 +4,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import type { Place } from "@todayweather/core";
+import type { Place, Pollutant } from "@todayweather/core";
 import type { DisplayPreferences } from "./display";
 import type { SavedState } from "./state";
 import type { Capabilities } from "./api";
@@ -16,7 +16,7 @@ export type AppContextValue = {
   display: DisplayPreferences;
   setDisplay: Dispatch<SetStateAction<DisplayPreferences>>;
   setState: Dispatch<SetStateAction<SavedState>>;
-  select: (place: Place, destination?: (segment: string) => string) => void;
+  select: (place: Place, destination?: (segment: string) => string, airDetail?: Pollutant) => void;
   notify: (text: string) => void;
   capabilities?: Capabilities;
   storageOk: boolean;

@@ -30,7 +30,10 @@ class WeatherShare(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Returns whether the system's chooser opened over the app (the banner hides under it, BA-6). */
-    fun share(view: WeatherView = WeatherView.HOURLY, pollutant: String? = null): Boolean {
+    fun share(view: WeatherView = WeatherView.HOURLY, pollutant: String? = null): Boolean =
+        shareForecast(view, pollutant, null)
+
+    internal fun shareForecast(view: WeatherView, pollutant: String?, messages: List<String>?): Boolean {
         val s = state() ?: return false
         val place = s.places.getOrNull(s.placeIndex)
         if (place?.location == null) {
@@ -41,7 +44,7 @@ class WeatherShare(
         val record = cityRecord(place, weather()[WeatherRepository.key(place)], request)
         val texts = ShareMessage.Texts(context.getString(R.string.LOC_CURRENT), context.getString(R.string.LOC_HIGHEST),
             context.getString(R.string.LOC_LOWEST), context.getString(R.string.LOC_TODAYWEATHER))
-        val message = ShareMessage.build(record, texts, view, pollutant, now()) ?: return false
+        val message = ShareMessage.build(record, texts, view, pollutant, now(), messages) ?: return false
         return runCatching { context.startActivity(chooser(message)) }.isSuccess
     }
 

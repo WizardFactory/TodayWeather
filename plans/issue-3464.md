@@ -2,7 +2,7 @@
 
 [Issue #3464](https://github.com/WizardFactory/TodayWeather/issues/3464) · [Intent](../intent/issue-3464.md) · [Spec and S1–S5](../specs/issue-3464.md) · [Comparison evidence](../docs/evidence/ux/forecast-review-2026-12-14/README.md)
 
-**Current gate: AK review of stage 3.** Strategy A was selected on 2026-12-15. Do not start stage 4 from this document. Record the owner's decisions and recheck the field coverage before authorizing implementation. Keep #3464 as the outcome. The tasks below are internal handoffs. No new tracker items or changes to #3374 are implied.
+**January 1, 2027.** AK authorized the C consumer build against the reviewed B baseline and frozen presentation cases. D still owns combined verification and any release decision. Strategy A was selected on December 15, 2026. Keep #3464 as the outcome. The tasks below are internal handoffs. No new tracker items or changes to #3374 are implied.
 
 ## Stages 1–3
 
@@ -60,7 +60,7 @@ Review the [master delta](../specs/issue-3464-master-delta.md#december-28-source
 | S4–S5 · Q4, Q5, Q7 · T4, T5, T8 | Supply stable dates, evidence types, zero and missing cases, precision, partial days, pollen date basis and attribution. | Verify D1–D3 against FC-7, PL-1–4, PL-6, SC-5 and SC-7. Test the approved design with two and three available dates and large text. |
 | S3–S5 · Q6 · T6, T9, T10 | Bind current and forecast air to place, station or model, scale, issue time and valid period. | Verify TB-1–8, RG-1–6, MN-1–4, PL-5, SC-1–2 and SC-6. Recheck FC-10 and SC-8 across **all** paths, including keyboard, VoiceOver and TalkBack. |
 
-B owns shared fixtures and compatibility. C owns the consuming Web PWA and desktop, Swift and Kotlin changes and replaces old paths only where accepted. D verifies the exact combined revision, including the prior #3483 and #3513 behavior. New data needs, a change of source granularity or a conflicting master update reopen the corresponding evidence step. A1, B, C and D remain blocked pending A.6.
+B owns shared fixtures and compatibility. C owns the consuming Web PWA and desktop, Swift and Kotlin changes and replaces old paths only where accepted. D verifies the exact combined revision, including the prior #3483 and #3513 behavior. New data needs, a change of source granularity or a conflicting master update reopen the corresponding evidence step. The stage 3 review record remains the source for A.6. The January 1 authorization applies to C.
 
 ## Branch and review boundaries
 

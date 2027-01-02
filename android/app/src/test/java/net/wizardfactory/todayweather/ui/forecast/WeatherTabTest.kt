@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -97,6 +98,20 @@ class WeatherTabTest {
     private val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
     private val london = Place(false, false, "런던", "영국 런던", "GB", Location(51.51, -0.13))
 
+    @Test fun repeatedForecastHoursKeepTheirOffsetsAndUnprovedWallTimesStayUnavailable() {
+        val zone = java.util.TimeZone.getTimeZone("Europe/Paris")
+        val clock = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE).apply { timeZone = zone }
+        val first = 1_792_886_400_000L
+        val second = first + 3_600_000L
+        val labels = forecastHourLabels(listOf(first, second), clock, zone)
+        assertEquals("25/10 02:00 · UTC+02:00", labels[first])
+        assertEquals("25/10 02:00 · UTC+01:00", labels[second])
+        for (wall in listOf("2026.10.25 02:00", "2026.03.29 02:00")) {
+            val point = JsonObject(mapOf("dateObj" to JsonPrimitive(wall)))
+            assertNull(point.forecastPoint(zone, daily = false))
+        }
+    }
+
     private class Memory(initial: AppState) : StateAccess {
         val flow = MutableStateFlow(initial)
         val state: StateFlow<AppState> = flow
@@ -115,6 +130,7 @@ class WeatherTabTest {
         places: List<Place>? = null,
         languageTags: List<String> = listOf("ko-KR"),
         index: Int = 1,
+        regional: Boolean = false,
         install: (@Composable () -> Unit) -> Unit = rule::setContent,
     ) {
         // The current position is off, as when location was never allowed: Seoul and London are saved places.
@@ -133,7 +149,9 @@ class WeatherTabTest {
             val context = LocalContext.current
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next,
                 { expand -> memory.change { it.copy(expandShortChart = expand) } }, onLocationGlyph = glyph::tap, locationEnabled = glyph::enabled)
-            AppContent(state, entries, loading, retry, session, host, "test", onExit = {})
+            AppContent(state, entries, loading, retry, session, host, "test", onExit = {},
+                regionalWeather = repository.takeIf { regional },
+                forecastNow = if (regional) ({ java.time.Instant.parse("2026-11-07T14:59:00Z").toEpochMilli() }) else System::currentTimeMillis)
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
@@ -207,6 +225,59 @@ class WeatherTabTest {
             rule.onNodeWithTag(ShellTags.tab(tab)).assertIsSelected()
             rule.onNodeWithTag(ShellTags.page(tab)).assertExists()
         }
+    }
+
+    @Test
+    fun forecastAirReturnRestoresBothOffsetsAndTheDaysLastChoice() {
+        show(regional = true)
+        val air = rule.onNodeWithTag("regional-inline-air")
+        fun select(tab: Tab) { rule.onNodeWithTag(ShellTags.tab(tab)).performClick(); rule.waitForIdle() }
+        fun x() = rule.onNode(hasAnyAncestor(hasTestTag(ForecastTags.block(1))) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        fun y() = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+        for (tab in listOf(Tab.HOURLY, Tab.DAILY)) {
+            select(tab)
+            rule.onNodeWithTag(ForecastTags.block(1)).performTouchInput { swipeLeft(durationMillis = 100) }
+            if (tab == Tab.HOURLY) {
+                rule.onNodeWithTag("chart-expander").performClick()
+                rule.waitForIdle()
+                assertTrue(memory.current().expandShortChart)
+            } else {
+                val day = rule.onNodeWithTag("forecast-day-2026-11-07")
+                day.performScrollTo().performClick()
+                rule.onNodeWithTag("forecast-reading-details").assertExists()
+                rule.onNodeWithText(rule.activity.getString(R.string.LOC_FORECAST_NEXT)).performClick()
+                rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+                rule.waitForIdle()
+                rule.onNodeWithTag("forecast-day-2026-11-08").assertIsSelected()
+                day.assertIsFocused()
+            }
+            air.performScrollTo()
+            val beforeX = x()
+            val beforeY = y()
+            assertTrue(beforeX > 0 && beforeY > 0)
+            val requestCount = requests.size
+            air.performClick()
+            rule.onNodeWithTag(AirTags.PAGE).assertExists()
+            rule.onNodeWithTag(AirTags.code("pm25")).performScrollTo().performClick()
+            if (tab == Tab.HOURLY) select(tab)
+            else rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+
+            assertEquals("$tab chart offset", beforeX, x(), 2f)
+            assertEquals("$tab page offset", beforeY, y(), 2f)
+            air.assertIsFocused()
+            assertEquals(requestCount, requests.size)
+            if (tab == Tab.DAILY) rule.onNodeWithTag("forecast-day-2026-11-08").assertIsSelected()
+        }
+
+        air.performScrollTo().performClick()
+        select(Tab.LOCATIONS)
+        select(Tab.DAILY)
+        assertEquals("An unrelated tab discards the position", 0f, y(), 0f)
     }
 
     @Test

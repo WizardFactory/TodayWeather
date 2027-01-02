@@ -26,15 +26,15 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.core.data.CoordinateWarnings
 import net.wizardfactory.todayweather.core.data.WeatherEntry
-import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.UnitSettings
+import net.wizardfactory.todayweather.ui.forecast.ForecastReadingDetails
+import net.wizardfactory.todayweather.ui.forecast.ForecastReadingRoutes
 import net.wizardfactory.todayweather.ui.forecast.ForecastColors
 import net.wizardfactory.todayweather.ui.forecast.RegionalAirDetails
 import net.wizardfactory.todayweather.ui.forecast.RegionalForecast
 import net.wizardfactory.todayweather.ui.forecast.RegionalHighlights
-import net.wizardfactory.todayweather.ui.forecast.RegionalMetricTabs
 import net.wizardfactory.todayweather.ui.forecast.RegionalWarningDetails
 import net.wizardfactory.todayweather.ui.shell.MenuRow
 import net.wizardfactory.todayweather.ui.shell.ShellBanner
@@ -88,20 +88,28 @@ class RegionalShellDeviceTest {
             Json.parseToJsonElement("""{"description":"Keep clear of the waterfront."}""").jsonObject)
         val warnings = CoordinateWarnings(48.86, 2.35, now, listOf(source), listOf(warning))
         var clock by mutableStateOf(now)
-        var selected by mutableStateOf(HourlyPill.WEATHER)
+        var selected by mutableStateOf<Long?>(null)
+        var showReading by mutableStateOf(false)
         var showWarning by mutableStateOf(false)
         rule.setContent {
             val forecast = RegionalForecast.of(WeatherEntry(weather, now), "FR", UnitSettings.defaults("FR"),
                 clock, true, warnings, null, null)
             val colors = ForecastColors.of(Theme.LIGHT, daily = false)
             Column {
-                RegionalHighlights(forecast, colors, onWarning = { showWarning = true }, onAir = {}, onMetric = { selected = it })
-                RegionalMetricTabs(forecast.policy.pills, selected, colors) { selected = it }
+                RegionalHighlights(forecast, colors, onWarning = { showWarning = true }, onAir = {}, onMetric = {})
+                ForecastReadingRoutes(forecast, colors, daily = false, selected = selected, requestedDate = null,
+                    focusModifier = { Modifier }, select = { time, _ -> selected = time; showReading = true })
             }
+            if (showReading) selected?.let { ForecastReadingDetails(forecast, it, false, { selected = it }, { showReading = false }) }
             if (showWarning && forecast.hasWarning) RegionalWarningDetails(forecast, onClose = { showWarning = false }, onExternal = {})
         }
-        val feels = rule.onNodeWithTag("regional-metric-feels")
-        feels.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick().assertIsSelected()
+        val picker = rule.onNodeWithTag("forecast-hour-list")
+        picker.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        val hour = rule.onNodeWithTag("forecast-choice-$now")
+        hour.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag("forecast-reading-details").assertExists()
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_CLOSE)).performClick()
+        hour.assertIsSelected()
         val alert = rule.onNodeWithTag("regional-warning")
         alert.assertHeightIsAtLeast(48.dp).performClick()
         rule.onNodeWithText("Keep clear of the waterfront.", substring = true).assertExists()

@@ -1,6 +1,8 @@
 import CoreText
 import SwiftUI
+import TWData
 import TWDomain
+import TWModel
 import TWResources
 
 /// A weather page to draw: its model and the charts built for the same scope (IN-08, #2957).
@@ -10,6 +12,7 @@ struct WeatherPageContent {
     let metrics: ChartMetrics
     let hourly: HourlyChart?
     let daily: DailyChart?
+    let chartRows: [JSONValue]
     /// The visit's complete applies (`ForecastScope.scrolls`): each brings the charts back to today's position.
     var scrolls = 0
     /// The page visit (`WeatherScreens` counts them): a new visit, also after a resize, is a new chart that opens at
@@ -34,6 +37,8 @@ struct WeatherPageContent {
         daily = scope.type == .mid
             ? DailyChart.build(place: place, metrics: scope.metrics, texts: texts, precipUnit: units.precipitation ?? "")
             : nil
+        chartRows = (scope.type == .short ? place["timeTable"]?.arrayValue :
+            place["dayChart"]?.arrayValue?.first?["values"]?.arrayValue) ?? []
         scrolls = scope.scrolls
         expanded = scope.expand
         chartToggleLabel = texts[scope.expand ? "LOC_NATIVE_COLLAPSE_HOURLY" : "LOC_NATIVE_EXPAND_HOURLY"]
@@ -81,6 +86,8 @@ struct WeatherPageActions {
     var previous: () -> Void = {}
     var next: () -> Void = {}
     var perform: (PageAction) -> Void = { _ in }
+    var openFocusedAir: ((String, String) -> Void)?
+    var semanticFocus: ForecastSemanticFocus?
 }
 
 /// S03 (Hourly) or S04 (Daily) as tab-forecast.html and tab-dailyforecast.html draw them (#2957): the first card with
@@ -95,48 +102,106 @@ struct WeatherPageView: View {
     var scrolls = true
     var trackingNotice: TrackingNotice?
     var regional: RegionalWeatherPresentation?
+    var airReturn: WeatherScreens.ForecastReturn?
+    var layoutMeasured = true
+    var openForecastAir: ((String, ForecastReturnPosition) -> Void)?
+    var completeReturn: ((UUID) -> Void)?
+    @State private var viewport = ForecastViewport()
+    @State private var detailReturn: ForecastReturnPosition?
+    @State private var restore: ForecastReturnPosition?
+    @State private var lostReturnAnchor = false
+    @AccessibilityFocusState private var forecastFocus: String?
+    @FocusState private var keyboardFocus: String?
     @Environment(\.shellInsets) private var shellInsets
     @Environment(\.sizeCategory) private var sizeCategory
 
     var body: some View {
         let colors = WeatherColors.of(theme, daily: content.type == .mid)
         let barHeight = ShellMetrics.headerHeight + shellInsets.top
+        let controls = forecastActions()
+        let keepingPosition = airReturn != nil || restore != nil || detailReturn != nil
         let stack = VStack(spacing: 0) {
             VStack(spacing: 0) {
-                WeatherBlockView(block: .header, content: content, theme: theme, actions: actions)
+                let decision = regional?.state.presentation
+                let messages = decision.flatMap {
+                    $0.owner == "compatibility" && regional?.state.allowsCompatibility == true ? nil : $0.messages
+                }
+                WeatherBlockView(block: .header, content: content, theme: theme, actions: controls,
+                                 messages: messages, warningAction: regional.map { presentation in
+                                     { openWarning("regional-warning", perform: presentation.state.openWarnings) }
+                                 })
                 Spacer().frame(height: WeatherMetrics.gap)
+                if lostReturnAnchor, let regional {
+                    Text(regional.catalog("LOC_FORECAST_UNAVAILABLE"))
+                        .font(.footnote).padding(8)
+                        .accessibilityIdentifier("forecast-return-unavailable")
+                }
+                WeatherBlockView(block: .chart, content: content, theme: theme, actions: controls,
+                                 viewport: viewport, preservingPosition: keepingPosition,
+                                 gusts: gustMarkers(regional),
+                                 pickGust: regional.map { presentation in
+                                     { openReading($0, daily: false, focus: "forecast-chart", presentation: presentation) }
+                                 },
+                                 pickColumn: regional.map { regional in
+                                     { index in
+                                         guard content.chartRows.indices.contains(index),
+                                               let row = content.chartRows[index].objectValue,
+                                               let forecast = regional.state.forecast else { return }
+                                         let daily = content.type == .mid
+                                         let point: any WeatherPointFields = daily ? DailyForecast(json: row) : WeatherPoint(json: row)
+                                         guard let at = RegionalForecast.pointDate(point, zone: forecast.zone) else { return }
+                                         openReading(at, daily: daily, focus: "forecast-chart", presentation: regional)
+                                     }
+                                 })
+                    .accessibilityFocused($forecastFocus, equals: "forecast-chart")
                 if let regional, let forecast = regional.state.forecast {
                     let hourly = content.type == .short
                     VStack(alignment: .leading, spacing: 8) {
-                        if !forecast.policy.tier1Keys.isEmpty {
-                            RegionalForecastStrip(forecast: forecast, presentation: regional, hourly: hourly)
+                        if hourly {
+                            readingList(forecast, presentation: regional, daily: false)
+                        } else {
+                            readingList(forecast, presentation: regional, daily: true)
                         }
-                        if hourly { HourlyMetricPicker(forecast: forecast, presentation: regional) }
+                        if forecast.hasAir {
+                            Button { activateAir("aqi", focus: "regional-inline-air") } label: {
+                                Label(regional.catalog("LOC_AIR_INFORMATION"), systemImage: "aqi.medium").frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("regional-inline-air")
+                            .accessibilityFocused($forecastFocus, equals: "regional-inline-air")
+                            .focused($keyboardFocus, equals: "regional-inline-air")
+                            CompactForecastAir(forecast: forecast, catalog: regional.catalog)
+                        }
+                        if regional.state.hasWarningDetails || forecast.country == "KR" {
+                            Button {
+                                if regional.state.hasWarningDetails {
+                                    openWarning("regional-warning-list", perform: regional.state.openWarningList)
+                                }
+                                else { actions.perform(.warnings) }
+                            } label: {
+                                Label(regional.catalog("LOC_FORECAST_WARNINGS"), systemImage: "exclamationmark.circle")
+                                    .frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("regional-warning-list")
+                            .accessibilityFocused($forecastFocus, equals: "regional-warning-list")
+                            .focused($keyboardFocus, equals: "regional-warning-list")
+                        }
                     }
                     .modifier(RegionalContentColumn())
+                    .padding(.horizontal, 12)
                     .foregroundStyle(colors.text.color)
-                    if hourly && regional.state.pill(in: forecast.policy) != .weather {
-                        HourlyMetricRows(forecast: forecast, presentation: regional)
-                            .modifier(RegionalContentColumn())
-                            .foregroundStyle(colors.text.color)
-                    } else {
-                        WeatherBlockView(block: .chart, content: content, theme: theme, actions: actions)
-                        if !hourly {
-                            RegionalDailyRows(forecast: forecast, catalog: regional.catalog)
-                                .modifier(RegionalContentColumn())
-                                .foregroundStyle(colors.text.color)
-                        }
-                    }
-                } else {
-                    WeatherBlockView(block: .chart, content: content, theme: theme, actions: actions)
                 }
                 Spacer().frame(height: WeatherMetrics.cardPadding)
             }
             .background(colors.card.color)
             .cardShadow()
             Spacer().frame(height: WeatherMetrics.gap)
-            ForEach(content.blocks.dropFirst(2), id: \.self) { block in
-                WeatherBlockView(block: block, content: content, theme: theme, actions: actions)
+            let hidesRepeatedAir = regional?.state.forecast?.hasAir == true
+            let airBlocks: Set<WeatherBlock> = [.hourlyAqi, .currentAir, .detailAir, .dailyAqi]
+            let hasDatedReadings = regional?.state.forecast?.weather.dayTable.isEmpty == false
+            ForEach(content.blocks.dropFirst(2).filter {
+                (!hidesRepeatedAir || !airBlocks.contains($0)) && (!hasDatedReadings || $0 != .dayDetails)
+            }, id: \.self) { block in
+                WeatherBlockView(block: block, content: content, theme: theme, actions: controls)
                 if block != .attribution { Spacer().frame(height: WeatherMetrics.gap) }
             }
             if let regional, let url = regional.state.officialFooter {
@@ -155,6 +220,7 @@ struct WeatherPageView: View {
             if scrolls {
                 ScrollView(.vertical, showsIndicators: false) {
                     stack.padding(.top, -barHeight)
+                        .background(ForecastScrollProbe(viewport: viewport, axis: .vertical))
                 }
                     // Keep the hero under the translucent bar and the pull indicator below it.
                     .scrollClipDisabled()
@@ -166,7 +232,154 @@ struct WeatherPageView: View {
         }
         // Not into the safe area: the shell lays the page out under its own status bar color.
         .background(colors.page.color, ignoresSafeAreaEdges: [])
+        .onChange(of: regional?.state.sheetDismissals) {
+            restore = detailReturn
+            detailReturn = nil
+        }
+        .task(id: RestoreKey(token: airReturn?.id, position: restore ?? detailReturn,
+                             returning: restore != nil, measured: layoutMeasured,
+                             scrolls: content.scrolls, resize: content.windowResize)) {
+            guard layoutMeasured, let position = airReturn?.position ?? restore ?? detailReturn else { return }
+            let (columnWidth, dates) = chartDates()
+            let index = position.chartInstant.flatMap { anchor in dates.firstIndex { $0 == anchor } }
+            let x = index.map { CGFloat($0) * columnWidth + position.chartInset } ?? position.x
+            for _ in 0..<20 {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                if viewport.restore(x: x, y: position.y, hasChart: columnWidth > 0 && !dates.isEmpty) {
+                    if airReturn != nil || restore != nil {
+                        let focus = returnFocus(position.focus)
+                        lostReturnAnchor = focus != position.focus || position.chartInstant != nil && index == nil
+                        forecastFocus = focus
+                        keyboardFocus = focus
+                        if let id = airReturn?.id { completeReturn?(id) }
+                        restore = nil
+                    }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
     }
+
+    private struct RestoreKey: Equatable {
+        let token: UUID?
+        let position: ForecastReturnPosition?
+        let returning: Bool
+        let measured: Bool
+        let scrolls: Int
+        let resize: Int
+    }
+
+    private func forecastActions() -> WeatherPageActions {
+        var controls = actions
+        controls.openFocusedAir = activateAir
+        controls.semanticFocus = ForecastSemanticFocus(accessibility: $forecastFocus, keyboard: $keyboardFocus)
+        controls.perform = { action in
+            if case .airInfo(let code) = action { activateAir(code, focus: "regional-inline-air") }
+            else { actions.perform(action) }
+        }
+        return controls
+    }
+
+    private func activateAir(_ code: String, focus: String) {
+        lostReturnAnchor = false
+        let position = capture(focus)
+        if regional?.state.hasAirTab == true {
+            if let openForecastAir { openForecastAir(code, position) }
+            else { actions.perform(.airInfo(code)) }
+        } else {
+            detailReturn = position
+            actions.perform(.airInfo(code))
+            if regional?.state.sheet == nil { detailReturn = nil }
+        }
+    }
+
+    private func openReading(_ instant: Date, daily: Bool, focus: String, presentation: RegionalWeatherPresentation) {
+        lostReturnAnchor = false
+        detailReturn = capture(focus)
+        presentation.state.openReading(instant, daily: daily)
+    }
+
+    private func openWarning(_ focus: String, perform: () -> Void) {
+        lostReturnAnchor = false
+        detailReturn = capture(focus)
+        perform()
+    }
+
+    private func readingList(_ forecast: RegionalForecast, presentation: RegionalWeatherPresentation, daily: Bool) -> some View {
+        ForecastReadingList(forecast: forecast, presentation: presentation, daily: daily,
+                            accessibilityFocus: $forecastFocus, keyboardFocus: $keyboardFocus,
+                            open: { instant, focus in openReading(instant, daily: daily, focus: focus, presentation: presentation) })
+    }
+
+    private func returnFocus(_ key: String) -> String {
+        if key == "regional-inline-air" { return regional?.state.forecast?.hasAir == true ? key : "forecast-chart" }
+        if key == "regional-warning" || key == "regional-warning-list" {
+            if key == "regional-warning",
+               regional?.state.presentation?.messages.contains(where: { $0.action == "warnings" && !$0.isRanked }) == true {
+                return key
+            }
+            return regional?.state.hasWarningDetails == true || regional?.state.forecast?.country == "KR"
+                ? "regional-warning-list" : "forecast-chart"
+        }
+        guard key.hasPrefix("forecast-day-"), let value = Double(key.dropFirst("forecast-day-".count)),
+              let forecast = regional?.state.forecast else { return key }
+        let date = Date(timeIntervalSince1970: value)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = forecast.zone
+        let today = calendar.startOfDay(for: forecast.now)
+        if (-1...1).contains(where: { calendar.date(byAdding: .day, value: $0, to: today) == date }) { return key }
+        return forecast.weather.dayTable.contains { RegionalForecast.pointDate($0, zone: forecast.zone) == date } ? key : "forecast-chart"
+    }
+
+    private func chartDates() -> (CGFloat, [Date?]) {
+        guard let zone = regional?.state.forecast?.zone else { return (0, []) }
+        let width = content.hourly?.columnWidth ?? content.daily?.columnWidth ?? 0
+        let dates = content.chartRows.map { value -> Date? in
+            guard let row = value.objectValue else { return nil }
+            let point: any WeatherPointFields = content.type == .mid ? DailyForecast(json: row) : WeatherPoint(json: row)
+            return RegionalForecast.pointDate(point, zone: zone)
+        }
+        return (width, dates)
+    }
+
+    private func capture(_ focus: String) -> ForecastReturnPosition {
+        let x = viewport.offset(axis: .horizontal), y = viewport.offset(axis: .vertical)
+        let (width, dates) = chartDates()
+        let index = width > 0 ? Int(max(0, x / width)) : 0
+        let date = dates.indices.contains(index) ? dates[index] : nil
+        let reading = regional?.state.reading.map {
+            ForecastReadingSelection(instant: $0, daily: regional?.state.isDailyReading == true)
+        }
+        return ForecastReturnPosition(x: x, y: y, chartInstant: date, chartInset: x - CGFloat(index) * width,
+                                      focus: focus, expanded: content.expanded, reading: reading)
+    }
+
+    private func gustMarkers(_ presentation: RegionalWeatherPresentation?) -> [ForecastGustMarker] {
+        guard content.type == .short, content.expanded, let presentation, let forecast = presentation.state.forecast else { return [] }
+        let times = content.chartRows.map {
+            $0.objectValue.flatMap { RegionalForecast.pointDate(WeatherPoint(json: $0), zone: forecast.zone) }
+        }
+        let catalog = presentation.catalog
+        return forecast.hours.compactMap { hour in
+            guard let speed = hour.sample.windGustMps,
+                  let column = times.firstIndex(where: { $0.map { $0 >= hour.at } == true }),
+                  let next = times[column] else { return nil }
+            let position: Double
+            if next == hour.at {
+                position = Double(column)
+            } else {
+                guard column > 0, let previous = times[column - 1], previous < hour.at, previous < next else { return nil }
+                position = Double(column - 1) + hour.at.timeIntervalSince(previous) / next.timeIntervalSince(previous)
+            }
+            let value = displayWind(speed, forecast.units.windSpeedUnit, catalog: catalog)
+            let time = localTime(hour.at, zone: forecast.zone, catalog: catalog, date: true)
+            return ForecastGustMarker(instant: hour.at, column: position, value: value,
+                                      label: "\(catalog("LOC_REGIONAL_GUSTS")) · \(time) · \(value)")
+        }
+    }
+
 }
 
 extension View {
@@ -186,6 +399,13 @@ struct WeatherBlockView: View {
     var actions = WeatherPageActions()
     /// The chart's horizontal offset when rendered without a scroll view (nil: the live scroll view).
     var chartOffset: Double? = nil
+    var messages: [ForecastPresentation.Message]? = nil
+    var warningAction: (() -> Void)? = nil
+    var viewport: ForecastViewport? = nil
+    var preservingPosition = false
+    var gusts: [ForecastGustMarker] = []
+    var pickGust: ((Date) -> Void)? = nil
+    var pickColumn: ((Int) -> Void)? = nil
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
@@ -196,7 +416,7 @@ struct WeatherBlockView: View {
         switch block {
         case .header:
             HeaderBlock(page: page, metrics: content.metrics, theme: theme, colors: colors, photo: content.photo,
-                        actions: actions)
+                        actions: actions, messages: messages, warningAction: warningAction)
                 .modifier(CordovaChromeTextSize())
         case .chart:
             chart(colors)
@@ -260,7 +480,9 @@ struct WeatherBlockView: View {
             } else {
                 HourlyChartView(chart: hourly, expanded: content.expanded, applyCount: content.scrolls, colors: colors.chart,
                                 toggleLabel: content.chartToggleLabel, onToggleExpanded: actions.toggleExpanded,
-                                regional: content.targetDate != nil, regionalColumn: content.regionalColumn)
+                                regional: content.targetDate != nil, regionalColumn: content.regionalColumn,
+                                gusts: gusts, pickGust: pickGust, pickColumn: pickColumn,
+                                viewport: viewport, preservingPosition: preservingPosition)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     // IN-11's UI test drags it sideways.
                     .accessibilityElement(children: .contain)
@@ -271,7 +493,8 @@ struct WeatherBlockView: View {
                 DailyChartFrame(chart: daily, offset: offset, colors: colors.chart)
             } else {
                 DailyChartView(chart: daily, applyCount: content.scrolls, colors: colors.chart,
-                               regional: content.targetDate != nil, regionalColumn: content.regionalColumn)
+                               regional: content.targetDate != nil, regionalColumn: content.regionalColumn, pickColumn: pickColumn,
+                               viewport: viewport, preservingPosition: preservingPosition)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("forecast-chart")
@@ -295,6 +518,8 @@ private struct HeaderBlock: View {
     @Environment(\.sizeCategory) private var sizeCategory
     private var s: TextScale { TextScale(sizeCategory) }
     let actions: WeatherPageActions
+    let messages: [ForecastPresentation.Message]?
+    let warningAction: (() -> Void)?
 
     var body: some View {
         GeometryReader { g in
@@ -305,7 +530,8 @@ private struct HeaderBlock: View {
                 HStack(spacing: 0) {
                     if page.arrows { arrow(Glyphs.chevronLeft, width: width, label: "previous", action: actions.previous) }
                     MainBox(page: page, metrics: metrics, theme: theme, colors: colors, s: s, width: width * 0.8,
-                            perform: actions.perform)
+                            perform: actions.perform, messages: messages, warningAction: warningAction,
+                            openFocusedAir: actions.openFocusedAir, semanticFocus: actions.semanticFocus)
                         .frame(width: width * 0.8)
                     if page.arrows { arrow(Glyphs.chevronRight, width: width, label: "next", action: actions.next) }
                 }
@@ -327,7 +553,7 @@ private struct HeaderBlock: View {
     /// main box is 80 % of the page, whose width is the window's (`metrics.bodyWidth`, CODEX-IN08-2).
     var height: CGFloat {
         let width = division.flatMap { $0.isBook ? $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound : nil } ?? metrics.bodyWidth
-        let content = MainBox.height(page: page, metrics: metrics, s: s, width: width * 0.8)
+        let content = MainBox.height(page: page, metrics: metrics, s: s, width: width * 0.8, messages: messages)
         return WeatherMetrics.visibleHeaderHeight(metrics.headerHeight, content: content, bottom: colors.headerBottom, insets: insets)
     }
 
@@ -412,13 +638,24 @@ struct MainBox: View {
     let s: TextScale
     let width: CGFloat
     let perform: (PageAction) -> Void
+    var messages: [ForecastPresentation.Message]? = nil
+    var warningAction: (() -> Void)? = nil
+    var openFocusedAir: ((String, String) -> Void)?
+    var semanticFocus: ForecastSemanticFocus?
 
-    static func height(page: ForecastPage, metrics: ChartMetrics, s: TextScale, width: CGFloat) -> CGFloat {
+    static func height(page: ForecastPage, metrics: ChartMetrics, s: TextScale, width: CGFloat,
+                       messages: [ForecastPresentation.Message]? = nil) -> CGFloat {
         guard let hero = page.hero else { return 0 }
         let big = metrics.bigFontSize
         let temp = CssLine.metrics([CssRun(text: hero.temperature, size: big)])
         let summaryHeight: CGFloat
-        if hero.rankedRows.isEmpty {
+        if let messages {
+            let spacing = messages.allSatisfy { $0.action == nil } ? s(4) * CGFloat(max(0, messages.count - 1)) : 0
+            summaryHeight = messages.reduce(spacing) { height, message in
+                let lines = SummaryLines.lines(message.text, size: s(21), width: width).count
+                return height + max(message.action == nil ? 0 : 44, CGFloat(lines) * s(24))
+            }
+        } else if hero.rankedRows.isEmpty {
             let summaryLines = SummaryLines.lines(hero.summary, size: s(21), width: width).count
             let lines = (hero.datedSummary ? min(2, summaryLines) : summaryLines)
                 + (hero.summaryAir.map { SummaryLines.lines($0, size: s(21), width: width).count } ?? 0)
@@ -447,7 +684,18 @@ struct MainBox: View {
                         .accessibilityHidden(hero.temperature.isEmpty)
                     ThemeImage(image: hero.sky, theme: theme, height: metrics.bigImageSize)
                 }
-                if !hero.rankedRows.isEmpty {
+                if let messages {
+                    VStack(spacing: messages.allSatisfy { $0.action == nil } ? s(4) : 0) {
+                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                            if message.isRanked, hero.rankedRows.indices.contains(index),
+                               hero.rankedRows[index].text == message.text {
+                                rankedRow(hero.rankedRows[index], index: index)
+                            } else {
+                                messageRow(message, index: index)
+                            }
+                        }
+                    }
+                } else if !hero.rankedRows.isEmpty {
                     VStack(spacing: Self.rankedRowSpacing(hero.rankedRows, scale: s)) {
                         ForEach(Array(hero.rankedRows.enumerated()), id: \.offset) { index, row in
                             rankedRow(row, index: index)
@@ -464,7 +712,7 @@ struct MainBox: View {
                 } else {
                     SummaryLines(text: hero.summary, colors: colors, s: s, width: width)
                 }
-                if let air = hero.summaryAir {
+                if messages == nil, let air = hero.summaryAir {
                     SummaryLines(text: air, colors: colors, s: s, width: width)
                         .contentShape(Rectangle())
                         .onTapGesture { perform(.airInfo("aqi")) }
@@ -475,6 +723,32 @@ struct MainBox: View {
         }
     }
 
+    private func messageRow(_ message: ForecastPresentation.Message, index: Int) -> some View {
+        let label = SummaryLines(text: message.text, colors: colors, s: s, width: width)
+        let key = message.isRanked ? "forecast-ranked-row-\(index + 1)" :
+            message.action == "warnings" ? "regional-warning" : "forecast-message-\(message.id)"
+        return Group {
+            if let action = message.action {
+                Button {
+                    if action == "air", let openFocusedAir { openFocusedAir("aqi", key) }
+                    else if action == "air" { perform(.airInfo("aqi")) }
+                    else if message.isRanked { perform(.warnings) }
+                    else { warningAction?() }
+                } label: {
+                    label.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: message.text))
+            } else {
+                label.accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: message.text))
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .accessibilityIdentifier(key)
+        .modifier(ForecastTargetFocus(binding: message.action == "air" || key == "regional-warning" ? semanticFocus : nil, key: key))
+    }
+
     private static func rankedRowSpacing(_ rows: [RankedForecastRow], scale: TextScale) -> CGFloat {
         // SwiftUI's text accessibility frame can extend beyond the 24-point line box.
         rows.allSatisfy { $0.action == nil } ? scale(4) : 0
@@ -482,9 +756,13 @@ struct MainBox: View {
 
     private func rankedRow(_ row: RankedForecastRow, index: Int) -> some View {
         let label = SummaryLines(text: row.text, colors: colors, s: s, width: width)
+        let key = "forecast-ranked-row-\(index + 1)"
         return Group {
             if let action = row.action {
-                Button { perform(action) } label: {
+                Button {
+                    if case .airInfo(let code) = action, let openFocusedAir { openFocusedAir(code, key) }
+                    else { perform(action) }
+                } label: {
                     label.frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -495,7 +773,8 @@ struct MainBox: View {
                     .accessibilityAddTraits(.isStaticText)
             }
         }
-        .accessibilityIdentifier("forecast-ranked-row-\(index + 1)")
+        .accessibilityIdentifier(key)
+        .modifier(ForecastTargetFocus(binding: row.action == .airInfo("aqi") ? semanticFocus : nil, key: key))
     }
 
 }

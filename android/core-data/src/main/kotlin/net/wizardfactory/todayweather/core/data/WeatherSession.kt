@@ -102,6 +102,55 @@ class WeatherSession(
     private val autoSearchValue = MutableStateFlow(location?.enabled() ?: false)
     private val locatingNow = MutableStateFlow(false)
     private val applyEvents = MutableStateFlow(0)
+    class WeatherOperation internal constructor(
+        internal val key: String, internal val target: String,
+        internal val units: UnitSettings, internal val languages: List<String>,
+        internal val schedulesPosition: Boolean,
+    )
+
+    class PositionOperation internal constructor(internal val target: Location?)
+
+    private val activePosition = MutableStateFlow<PositionOperation?>(null)
+    val positionOperation: StateFlow<PositionOperation?> = activePosition.asStateFlow()
+
+    private val activeWeather = MutableStateFlow<WeatherOperation?>(null)
+    val weatherOperation: StateFlow<WeatherOperation?> = activeWeather.asStateFlow()
+
+    fun matchesWeatherOperation(operation: WeatherOperation?, place: Place, units: UnitSettings): Boolean =
+        operation != null && operation.key == WeatherRepository.key(place) &&
+            operation.target == WeatherRepository.locationKey(place) && operation.units == units &&
+            operation.languages == languages()
+
+    fun matchesPositionOperation(position: PositionOperation?, weather: WeatherOperation?, place: Place, units: UnitSettings): Boolean =
+        place.currentPosition && !place.disable &&
+            (position != null && position.target == place.location ||
+                weather?.schedulesPosition == true && matchesWeatherOperation(weather, place, units))
+
+    private fun beginWeather(place: Place, units: UnitSettings, tags: List<String>, schedulesPosition: Boolean = false): WeatherOperation =
+        WeatherOperation(WeatherRepository.key(place), WeatherRepository.locationKey(place), units, tags, schedulesPosition)
+            .also { activeWeather.value = it }
+
+    private fun startRetry() {
+        val current = state.current()
+        val place = current?.places?.getOrNull(current.placeIndex)
+        val scheduled = if (current != null && place != null && !place.disable)
+            beginWeather(place, current.units, languages(), schedulesPosition = place.currentPosition && location != null) else null
+        retryShown.value = false
+        positionConfirm.value = null
+        scope.launch {
+            try {
+                val latest = state.current()
+                val selected = latest?.places?.getOrNull(latest.placeIndex)
+                if (scheduled == null || latest != null && selected != null &&
+                    activeWeather.value === scheduled && matchesWeatherOperation(scheduled, selected, latest.units)) {
+                    reload(Sender.RETRY)
+                }
+            } finally {
+                if (scheduled != null) activeWeather.compareAndSet(scheduled, null)
+            }
+        }
+    }
+
     private var timer: Job? = null
     private var foreground = true
 
@@ -175,6 +224,7 @@ class WeatherSession(
      */
     fun beginWidgetEntry() {
         widgetVisit++
+        activePosition.value = null
         closeRetry()
         closePositionRetry()
         startPopupShown.value = false
@@ -218,8 +268,7 @@ class WeatherSession(
 
     /** O03 `forecast`'s OK: `reloadEvent 'retryPopup'` once it has closed. */
     fun confirmPositionRetry() {
-        positionConfirm.value = null
-        scope.launch { reload(Sender.RETRY) }
+        startRetry()
     }
 
     /** O03 `forecast`'s Search: `disableCity(true)`; the app opens the Locations tab. */
@@ -257,8 +306,7 @@ class WeatherSession(
 
     /** The retry confirmation's OK: a forced reload once it has closed (`$timeout` in `showRetryConfirm`). */
     fun confirmRetry() {
-        retryShown.value = false
-        scope.launch { reload(Sender.RETRY) }
+        startRetry()
     }
 
     /**
@@ -319,31 +367,35 @@ class WeatherSession(
         val units = s.units
         if (!canFetch(place, units, tags)) return
         val visit = widgetVisit
+        val operation = beginWeather(place, units, tags)
         scope.launch {
-            val started = clock()
-            val result = repository.load(place, units, tags, force = false)
-            // An answer a later request replaced applies nowhere, so it is no load.
-            val outcome = when (result) {
-                is LoadResult.Loaded -> "success"
-                is LoadResult.Failed -> if (result.network) "network_error" else "invalid_response"
-                LoadResult.Skipped, LoadResult.Superseded -> null
-            }
-            outcome?.let { telemetry.track("weather_load", mapOf("outcome" to it, "duration_ms" to clock() - started)) }
-            when (result) {
-                is LoadResult.Loaded -> {
-                    save(result)
-                    onWeatherLoadSettled(true)
+            try {
+                val started = clock()
+                val result = repository.load(place, units, tags, force = false)
+                // An answer a later request replaced applies nowhere, so it is no load.
+                val outcome = when (result) {
+                    is LoadResult.Loaded -> "success"
+                    is LoadResult.Failed -> if (result.network) "network_error" else "invalid_response"
+                    LoadResult.Skipped, LoadResult.Superseded -> null
                 }
-                is LoadResult.Failed -> {
-                    onWeatherLoadSettled(false)
-                    // One confirmation at a time: a new one closes the open one (`showRetryConfirm`).
-                    // Skip tripping `retry` if the app moved to the background before the failure settled (#3403).
-                    if (foreground && visit == widgetVisit) {
-                        positionConfirm.value = null
-                        retryShown.value = true
+                outcome?.let { telemetry.track("weather_load", mapOf("outcome" to it, "duration_ms" to clock() - started)) }
+                when (result) {
+                    is LoadResult.Loaded -> {
+                        save(result)
+                        onWeatherLoadSettled(true)
                     }
+                    is LoadResult.Failed -> {
+                        onWeatherLoadSettled(false)
+                        // One confirmation at a time: a new one closes the open one (`showRetryConfirm`).
+                        // Skip tripping `retry` if the app moved to the background before the failure settled (#3403).
+                        if (foreground && visit == widgetVisit && positionConfirm.value == null) {
+                            retryShown.value = true
+                        }
+                    }
+                    LoadResult.Skipped, LoadResult.Superseded -> {}
                 }
-                LoadResult.Skipped, LoadResult.Superseded -> {}
+            } finally {
+                activeWeather.compareAndSet(operation, null)
             }
         }
         // After the saved place's request, as TabCtrl started them.
@@ -352,6 +404,7 @@ class WeatherSession(
 
     private fun canFetch(place: Place, units: UnitSettings, tags: List<String>): Boolean {
         if (repository.canLoad(place, units, tags)) return true
+        repository.noPresentationAttempt(place, units, tags)
         scope.launch { repository.selectCached(place, units, tags) }
         return false
     }
@@ -366,6 +419,8 @@ class WeatherSession(
         val access = location ?: return
         if (locatingNow.value) return
         locatingNow.value = true
+        val operation = PositionOperation(place.location)
+        activePosition.value = operation
         val visit = widgetVisit
         scope.launch {
             try {
@@ -398,6 +453,7 @@ class WeatherSession(
                     positionConfirm.value = TabLocation.retry(message, recorded, access.enabled())
                 }
             } finally {
+                activePosition.compareAndSet(operation, null)
                 locatingNow.value = false
             }
         }
@@ -414,14 +470,20 @@ class WeatherSession(
         val now = state.current() ?: return
         if (now.placeIndex != 0) return
         // `updateWeatherData({location})`: failures are silent.
-        val result = repository.load(now.places[0].copy(location = fix), now.units, languages(), force = true)
-        when (result) {
-            is LoadResult.Loaded -> {
-                save(result)
-                onWeatherLoadSettled(true)
+        val place = now.places[0].copy(location = fix)
+        val tags = languages()
+        val operation = beginWeather(place, now.units, tags)
+        try {
+            when (val result = repository.load(place, now.units, tags, force = true)) {
+                is LoadResult.Loaded -> {
+                    save(result)
+                    onWeatherLoadSettled(true)
+                }
+                is LoadResult.Failed -> onWeatherLoadSettled(false)
+                LoadResult.Skipped, LoadResult.Superseded -> {}
             }
-            is LoadResult.Failed -> onWeatherLoadSettled(false)
-            LoadResult.Skipped, LoadResult.Superseded -> {}
+        } finally {
+            activeWeather.compareAndSet(operation, null)
         }
     }
 

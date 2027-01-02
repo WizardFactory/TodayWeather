@@ -14,6 +14,8 @@ struct AirPageContent {
     let hour: String
     let chartLabel: String
     let localization: NativeLocale?
+    let stationIndex: Int
+    let displaysAQIGrade: Bool
     /// The cell taps so far (`AirScope.scrolls`): each brings the page to the top.
     var scrolls = 0
 
@@ -25,6 +27,8 @@ struct AirPageContent {
         hour = texts["LOC_HOUR"]
         chartLabel = texts["LOC_NATIVE_AIR_CHART"]
         localization = texts.localization
+        stationIndex = scope.stnIndex
+        displaysAQIGrade = scope.aqiCode == "aqi" && (scope.airCodeGrade?.numberValue?.double ?? 0) >= 1
         scrolls = scope.scrolls
     }
 
@@ -71,6 +75,9 @@ struct AirPageView: View {
     var regionalCatalog: Catalog?
     var regionalReading: RegionalReading?
     var regionalTexts = RegionalNavigationTexts.of("en")
+    var linkedPollutant: String?
+    var linkWeatherReady = false
+    var linkPending = false
     @Environment(\.shellInsets) private var shellInsets
 
     var body: some View {
@@ -97,11 +104,20 @@ struct AirPageView: View {
                 Spacer().frame(height: WeatherMetrics.gap)
             }
             if let regional, let regionalCatalog {
-                if regional.hasAir {
-                    RegionalAirDetails(forecast: regional, catalog: regionalCatalog)
+                if let linkedPollutant, linkWeatherReady {
+                    RegionalAirLinkStatus(forecast: regional, catalog: regionalCatalog, pollutant: linkedPollutant,
+                                          linkedReading: regionalReading, pending: linkPending,
+                                          sourceIndex: content.stationIndex, displaysGrade: content.displaysAQIGrade)
+                        .foregroundStyle(colors.page.text.color)
+                        .padding(12)
+                        .modifier(RegionalContentColumn())
+                }
+                let stationIndex = linkedPollutant == nil ? nil : content.stationIndex
+                if regional.hasAir || regional.stationAir(at: stationIndex) != nil {
+                    RegionalAirDetails(forecast: regional, catalog: regionalCatalog, sourceIndex: stationIndex)
                         .modifier(RegionalContentColumn())
                         .foregroundStyle(colors.page.text.color)
-                } else if regional.country != "KR" {
+                } else if linkedPollutant == nil && regional.country != "KR" {
                     Text(regionalCatalog("LOC_REGIONAL_AIR_UNAVAILABLE"))
                         .foregroundStyle(colors.page.text.color)
                         .padding(12)
@@ -304,11 +320,13 @@ struct AirMainBox: View {
             CssLine(runs: Self.valueRuns(main, metrics), color: grade, strut: Self.valueSize(main, metrics))
                 .frame(width: width)
             AirGradeLine(main: main, grade: grade, text: text, s: s, width: width)
-            AirWeatherRow(weather: main.weather, theme: theme, text: text, s: s)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onWeather)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("air-weather")
+            Button(action: onWeather) {
+                AirWeatherRow(weather: main.weather, theme: theme, text: text, s: s)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(main.weather.text + (main.weather.degree ? "˚" : ""))
+            .accessibilityIdentifier("air-weather")
         }
     }
 }

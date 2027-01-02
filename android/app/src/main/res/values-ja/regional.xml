@@ -9,6 +9,8 @@
     <string name="regional_air_forecast">大気質予報 · %1$s</string>
     <string name="regional_air_model_forecast">大気質予報</string>
     <string name="regional_air_unavailable">この地点の大気質データはありません。</string>
+    <string name="regional_air_link_loading">%1$sのデータを読み込み中…</string>
+    <string name="regional_air_link_unavailable">%1$sのデータはありません。</string>
     <string name="regional_aqi_elevated">大気汚染が高い</string>
     <string name="regional_wind_gust">風と突風</string>
     <string name="regional_feels">体感温度・紫外線・湿度</string>

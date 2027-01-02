@@ -235,7 +235,7 @@ test.describe("international device", () => {
     ).toBeVisible();
   });
 
-  test("SC-5 SC-6 SC-7 SC-8 FC-3 FC-6 FC-7 FC-10 PL-2 PL-5 forecast pills, access and air sheet @candidate", async ({
+  test("SC-5 SC-6 SC-7 SC-8 FC-3 FC-6 FC-7 FC-10 PL-2 PL-5 forecast expansion, dated reading and air sheet @candidate", async ({
     page,
   }) => {
     await page.clock.install({ time: now });
@@ -281,26 +281,31 @@ test.describe("international device", () => {
         }),
     );
     await page.goto("/weather/tokyo/hourly");
-    const pollen = page.getByRole("button", { name: /Pollen.*4/ });
-    await expect(pollen).toBeVisible();
-    await expect(page.locator(".regional-context > *")).toHaveCount(2);
-    await expect(
-      page.locator(".regional-chip").filter({ hasText: /WBGT.*82/ }),
-    ).toBeVisible();
+    const pollen = page.locator(".coordinate-pollen");
+    await expect(pollen).toContainText("4/5");
+    expect(await page.locator("[data-forecast-message]").count()).toBeLessThanOrEqual(2);
+    await expect(page.locator(".forecast-timed-evidence")).toContainText(/WBGT.*82/);
     const requests: string[] = [];
     page.on("request", (req) => {
       if (req.url().startsWith(api)) requests.push(req.url());
     });
-    const wind = page.getByRole("tab", { name: "Wind & Gusts" });
+    const wind = page.getByRole("button", { name: "Show wind and humidity" });
     await wind.click();
-    await expect(wind).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tabpanel")).toContainText("26.8 mph");
-    expect((await wind.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await wind.press("ArrowRight");
-    await expect(page.getByRole("tabpanel")).toContainText("WBGT");
-    await page.getByRole("tab", { name: "Air & Pollen" }).click();
-    await expect(page.getByRole("tabpanel")).toContainText("2026-04-15 (UTC)");
-    await expect(page.getByRole("tabpanel")).toContainText("Google Maps");
+    await expect(page.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    const timeList = page.locator(".forecast-slot-list");
+    await timeList.locator("summary").click();
+    const gust = timeList.getByRole("button", { name: /11:00 AM/i }).first();
+    await gust.click();
+    const reading = page.getByRole("dialog");
+    await expect(reading).toContainText("26.8 mph");
+    await expect(reading).toContainText("WBGT");
+    expect((await gust.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Escape");
+    await expect(gust).toBeFocused();
+    await pollen.getByRole("button", { name: "Forecast details" }).click();
+    await expect(reading).toContainText("2026-04-15 (UTC)");
+    await expect(reading).toContainText("Google Maps");
+    await page.keyboard.press("Escape");
     expect(requests).toEqual([]);
     await page
       .locator(".view-tabs button")
@@ -314,18 +319,15 @@ test.describe("international device", () => {
       .filter({ hasText: "Overview" })
       .click();
     await expect(page.locator("main a[href^='/air/']")).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Air details", exact: true })
-      .click();
+    const airDetails = page.locator('[data-weather-air="daily"]').getByRole("button", { name: "Air details", exact: true });
+    await airDetails.click();
     await expect(page.getByRole("dialog")).toContainText("OpenWeather");
     await expect(page.getByRole("dialog")).toContainText("Forecast");
     await expect(
       page.getByRole("dialog").getByText("Observed", { exact: true }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: "Air details", exact: true }),
-    ).toBeFocused();
+    await expect(airDetails).toBeFocused();
     const axe = await new AxeBuilder({ page })
       .include("[data-weather-section='hourly']")
       .analyze();
@@ -460,9 +462,9 @@ test.describe("regional forecast smoke", () => {
     });
     await page.goto("/loc?lat=-33.869&lon=151.209&from=link");
     await expect(
-      page.locator(".regional-chip").filter({ hasText: /UV ≥ 3/ }),
+      page.locator(".forecast-timed-evidence dd").filter({ hasText: /UV ≥ 3/ }),
     ).toHaveCount(1);
-    await expect(page.locator(".hourly-metrics")).toBeVisible();
+    await expect(page.getByRole("button", { name: /show wind and humidity/i })).toBeVisible();
     await weather(page, "DE", {
       timezone: { timezoneId: "Europe/Berlin" },
       pollenForecastAvailable: true,
@@ -489,7 +491,9 @@ test.describe("regional forecast smoke", () => {
       (route) => route.fulfill({ json: cams }),
     );
     await page.goto("/weather/berlin/hourly");
-    const pollen = page.getByRole("button", { name: /Pollen.*85.*grains/ });
+    const pollenSection = page.locator("section.coordinate-pollen");
+    await expect(pollenSection).toContainText("85 grains/m³");
+    const pollen = pollenSection.getByRole("button", { name: "Forecast details" });
     await pollen.click();
     await expect(page.getByRole("dialog")).toContainText("CC BY 4.0");
     await expect(page.getByRole("dialog")).toContainText("85 grains/m³");
@@ -535,9 +539,9 @@ test.describe("RX-2 review regressions in English", () => {
     };
     await weather(page, "JP", { airInfoList: [station] });
     await page.goto("/weather/tokyo/hourly");
-    const toggle = page.getByRole("tab", { name: "Air & Pollen" });
+    const toggle = page.locator('[data-weather-air="hourly"]').getByRole("button", { name: "Air details" });
     await toggle.click();
-    const panel = page.getByRole("tabpanel");
+    const panel = page.getByRole("dialog", { name: "Air details" });
     const observed = panel.getByRole("table", {
       name: "Observed",
       exact: true,
@@ -657,7 +661,7 @@ test.describe("RX-2 review regressions in English", () => {
     });
     await page.goto("/weather/tokyo/hourly");
     await expect(
-      page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+      page.locator(".forecast-timed-evidence dd").filter({ hasText: "WBGT" }),
     ).toHaveText(/Peak.*82\.4°F.*Severe warning/i);
     await weather(page, "JP", {
       hourlyDetails: [{ at: stamp(60), wbgtC: 27.99 }],
@@ -665,7 +669,7 @@ test.describe("RX-2 review regressions in English", () => {
     await page.reload();
     // Display rounds to the same Fahrenheit value as 28°C, but the risk stays below the boundary.
     await expect(
-      page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+      page.locator(".forecast-timed-evidence dd").filter({ hasText: "WBGT" }),
     ).toHaveText(/82\.4°F · Warning$/);
   });
 });
@@ -703,6 +707,32 @@ test("RX2-REV-04 Korean WBGT risk labels use Japanese guideline cutoffs @candida
   await weather(page, "JP", { hourlyDetails: [{ at: stamp(60), wbgtC: 31 }] });
   await page.goto("/weather/tokyo/hourly");
   await expect(
-    page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+    page.locator(".forecast-timed-evidence dd").filter({ hasText: "WBGT" }),
   ).toHaveText(/최고 31°C · 위험$/);
+});
+
+test("C3 chart gust announces Bft and opens the exact reading", async ({ page }) => {
+  await page.addInitScript((key) => {
+    Object.defineProperty(navigator, "languages", { get: () => ["en-US"] });
+    localStorage.setItem(key, JSON.stringify({ version: 1, places: [], settings: {
+      units: { temperatureUnit: "C", windSpeedUnit: "bft", pressureUnit: "hPa", distanceUnit: "km",
+        precipitationUnit: "mm", airUnit: "airnow" },
+    } }));
+  }, prefs);
+  await page.clock.install({ time: now });
+  await weather(page, "JP", {
+    units: { ...demo.units, windSpeedUnit: "m/s", airUnit: "airnow" },
+    hourly: [10, 11].map(time => ({ ...demo.thisTime[1], date: "20260415", time })),
+    hourlyDetails: [{ at: stamp(30), windGustMps: 12 }],
+  });
+  await page.goto("/weather/tokyo/hourly");
+  await page.getByRole("button", { name: "Show wind and humidity" }).click();
+  const gust = page.getByRole("button", { name: /gust.*10:30 AM.*6 Bft/i });
+  const marker = page.locator(".chart-gust-marker").filter({ hasText: /6 Bft/ });
+  await expect(marker).toHaveText("6 Bft");
+  await gust.click();
+  await expect(page.getByRole("dialog")).toContainText("10:30 AM");
+  await expect(page.getByRole("dialog")).toContainText("6 Bft");
+  await page.keyboard.press("Escape");
+  await expect(gust).toBeFocused();
 });

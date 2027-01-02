@@ -18,6 +18,7 @@ final class CurrentPositionPopups {
     private var startPopupID: UUID?
     private var retryPopupID: UUID?
     private var shownRetry: RetryConfirm?
+    var onCancelRetry: () -> Void = {}
 
     init(session: WeatherSession, shell: ShellModel, openURL: @escaping (URL) -> Void = { HandOff.open($0) }) {
         self.session = session
@@ -93,7 +94,7 @@ final class CurrentPositionPopups {
                               Popup.Button(text: catalog(button.key), style: button.positive ? .positive : .standard) { [weak self] in
                                   self?.retryButton(button)
                               }
-                          })
+                          }, retryOwner: .position)
         retryPopupID = popup.id
         shownRetry = confirm
         shell.show(popup)
@@ -104,12 +105,14 @@ final class CurrentPositionPopups {
         shownRetry = nil
         switch button {
         case .close:
+            onCancelRetry()
             session.closePositionRetry()
         case .search:
             // `disableCity(true)` and `/tab/search`.
             session.searchInsteadOfPosition()
             shell.select(.search)
         case .settings:
+            onCancelRetry()
             session.closePositionRetry()
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         case .retry:

@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.chart
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,6 +52,7 @@ fun DailyChartView(
     scrollState: ScrollState = rememberOpeningScroll(chart, chart.openingOffset),
     colors: ChartColors = ChartColors.LIGHT,
     regionalColumn: Int? = null,
+    pickColumn: ((Int) -> Unit)? = null,
 ) {
     val imageCache = rememberForecastChartImages()
     val preparedCache = rememberPreparedChartCache()
@@ -59,7 +62,7 @@ fun DailyChartView(
     val prepared = preparedCache.daily(chart, colors, density, layoutDirection, fontFamilyResolver, imageCache)
     val layout = prepared.layout
     Box(modifier.fillMaxWidth().height(layout.contentHeight.dp).background(colors.background).horizontalScroll(scrollState)) {
-        Canvas(Modifier.size(chart.width.dp, layout.contentHeight.dp)) {
+        Canvas(Modifier.size(chart.width.dp, layout.contentHeight.dp).forecastColumnTap(chart.columnWidth, pickColumn)) {
             for (label in prepared.labels) drawText(label.layout, topLeft = label.topLeft)
             drawSvg(prepared.chartSvg)
         }
@@ -70,3 +73,11 @@ fun DailyChartView(
         }
     }
 }
+
+
+/** Column geometry uses the scrolling chart's local coordinates. Horizontal swipes still scroll the plot. */
+internal fun Modifier.forecastColumnTap(width: Double, pick: ((Int) -> Unit)?): Modifier =
+    if (pick == null || width <= 0) this else pointerInput(width, pick) {
+        val columnPixels = width * density
+        detectTapGestures { point -> if (point.x >= 0) pick((point.x / columnPixels).toInt()) }
+    }

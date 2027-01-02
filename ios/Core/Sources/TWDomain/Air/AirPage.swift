@@ -150,8 +150,9 @@ public struct AirPage: Sendable {
         }
         stations = scope.stnList?.enumerated().map { i, s in
             let grade = s["grade"]
+            let label = s["gradeLabelKey"]?.stringValue.map(b.translate) ?? Js.display(s["str"])
             return AirCell(heading: collapse(Js.display(s["stationName"])), glyph: b.glyph(grade), color: b.color(grade, nil),
-                           text: collapse(code.map { JSString.equal($0, "aqi") } == true ? Js.display(s["str"]) : texts.decimal(Js.display(s["value"]))),
+                           text: collapse(code.map { JSString.equal($0, "aqi") } == true ? label : texts.decimal(Js.display(s["value"]))),
                            selected: i == scope.stnIndex)
         }
         stationsTitle = collapse(texts["LOC_STATION"] + " (" + b.translate(scope.airCodeName) + ")")
@@ -178,7 +179,7 @@ public struct AirPage: Sendable {
             let advice = Js.truthy(scope.airCodeActionGuide) ? ForecastPage.collapse(Js.display(scope.airCodeActionGuide)) : nil
             return AirMain(
                 title: translate(scope.mainName),
-                value: ForecastPage.collapse(texts.decimal(Js.display(scope.mainInfo))),
+                value: ForecastPage.collapse(scope.explicitGradeKey.map(translate) ?? texts.decimal(Js.display(scope.mainInfo))),
                 unit: AirQuality.codeUnit(scope.aqiCode ?? "undefined"),
                 grade: scope.aqiCode.map { JSString.equal($0, "aqi") } ?? false,
                 color: color(scope.airCodeGrade, nil),
