@@ -589,12 +589,14 @@ function validateCityResponse(city, response, options) {
                 addFinding(axes.daily, 'FAIL', 'DAILY_SKY_MISSING', 'One or more forecast dailyData rows are missing skyAm/skyPm');
             }
 
-            // Build 6-day (+5..+10d) temperature signature ONLY when all 6 days are present & valid
+            // Build 6-day (+5..+10d) temperature signature ONLY when all 6 days are present, date-matched & valid
             const parts = [];
             let all6Valid = true;
             for (let d = 5; d <= 10; d++) {
                 const row = byOffset.get(d);
-                if (!row || !isValidTempC(row.tmn) || !isValidTempC(row.tmx) || row.tmn > row.tmx) {
+                const expectedDate = toKstDateString(todayKstMs + d * 24 * HOUR_MS);
+                const actualDate = row && typeof row.date === 'string' ? row.date.trim().replace(/[-./]/g, '') : '';
+                if (!row || actualDate !== expectedDate || !isValidTempC(row.tmn) || !isValidTempC(row.tmx) || row.tmn > row.tmx) {
                     all6Valid = false;
                     break;
                 }
@@ -1253,12 +1255,13 @@ function parseCliArgs(argv) {
     return args;
 }
 
-async function runCli(argv) {
+async function runCli(argv, cliOpts) {
     const args = parseCliArgs(argv);
     if (args.help) {
         printHelp();
         return 0;
     }
+    const runNow = (cliOpts && cliOpts.now !== undefined) ? cliOpts.now : new Date();
 
     const manifest = loadManifest(args.manifest);
     const targets = args.tier === 't1'
@@ -1279,7 +1282,7 @@ async function runCli(argv) {
             const url = buildCoordWeatherUrl(args.baseUrl, city, 'kaq');
             const resp = await httpGetJson(url, 15000);
             const validateOpts = {
-                now: new Date(),
+                now: runNow,
                 expectedUnits: DEFAULT_UNITS,
                 airkoreaProbe: args.airkoreaProbe
             };

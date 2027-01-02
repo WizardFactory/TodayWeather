@@ -365,6 +365,18 @@ test('validator: missing D-7..D-1 history days and KST date mismatch both fail (
     }), {now: FIXED_NOW});
     assert.equal(rWrongDate.axes.daily.status, 'FAIL');
     assert.ok(rWrongDate.axes.daily.findings.some(f => f.code === 'DAILY_DATE_MISMATCH'));
+
+    // Mismatched date on D+6 must ALSO exclude the city from cross-city collision comparison
+    const rWrongD6Date = verifier.validateCityResponse(SEOUL, makeHealthyResponse(SEOUL, b => {
+        b.midData.dailyData.find(d => d.fromToday === 6).date = '20261029';
+    }), {now: FIXED_NOW});
+    assert.equal(rWrongD6Date.axes.daily.status, 'FAIL');
+    assert.ok(rWrongD6Date.axes.daily.findings.some(f => f.code === 'DAILY_DATE_MISMATCH'));
+    assert.equal(rWrongD6Date.midTempSignature, null);
+
+    const col = verifier.detectCrossCityCollisions([rWrongD6Date]);
+    assert.equal(col.status, 'NOT_RUN');
+    assert.equal(col.eligibleCount, 0);
 });
 
 test('validator: 00-06 KST +9d horizon passes daily check and yields NOT_RUN for 6-day collision check', () => {
@@ -592,15 +604,17 @@ test('CLI --airkorea-probe: issues second airForecastSource=airkorea request and
     const port = server.address().port;
     const outDir = path.join(tmpDir, 'out');
     try {
-        await verifier.runCli([
+        const exitCode = await verifier.runCli([
             '--tier', 't1',
             '--base-url', `http://127.0.0.1:${port}`,
             '--manifest', miniManifestPath,
             '--airkorea-probe',
             '--out', outDir
-        ]);
+        ], {now: FIXED_NOW});
+        assert.equal(exitCode, 0);
         assert.deepEqual(seenSources, ['kaq', 'airkorea']);
         const summary = JSON.parse(fs.readFileSync(path.join(outDir, 'summary.json'), 'utf8'));
+        assert.equal(summary.overallStatus, 'PASS');
         assert.equal(summary.cities.length, 1);
         assert.equal(
             summary.cities[0].axes.air.findings.some(f => f.code === 'DUST_ZONE_MISMATCH' || f.code === 'DUST_ZONE_ABSENT'),
