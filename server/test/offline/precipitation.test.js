@@ -359,3 +359,13 @@ test('#2620 shortest storage keeps POP in DB 2.0 reads and DB 1.0 merges', () =>
     assert.equal(existing.shortestData[0].pop, 50);
     assert.equal(existing.shortestData[1].pop, 20, 'a missing POP does not erase the stored one');
 });
+
+test('#3585 _convertWeatherData passes precipitationUnit (not windSpeedUnit) when converting precipitation', () => {
+    // windSpeedUnit: 'mm' is a synthetic probe: convertUnits('mm', to, v) returns v unchanged
+    // when to === 'mm', so passing toWindUnit instead of toPrecipUnit leaves rn1/r06/s06 unconverted.
+    const row = {rn1: 25.4, r06: 50.8, s06: 2.54};
+    town24h._convertWeatherData(row, {precipitationUnit: 'in', windSpeedUnit: 'mm'});
+    assert.equal(row.rn1, 1);
+    assert.equal(row.r06, 2);
+    assert.equal(row.s06, 1);
+});
